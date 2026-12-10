@@ -604,4 +604,57 @@ describe("custom card wire contracts", () => {
     });
     expect(shortTokenName.success).toBe(false);
   });
+
+  test("accepts optional rulesPlugin in customCardFileV1Schema and rejects unknown plugin keys", () => {
+    const baseCard = {
+      schema: "spellwake-custom-card-v1" as const,
+      layout: "normal" as const,
+      rarity: "rare" as const,
+      collectorNote: null,
+      faces: [
+        {
+          name: "Forge Broker",
+          manaCost: "{1}{R}",
+          typeLine: "Creature — Investor",
+          oracleText: "Overclock {1}{R}",
+          power: "2",
+          toughness: "2",
+          loyalty: null,
+          defense: null,
+          flavorText: null,
+          frameAccent: "auto" as const,
+          art: null,
+        },
+      ],
+    };
+    expect(customCardFileV1Schema.safeParse(baseCard).success).toBe(true);
+    expect(
+      customCardFileV1Schema.safeParse({
+        ...baseCard,
+        rulesPlugin: {
+          creatureTypes: ["Investor"],
+          customSubtypes: [],
+          customTokens: [],
+          keywordMacros: [
+            {
+              keyword: "Overclock",
+              parameter: "{1}{R}",
+              expansion: "{param}: This creature gets +2/+0 until end of turn.",
+              inline: false,
+            },
+          ],
+          engineHooks: [],
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      customCardFileV1Schema.safeParse({
+        ...baseCard,
+        rulesPlugin: {
+          creatureTypes: ["Investor"],
+          unknownKey: "nope",
+        },
+      }).success,
+    ).toBe(false);
+  });
 });

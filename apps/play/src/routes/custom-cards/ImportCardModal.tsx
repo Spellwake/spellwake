@@ -18,6 +18,7 @@ import type {
   CustomCardRarity,
   CustomCardSecurityStamp,
   CustomCardWatermark,
+  SetRulesPlugin,
   VisionImportResult,
 } from "@spellwake/application-contracts";
 import { extractMetadataFromPng } from "../../custom-cards/codec";
@@ -44,6 +45,7 @@ export interface ImportedStudioCardPayload {
   collectorLanguage?: string | null;
   collectorCopyright?: string | null;
   setSymbolIconId?: string | null;
+  rulesPlugin?: SetRulesPlugin;
   faces: StudioDraftFace[];
   compile?: CustomCardCompileResult;
   warnings: string[];
@@ -95,6 +97,7 @@ function fileToDraftPayload(
     ...(card.setSymbolIconId !== undefined
       ? { setSymbolIconId: card.setSymbolIconId }
       : {}),
+    ...(card.rulesPlugin ? { rulesPlugin: card.rulesPlugin } : {}),
     warnings: [],
     faces: card.faces.map((face) => {
       const art = face.art;
@@ -204,7 +207,7 @@ export function ImportCardModal({
     });
 
     try {
-      if (lower.endsWith(".png")) {
+      if (file.type === "image/png" || lower.endsWith(".png")) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const extracted = extractMetadataFromPng(bytes);
         if (extracted.kind === "embedded") {
@@ -231,7 +234,10 @@ export function ImportCardModal({
         setPhase("reading-vision");
         const prepared = await prepareVisionOcrUpload(file);
         const visionRes = await onRunVisionOcr({
-          sourceKind: lower.endsWith(".png") ? "external_png" : "external_image",
+          sourceKind:
+            file.type === "image/png" || lower.endsWith(".png")
+              ? "external_png"
+              : "external_image",
           imageDataUrl: `data:${prepared.mimeType};base64,${prepared.base64}`,
           fileName: file.name,
         });

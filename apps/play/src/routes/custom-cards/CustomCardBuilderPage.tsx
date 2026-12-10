@@ -33,7 +33,6 @@ import {
   ActionButton,
   ActionMenu,
   ConfirmationDialog,
-  Dialog,
   MultiSelect,
   SelectMenu,
   SplitStageBackdrop,
@@ -68,6 +67,13 @@ import {
   nextAvailableCollectorNumber,
 } from "../../custom-cards/card-printing";
 import {
+  countSetRulesPluginEntries,
+  extractUsedPluginRulesForFaces,
+  mergeSetRulesPlugins,
+  pruneOrphanedPluginRules,
+  type PluginInspectableFace,
+} from "../../custom-cards/set-plugin-utils";
+import {
   createEmptyDraftFace,
   type StudioDraftFace,
   type VaultCard,
@@ -77,6 +83,7 @@ import { normalizeOracleDashes } from "../../custom-cards/rich-text-markup";
 import * as builderCss from "../builder/builder.css";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { CustomCardArtworkModal } from "./CustomCardArtworkModal";
+import { CustomSetEditorDialog } from "./CustomSetEditorDialog";
 import {
   CardRichTextEditor,
   ManaCostEditor,
@@ -84,7 +91,6 @@ import {
 } from "./CardRichTextEditor";
 import type { ImportedStudioCardPayload } from "./ImportCardModal";
 import {
-  BUILTIN_SET_ICONS,
   CUSTOM_BORDER_COLORS,
   CUSTOM_FOIL_FINISHES,
   CUSTOM_FRAME_EFFECTS,
@@ -333,7 +339,7 @@ export function CustomCardBuilderPage({
     "builtin",
   );
   const [newSetBuiltinIcon, setNewSetBuiltinIcon] =
-    useState<BuiltinSetIconId>("sparkles");
+    useState<BuiltinSetIconId>("gem");
   const [newSetUploadedIcon, setNewSetUploadedIcon] = useState<string | null>(
     null,
   );
@@ -342,7 +348,6 @@ export function CustomCardBuilderPage({
   const [newSetCustomTokens, setNewSetCustomTokens] = useState<
     CustomTokenRule[]
   >([]);
-  const [newSetCreatureTypeDraft, setNewSetCreatureTypeDraft] = useState("");
   const [newSetKeywordMacros, setNewSetKeywordMacros] = useState<
     KeywordMacroRule[]
   >([]);
@@ -352,7 +357,7 @@ export function CustomCardBuilderPage({
 
   const lastFocusedFieldRef = useRef<"mana" | "rules">("rules");
   const artUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const setIconInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingPruneSourceSetIdsRef = useRef<Set<string>>(new Set());
 
   const availableSets = useMemo(
     () => (customSets.length > 0 ? customSets : [DEFAULT_CUSTOM_SET]),
@@ -572,209 +577,79 @@ export function CustomCardBuilderPage({
     hasRulesText ||
     (compileReport !== null && !compileReport.stage2Playable);
 
-  const mergeClientSetPlugins = (
-    existing: SetRulesPlugin | undefined,
-    incoming: SetRulesPlugin,
-  ): SetRulesPlugin => {
-    const creatureTypes = [...(existing?.creatureTypes ?? [])];
-    for (const raw of incoming.creatureTypes) {
-      if (creatureTypes.length >= 64) break;
-      const trimmed = raw.trim();
-      if (
-        trimmed &&
-        !creatureTypes.some((t) => t.toLowerCase() === trimmed.toLowerCase())
-      ) {
-        creatureTypes.push(trimmed);
+  const collectRemainingFacesInSet = (
+    sourceSetId: string,
+    nextCardPrintings: readonly CustomCardPrinting[],
+  ): Array<readonly PluginInspectableFace[]> => {
+    const defaultSetId = availableSets[0]?.id ?? DEFAULT_CUSTOM_SET.id;
+    const remaining: Array<readonly PluginInspectableFace[]> = [];
+    // If this card still has any printing in sourceSetId, its faces still belong there.
+    const currentCardStaysInSource = nextCardPrintings.some(
+      (p) => (p.setId ?? defaultSetId) === sourceSetId,
+    );
+    if (currentCardStaysInSource) {
+      remaining.push(faces);
+    }
+    for (const card of source.cards) {
+      if (card.id === cardId || card.archivedAt) continue;
+      const cardPrintings = printingsMap[card.id];
+      const inSource =
+        cardPrintings && cardPrintings.length > 0
+          ? cardPrintings.some(
+              (p) => (p.setId ?? defaultSetId) === sourceSetId,
+            )
+          : sourceSetId === defaultSetId;
+      if (inSource) {
+        remaining.push(card.currentRevision.faces);
       }
     }
-    const customSubtypes = [...(existing?.customSubtypes ?? [])];
-    for (const raw of incoming.customSubtypes ?? []) {
-      if (customSubtypes.length >= 64) break;
-      const trimmed = raw.trim();
-      if (
-        trimmed &&
-        !customSubtypes.some((t) => t.toLowerCase() === trimmed.toLowerCase())
-      ) {
-        customSubtypes.push(trimmed);
-      }
-    }
-    const customTokens = [...(existing?.customTokens ?? [])];
-    for (const tok of incoming.customTokens ?? []) {
-      if (customTokens.length >= 64) break;
-      const name = tok.name.trim();
-      if (
-        name.length >= 2 &&
-        !customTokens.some((t) => t.name.toLowerCase() === name.toLowerCase())
-      ) {
-        customTokens.push(tok);
-      }
-    }
-    const keywordMacros = [...(existing?.keywordMacros ?? [])];
-    for (const rule of incoming.keywordMacros) {
-      if (keywordMacros.length >= 64) break;
-      const kw = rule.keyword.trim();
-      if (
-        kw &&
-        !keywordMacros.some((m) => m.keyword.toLowerCase() === kw.toLowerCase())
-      ) {
-        keywordMacros.push(rule);
-      }
-    }
-    const engineHooks = [...(existing?.engineHooks ?? [])];
-    for (const hook of incoming.engineHooks ?? []) {
-      if (engineHooks.length >= 32) break;
-      const exists = engineHooks.some((e) => {
-        if (e.kind !== hook.kind) return false;
-        if (
-          e.kind === "spliceOntoActivatedAbility" &&
-          hook.kind === "spliceOntoActivatedAbility"
-        ) {
-          return (
-            e.keyword.trim().toLowerCase() === hook.keyword.trim().toLowerCase()
-          );
-        }
-        if (
-          e.kind === "winGameReplacementFromHand" &&
-          hook.kind === "winGameReplacementFromHand"
-        ) {
-          return (
-            e.clausePrefix.trim().toLowerCase() ===
-            hook.clausePrefix.trim().toLowerCase()
-          );
-        }
-        if (
-          e.kind === "tableActionTrigger" &&
-          hook.kind === "tableActionTrigger"
-        ) {
-          return (
-            e.clausePrefix.trim().toLowerCase() ===
-            hook.clausePrefix.trim().toLowerCase()
-          );
-        }
-        return false;
-      });
-      if (!exists) engineHooks.push(hook);
-    }
-    return {
-      creatureTypes,
-      customSubtypes,
-      customTokens,
-      keywordMacros,
-      engineHooks,
-    };
+    return remaining;
   };
 
-  const extractUsedPluginRulesForFaces = (
-    plugin: SetRulesPlugin | undefined,
-    cardFaces: readonly StudioDraftFace[],
-  ): SetRulesPlugin | null => {
-    if (!hasActiveSetRulesPlugin(plugin)) return null;
-    const typeWords = new Set<string>();
-    const oracleLines: string[] = [];
-    for (const face of cardFaces) {
-      for (const word of normalizeTypeLine(face.typeLine).split(/\s+/)) {
-        if (word) typeWords.add(word.toLowerCase());
-      }
-      for (const rawLine of stripCardRichMarkup(face.oracleText).split(/\r?\n/)) {
-        const trimmed = rawLine.trim().toLowerCase();
-        if (trimmed) oracleLines.push(trimmed);
-      }
-    }
-    const keywordMacros = plugin.keywordMacros.filter((m) => {
-      const kw = m.keyword.trim().toLowerCase();
-      if (kw.length === 0) return false;
-      if (m.inline) {
-        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const re = new RegExp(`(?<![a-z0-9'])${escaped}(?![a-z0-9'])`, "i");
-        return oracleLines.some((line) => re.test(line));
-      }
-      return oracleLines.some(
-        (line) =>
-          line === kw ||
-          line.startsWith(`${kw} `) ||
-          line.startsWith(`${kw}(`) ||
-          line.startsWith(`${kw}-`) ||
-          line.startsWith(`${kw}\u2014`),
-      );
-    });
-    const searchableTokenLines = [
-      ...oracleLines,
-      ...keywordMacros.map((m) => m.expansion.trim().toLowerCase()),
-    ];
-    const customTokens = (plugin.customTokens ?? []).filter((tok) => {
-      const name = tok.name.trim().toLowerCase();
-      if (name.length < 2) return false;
-      return searchableTokenLines.some(
-        (line) =>
-          line.includes(`${name} token`) || line.includes(`${name} tokens`),
-      );
-    });
-    // Include words from oracle text, carried macro expansions, and carried token definitions
-    // so custom creature types / subtypes referenced by created tokens also follow the card.
-    const referencedTypeWords = new Set(typeWords);
-    for (const line of [
-      ...searchableTokenLines,
-      ...customTokens.map((tok) => tok.definition.trim().toLowerCase()),
-    ]) {
-      for (const word of line.split(/[^a-z0-9']+/).filter(Boolean)) {
-        referencedTypeWords.add(word);
-      }
-    }
-    const creatureTypes = plugin.creatureTypes.filter((ct) =>
-      referencedTypeWords.has(ct.trim().toLowerCase()),
-    );
-    const customSubtypes = (plugin.customSubtypes ?? []).filter((st) =>
-      referencedTypeWords.has(st.trim().toLowerCase()),
-    );
-    const engineHooks = (plugin.engineHooks ?? []).filter((hook) => {
-      if (hook.kind === "spliceOntoActivatedAbility") {
-        const kw = hook.keyword.trim().toLowerCase();
-        return (
-          kw.length > 0 &&
-          oracleLines.some((line) => line.startsWith(`${kw} `))
+  const pruneOrphanedRulesForSetIds = (
+    sourceSetIds: Iterable<string>,
+    nextCardPrintings: readonly CustomCardPrinting[],
+    movedCardFaces: readonly PluginInspectableFace[],
+  ) => {
+    const ids = new Set(sourceSetIds);
+    if (ids.size === 0) return;
+    setCustomSets((prev) => {
+      const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
+      return base.map((entry) => {
+        if (!ids.has(entry.id) || !entry.rulesPlugin) return entry;
+        const remainingFaces = collectRemainingFacesInSet(
+          entry.id,
+          nextCardPrintings,
         );
-      }
-      const prefix = hook.clausePrefix.trim().toLowerCase();
-      const minLen = hook.kind === "tableActionTrigger" ? 8 : 1;
-      return (
-        prefix.length >= minLen &&
-        oracleLines.some((line) => line.startsWith(prefix))
-      );
+        const pruned = pruneOrphanedPluginRules({
+          sourcePlugin: entry.rulesPlugin,
+          movedCardFaces,
+          remainingCardsFaces: remainingFaces,
+        });
+        const { rulesPlugin: _old, ...rest } = entry;
+        return pruned ? { ...rest, rulesPlugin: pruned } : rest;
+      });
     });
-    if (
-      creatureTypes.length === 0 &&
-      customSubtypes.length === 0 &&
-      customTokens.length === 0 &&
-      keywordMacros.length === 0 &&
-      engineHooks.length === 0
-    ) {
-      return null;
-    }
-    return {
-      creatureTypes,
-      customSubtypes,
-      customTokens,
-      keywordMacros,
-      engineHooks,
-    };
   };
 
   const carryOverPluginRulesToSet = (targetSetId: string | null) => {
     if (!targetSetId || !activeSet || activeSet.id === targetSetId) return;
+    const sourceSetId = activeSet.id;
+    // Defer orphan pruning of sourceSetId until Save succeeds so discarding unsaved changes
+    // never strips rules from the card's previously saved set.
+    pendingPruneSourceSetIdsRef.current.add(sourceSetId);
     const used = extractUsedPluginRulesForFaces(activeSet.rulesPlugin, faces);
     if (!used) return;
     const targetSet = availableSets.find((entry) => entry.id === targetSetId);
-    const mergedCount =
-      used.creatureTypes.length +
-      (used.customSubtypes?.length ?? 0) +
-      (used.customTokens?.length ?? 0) +
-      used.keywordMacros.length +
-      (used.engineHooks?.length ?? 0);
+    const mergedCount = countSetRulesPluginEntries(used);
     setCustomSets((prev) => {
       const base = prev.length > 0 ? prev : [DEFAULT_CUSTOM_SET];
       return base.map((entry) =>
         entry.id === targetSetId
-          ? { ...entry, rulesPlugin: mergeClientSetPlugins(entry.rulesPlugin, used) }
+          ? {
+              ...entry,
+              rulesPlugin: mergeSetRulesPlugins(entry.rulesPlugin, used),
+            }
           : entry,
       );
     });
@@ -815,9 +690,10 @@ export function CustomCardBuilderPage({
             updatedSet = true;
             return {
               ...entry,
-              rulesPlugin: mergeClientSetPlugins(
+              rulesPlugin: mergeSetRulesPlugins(
                 entry.rulesPlugin,
                 incomingPlugin,
+                { preferIncoming: true },
               ),
             };
           });
@@ -894,12 +770,11 @@ export function CustomCardBuilderPage({
     setNewSetName("");
     setNewSetCode("");
     setNewSetIconKind("builtin");
-    setNewSetBuiltinIcon("sparkles");
+    setNewSetBuiltinIcon("gem");
     setNewSetUploadedIcon(null);
     setNewSetCreatureTypes([]);
     setNewSetCustomSubtypes([]);
     setNewSetCustomTokens([]);
-    setNewSetCreatureTypeDraft("");
     setNewSetKeywordMacros([]);
     setNewSetEngineHooks([]);
     setNewSetOpen(true);
@@ -915,60 +790,16 @@ export function CustomCardBuilderPage({
     setNewSetCreatureTypes(target.rulesPlugin?.creatureTypes ?? []);
     setNewSetCustomSubtypes(target.rulesPlugin?.customSubtypes ?? []);
     setNewSetCustomTokens(target.rulesPlugin?.customTokens ?? []);
-    setNewSetCreatureTypeDraft("");
     setNewSetKeywordMacros(target.rulesPlugin?.keywordMacros ?? []);
     setNewSetEngineHooks(target.rulesPlugin?.engineHooks ?? []);
     setNewSetOpen(true);
-  };
-
-  const parseCreatureTypeTokens = (raw: string): string[] =>
-    raw
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-
-  const handleAddCreatureType = () => {
-    const tokens = parseCreatureTypeTokens(newSetCreatureTypeDraft);
-    if (tokens.length === 0) return;
-    if (tokens.some((tok) => tok.split(/\s+/).length > 1 || tok.length > 48)) {
-      toast.error("Each creature type must be a single word (max 48 characters).");
-      return;
-    }
-    setNewSetCreatureTypes((prev) => {
-      const next = [...prev];
-      for (const tok of tokens) {
-        if (next.length >= 64) {
-          toast.error("Maximum of 64 custom creature types per set.");
-          break;
-        }
-        if (!next.some((t) => t.toLowerCase() === tok.toLowerCase())) {
-          next.push(tok);
-        }
-      }
-      return next;
-    });
-    setNewSetCreatureTypeDraft("");
   };
 
   const buildDraftRulesPlugin = (): {
     ok: true;
     plugin: SetRulesPlugin | undefined;
   } | { ok: false; message: string } => {
-    const pendingTokens = parseCreatureTypeTokens(newSetCreatureTypeDraft);
-    if (
-      pendingTokens.some((tok) => tok.split(/\s+/).length > 1 || tok.length > 48)
-    ) {
-      return {
-        ok: false,
-        message: "Each creature type must be a single word (max 48 characters).",
-      };
-    }
     const creatureTypes = [...newSetCreatureTypes];
-    for (const tok of pendingTokens) {
-      if (!creatureTypes.some((t) => t.toLowerCase() === tok.toLowerCase())) {
-        creatureTypes.push(tok);
-      }
-    }
     const customTokens = newSetCustomTokens
       .map((tok) => ({
         name: tok.name.trim(),
@@ -1103,12 +934,16 @@ export function CustomCardBuilderPage({
       toast.success(`Updated set ${updated.name} (${updated.code}).`);
       return;
     }
+    const sourceSetId = activeSet?.id ?? null;
+    if (sourceSetId) {
+      pendingPruneSourceSetIdsRef.current.add(sourceSetId);
+    }
     const carriedRules = extractUsedPluginRulesForFaces(
       activeSet?.rulesPlugin,
       faces,
     );
     const mergedCreatedPlugin = carriedRules
-      ? mergeClientSetPlugins(rulesPlugin, carriedRules)
+      ? mergeSetRulesPlugins(rulesPlugin, carriedRules)
       : rulesPlugin;
     const created: CustomSet = {
       id: crypto.randomUUID(),
@@ -1141,7 +976,6 @@ export function CustomCardBuilderPage({
     setNewSetCreatureTypes([]);
     setNewSetCustomSubtypes([]);
     setNewSetCustomTokens([]);
-    setNewSetCreatureTypeDraft("");
     setNewSetKeywordMacros([]);
     setNewSetEngineHooks([]);
     setNewSetOpen(false);
@@ -1198,6 +1032,11 @@ export function CustomCardBuilderPage({
 
   const handleRemovePrinting = (id: string) => {
     if (printings.length <= 1) return;
+    const removed = printings.find((p) => p.id === id);
+    if (removed) {
+      const defaultSetId = availableSets[0]?.id ?? DEFAULT_CUSTOM_SET.id;
+      pendingPruneSourceSetIdsRef.current.add(removed.setId ?? defaultSetId);
+    }
     const next = printings.filter((p) => p.id !== id);
     setPrintings(next);
     if (activePrintingId === id && next[0]) {
@@ -1317,6 +1156,15 @@ export function CustomCardBuilderPage({
       ...prev,
       [res.cardId]: sanitizedPrintings,
     }));
+    if (pendingPruneSourceSetIdsRef.current.size > 0) {
+      const pendingIds = Array.from(pendingPruneSourceSetIdsRef.current);
+      pendingPruneSourceSetIdsRef.current.clear();
+      const movedFaces: PluginInspectableFace[] = [
+        ...(existingCard?.currentRevision.faces ?? []),
+        ...faces,
+      ];
+      pruneOrphanedRulesForSetIds(pendingIds, sanitizedPrintings, movedFaces);
+    }
     // Automatically bake and persist the rendered card face image(s) for this revision
     // so Gallery, Inspector, and Live Matches use the saved image until edited again.
     void bakeAndSaveCustomCardFaces({
@@ -1340,6 +1188,10 @@ export function CustomCardBuilderPage({
 
   const buildCardFile = (): CustomCardFileV1 => {
     const primaryPrinting = effectiveActivePrinting;
+    const usedPlugin = extractUsedPluginRulesForFaces(
+      activeSet?.rulesPlugin,
+      resolvedFaces,
+    );
     return {
       schema: "spellwake-custom-card-v1",
       layout,
@@ -1369,6 +1221,7 @@ export function CustomCardBuilderPage({
         : {}),
       setSymbolIconId:
         activeSet?.iconKind === "builtin" ? activeSet.builtinIconId : null,
+      ...(usedPlugin ? { rulesPlugin: usedPlugin } : {}),
       faces: resolvedFaces.map((f, idx) => {
         const faceIdx: 0 | 1 = idx === 1 ? 1 : 0;
         const candidateUrl =
@@ -1608,6 +1461,17 @@ export function CustomCardBuilderPage({
       toast.error("Could not delete card.");
       return;
     }
+    const defaultSetId = availableSets[0]?.id ?? DEFAULT_CUSTOM_SET.id;
+    const affectedSetIds = new Set<string>([
+      ...printings.map((p) => p.setId ?? defaultSetId),
+      ...Array.from(pendingPruneSourceSetIdsRef.current),
+    ]);
+    pendingPruneSourceSetIdsRef.current.clear();
+    const deletedFaces: PluginInspectableFace[] = [
+      ...(existingCard?.currentRevision.faces ?? []),
+      ...faces,
+    ];
+    pruneOrphanedRulesForSetIds(affectedSetIds, [], deletedFaces);
     setPrintingsMap((prev) => {
       const next = { ...prev };
       delete next[cardId];
@@ -2785,706 +2649,49 @@ export function CustomCardBuilderPage({
         }}
       />
 
-      {/* Create / Edit Custom Set Dialog (larger built-in icons OR monochrome-masked upload) */}
-      <Dialog
+      <CustomSetEditorDialog
         open={newSetOpen}
-        title={editingSetId ? "Edit custom set" : "New custom set"}
+        isEditing={Boolean(editingSetId)}
+        name={newSetName}
+        code={newSetCode}
+        iconKind={newSetIconKind}
+        builtinIcon={newSetBuiltinIcon}
+        uploadedIcon={newSetUploadedIcon}
+        creatureTypes={newSetCreatureTypes}
+        customSubtypes={newSetCustomSubtypes}
+        customTokens={newSetCustomTokens}
+        keywordMacros={newSetKeywordMacros}
+        engineHooks={newSetEngineHooks}
+        onNameChange={setNewSetName}
+        onCodeChange={setNewSetCode}
+        onIconKindChange={setNewSetIconKind}
+        onBuiltinIconChange={setNewSetBuiltinIcon}
+        onUploadIconChange={(e) => void handleSetIconUpload(e)}
+        onRemoveCreatureType={(typeName) =>
+          setNewSetCreatureTypes((prev) =>
+            prev.filter((entry) => entry !== typeName),
+          )
+        }
+        onRemoveCustomSubtype={(subName) =>
+          setNewSetCustomSubtypes((prev) =>
+            prev.filter((entry) => entry !== subName),
+          )
+        }
+        onRemoveCustomToken={(idx) =>
+          setNewSetCustomTokens((prev) => prev.filter((_, i) => i !== idx))
+        }
+        onRemoveKeywordMacro={(idx) =>
+          setNewSetKeywordMacros((prev) => prev.filter((_, i) => i !== idx))
+        }
+        onRemoveEngineHook={(idx) =>
+          setNewSetEngineHooks((prev) => prev.filter((_, i) => i !== idx))
+        }
         onClose={() => {
           setNewSetOpen(false);
           setEditingSetId(null);
         }}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => {
-                setNewSetOpen(false);
-                setEditingSetId(null);
-              }}
-            >
-              Cancel
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              emphasis="primary"
-              onClick={handleSaveCustomSet}
-            >
-              {editingSetId ? "Save" : "Create"}
-            </ActionButton>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          <div className={s.fieldRow2}>
-            <div className={s.fieldGroup}>
-              <label className={s.fieldLabel} htmlFor="cs-name">
-                Set name
-              </label>
-              <TextField
-                id="cs-name"
-                label="Set name"
-                hideLabel
-                treatment="compact-form"
-                placeholder="Quzzar's Horizons"
-                value={newSetName}
-                onValueChange={setNewSetName}
-              />
-            </div>
-            <div className={s.fieldGroup}>
-              <label className={s.fieldLabel} htmlFor="cs-code">
-                Set code
-              </label>
-              <TextField
-                id="cs-code"
-                label="Set code"
-                hideLabel
-                treatment="compact-form"
-                placeholder="QZH"
-                value={newSetCode}
-                onValueChange={(v) => setNewSetCode(v.toUpperCase().slice(0, 5))}
-              />
-            </div>
-          </div>
-
-          <div className={s.fieldGroup}>
-            <span className={s.fieldLabel}>Set symbol</span>
-            <div className={s.setSymbolBlock}>
-              <div className={s.iconPickerGrid}>
-                {BUILTIN_SET_ICONS.map((icon) => {
-                  const selected =
-                    newSetIconKind === "builtin" && newSetBuiltinIcon === icon.id;
-                  return (
-                    <button
-                      key={icon.id}
-                      type="button"
-                      className={s.iconChoice}
-                      data-selected={selected}
-                      aria-label={icon.label}
-                      onClick={() => {
-                        setNewSetIconKind("builtin");
-                        setNewSetBuiltinIcon(icon.id);
-                      }}
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        width={24}
-                        height={24}
-                        fill="#e8dcc4"
-                        aria-hidden="true"
-                      >
-                        <path d={icon.svgPath} fillRule="evenodd" />
-                      </svg>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className={s.customSymbolCard}>
-                <div className={s.customSymbolPreviewGroup}>
-                  <div className={s.customSymbolSwatch} aria-hidden="true">
-                    {newSetIconKind === "upload" && newSetUploadedIcon ? (
-                      <img
-                        src={newSetUploadedIcon}
-                        alt=""
-                        width={26}
-                        height={26}
-                        style={{ objectFit: "contain", display: "block" }}
-                      />
-                    ) : (
-                      <svg
-                        viewBox="0 0 24 24"
-                        width={24}
-                        height={24}
-                        fill="#e8dcc4"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d={
-                            (
-                              BUILTIN_SET_ICONS.find(
-                                (entry) => entry.id === newSetBuiltinIcon,
-                              ) ?? BUILTIN_SET_ICONS[0]!
-                            ).svgPath
-                          }
-                        />
-                      </svg>
-                    )}
-                  </div>
-                  <div className={s.rarityPreviewRow} aria-label="Rarity preview">
-                    {(
-                      [
-                        { key: "common", fill: "#1b1d22", bg: "rgba(255,255,255,0.72)" },
-                        { key: "uncommon", fill: "#9eb2c7", bg: "rgba(255,255,255,0.06)" },
-                        { key: "rare", fill: "#d4ab48", bg: "rgba(255,255,255,0.06)" },
-                        { key: "mythic", fill: "#dc5e28", bg: "rgba(255,255,255,0.06)" },
-                      ] as const
-                    ).map((r) => (
-                      <span
-                        key={r.key}
-                        className={s.rarityPreviewChip}
-                        style={{ background: r.bg }}
-                      >
-                        {newSetIconKind === "upload" && newSetUploadedIcon ? (
-                          <span
-                            style={{
-                              width: "16px",
-                              height: "16px",
-                              backgroundColor: r.fill,
-                              WebkitMaskImage: `url("${newSetUploadedIcon}")`,
-                              maskImage: `url("${newSetUploadedIcon}")`,
-                              WebkitMaskRepeat: "no-repeat",
-                              maskRepeat: "no-repeat",
-                              WebkitMaskPosition: "center",
-                              maskPosition: "center",
-                              WebkitMaskSize: "contain",
-                              maskSize: "contain",
-                              display: "block",
-                            }}
-                          />
-                        ) : (
-                          <svg
-                            viewBox="0 0 24 24"
-                            width={16}
-                            height={16}
-                            fill={r.fill}
-                          >
-                            <path
-                              fillRule="evenodd"
-                              d={
-                                (
-                                  BUILTIN_SET_ICONS.find(
-                                    (entry) => entry.id === newSetBuiltinIcon,
-                                  ) ?? BUILTIN_SET_ICONS[0]!
-                                ).svgPath
-                              }
-                            />
-                          </svg>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <input
-                  ref={setIconInputRef}
-                  type="file"
-                  accept="image/svg+xml,image/png,image/webp"
-                  hidden
-                  onChange={(e) => void handleSetIconUpload(e)}
-                />
-                <ActionButton
-                  treatment="compact-form"
-                  icon={<Upload />}
-                  onClick={() => setIconInputRef.current?.click()}
-                >
-                  {newSetIconKind === "upload" ? "Replace" : "Upload"}
-                </ActionButton>
-              </div>
-            </div>
-          </div>
-
-          <div className={s.pluginSection}>
-            <div className={s.pluginHeader}>
-              <span className={s.fieldLabel}>Rules Engine Plugin</span>
-              {newSetCreatureTypes.length +
-                newSetCustomSubtypes.length +
-                newSetCustomTokens.length +
-                newSetKeywordMacros.length +
-                newSetEngineHooks.length >
-                0 && (
-                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                  <span className={s.pluginCount}>
-                    {newSetCreatureTypes.length +
-                      newSetCustomSubtypes.length +
-                      newSetCustomTokens.length +
-                      newSetKeywordMacros.length +
-                      newSetEngineHooks.length}{" "}
-                    {newSetCreatureTypes.length +
-                      newSetCustomSubtypes.length +
-                      newSetCustomTokens.length +
-                      newSetKeywordMacros.length +
-                      newSetEngineHooks.length ===
-                    1
-                      ? "rule"
-                      : "rules"}
-                  </span>
-                  <ActionButton
-                    treatment="compact-form"
-                    aria-label="Clear all plugin rules"
-                    onClick={() => {
-                      setNewSetCreatureTypes([]);
-                      setNewSetCustomSubtypes([]);
-                      setNewSetCustomTokens([]);
-                      setNewSetCreatureTypeDraft("");
-                      setNewSetKeywordMacros([]);
-                      setNewSetEngineHooks([]);
-                    }}
-                  >
-                    Clear all
-                  </ActionButton>
-                </div>
-              )}
-            </div>
-
-            {newSetCustomSubtypes.length > 0 && (
-              <div className={s.pluginSubgroup}>
-                <span className={s.pluginSubLabel}>Custom subtypes</span>
-                <div className={s.pluginChipRow}>
-                  {newSetCustomSubtypes.map((subName) => (
-                    <span key={subName} className={s.pluginChip}>
-                      <span>{subName}</span>
-                      <button
-                        type="button"
-                        className={s.pluginChipRemove}
-                        aria-label={`Remove ${subName}`}
-                        onClick={() =>
-                          setNewSetCustomSubtypes((prev) =>
-                            prev.filter((entry) => entry !== subName),
-                          )
-                        }
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className={s.pluginSubgroup}>
-              <span className={s.pluginSubLabel}>Custom creature types</span>
-              {newSetCreatureTypes.length > 0 && (
-                <div className={s.pluginChipRow}>
-                  {newSetCreatureTypes.map((typeName) => (
-                    <span key={typeName} className={s.pluginChip}>
-                      <span>{typeName}</span>
-                      <button
-                        type="button"
-                        className={s.pluginChipRemove}
-                        aria-label={`Remove ${typeName}`}
-                        onClick={() =>
-                          setNewSetCreatureTypes((prev) =>
-                            prev.filter((entry) => entry !== typeName),
-                          )
-                        }
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className={s.pluginInlineAdd}>
-                <div style={{ flex: 1 }}>
-                  <TextField
-                    label="Add creature type"
-                    hideLabel
-                    treatment="compact-form"
-                    placeholder="Investor, Gamer…"
-                    value={newSetCreatureTypeDraft}
-                    onValueChange={setNewSetCreatureTypeDraft}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddCreatureType();
-                      }
-                    }}
-                  />
-                </div>
-                <ActionButton
-                  treatment="compact-form"
-                  icon={<Plus />}
-                  onClick={handleAddCreatureType}
-                >
-                  Add
-                </ActionButton>
-              </div>
-            </div>
-
-            <div className={s.pluginSubgroup}>
-              <div className={s.pluginHeader}>
-                <span className={s.pluginSubLabel}>Predefined tokens</span>
-                <ActionButton
-                  treatment="compact-form"
-                  icon={<Plus />}
-                  disabled={newSetCustomTokens.length >= 64}
-                  onClick={() =>
-                    setNewSetCustomTokens((prev) =>
-                      prev.length >= 64
-                        ? prev
-                        : [...prev, { name: "", definition: "" }],
-                    )
-                  }
-                >
-                  Add token
-                </ActionButton>
-              </div>
-              {newSetCustomTokens.length === 0 ? (
-                <p className={s.pluginEmpty}>
-                  Define reusable set tokens (like Food or Treasure) so cards can
-                  write &ldquo;Create an Ammo token.&rdquo;
-                </p>
-              ) : (
-                <div className={s.pluginMacroList}>
-                  {newSetCustomTokens.map((tok, idx) => (
-                    <div key={idx} className={s.pluginMacroCard}>
-                      <div className={s.pluginMacroTopRow}>
-                        <TextField
-                          label="Token name"
-                          hideLabel
-                          treatment="compact-form"
-                          placeholder="Token name (e.g. Ammo)"
-                          value={tok.name}
-                          onValueChange={(v) =>
-                            setNewSetCustomTokens((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, name: v.slice(0, 48) }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        <ActionButton
-                          treatment="compact-form"
-                          aria-label="Remove predefined token"
-                          icon={<Trash2 />}
-                          onClick={() =>
-                            setNewSetCustomTokens((prev) =>
-                              prev.filter((_, i) => i !== idx),
-                            )
-                          }
-                        />
-                      </div>
-                      <TextField
-                        label="Token definition"
-                        hideLabel
-                        treatment="compact-form"
-                        placeholder='Definition (e.g. colorless Ammo artifact token with "{2}, {T}, Sacrifice this artifact: Draw a card.")'
-                        value={tok.definition}
-                        onValueChange={(v) =>
-                          setNewSetCustomTokens((prev) =>
-                            prev.map((item, i) =>
-                              i === idx
-                                ? { ...item, definition: v.slice(0, 512) }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className={s.pluginSubgroup}>
-              <div className={s.pluginHeader}>
-                <span className={s.pluginSubLabel}>Keyword macros</span>
-                <ActionButton
-                  treatment="compact-form"
-                  icon={<Plus />}
-                  disabled={newSetKeywordMacros.length >= 64}
-                  onClick={() =>
-                    setNewSetKeywordMacros((prev) =>
-                      prev.length >= 64
-                        ? prev
-                        : [
-                            ...prev,
-                            {
-                              keyword: "",
-                              parameter: null,
-                              expansion: "",
-                              inline: false,
-                            },
-                          ],
-                    )
-                  }
-                >
-                  Add keyword
-                </ActionButton>
-              </div>
-              {newSetKeywordMacros.length === 0 ? (
-                <p className={s.pluginEmpty}>
-                  Shared by every card in this set. Use {"{param}"} in the
-                  expansion to forward a keyword cost or value.
-                </p>
-              ) : (
-                <div className={s.pluginMacroList}>
-                  {newSetKeywordMacros.map((macro, idx) => (
-                    <div key={idx} className={s.pluginMacroCard}>
-                      <div className={s.pluginMacroTopRow}>
-                        <TextField
-                          label="Keyword"
-                          hideLabel
-                          treatment="compact-form"
-                          placeholder="Keyword (e.g. Bolster)"
-                          value={macro.keyword}
-                          onValueChange={(v) =>
-                            setNewSetKeywordMacros((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, keyword: v.slice(0, 48) }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        <TextField
-                          label="Parameter"
-                          hideLabel
-                          treatment="compact-form"
-                          placeholder="Param (optional)"
-                          value={macro.parameter ?? ""}
-                          onValueChange={(v) =>
-                            setNewSetKeywordMacros((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? {
-                                      ...item,
-                                      parameter: v.slice(0, 32) || null,
-                                    }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                        <ActionButton
-                          treatment="compact-form"
-                          aria-label="Toggle inline keyword macro"
-                          onClick={() =>
-                            setNewSetKeywordMacros((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, inline: !item.inline }
-                                  : item,
-                              ),
-                            )
-                          }
-                        >
-                          {macro.inline ? "Inline" : "Line"}
-                        </ActionButton>
-                        <ActionButton
-                          treatment="compact-form"
-                          aria-label="Remove keyword macro"
-                          icon={<Trash2 />}
-                          onClick={() =>
-                            setNewSetKeywordMacros((prev) =>
-                              prev.filter((_, i) => i !== idx),
-                            )
-                          }
-                        />
-                      </div>
-                      <TextField
-                        label="Oracle expansion"
-                        hideLabel
-                        treatment="compact-form"
-                        placeholder="Expands to Oracle text (e.g. {param}: Draw a card.)"
-                        value={macro.expansion}
-                        onValueChange={(v) =>
-                          setNewSetKeywordMacros((prev) =>
-                            prev.map((item, i) =>
-                              i === idx
-                                ? { ...item, expansion: v.slice(0, 512) }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className={s.pluginSubgroup}>
-              <div className={s.pluginHeader}>
-                <span className={s.pluginSubLabel}>Engine hooks</span>
-                <ActionButton
-                  treatment="compact-form"
-                  icon={<Plus />}
-                  disabled={newSetEngineHooks.length >= 32}
-                  onClick={() =>
-                    setNewSetEngineHooks((prev) =>
-                      prev.length >= 32
-                        ? prev
-                        : [
-                            ...prev,
-                            {
-                              kind: "spliceOntoActivatedAbility",
-                              keyword: "",
-                              sourceSubtype: "Food",
-                              excludeManaAbilities: true,
-                              description: null,
-                            },
-                          ],
-                    )
-                  }
-                >
-                  Add splice hook
-                </ActionButton>
-              </div>
-              {newSetEngineHooks.length === 0 ? (
-                <p className={s.pluginEmpty}>
-                  Advanced Layer 3 rules (such as Spice splice-onto-ability or
-                  win-game replacement hooks) appear here when added or
-                  synthesized by Standardize.
-                </p>
-              ) : (
-                <div className={s.pluginMacroList}>
-                  {newSetEngineHooks.map((hook, idx) => (
-                    <div key={idx} className={s.pluginMacroCard}>
-                      {hook.kind === "spliceOntoActivatedAbility" ? (
-                        <div className={s.pluginMacroTopRow}>
-                          <TextField
-                            label="Splice keyword"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="Keyword (e.g. Spice)"
-                            value={hook.keyword}
-                            onValueChange={(v) =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx &&
-                                  item.kind === "spliceOntoActivatedAbility"
-                                    ? { ...item, keyword: v.slice(0, 48) }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <TextField
-                            label="Source subtype"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="Subtype (e.g. Food)"
-                            value={hook.sourceSubtype}
-                            onValueChange={(v) =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx &&
-                                  item.kind === "spliceOntoActivatedAbility"
-                                    ? { ...item, sourceSubtype: v.slice(0, 48) }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <ActionButton
-                            treatment="compact-form"
-                            aria-label="Remove engine hook"
-                            icon={<Trash2 />}
-                            onClick={() =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
-                            }
-                          />
-                        </div>
-                      ) : hook.kind === "tableActionTrigger" ? (
-                        <div className={s.pluginMacroTopRow}>
-                          <TextField
-                            label="Table trigger clause prefix"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="When another player says…"
-                            value={hook.clausePrefix}
-                            onValueChange={(v) =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx &&
-                                  item.kind === "tableActionTrigger"
-                                    ? { ...item, clausePrefix: v.slice(0, 160) }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <TextField
-                            label="Table trigger effect"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="Effect (e.g. You draw a card.)"
-                            value={hook.effectOracle}
-                            onValueChange={(v) =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx &&
-                                  item.kind === "tableActionTrigger"
-                                    ? { ...item, effectOracle: v.slice(0, 256) }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <ActionButton
-                            treatment="compact-form"
-                            aria-label="Remove engine hook"
-                            icon={<Trash2 />}
-                            onClick={() =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
-                            }
-                          />
-                        </div>
-                      ) : (
-                        <div className={s.pluginMacroTopRow}>
-                          <TextField
-                            label="Replacement clause prefix"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="If another player wins the game…"
-                            value={hook.clausePrefix}
-                            onValueChange={(v) =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx &&
-                                  item.kind === "winGameReplacementFromHand"
-                                    ? { ...item, clausePrefix: v.slice(0, 160) }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <TextField
-                            label="Match card type"
-                            hideLabel
-                            treatment="compact-form"
-                            placeholder="Type (e.g. Land)"
-                            value={hook.matchCardType ?? ""}
-                            onValueChange={(v) =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx &&
-                                  item.kind === "winGameReplacementFromHand"
-                                    ? {
-                                        ...item,
-                                        matchCardType: v.slice(0, 48) || null,
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <ActionButton
-                            treatment="compact-form"
-                            aria-label="Remove engine hook"
-                            icon={<Trash2 />}
-                            onClick={() =>
-                              setNewSetEngineHooks((prev) =>
-                                prev.filter((_, i) => i !== idx),
-                              )
-                            }
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </Dialog>
+        onSave={handleSaveCustomSet}
+      />
 
       <ConfirmationDialog
         open={deleteConfirmOpen}

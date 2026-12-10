@@ -372,6 +372,18 @@ export function resolveBuiltinSetIconId(
  * borderColor, frameEffects, securityStamp, watermark, collector metadata,
  * per-face frameAccents, and setCode + setSymbolIconId without mutating existing user sets.
  */
+export function normalizeCustomSetCode(
+  raw: string | null | undefined,
+): string | null {
+  const normalized =
+    raw
+      ?.trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 5) ?? "";
+  return normalized.length > 0 ? normalized : null;
+}
+
 export function hydrateImportedPrintingAndSet(params: {
   cardId: string;
   imported: ImportedPrintingSeed;
@@ -380,11 +392,10 @@ export function hydrateImportedPrintingAndSet(params: {
   printing: CustomCardPrinting;
   createdSet: CustomSet | null;
 } {
-  const normalizedCode =
-    params.imported.setCode?.trim().toUpperCase().slice(0, 5) || null;
+  const normalizedCode = normalizeCustomSetCode(params.imported.setCode);
   let matchedSet = normalizedCode
     ? (params.existingSets.find(
-        (entry) => entry.code.toUpperCase() === normalizedCode,
+        (entry) => normalizeCustomSetCode(entry.code) === normalizedCode,
       ) ?? null)
     : null;
   let createdSet: CustomSet | null = null;
