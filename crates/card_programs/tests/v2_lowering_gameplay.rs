@@ -33111,7 +33111,10 @@ fn wave_b16_pains_reward_life_bidding_and_jeweled_amulet_noted_mana() {
         },
     )
     .into_state();
-    jgame = resolve_top(&jgame);
+    assert!(
+        jgame.execution().window().entries().is_empty(),
+        "CR 605.1a: Jeweled Amulet's mana ability must resolve immediately without using the stack"
+    );
     assert_eq!(
         jgame.execution().mana(ALICE, ManaType::Blue),
         1.into(),
@@ -49668,6 +49671,7 @@ fn wave_a23_ice_cauldron_exile_note_and_restricted_mana() {
     );
 
     // Activate Ice Cauldron's second ability ({T}, Remove a charge counter) to add noted {R}{R}.
+    // CR 605.1a: This is a mana ability and resolves immediately without using the stack.
     let ab2 = spellwake_engine::activated::ActivatedAbilityId(1001);
     g = advance(
         &g,
@@ -49679,8 +49683,10 @@ fn wave_a23_ice_cauldron_exile_note_and_restricted_mana() {
         },
     )
     .into_state();
-    g = pass(&g);
-    g = pass(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.1a: Ice Cauldron's mana ability must resolve immediately without using the stack"
+    );
 
     let exiled_id = object(&g, 2).id();
     let cauldron_restriction = spellwake_engine::mana::ManaRestriction::Predicate(
@@ -75702,6 +75708,7 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
     }
 
     // Without +1/+1 counter: tap Druid -> choose Red (from Mountain) -> adds 1 {R}.
+    // CR 605.1a: Incubation Druid's tap ability is a mana ability and resolves without using the stack.
     g = advance(
         &g,
         ALICE,
@@ -75712,7 +75719,10 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
         },
     )
     .into_state();
-    g = resolve_top(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.1a: Incubation Druid's mana ability must not use the stack"
+    );
     if g.pending_decision().is_some() {
         g = reply(&g, DecisionReply::ManaColor(ManaType::Red));
     }
@@ -75787,7 +75797,10 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
         },
     )
     .into_state();
-    g = resolve_top(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.1a: Incubation Druid's mana ability must not use the stack"
+    );
     if g.pending_decision().is_some() {
         g = reply(&g, DecisionReply::ManaColor(ManaType::Red));
     }
