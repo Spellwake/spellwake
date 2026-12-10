@@ -212,9 +212,13 @@ jobs:
       - name: Prepare macOS signing
         if: runner.os == 'macOS' && env.SIGNED_RELEASE == 'true'
         env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
+          xcodebuild -version
+          xcrun notarytool --version
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
           bun apps/play/scripts/prepare-apple-key.ts
       - name: Validate Windows signing adapter
         if: runner.os == 'Windows'
