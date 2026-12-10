@@ -402,8 +402,8 @@ async fn catalogue_new_sources_preserve_historical_revisions_and_cannot_reassign
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres"]
-async fn pending_catalogue_cannot_feed_assets_avatars_programs_or_qualified_pack_candidates()
--> TestResult {
+async fn pending_catalogue_cannot_feed_assets_programs_or_qualified_pack_candidates() -> TestResult
+{
     let client = connection().await?;
     let (actor, _, _, _, _) = super::decks::library(&client).await?;
     let record = metadata(
@@ -430,14 +430,13 @@ async fn pending_catalogue_cannot_feed_assets_avatars_programs_or_qualified_pack
             .await
             .is_err()
     );
-    assert!(
-        client
-            .execute(
-                "UPDATE app.profile SET printing_id=$1,crop_x=0.5,crop_y=0.5,crop_scale=1 WHERE account_id=$2",
-                &[&printing, &actor]
-            )
-            .await
-            .is_err()
+    // Portraits accept external Scryfall printing IDs independently of catalogue publication.
+    assert_eq!(
+        client.execute(
+            "UPDATE app.profile SET printing_id=$1,crop_x=0.5,crop_y=0.5,crop_scale=1 WHERE account_id=$2",
+            &[&printing, &actor],
+        ).await?,
+        1
     );
     let release = Uuid::new_v4();
     client.execute("INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref) VALUES($1,$1::uuid::text,'test-only:kernel','test-only:rules','test-only:programs','test-only:source-fence')",&[&release]).await?;

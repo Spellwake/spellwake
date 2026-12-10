@@ -91,25 +91,34 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
     let paid = Uuid::new_v4();
     client.execute("INSERT INTO app.cosmetic(id,kind,asset_ref,state,display_name) VALUES($1,'dice','test-only:catalogue','active','Catalogue dice')", &[&paid]).await?;
     super::set_auth_claims(&client, owner).await?;
-    let catalogue: Value = client
-        .query_one("SELECT app.read_my_cosmetic_catalogue(NULL,100)", &[])
-        .await?
-        .get(0);
-    let page: spellwake_application::store::StorePage<
-        spellwake_application::store::CosmeticSummary,
-    > = serde_json::from_value(catalogue["data"].clone())?;
-    page.validate_after(None, 100)?;
+    let mut cursor: Option<Uuid> = None;
+    let mut items = Vec::new();
+    loop {
+        let catalogue: Value = client
+            .query_one("SELECT app.read_my_cosmetic_catalogue($1,100)", &[&cursor])
+            .await?
+            .get(0);
+        assert!(!catalogue.to_string().contains("asset_ref"));
+        let page: spellwake_application::store::StorePage<
+            spellwake_application::store::CosmeticSummary,
+        > = serde_json::from_value(catalogue["data"].clone())?;
+        page.validate_after(cursor, 100)?;
+        items.extend(page.items);
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
     assert!(
-        page.items
+        items
             .iter()
             .any(|item| item.id == defaults[0] && item.is_owned && item.is_free)
     );
     assert!(
-        page.items
+        items
             .iter()
             .any(|item| item.id == paid && !item.is_owned && !item.is_free)
     );
-    assert!(!catalogue.to_string().contains("asset_ref"));
     let purchases: Value = client
         .query_one("SELECT app.read_my_purchases(NULL,100)", &[])
         .await?
