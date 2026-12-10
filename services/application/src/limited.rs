@@ -1244,7 +1244,8 @@ mod tests {
 
     #[test]
     fn record_pod_payouts_match_8p_and_scale_to_any_pod_size() {
-        let p8_fixed = compute_8p_draft_pod_payouts(LimitedEconomyMode::KeeperDraft).unwrap();
+        let p8_fixed =
+            compute_8p_draft_pod_payouts(LimitedEconomyMode::CollectionKeeperDraft).unwrap();
         let p8_dyn = compute_record_pod_payouts(p8_fixed.prize_pool_coins, 1, 3, 3).unwrap();
         assert_eq!(
             p8_dyn.payout_3_0_each + p8_dyn.top_tier_dust,
