@@ -16,7 +16,7 @@
   "stripe": {
     "schemaVersion": 1,
     "label": "health-stripe",
-    "message": "pass \u00b7 53",
+    "message": "pass \u00b7 54",
     "color": "green",
     "isError": false
   },
@@ -30,7 +30,7 @@
   "matchmaking": {
     "schemaVersion": 1,
     "label": "health-matchmaking",
-    "message": "pass \u00b7 64",
+    "message": "pass \u00b7 69",
     "color": "green",
     "isError": false
   },
@@ -58,7 +58,7 @@
   "market": {
     "schemaVersion": 1,
     "label": "health-market",
-    "message": "pass \u00b7 113",
+    "message": "pass \u00b7 117",
     "color": "green",
     "isError": false
   },
@@ -72,7 +72,7 @@
   "cosmetics": {
     "schemaVersion": 1,
     "label": "health-cosmetics",
-    "message": "partial \u00b7 18",
+    "message": "partial \u00b7 30",
     "color": "yellow",
     "isError": false
   },
@@ -86,7 +86,7 @@
   "account-auth": {
     "schemaVersion": 1,
     "label": "health-account-auth",
-    "message": "pass \u00b7 193",
+    "message": "pass \u00b7 196",
     "color": "green",
     "isError": false
   },
@@ -100,7 +100,7 @@
   "decks-collection": {
     "schemaVersion": 1,
     "label": "health-decks-collection",
-    "message": "pass \u00b7 134",
+    "message": "pass \u00b7 163",
     "color": "green",
     "isError": false
   },
@@ -114,7 +114,7 @@
   "custom-cards": {
     "schemaVersion": 1,
     "label": "health-custom-cards",
-    "message": "pass \u00b7 21",
+    "message": "pass \u00b7 80",
     "color": "green",
     "isError": false
   },
@@ -156,7 +156,7 @@
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 1739",
+    "message": "pass \u00b7 1943",
     "color": "green",
     "isError": false
   },
@@ -170,7 +170,7 @@
   "oracle-parser": {
     "schemaVersion": 1,
     "label": "health-oracle-parser",
-    "message": "pass \u00b7 37",
+    "message": "pass \u00b7 42",
     "color": "green",
     "isError": false
   },
@@ -184,7 +184,7 @@
   "rules-engine": {
     "schemaVersion": 1,
     "label": "health-rules-engine",
-    "message": "pass \u00b7 805",
+    "message": "pass \u00b7 831",
     "color": "green",
     "isError": false
   },
@@ -198,7 +198,7 @@
   "ai": {
     "schemaVersion": 1,
     "label": "health-ai",
-    "message": "pass \u00b7 51",
+    "message": "pass \u00b7 68",
     "color": "green",
     "isError": false
   },
@@ -212,8 +212,8 @@
   "rules-engine-benchmarks": {
     "schemaVersion": 1,
     "label": "Rules Benchmarks",
-    "message": "0/312 pass \u00b7 312 pending",
-    "color": "lightgrey",
+    "message": "217/529 pass \u00b7 312 pending",
+    "color": "yellow",
     "isError": false
   }
 }

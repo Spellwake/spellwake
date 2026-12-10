@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "label": "Rules Benchmarks",
-  "message": "0/312 pass \u00b7 312 pending",
-  "color": "lightgrey",
+  "message": "217/529 pass \u00b7 312 pending",
+  "color": "yellow",
   "isError": false
 }
