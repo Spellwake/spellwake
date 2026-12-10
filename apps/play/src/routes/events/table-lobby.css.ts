@@ -1585,8 +1585,14 @@ const prizeRankBase = style({
   padding: "2px 7px",
   borderRadius: t.radius.sm,
   font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
   cursor: "pointer",
+  userSelect: "none",
+  WebkitUserSelect: "none",
   selectors: {
+    "&:hover": {
+      filter: "brightness(1.12)",
+    },
     "&:focus-visible": focus,
   },
 });
@@ -1594,27 +1600,27 @@ const prizeRankBase = style({
 export const prizeRankGold = style([
   prizeRankBase,
   {
-    backgroundColor: t.chrome.selected,
-    border: `1px solid ${t.chrome.selectedBorder}`,
-    color: t.ink.goldBright,
+    backgroundColor: "rgba(232, 189, 98, 0.20)" /* token-allow: rank-tier gold medal fill */,
+    border: "1px solid rgba(238, 198, 112, 0.52)" /* token-allow: rank-tier gold medal border */,
+    color: "#f6dc96" /* token-allow: rank-tier gold medal ink */,
   },
 ]);
 
 export const prizeRankSilver = style([
   prizeRankBase,
   {
-    backgroundColor: t.glass.control,
-    border: `1px solid ${t.glass.border}`,
-    color: t.ink.primary,
+    backgroundColor: "rgba(194, 206, 224, 0.16)" /* token-allow: rank-tier silver medal fill */,
+    border: "1px solid rgba(206, 218, 236, 0.44)" /* token-allow: rank-tier silver medal border */,
+    color: "#e2eaf5" /* token-allow: rank-tier silver medal ink */,
   },
 ]);
 
 export const prizeRankBronze = style([
   prizeRankBase,
   {
-    backgroundColor: t.status.warningFill,
-    border: `1px solid ${t.status.warningBorder}`,
-    color: t.status.warningInk,
+    backgroundColor: "rgba(196, 122, 74, 0.18)" /* token-allow: rank-tier bronze medal fill */,
+    border: "1px solid rgba(208, 136, 88, 0.44)" /* token-allow: rank-tier bronze medal border */,
+    color: "#e4a67a" /* token-allow: rank-tier bronze medal ink */,
   },
 ]);
 
@@ -1623,7 +1629,7 @@ export const prizeRankNeutral = style([
   {
     backgroundColor: t.glass.recessed,
     border: `1px solid ${t.glass.divider}`,
-    color: t.ink.secondary,
+    color: t.ink.muted,
   },
 ]);
 
@@ -1638,6 +1644,8 @@ export const prizeSortBtn = style({
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
   color: t.ink.secondary,
   cursor: "pointer",
+  userSelect: "none",
+  WebkitUserSelect: "none",
   selectors: {
     "&:hover": {
       color: t.ink.primary,
@@ -1769,6 +1777,8 @@ export const packMiniCard = style({
   backgroundColor: stage.shellBg,
   textAlign: "center",
   minWidth: 0,
+  userSelect: "none",
+  WebkitUserSelect: "none",
 });
 
 export const packMiniRemove = style({
