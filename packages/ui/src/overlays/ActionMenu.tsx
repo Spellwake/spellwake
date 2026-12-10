@@ -14,6 +14,8 @@ export interface MenuCommand {
   dividerBefore?: boolean;
   /** Renders a luminous gold notification dot on this menu item. */
   hasNotification?: boolean;
+  /** Optional trailing pill badge (e.g. "×2") rendered at the far right of the menu item. */
+  badge?: string;
 }
 export interface ActionMenuProps {
   label: string;
@@ -94,6 +96,11 @@ export function ActionMenu({
                         <small className={s.detail}>{command.detail}</small>
                       )}
                     </span>
+                    {command.badge && (
+                      <span className={s.menuBadge} aria-hidden="true">
+                        {command.badge}
+                      </span>
+                    )}
                     {command.hasNotification && (
                       <NotificationDot size="sm" className={s.menuDot} />
                     )}
