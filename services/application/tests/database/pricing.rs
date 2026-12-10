@@ -1076,3 +1076,61 @@ async fn catalogue_retries_preserve_epoch_and_product_revision() -> TestResult {
     transaction.commit().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn sealed_purchase_receipt_requires_owner_and_exact_purchase_terms() -> TestResult {
+    let c = connection().await?;
+    let (actor, subject) = super::account(&c).await?;
+    let (_, stranger) = super::account(&c).await?;
+    let (request, pool, product) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let session_for = "SELECT (test_fixture.claims_for_subject($1)->>'session_id')::uuid";
+    let session: Uuid = c.query_one(session_for, &[&subject]).await?.get(0);
+    let other_session: Uuid = c.query_one(session_for, &[&stranger]).await?.get(0);
+    let id: Uuid = c
+        .query_one(
+            "SELECT (app.begin_account_command($1,$2,'sealed_product_purchase_v1',$3,
+        jsonb_build_object('quantity',2,'maxTotalCoins','2003'))).id",
+            &[&actor, &request, &format!("{pool}:{product}")],
+        )
+        .await?
+        .get(0);
+    let ack = json!({"operationId":Uuid::new_v4().to_string(),"quantity":"2","totalCoins":"2003"});
+    let original: Value = c
+        .query_one(
+            "SELECT app.finish_account_command($1,true,$2)",
+            &[&id, &ack],
+        )
+        .await?
+        .get(0);
+    c.batch_execute("SET ROLE service_role").await?;
+    let sql = "SELECT app.read_sealed_purchase_receipt($1,$2,$3,$4,$5,2,$6)";
+    for (user, login, price, expected) in [
+        (
+            subject,
+            session,
+            "2003",
+            json!({"status":"success","data":{"state":"accepted","response":original}}),
+        ),
+        (
+            subject,
+            session,
+            "2004",
+            json!({"status":"fail","data":{"request":"conflict"}}),
+        ),
+        (
+            stranger,
+            other_session,
+            "2003",
+            json!({"status":"success","data":{"state":"unknown","response":null}}),
+        ),
+    ] {
+        assert_eq!(
+            c.query_one(sql, &[&user, &login, &request, &pool, &product, &price])
+                .await?
+                .get::<_, Value>(0),
+            expected
+        );
+    }
+    Ok(())
+}

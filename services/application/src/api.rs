@@ -1280,6 +1280,10 @@ fn router_with_state(state: ApiState) -> Router {
             get(feature_routes::sealed_product_quote),
         )
         .route(
+            "/v1/supply/shop/buy/disposition",
+            post(feature_routes::sealed_purchase_receipt),
+        )
+        .route(
             "/v1/supply/shop/buy",
             post(feature_routes::buy_sealed_product),
         )

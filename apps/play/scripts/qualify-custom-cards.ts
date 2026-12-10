@@ -7,8 +7,7 @@
  * 2. Editing card name/rules and clicking Save posts to /v1/custom-cards/:id/revisions
  *    with expectedRevisionId and displays the saved toast.
  * 3. Standardize phrasing hits /v1/custom-cards/standardize and updates rules text cleanly.
- * 4. Play with card enforces the Patron play-gate for non-Patrons (opens PatreonSupportModal)
- *    while allowing Patrons to open the Quick Test popover.
+ * 4. The gallery leaves Quick Test out for both membership states.
  * 5. Mobile viewport (390x844) renders Custom Card Studio without horizontal overflow.
  *
  * Usage: node apps/play/scripts/qualify-custom-cards.ts
@@ -315,45 +314,31 @@ await withPlayE2eRuntime(
         );
 
         await runtime.runCheck(
-          "patron play gate: non-Patron clicking Play with card sees PatreonSupportModal",
+          "non-Patron gallery has no Quick Test action",
           async () => {
-            await page
-              .getByRole("button", { name: "Play with card" })
-              .click();
-            await page.getByText(/Patreon/i).first().waitFor();
-            const popoverCount = await page
-              .getByRole("dialog", { name: "Play with card options" })
-              .count();
+            await page.goto(`${runtime.origin}/open-play/custom-cards`);
+            await page.getByText("Aetherblade Paragon").first().waitFor();
             assertCondition(
-              popoverCount === 0,
-              "Non-Patron must not see the Patron Quick Test popover",
+              (await page.getByRole("button", { name: /Play with card|Quick Test/i }).count()) === 0,
+              "The gallery exposed Quick Test",
             );
           },
         );
       },
     );
 
-    // 5. Patron Quick Test popover
     isPatron = true;
     await runtime.withAuthedPage(
       { token: OWNER_TOKEN, subject: SUBJECT, answer },
       async ({ page }) => {
-        await runtime.runCheck(
-          "patron quick test: active Patron clicking Play with card opens Quick Test vs. Bot options",
-          async () => {
-            await page.goto(`${runtime.origin}/open-play/custom-cards`);
-            await page.getByText("Aetherblade Paragon").first().waitFor();
-            await page
-              .getByRole("button", { name: "Play with card" })
-              .click();
-            const popover = page.getByRole("dialog", {
-              name: "Play with card options",
-            });
-            await popover
-              .getByRole("button", { name: "Quick Test vs. Bot" })
-              .waitFor();
-          },
-        );
+        await runtime.runCheck("Patron gallery has no Quick Test action", async () => {
+          await page.goto(`${runtime.origin}/open-play/custom-cards`);
+          await page.getByText("Aetherblade Paragon").first().waitFor();
+          assertCondition(
+            (await page.getByRole("button", { name: /Play with card|Quick Test/i }).count()) === 0,
+            "The gallery exposed Quick Test",
+          );
+        });
       },
     );
 

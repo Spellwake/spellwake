@@ -420,11 +420,12 @@
         "language",
         "is_universes_beyond",
         "promo_types",
-        "frame_effects",
         "border_color",
         "layout",
         "square_corners",
-        "back_image_ref"
+        "back_image_ref",
+        "frame_effects",
+        "full_art"
       ],
       "service_role": [
         "id",
@@ -439,11 +440,13 @@
         "catalogue_receipt_id",
         "is_universes_beyond",
         "promo_types",
-        "frame_effects",
         "border_color",
         "layout",
         "square_corners",
-        "back_image_ref"
+        "back_image_ref",
+        "frame_effects",
+        "reference_price_usd",
+        "full_art"
       ],
       "supabase_auth_admin": []
     }
@@ -532,7 +535,8 @@
         "name",
         "external_product_ref",
         "current_pricing_policy_id",
-        "pricing_revision"
+        "pricing_revision",
+        "sealed_product_id"
       ],
       "supabase_auth_admin": []
     }
@@ -675,7 +679,8 @@
         "playmat_id",
         "pet_id",
         "face_definition_id",
-        "face_custom_card_revision_id"
+        "face_custom_card_revision_id",
+        "face_printing_id"
       ],
       "service_role": [
         "id",
@@ -693,7 +698,8 @@
         "playmat_id",
         "pet_id",
         "face_definition_id",
-        "face_custom_card_revision_id"
+        "face_custom_card_revision_id",
+        "face_printing_id"
       ],
       "supabase_auth_admin": []
     }
@@ -1052,7 +1058,8 @@
         "source_kind",
         "source_ref",
         "body",
-        "read_at"
+        "read_at",
+        "created_at"
       ],
       "service_role": [
         "id",
@@ -1060,7 +1067,8 @@
         "source_kind",
         "source_ref",
         "body",
-        "read_at"
+        "read_at",
+        "created_at"
       ],
       "supabase_auth_admin": []
     }
@@ -3040,7 +3048,9 @@
         "created_by",
         "created_at",
         "completed_at",
-        "required_product_kind"
+        "required_product_kind",
+        "house_bonus_coins",
+        "house_bonus_max_players"
       ],
       "service_role": [
         "id",
@@ -3062,7 +3072,9 @@
         "created_by",
         "created_at",
         "completed_at",
-        "required_product_kind"
+        "required_product_kind",
+        "house_bonus_coins",
+        "house_bonus_max_players"
       ],
       "supabase_auth_admin": []
     }
@@ -3152,7 +3164,9 @@
         "starts_at",
         "created_at",
         "completed_at",
-        "commander_bracket"
+        "commander_bracket",
+        "house_bonus_coins",
+        "house_bonus_max_players"
       ],
       "service_role": [
         "id",
@@ -3172,7 +3186,9 @@
         "starts_at",
         "created_at",
         "completed_at",
-        "commander_bracket"
+        "commander_bracket",
+        "house_bonus_coins",
+        "house_bonus_max_players"
       ],
       "supabase_auth_admin": []
     }
@@ -3385,7 +3401,9 @@
         "flight_label",
         "commander_bracket",
         "rotation_formats",
-        "rotation_titles"
+        "rotation_titles",
+        "house_bonus_coins",
+        "house_bonus_max_players"
       ],
       "service_role": [
         "id",
@@ -3407,7 +3425,12 @@
         "flight_label",
         "commander_bracket",
         "rotation_formats",
-        "rotation_titles"
+        "rotation_titles",
+        "house_bonus_coins",
+        "house_bonus_max_players",
+        "anchor_tz",
+        "anchor_weekday",
+        "anchor_hour"
       ],
       "supabase_auth_admin": []
     }
@@ -3438,7 +3461,10 @@
         "min_players",
         "max_players",
         "trophy_title",
-        "unified_event_id"
+        "unified_event_id",
+        "house_bonus_coins",
+        "house_bonus_max_players",
+        "spoiler_pack_mix"
       ],
       "service_role": [
         "id",
@@ -3462,7 +3488,10 @@
         "min_players",
         "max_players",
         "trophy_title",
-        "unified_event_id"
+        "unified_event_id",
+        "house_bonus_coins",
+        "house_bonus_max_players",
+        "spoiler_pack_mix"
       ],
       "supabase_auth_admin": []
     }
@@ -3488,7 +3517,9 @@
         "legality_scope",
         "pack_count",
         "card_count",
-        "is_container"
+        "is_container",
+        "booster_config_json",
+        "authored_contents_json"
       ],
       "service_role": [
         "id",
@@ -3507,7 +3538,10 @@
         "legality_scope",
         "pack_count",
         "card_count",
-        "is_container"
+        "is_container",
+        "booster_config_json",
+        "base_booster_config_json",
+        "authored_contents_json"
       ],
       "supabase_auth_admin": []
     }
@@ -3816,7 +3850,12 @@
         "unlimited_basic_lands",
         "created_at",
         "updated_at",
-        "archived_at"
+        "archived_at",
+        "back_id",
+        "sleeve_id",
+        "dice_id",
+        "playmat_id",
+        "face_printing_id"
       ],
       "service_role": [
         "id",
@@ -3840,7 +3879,12 @@
         "unlimited_basic_lands",
         "created_at",
         "updated_at",
-        "archived_at"
+        "archived_at",
+        "back_id",
+        "sleeve_id",
+        "dice_id",
+        "playmat_id",
+        "face_printing_id"
       ],
       "supabase_auth_admin": []
     }
@@ -3968,7 +4012,9 @@
         "trophy_title",
         "created_at",
         "started_at",
-        "completed_at"
+        "completed_at",
+        "system_house_bonus_coins",
+        "system_house_bonus_max_players"
       ],
       "service_role": [
         "id",
@@ -4016,7 +4062,13 @@
         "trophy_title",
         "created_at",
         "started_at",
-        "completed_at"
+        "completed_at",
+        "system_house_bonus_coins",
+        "system_house_bonus_max_players",
+        "conspiracy_enabled",
+        "pack_mix",
+        "pack_mix_label",
+        "countdown_ends_at"
       ],
       "supabase_auth_admin": []
     }
@@ -4184,7 +4236,8 @@
         "active_commitment",
         "final_rank",
         "payout_operation_id",
-        "joined_at"
+        "joined_at",
+        "is_ready"
       ],
       "supabase_auth_admin": []
     }
@@ -4255,6 +4308,454 @@
         "disposition",
         "created_at",
         "resolved_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "account_milestone",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "milestone_definition_id",
+        "source_day",
+        "status",
+        "buy_in_operation_id",
+        "current_step_index",
+        "current_step_progress",
+        "started_at",
+        "expires_at",
+        "ended_at"
+      ],
+      "service_role": [
+        "id",
+        "account_id",
+        "milestone_definition_id",
+        "source_day",
+        "status",
+        "buy_in_operation_id",
+        "current_step_index",
+        "current_step_progress",
+        "started_at",
+        "expires_at",
+        "ended_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "account_milestone_daily_offer",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "utc_day",
+        "slot_index",
+        "milestone_definition_id",
+        "started_at",
+        "assignment_id",
+        "created_at"
+      ],
+      "service_role": [
+        "id",
+        "account_id",
+        "utc_day",
+        "slot_index",
+        "milestone_definition_id",
+        "started_at",
+        "assignment_id",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "account_milestone_step_payout",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "account_milestone_id",
+        "step_index",
+        "reward_coins",
+        "operation_id",
+        "source_fact_id",
+        "awarded_at"
+      ],
+      "service_role": [
+        "account_milestone_id",
+        "step_index",
+        "reward_coins",
+        "operation_id",
+        "source_fact_id",
+        "awarded_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "account_onboarding",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "account_id",
+        "completed_at",
+        "how_heard",
+        "how_heard_detail",
+        "updated_at"
+      ],
+      "service_role": [
+        "account_id",
+        "completed_at",
+        "how_heard",
+        "how_heard_detail",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "bug_reports",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "category",
+        "description",
+        "route",
+        "diagnostics",
+        "attachments",
+        "github_issue_number",
+        "github_issue_url",
+        "status",
+        "created_at"
+      ],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "collection_wildcard_pool",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "pool_key",
+        "event_kind",
+        "title",
+        "format_key",
+        "commander_bracket",
+        "set_code_mode",
+        "entry_coins",
+        "burn_coins",
+        "house_bonus_coins",
+        "house_bonus_max_players",
+        "required_product_kind",
+        "required_product_qty",
+        "min_players",
+        "max_players",
+        "trophy_title",
+        "enabled"
+      ],
+      "service_role": [
+        "pool_key",
+        "event_kind",
+        "title",
+        "format_key",
+        "commander_bracket",
+        "set_code_mode",
+        "entry_coins",
+        "burn_coins",
+        "house_bonus_coins",
+        "house_bonus_max_players",
+        "required_product_kind",
+        "required_product_qty",
+        "min_players",
+        "max_players",
+        "trophy_title",
+        "enabled"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "custom_card_revision_baked_face",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "disposable_email_domain",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "domain",
+        "added_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_chat_message",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "sender_account_id",
+        "kind",
+        "body",
+        "created_at"
+      ],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_lent_deck",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "participant_id",
+        "host_account_id",
+        "deck_id",
+        "deck_revision_id",
+        "created_at"
+      ],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "milestone_definition",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "key",
+        "title",
+        "art_query",
+        "icon_key",
+        "buy_in_coins",
+        "duration_days",
+        "is_starter",
+        "active",
+        "created_at",
+        "offer_weight"
+      ],
+      "service_role": [
+        "id",
+        "key",
+        "title",
+        "art_query",
+        "icon_key",
+        "buy_in_coins",
+        "duration_days",
+        "is_starter",
+        "active",
+        "created_at",
+        "offer_weight"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "milestone_step_definition",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "milestone_definition_id",
+        "step_index",
+        "objective_text",
+        "fact_kind",
+        "fact_subject",
+        "target",
+        "reward_coins",
+        "icon_key"
+      ],
+      "service_role": [
+        "id",
+        "milestone_definition_id",
+        "step_index",
+        "objective_text",
+        "fact_kind",
+        "fact_subject",
+        "target",
+        "reward_coins",
+        "icon_key"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "ops_incident_state",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "sealed_collation_augmentation",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "rule_key",
+        "set_code",
+        "product_line",
+        "sku_key",
+        "kind",
+        "odds_numerator",
+        "odds_denominator",
+        "target_sheet_key",
+        "sheet_key",
+        "finish_kind",
+        "is_foil",
+        "allow_duplicates",
+        "reveal_chapter",
+        "variant_card_count",
+        "metadata_json",
+        "active",
+        "description"
+      ],
+      "service_role": [
+        "id",
+        "rule_key",
+        "set_code",
+        "product_line",
+        "sku_key",
+        "kind",
+        "odds_numerator",
+        "odds_denominator",
+        "target_sheet_key",
+        "sheet_key",
+        "finish_kind",
+        "is_foil",
+        "allow_duplicates",
+        "reveal_chapter",
+        "variant_card_count",
+        "slots_json",
+        "pool_spec_json",
+        "metadata_json",
+        "active",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "sealed_serial_claim",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "pool_id",
+        "serial_index",
+        "serial_label",
+        "printing_id",
+        "operation_id",
+        "pack_open_receipt_id",
+        "slot_index",
+        "account_id",
+        "claimed_at"
+      ],
+      "service_role": [
+        "id",
+        "pool_id",
+        "serial_index",
+        "serial_label",
+        "printing_id",
+        "operation_id",
+        "pack_open_receipt_id",
+        "slot_index",
+        "account_id",
+        "claimed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "sealed_serial_pool",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "pool_key",
+        "set_code",
+        "product_line",
+        "printing_id",
+        "total_supply",
+        "claimed_count",
+        "serial_pad_width",
+        "active",
+        "description"
+      ],
+      "service_role": [
+        "id",
+        "pool_key",
+        "set_code",
+        "product_line",
+        "printing_id",
+        "fallback_printing_id",
+        "printing_selector_json",
+        "total_supply",
+        "claimed_count",
+        "serial_pad_width",
+        "active",
+        "description",
+        "created_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "welcome_milestone_payout",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "account_id",
+        "milestone_games",
+        "reward_coins",
+        "operation_id",
+        "awarded_at"
+      ],
+      "service_role": [
+        "account_id",
+        "milestone_games",
+        "reward_coins",
+        "operation_id",
+        "awarded_at"
       ],
       "supabase_auth_admin": []
     }

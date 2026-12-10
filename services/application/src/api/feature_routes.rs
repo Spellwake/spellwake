@@ -290,6 +290,44 @@ pub(super) struct BuySealedProductBody {
     max_total_coins: String,
 }
 
+impl BuySealedProductBody {
+    fn invalid(&self) -> bool {
+        self.request_id.is_nil()
+            || self.pool_id.is_nil()
+            || self.sealed_product_id.is_nil()
+            || self.quantity <= 0
+            || self.quantity > 1000
+            || self.max_total_coins.is_empty()
+            || self.max_total_coins.len() > 78
+            || !self.max_total_coins.bytes().all(|b| b.is_ascii_digit())
+    }
+}
+
+pub(super) async fn sealed_purchase_receipt(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    let (token, body) = match parse_json_body::<BuySealedProductBody>(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if body.invalid() {
+        return fail(StatusCode::BAD_REQUEST, "body", "invalid");
+    }
+    state.blocking(move |config| {
+        let actor = match resolve_actor(config, &token) {
+            Ok(actor) if actor.account().is_some() => actor,
+            Ok(_) => return fail(StatusCode::CONFLICT, "account", "unavailable"),
+            Err(response) => return response,
+        };
+        call_service_rpc(config, "read_sealed_purchase_receipt", &json!({
+            "p_subject": actor.subject(), "p_session": actor.session(), "p_request": body.request_id,
+            "p_pool_id": body.pool_id, "p_sealed_product_id": body.sealed_product_id,
+            "p_quantity": body.quantity, "p_max_total_coins": body.max_total_coins,
+        }), &[], StatusCode::OK)
+    }).await
+}
+
 pub(super) async fn buy_sealed_product(
     State(state): State<ApiState>,
     request: Request,
@@ -298,15 +336,7 @@ pub(super) async fn buy_sealed_product(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if body.request_id.is_nil()
-        || body.pool_id.is_nil()
-        || body.sealed_product_id.is_nil()
-        || body.quantity <= 0
-        || body.quantity > 1000
-        || body.max_total_coins.is_empty()
-        || body.max_total_coins.len() > 78
-        || !body.max_total_coins.bytes().all(|b| b.is_ascii_digit())
-    {
+    if body.invalid() {
         return fail(StatusCode::BAD_REQUEST, "body", "invalid");
     }
     state

@@ -305,8 +305,8 @@ await withPlayE2eRuntime(
             nextCursor: null,
           });
         }
-        if (method === "POST" && path === "/v1/economy/commands/disposition") {
-          const inner = (command["command"] ?? {}) as { requestId?: string };
+        if (method === "POST" && ["/v1/economy/commands/disposition", "/v1/supply/shop/buy/disposition"].includes(path)) {
+          const inner = (command["command"] ?? command) as { requestId?: string };
           const known = holdMarketDisposition
             ? undefined
             : outcomes.get(inner.requestId ?? "");
@@ -518,8 +518,14 @@ await withPlayE2eRuntime(
           await page.getByText("Purchase not confirmed.").waitFor();
           setFault({ holdDisposition: false });
           await product.getByRole("button", { name: "Check status" }).click();
-          await page.getByText("Bought 2 Foundations packs.").waitFor();
+          await page.getByText("Purchased 2x Foundations packs.").waitFor();
           const buys = sent("/v1/supply/shop/buy");
+          const receipts = sent("/v1/supply/shop/buy/disposition");
+          assertCondition(receipts.length > 0 && receipts.every((read) =>
+            read["requestId"] === buys[0]?.["requestId"] && read["poolId"] === buys[0]?.["poolId"]
+            && read["sealedProductId"] === buys[0]?.["sealedProductId"] && read["quantity"] === 2),
+            "Status must read the original purchase and terms",
+          );
           assertCondition(
             buys.length === 1 && buys[0]?.["maxTotalCoins"] === "2003",
             "Expected exactly one purchase at the quoted total of 2003 coins",
