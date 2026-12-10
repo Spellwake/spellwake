@@ -317,13 +317,31 @@ impl EffectWindow {
                         spec.allow_repeat,
                     )
                 };
-            let (body, segments, choices) = self.compose_modes_with_wrap(
+            let empty_kicker_counts = BTreeMap::new();
+            let multi_ctx = super::modes::ModalMultiTargetContext {
+                actor,
+                source_ctx: TargetSourceContext {
+                    id: Some(source),
+                    names: Some(&current.current_names),
+                    related_player: None,
+                },
+                protection: protection::ProtectionSource::from(current)
+                    .with_ability_controller(actor),
+                chosen_x: chosen_x.as_ref(),
+                kicker_count: 0,
+                kicker_counts: &empty_kicker_counts,
+                target_division: &[],
+                evaluated: &evaluated,
+                excluding_stack_entry: None,
+            };
+            let (body, segments, choices, mode_multi) = self.compose_modes_with_wrap(
                 &bodies,
                 chosen_modes,
                 effective_bounds,
                 effective_allow_repeat,
                 spec.prefix.as_deref(),
                 spec.suffix.as_deref(),
+                Some(&multi_ctx),
                 |_, mode_body, target| {
                     let bound = mode_body.target.clone().with_ability_source(source);
                     let legal_target = if bound == mode_body.target {
@@ -375,7 +393,7 @@ impl EffectWindow {
                     }
                 }
             }
-            Some((body, segments, choices, extra_cost))
+            Some((body, segments, choices, extra_cost, mode_multi))
         } else {
             if matches!(origin, ActivationOrigin::Modal(_)) {
                 return Err(EffectError::InvalidCastResource);
@@ -2051,7 +2069,7 @@ impl EffectWindow {
         } else {
             selected.mana_cost.clone()
         };
-        let mut quoted = if let Some((_, _, _, extra)) = &modal_activation {
+        let mut quoted = if let Some((_, _, _, extra, _)) = &modal_activation {
             let mut merged = quoted;
             merged.generic = merged.generic.plus(&extra.generic);
             for (&color, amt) in &extra.required {
@@ -3287,12 +3305,16 @@ impl EffectWindow {
                 append,
             ));
         }
-        let announced = if let Some((_, segments, choices, _)) = &modal_activation {
+        let announced = if let Some((_, segments, choices, _, _)) = &modal_activation {
             if choices.is_empty() {
                 self.window
                     .record_activation(self.window.revision(), actor, card.clone())?
             } else {
-                let clauses = segments.iter().filter_map(|m| m.clause.clone()).collect();
+                let clauses = segments
+                    .iter()
+                    .flat_map(modes::SelectedMode::clauses)
+                    .cloned()
+                    .collect();
                 self.window.record_targeted_activation(
                     self.window.revision(),
                     actor,
@@ -3446,10 +3468,10 @@ impl EffectWindow {
             next.characteristics
                 .record_exhaust_activated_this_turn(actor);
         }
-        let (mut body, fixed_segments) = match (modal_activation, fixed_activation) {
-            (Some((body, segments, _, _)), _) => (body, segments),
-            (None, Some((body, segments, _))) => (body, segments),
-            (None, None) => (selected.body.clone(), Vec::new()),
+        let (mut body, fixed_segments, modal_multi) = match (modal_activation, fixed_activation) {
+            (Some((body, segments, _, _, mode_multi)), _) => (body, segments, Some(mode_multi)),
+            (None, Some((body, segments, _))) => (body, segments, None),
+            (None, None) => (selected.body.clone(), Vec::new(), None),
         };
         body.target = body.target.with_ability_source(source);
         if let Some(ref x_val) = chosen_x
@@ -3497,6 +3519,14 @@ impl EffectWindow {
                 value.slot_target_lki = captured.slot_target_lki;
                 value.target_division.extend(captured.target_division);
                 value.target_controllers.extend(captured.target_controllers);
+            } else if let Some(mode_multi) = modal_multi {
+                value.slot_bindings = mode_multi.slot_bindings;
+                value.slot_clauses = mode_multi.slot_clauses;
+                value.slot_target_lki = mode_multi.slot_target_lki;
+                value.target_division.extend(mode_multi.target_division);
+                value
+                    .target_controllers
+                    .extend(mode_multi.target_controllers);
             }
             value.activated_ability = Some(terms.origin);
             value.granting_damage_source = granting_damage_source.map(Box::new);

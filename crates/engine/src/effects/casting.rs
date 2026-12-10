@@ -2764,29 +2764,44 @@ impl EffectWindow {
                                         | crate::program::AdditionalCastCost::EntwineExtra { .. }
                                 ) && payment.additional.contains_key(&index)
                             });
-                        let kicker_count: usize = program
+                        let kicker_counts: BTreeMap<usize, usize> = program
                             .additional_cast_costs
                             .iter()
                             .enumerate()
-                            .filter(|(_, cost)| {
-                                matches!(cost, crate::program::AdditionalCastCost::Kicker(_))
+                            .filter_map(|(index, cost)| {
+                                if matches!(
+                                    cost,
+                                    crate::program::AdditionalCastCost::Kicker(_)
+                                        | crate::program::AdditionalCastCost::Multikicker(_)
+                                        | crate::program::AdditionalCastCost::MultikickerExtra {
+                                            ..
+                                        }
+                                        | crate::program::AdditionalCastCost::KickerX(_)
+                                        | crate::program::AdditionalCastCost::KickerExtra { .. }
+                                        | crate::program::AdditionalCastCost::BuybackExtra { .. }
+                                ) {
+                                    payment
+                                        .additional
+                                        .get(&index)
+                                        .and_then(RulesInteger::to_usize)
+                                        .map(|n| (index, n))
+                                } else {
+                                    None
+                                }
                             })
-                            .map(|(index, _)| {
-                                payment
-                                    .additional
-                                    .get(&index)
-                                    .and_then(|v| v.to_usize())
-                                    .unwrap_or(0)
-                            })
-                            .sum();
+                            .collect();
+                        let kicker_count: usize = kicker_counts.values().copied().sum();
                         let bonus_max_modes = resolving_cast
                             .and_then(|cast| cast.immediate_override)
                             .map_or(0, |ov| ov.bonus_max_modes);
-                        let (body, modes, targets) = self.select_modes_with_kicker(
+                        let (body, modes, targets, mode_multi) = self.select_modes_with_kicker(
                             spell,
                             &payment.modes,
                             entwined,
                             kicker_count,
+                            &kicker_counts,
+                            payment.chosen_x.as_ref(),
+                            &payment.target_division,
                             &current,
                             current_spell,
                             actor,
@@ -2803,9 +2818,13 @@ impl EffectWindow {
                         }) {
                             chose_modes_at_random = true;
                         }
+                        if mode_multi.selected_at_random {
+                            selected_targets_at_random = true;
+                        }
                         mode_clauses = modes
                             .iter()
-                            .filter_map(|mode| mode.clause.clone())
+                            .flat_map(modes::SelectedMode::clauses)
+                            .cloned()
                             .collect();
                         mode_targets = targets;
                         let mut payload = StackPayload::from_body(
@@ -2814,6 +2833,11 @@ impl EffectWindow {
                         );
                         if let StackPayload::Instructions(p) = &mut payload {
                             p.modes = modes;
+                            p.slot_bindings = mode_multi.slot_bindings;
+                            p.slot_clauses = mode_multi.slot_clauses;
+                            p.slot_target_lki = mode_multi.slot_target_lki;
+                            p.target_division.extend(mode_multi.target_division);
+                            p.target_controllers.extend(mode_multi.target_controllers);
                         }
                         payload
                     } else {
@@ -3283,6 +3307,10 @@ impl EffectWindow {
             && !target_contract
                 .multi_target()
                 .is_some_and(|spec| spec.division_slot.is_some())
+            && !matches!(
+                &payload,
+                StackPayload::Instructions(p) if !p.target_division.is_empty()
+            )
             && payload
                 .body()
                 .and_then(ExecutableBody::target_division_total)
@@ -8764,6 +8792,7 @@ impl EffectWindow {
             if let Some(t) = mode.target {
                 all_targets.push(t);
             }
+            all_targets.extend(mode.targets.iter().copied());
         }
         let source_id = source_perm.map(|p| p.object);
         let source_ctrl = source_perm.and_then(|p| p.controller).unwrap_or(actor);

@@ -2010,6 +2010,120 @@ impl EffectWindow {
         })
     }
 
+    /// Partition a flat sequence of targets (e.g., from `CastMode.target` / `CastMode.targets`)
+    /// into one `Vec<TargetRef>` per expanded clause of `spec`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn partition_flat_multi_targets(
+        &self,
+        spec: &MultiTargetSpec,
+        flat_targets: &[TargetRef],
+        actor: SeatId,
+        source_ctx: TargetSourceContext<'_>,
+        protection: &protection::ProtectionSource,
+        chosen_x: Option<&RulesInteger>,
+        kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
+        evaluated: &EvaluatedCharacteristics,
+        excluding_stack_entry: Option<StackEntryId>,
+    ) -> Result<Vec<Vec<TargetRef>>, EffectError> {
+        let expanded =
+            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
+        if expanded.is_empty() {
+            if !flat_targets.is_empty() {
+                return Err(EffectError::UnexpectedTarget);
+            }
+            return Ok(Vec::new());
+        }
+        if expanded.len() == 1 {
+            return Ok(vec![flat_targets.to_vec()]);
+        }
+        if flat_targets.is_empty()
+            && expanded
+                .iter()
+                .all(|c| c.min == 0 || single_target_kind_is_at_random(c.kind))
+        {
+            return Ok(vec![Vec::new(); expanded.len()]);
+        }
+        let mut mandatory_after = vec![0usize; expanded.len()];
+        let mut optional_after = vec![0usize; expanded.len()];
+        let mut mand = 0usize;
+        let mut opt = 0usize;
+        for (idx, clause) in expanded.iter().enumerate().rev() {
+            mandatory_after[idx] = mand;
+            optional_after[idx] = opt;
+            let clause_min = if single_target_kind_is_at_random(clause.kind) {
+                0
+            } else {
+                clause.min
+            };
+            mand = mand.saturating_add(clause_min);
+            opt = opt.saturating_add(clause.max.saturating_sub(clause_min));
+        }
+        let mut iter = flat_targets.iter();
+        let mut out = Vec::with_capacity(expanded.len());
+        let mut chosen_by_spec_slot: BTreeMap<u8, Vec<(Option<TargetId>, TargetRef)>> =
+            BTreeMap::new();
+        for (idx, clause) in expanded.iter().enumerate() {
+            let mut picked = Vec::with_capacity(clause.max.min(8));
+            let required_min = if single_target_kind_is_at_random(clause.kind) {
+                0
+            } else {
+                clause.min
+            };
+            for _ in 0..required_min {
+                let &target = iter.next().ok_or(EffectError::TargetRequired)?;
+                picked.push(target);
+            }
+            while picked.len() < clause.max {
+                let rem = iter.as_slice();
+                if rem.len() <= mandatory_after[idx] {
+                    break;
+                }
+                let candidate = rem[0];
+                let fits = !picked.contains(&candidate)
+                    && !excluding_stack_entry.is_some_and(|ex| candidate == TargetRef::Stack(ex))
+                    && !self.protected_target_in_window(candidate, protection, evaluated)
+                    && self.target_matches_seat_scope(
+                        clause.kind,
+                        candidate,
+                        clause.seat_scope,
+                        evaluated,
+                    )
+                    && self.legal_multi_target_slot_kind(
+                        clause.kind,
+                        candidate,
+                        actor,
+                        source_ctx,
+                        excluding_stack_entry,
+                        evaluated,
+                    )
+                    && clause.relations.iter().all(|&rel| {
+                        let earlier = chosen_by_spec_slot
+                            .get(&rel.referenced_slot())
+                            .map_or(&[][..], Vec::as_slice);
+                        self.target_satisfies_relation(rel, candidate, earlier, evaluated, None)
+                    });
+                if !fits {
+                    if rem.len() <= mandatory_after[idx].saturating_add(optional_after[idx]) {
+                        break;
+                    }
+                    return Err(EffectError::IllegalTarget);
+                }
+                let &target = iter.next().ok_or(EffectError::TargetRequired)?;
+                picked.push(target);
+            }
+            chosen_by_spec_slot
+                .entry(clause.spec_slot_index)
+                .or_default()
+                .extend(picked.iter().map(|&t| (None, t)));
+            out.push(picked);
+        }
+        if iter.next().is_some() {
+            return Err(EffectError::UnexpectedTarget);
+        }
+        Ok(out)
+    }
+
     /// Re-check every `BoundTarget` of a `BodyTarget::MultiTarget` stack entry at resolution start
     /// (CR 608.2b), validating `SingleTargetKind`, `seat_scope`, protection, and `TargetSlotRelation`
     /// (falling back to captured announcement LKI when an earlier slot's target left play).
@@ -2059,9 +2173,16 @@ impl EffectWindow {
             let choice = bound.choice();
             let target = choice.target;
             let Some(clause) = clause_by_id.get(&choice.clause) else {
+                // In a modal spell that mixes regular modes with `BodyTarget::MultiTarget` modes,
+                // targets from non-multi-target modes are validated via `existing_entry_target_legal`.
+                let legal = if !payload.modes.is_empty() {
+                    self.existing_entry_target_legal(entry, choice, current, source)?
+                } else {
+                    false
+                };
                 checks.push(TargetCheck {
                     target: choice.id,
-                    legal: false,
+                    legal,
                 });
                 continue;
             };
@@ -2123,27 +2244,53 @@ impl EffectWindow {
                 }
             }
         }
+        for mode in &payload.modes {
+            if mode.multi_target_constraints.is_empty() {
+                continue;
+            }
+            let legal_targets: Vec<TargetRef> = entry
+                .targets()
+                .targets()
+                .iter()
+                .zip(checks.iter())
+                .filter(|(bound, chk)| {
+                    chk.legal && mode.multi_target_clauses.contains(&bound.choice().clause)
+                })
+                .map(|(bound, _)| bound.choice().target)
+                .collect();
+            if !legal_targets.is_empty()
+                && !self.targets_satisfy_constraints(
+                    &mode.multi_target_constraints,
+                    &legal_targets,
+                    entry.controller(),
+                    entry.chosen_x(),
+                    current,
+                )?
+            {
+                for (bound, chk) in entry.targets().targets().iter().zip(checks.iter_mut()) {
+                    if mode.multi_target_clauses.contains(&bound.choice().clause) {
+                        chk.legal = false;
+                    }
+                }
+            }
+        }
         Ok(checks)
     }
 
-    /// Populate `ExecEnv` bindings for every slot of a `BodyTarget::MultiTarget` entry at resolution
-    /// start, binding ONLY still-legal targets (merging `per_player` clauses sharing one `BindingId`).
-    pub(super) fn bind_multi_target_env(
+    fn bind_multi_target_slot_set(
         &self,
         entry: &StackEntry,
-        payload: &InstructionPayload,
+        slot_specs: &[(BindingId, SingleTargetKind)],
+        clauses: &[&ExpandedSlotClause],
         assessment: Option<&TargetAssessment>,
         current: &EvaluatedCharacteristics,
         env: &mut ExecEnv,
     ) {
-        let Some(spec) = payload.body.target.multi_target() else {
-            return;
-        };
         let clause_to_binding: BTreeMap<TargetClauseId, BindingId> =
-            payload.slot_bindings.iter().copied().collect();
+            clauses.iter().map(|c| (c.clause_id, c.bind_to)).collect();
         let mut legal_by_binding: BTreeMap<BindingId, Vec<TargetRef>> = BTreeMap::new();
-        for slot in &spec.slots {
-            legal_by_binding.entry(slot.bind_to).or_default();
+        for &(bind_to, _) in slot_specs {
+            legal_by_binding.entry(bind_to).or_default();
         }
         for bound in entry.targets().targets() {
             let choice = bound.choice();
@@ -2161,8 +2308,8 @@ impl EffectWindow {
                     .push(choice.target);
             }
         }
-        for slot in &spec.slots {
-            let targets = legal_by_binding.remove(&slot.bind_to).unwrap_or_default();
+        for &(bind_to, default_kind) in slot_specs {
+            let targets = legal_by_binding.remove(&bind_to).unwrap_or_default();
             let snaps: Vec<crate::toolbox::ObjectSnapshot> = targets
                 .iter()
                 .filter_map(|t| match *t {
@@ -2170,11 +2317,10 @@ impl EffectWindow {
                     _ => None,
                 })
                 .collect();
-            let effective_kind = payload
-                .slot_clauses
+            let effective_kind = clauses
                 .iter()
-                .find(|c| c.bind_to == slot.bind_to)
-                .map_or(slot.kind, |c| c.kind);
+                .find(|c| c.bind_to == bind_to)
+                .map_or(default_kind, |c| c.kind);
             match effective_kind {
                 SingleTargetKind::PlayerFiltered(_) => {
                     let players: Vec<SeatId> = targets
@@ -2184,7 +2330,7 @@ impl EffectWindow {
                             _ => None,
                         })
                         .collect();
-                    env.bind(slot.bind_to, ExecValue::Players(players));
+                    env.bind(bind_to, ExecValue::Players(players));
                 }
                 SingleTargetKind::Object { .. } => {
                     let ids: Vec<ObjectId> = targets
@@ -2194,7 +2340,7 @@ impl EffectWindow {
                             _ => None,
                         })
                         .collect();
-                    env.bind(slot.bind_to, ExecValue::Objects(ids));
+                    env.bind(bind_to, ExecValue::Objects(ids));
                 }
                 SingleTargetKind::Player { .. } => {
                     let seats: Vec<SeatId> = targets
@@ -2204,19 +2350,73 @@ impl EffectWindow {
                             _ => None,
                         })
                         .collect();
-                    env.bind(slot.bind_to, ExecValue::Players(seats));
+                    env.bind(bind_to, ExecValue::Players(seats));
                 }
                 SingleTargetKind::AnyTarget(_)
                 | SingleTargetKind::Spell { .. }
                 | SingleTargetKind::StackEntry(_)
                 | SingleTargetKind::SpellOrPermanent { .. }
                 | SingleTargetKind::PermanentOrPlayer { .. } => {
-                    env.bind(slot.bind_to, ExecValue::Targets(targets));
+                    env.bind(bind_to, ExecValue::Targets(targets));
                 }
             }
             if !snaps.is_empty() {
-                env.bind_snapshots(slot.bind_to, snaps);
+                env.bind_snapshots(bind_to, snaps);
             }
+        }
+    }
+
+    /// Populate `ExecEnv` bindings for a single `SelectedMode` that carries `BodyTarget::MultiTarget`
+    /// slots, binding ONLY still-legal targets for that mode's clauses.
+    pub(super) fn bind_multi_target_mode_env(
+        &self,
+        entry: &StackEntry,
+        payload: &InstructionPayload,
+        mode: &super::modes::SelectedMode,
+        assessment: Option<&TargetAssessment>,
+        current: &EvaluatedCharacteristics,
+        env: &mut ExecEnv,
+    ) {
+        if mode.multi_target_slots.is_empty() && mode.multi_target_clauses.is_empty() {
+            return;
+        }
+        let clauses: Vec<&ExpandedSlotClause> = payload
+            .slot_clauses
+            .iter()
+            .filter(|c| mode.multi_target_clauses.contains(&c.clause_id))
+            .collect();
+        self.bind_multi_target_slot_set(
+            entry,
+            &mode.multi_target_slots,
+            &clauses,
+            assessment,
+            current,
+            env,
+        );
+    }
+
+    /// Populate `ExecEnv` bindings for every slot of a `BodyTarget::MultiTarget` entry at resolution
+    /// start, binding ONLY still-legal targets (merging `per_player` clauses sharing one `BindingId`).
+    pub(super) fn bind_multi_target_env(
+        &self,
+        entry: &StackEntry,
+        payload: &InstructionPayload,
+        assessment: Option<&TargetAssessment>,
+        current: &EvaluatedCharacteristics,
+        env: &mut ExecEnv,
+    ) {
+        if let Some(spec) = payload.body.target.multi_target() {
+            let slot_specs: Vec<(BindingId, SingleTargetKind)> =
+                spec.slots.iter().map(|s| (s.bind_to, s.kind)).collect();
+            let clauses: Vec<&ExpandedSlotClause> = payload.slot_clauses.iter().collect();
+            self.bind_multi_target_slot_set(entry, &slot_specs, &clauses, assessment, current, env);
+            return;
+        }
+        // Modal spell / ability with one or more `BodyTarget::MultiTarget` modes:
+        // bind in reverse mode order so the earliest multi-target mode wins any colliding `BindingId`
+        // at resolution start (and each subsequent mode re-binds its own slots upon entry).
+        for mode in payload.modes.iter().rev() {
+            self.bind_multi_target_mode_env(entry, payload, mode, assessment, current, env);
         }
     }
 }

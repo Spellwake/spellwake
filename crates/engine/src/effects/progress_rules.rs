@@ -459,6 +459,34 @@ impl EffectWindow {
                 .ok_or(EffectError::InconsistentProgram)?
                 .clone();
             let next_instruction = program.get(index + 1).cloned();
+            if index > 0
+                && self
+                    .resolution_cursor()
+                    .is_some_and(|cursor| cursor.pending_prompt_reply.is_none())
+                && let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+                && !payload.slot_clauses.is_empty()
+                && let Some(mode) = self.instruction_mode(entry.id(), index)
+                && mode.start == index
+                && (!mode.multi_target_clauses.is_empty() || !mode.multi_target_slots.is_empty())
+            {
+                let current = self.evaluated_characteristics()?;
+                let assessment = self.window.target_assessment();
+                let mut refreshed = self
+                    .resolution_cursor()
+                    .map(|cursor| cursor.env.clone())
+                    .unwrap_or_default();
+                self.bind_multi_target_mode_env(
+                    &entry,
+                    payload,
+                    mode,
+                    assessment,
+                    &current,
+                    &mut refreshed,
+                );
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.env = refreshed;
+                }
+            }
             if self.mode_target_illegal(entry.id(), index) && instruction.uses_mode_target() {
                 self.advance_instruction()?;
                 continue;

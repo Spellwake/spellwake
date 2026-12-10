@@ -11415,7 +11415,7 @@ impl EffectWindow {
                     }
                 }
                 if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
-                    && payload.body.target.is_multi_target()
+                    && (payload.body.target.is_multi_target() || !payload.slot_clauses.is_empty())
                 {
                     let current = next.evaluated_characteristics()?;
                     next.bind_multi_target_env(entry, payload, None, &current, &mut env);
@@ -11507,7 +11507,7 @@ impl EffectWindow {
         next.revision = revision;
         let mut checks = if let Some(StackPayload::Instructions(payload)) =
             self.payloads.get(&entry.id())
-            && payload.body.target.is_multi_target()
+            && (payload.body.target.is_multi_target() || !payload.slot_clauses.is_empty())
         {
             self.check_multi_target_resolution_legality(&entry, payload, &current, &source)?
         } else {
@@ -11660,7 +11660,7 @@ impl EffectWindow {
             }
         }
         if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
-            && payload.body.target.is_multi_target()
+            && (payload.body.target.is_multi_target() || !payload.slot_clauses.is_empty())
         {
             let assessment = next.window.target_assessment();
             next.bind_multi_target_env(&entry, payload, assessment, &current, &mut env);
