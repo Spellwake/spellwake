@@ -558,6 +558,7 @@ fn translate_mana_keyword(
             | PlayerKeyword::Afflict
             | PlayerKeyword::Dethrone
             | PlayerKeyword::Melee
+            | PlayerKeyword::DoubleTeam
             | PlayerKeyword::Renown
             | PlayerKeyword::Training
             | PlayerKeyword::Prowess

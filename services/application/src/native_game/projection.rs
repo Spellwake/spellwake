@@ -1875,6 +1875,7 @@ impl Projection<'_, '_> {
                             CombatTriggerKeyword::Afflict(_) => PlayerKeyword::Afflict,
                             CombatTriggerKeyword::Dethrone => PlayerKeyword::Dethrone,
                             CombatTriggerKeyword::Melee => PlayerKeyword::Melee,
+                            CombatTriggerKeyword::DoubleTeam => PlayerKeyword::DoubleTeam,
                             CombatTriggerKeyword::Renown(_) => PlayerKeyword::Renown,
                             CombatTriggerKeyword::Training => PlayerKeyword::Training,
                             CombatTriggerKeyword::Prowess => PlayerKeyword::Prowess,
