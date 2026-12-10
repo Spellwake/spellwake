@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
@@ -365,7 +365,7 @@ export const inlineCoin = style({
   gap: "4px",
   fontVariantNumeric: "tabular-nums",
   fontWeight: 600,
-  color: ink,
+  color: "inherit",
   whiteSpace: "nowrap",
 });
 
@@ -662,12 +662,26 @@ export const modalCardFrame = style({
 export const modalPane = style({
   display: "flex",
   flexDirection: "column",
-  gap: "16px",
+  gap: "12px",
   height: "100%",
   minHeight: 0,
+  overflow: "hidden",
+});
+
+export const modalScrollBody = style({
+  flex: "1 1 auto",
+  minHeight: 0,
+  overflowY: "auto",
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  paddingRight: "2px",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
 });
 
 export const modalHead = style({
+  flexShrink: 0,
   display: "flex",
   flexDirection: "column",
   gap: "4px",
@@ -712,8 +726,24 @@ export const packControlTitle = style({
 });
 
 export const packControlHint = style({
-  fontSize: "12px",
+  display: "flex",
+  alignItems: "center",
+  gap: "4px",
+  minWidth: 0,
+  fontSize: t.type.xs,
   color: muted,
+});
+
+export const packControlHintName = style({
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+export const packControlHintOwned = style({
+  flexShrink: 0,
+  whiteSpace: "nowrap",
 });
 
 export const summaryCard = style({
@@ -800,7 +830,9 @@ export const rosterSelf = style({
 });
 
 export const modalFooter = style({
+  flexShrink: 0,
   marginTop: "auto",
+  paddingTop: "4px",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
@@ -813,6 +845,15 @@ export const modalFooterRow = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "10px",
+});
+
+globalStyle(`${modalFooterRow} > *`, {
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+});
+
+globalStyle(`${modalFooterRow} > button:first-child`, {
+  flex: "1 1 auto",
 });
 
 export const modalPrimaryBtn = style({

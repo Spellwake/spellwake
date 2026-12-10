@@ -144,11 +144,12 @@ export function JoinTableDialog({
   const metaParts: string[] = [];
   if (table) {
     metaParts.push(table.title);
-    metaParts.push(
-      isConstructed
-        ? (formatName ?? "Constructed")
-        : cardSourceLabel(table.cardSource),
-    );
+    const kindLabel = isConstructed
+      ? (formatName ?? "Constructed")
+      : cardSourceLabel(table.cardSource);
+    if (kindLabel.toLowerCase() !== table.title.toLowerCase()) {
+      metaParts.push(kindLabel);
+    }
     metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
     if (ownership) metaParts.push(ownership);
   }
@@ -168,7 +169,7 @@ export function JoinTableDialog({
     resolvedPackName,
   );
   const modelKind = productLineToModelKind(productLine);
-  const requiredFormatLabel = formatName ?? "eligible";
+  const requiredFormatLabel = formatName ?? null;
 
   function handleConfirm() {
     if (!table || !canConfirm) return;
@@ -371,11 +372,14 @@ export function JoinTableDialog({
               />
               <div>
                 <p className={s.deckErrorTitle}>
-                  No eligible {requiredFormatLabel} deck
+                  {requiredFormatLabel
+                    ? `No eligible ${requiredFormatLabel} deck`
+                    : "No eligible deck"}
                 </p>
                 <p className={s.deckErrorBody}>
-                  You need a valid {requiredFormatLabel} deck before joining
-                  this table.
+                  {requiredFormatLabel
+                    ? `You need a valid ${requiredFormatLabel} deck before joining this table.`
+                    : "You need a valid deck before joining this table."}
                 </p>
               </div>
             </div>

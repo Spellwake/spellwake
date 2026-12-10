@@ -29,6 +29,21 @@ export function medalForRank(
   return "neutral";
 }
 
+function formatOrdinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
 /** Plain-English suffix describing how a coin pot pays out in a 1-line summary. */
 export function payoutModelSummarySuffix(
   model: PayoutModelKind,
@@ -44,8 +59,7 @@ export function payoutModelSummarySuffix(
     case "swiss_place": {
       const paid = swissPayoutWeightsBps(Math.max(1, effectiveSeats)).length;
       if (paid <= 1) return "to winner";
-      if (paid === 2) return "split 1st–2nd";
-      return `split 1st–${paid}th`;
+      return `split 1st–${formatOrdinal(paid)}`;
     }
   }
 }
