@@ -265,10 +265,7 @@ await withPlayE2eRuntime(
               name: "Connect",
               exact: true,
             });
-            assertCondition(
-              await connectBtn.isEnabled(),
-              "Connect Patreon button should be enabled",
-            );
+            await connectBtn.and(page.locator(":enabled")).waitFor();
             assertCondition(
               (await dialog.getByText("Connected · Initiate", { exact: true }).count()) === 0,
               "Unlinked account must not show Active supporter",
@@ -353,10 +350,7 @@ await withPlayE2eRuntime(
               saved === null,
               `Saved opened request must be cleared after refusal, got: ${String(saved)}`,
             );
-            assertCondition(
-              await connectBtn.isEnabled(),
-              "Connect Patreon must remain retryable",
-            );
+            await connectBtn.and(page.locator(":enabled")).waitFor();
           },
         );
       },
@@ -432,10 +426,7 @@ await withPlayE2eRuntime(
               name: "Manage",
               exact: true,
             });
-            assertCondition(
-              await manageBtn.isEnabled(),
-              "Manage on Patreon should be enabled",
-            );
+            await manageBtn.and(page.locator(":enabled")).waitFor();
 
             const [start] = sent("/v1/account/patreon/start");
             const [complete] = sent("/v1/account/patreon/complete");
@@ -506,12 +497,10 @@ await withPlayE2eRuntime(
               (await dialog.getByText("Connected · Initiate", { exact: true }).count()) === 0,
               "Inactive membership must never display Active supporter",
             );
-            assertCondition(
-              await dialog
-                .getByRole("button", { name: "Manage", exact: true })
-                .isEnabled(),
-              "Manage on Patreon should be enabled for linked inactive account",
-            );
+            await dialog
+              .getByRole("button", { name: "Manage", exact: true })
+              .and(page.locator(":enabled"))
+              .waitFor();
           },
         );
       },

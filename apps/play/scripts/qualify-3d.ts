@@ -15,6 +15,7 @@
  *
  * Usage: node apps/play/scripts/qualify-3d.ts
  */
+import type { Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -34,6 +35,18 @@ type WebGlMetrics = {
   vendor: string | null;
   isSoftwareRenderer: boolean;
 };
+
+async function waitForFirstDraw(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => {
+      const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
+        .__spellwakeWebGlStats;
+      return (stats?.drawCalls ?? 0) > 0;
+    },
+    undefined,
+    { timeout: 60_000 },
+  );
+}
 
 function quantile(values: number[], fraction: number): number {
   if (values.length === 0) return 0;
@@ -159,14 +172,17 @@ try {
     await page.goto(`${origin}/probe/table`);
     const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
     await canvas.waitFor({ state: "visible" });
-    await page.waitForTimeout(800);
 
     await runCheck(
       "3d tabletop desktop: mounts WebGL2 Three.js scene with real draw calls and zero context loss",
       async () => {
-        const box = await canvas.boundingBox();
+        await waitForFirstDraw(page);
+        const box = await canvas.evaluate((element) => {
+          const { width, height } = element.getBoundingClientRect();
+          return { width, height };
+        });
         assertCondition(
-          box !== null && box.width >= 600 && box.height >= 400,
+          box.width >= 600 && box.height >= 400,
           `Unexpected desktop 3D canvas bounds: ${JSON.stringify(box)}`,
         );
         const stats = await page.evaluate((): WebGlMetrics => {
@@ -283,7 +299,7 @@ try {
         await page.goto(`${origin}/probe/table`);
         const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
         await canvas.waitFor({ state: "visible" });
-        await page.waitForTimeout(600);
+        await waitForFirstDraw(page);
         const box = await canvas.boundingBox();
         const stats = await page.evaluate(() => {
           const raw = (window as unknown as Record<string, unknown>)[

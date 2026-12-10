@@ -518,12 +518,13 @@ await withPlayE2eRuntime(
             await page.evaluate(() => {
               window.dispatchEvent(new Event("focus"));
             });
-            await dialog.getByText("Owned", { exact: true }).waitFor();
+            await page.getByText("Cosmetic added.", { exact: true }).waitFor();
+            await buyBtn.waitFor({ state: "detached" });
+            await dialog.getByRole("tab", { name: "Owned", exact: true }).click();
+            await dialog.getByRole("button", { name: /Ember sleeve/ }).waitFor();
             assertCondition(
-              (await dialog
-                .getByRole("button", { name: "Buy", exact: true })
-                .count()) === 0,
-              "Paid cosmetic must replace Buy button with Owned",
+              sent("/v1/purchases").length === 1,
+              "Settling the checkout must preserve the original reservation",
             );
           },
         );
