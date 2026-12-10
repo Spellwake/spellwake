@@ -317,6 +317,9 @@ pub struct StackWindow {
     max_distinct_stack_sources_this_turn: u32,
     copies: BTreeMap<StackEntryId, SpellCopyObject>,
     status: Status,
+    /// Saved priority round to restore when an immediate non-stack mana ability finishes
+    /// resolving (CR 605.3b / CR 605.4a).
+    immediate_mana_restore: Option<PriorityRound>,
 }
 
 /// One local draw call, borrowing its unchanged accepted basis. It is never
@@ -599,6 +602,7 @@ impl StackWindow {
             max_distinct_stack_sources_this_turn: 0,
             copies: BTreeMap::new(),
             status: Status::Priority(round),
+            immediate_mana_restore: None,
         })
     }
     pub fn revision(&self) -> u64 {
@@ -933,6 +937,7 @@ impl StackWindow {
             max_distinct_stack_sources_this_turn: self.max_distinct_stack_sources_this_turn,
             copies: self.copies.clone(),
             status: self.status.clone(),
+            immediate_mana_restore: self.immediate_mana_restore.clone(),
         }
     }
     /// Apply one already-evaluated battlefield control cut. All validation and
@@ -4437,13 +4442,72 @@ impl StackWindow {
             }
         }
         next.stack.retain(|item| item.id != entry);
-        next.status = Status::Priority(PriorityRound::new(
-            self.order.clone(),
-            self.step_priority_candidate()?,
-            0,
-        )?);
+        next.status = if let Some(saved_round) = next.immediate_mana_restore.take() {
+            Status::Priority(saved_round)
+        } else {
+            Status::Priority(PriorityRound::new(
+                self.order.clone(),
+                self.step_priority_candidate()?,
+                0,
+            )?)
+        };
         next.revision = revision;
         Ok((next, receipt))
+    }
+
+    /// Pop an activated mana ability off the stack before it is ever exposed and begin
+    /// resolving it immediately without using the stack (CR 605.1a / CR 605.3b).
+    pub(crate) fn promote_top_to_immediate_mana_resolution(
+        &self,
+        expected: u64,
+        entry_id: StackEntryId,
+    ) -> Result<Self, StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let Status::Priority(round) = &self.status else {
+            return Err(StackWindowError::NotInPriority);
+        };
+        if self.stack.last().map(StackEntry::id) != Some(entry_id) {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let mut next = self.clone();
+        let entry = next
+            .stack
+            .pop()
+            .ok_or(StackWindowError::InconsistentStack)?;
+        next.immediate_mana_restore = Some(round.clone());
+        next.status = Status::Resolving {
+            entry,
+            targets: TargetAssessment::no_targets(),
+        };
+        next.revision = revision;
+        Ok(next)
+    }
+
+    /// Begin resolving a CR 605.1b triggered mana ability immediately without placing it
+    /// onto the stack (CR 605.4a).
+    pub(crate) fn begin_immediate_mana_trigger(
+        &self,
+        expected: u64,
+        controller: SeatId,
+        source: GameObject,
+        ability_id: crate::program::TriggeredAbilityId,
+    ) -> Result<(Self, StackEntryId), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let Status::Priority(round) = &self.status else {
+            return Err(StackWindowError::NotInPriority);
+        };
+        self.validate_player(controller)?;
+        let mut next = self.clone();
+        let mut entry = next.allocate(controller, StackKind::TriggeredAbility { source })?;
+        entry.triggered_ability_id = Some(ability_id);
+        let id = entry.id();
+        next.immediate_mana_restore = Some(round.clone());
+        next.status = Status::Resolving {
+            entry,
+            targets: TargetAssessment::no_targets(),
+        };
+        next.revision = revision;
+        Ok((next, id))
     }
     pub fn checking_targets(&self) -> Option<&StackEntry> {
         match &self.status {

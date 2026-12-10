@@ -3452,6 +3452,15 @@ impl GameState {
                 self.drive_opening(facts)?;
                 continue;
             }
+            if matches!(self.execution.window().phase(), WindowPhase::Priority(_))
+                && self.execution.has_waiting_triggered_mana_ability()
+            {
+                let transition = self
+                    .execution
+                    .begin_next_triggered_mana_ability(self.execution.revision())?;
+                self.accept_execution(transition, facts);
+                continue;
+            }
             match self.execution.window().phase() {
                 WindowPhase::Priority(PriorityPhase::RequiresChecks { .. }) => {
                     let progress = self.execution.begin_checks(self.execution.revision())?;

@@ -613,14 +613,16 @@ impl EffectWindow {
         {
             return Err(EffectError::ActivationConditionNotMet);
         }
+        let is_loyalty = loyalty_cost.is_some() || variable_loyalty;
+        let is_mana_ability = selected.is_mana_ability(is_loyalty);
         let matches_category_filter = |kind: crate::program::ActivatedAbilityKindFilter| -> bool {
             use crate::program::ActivatedAbilityKindFilter;
             match kind {
                 ActivatedAbilityKindFilter::Any => true,
-                ActivatedAbilityKindFilter::Loyalty => loyalty_cost.is_some(),
+                ActivatedAbilityKindFilter::Loyalty => is_loyalty,
                 ActivatedAbilityKindFilter::WithoutTapCost => !selected.source_cost.taps_source(),
-                ActivatedAbilityKindFilter::WithTapCost { .. } => {
-                    selected.source_cost.taps_source()
+                ActivatedAbilityKindFilter::WithTapCost { non_mana_only } => {
+                    selected.source_cost.taps_source() && (!non_mana_only || !is_mana_ability)
                 }
                 ActivatedAbilityKindFilter::Boast => restriction
                     .as_ref()
@@ -683,9 +685,8 @@ impl EffectWindow {
                             if matches!(spec.op, crate::toolbox::StackOpKind::Encore)
                     )
                 }),
-                ActivatedAbilityKindFilter::Outlast | ActivatedAbilityKindFilter::ManaAbility => {
-                    false
-                }
+                ActivatedAbilityKindFilter::Outlast => false,
+                ActivatedAbilityKindFilter::ManaAbility => is_mana_ability,
                 ActivatedAbilityKindFilter::HasXInCost => allows_x,
                 ActivatedAbilityKindFilter::HasXManaInCost => {
                     table_x_symbols > 0 || selected.source_cost.generic_x_symbols().is_some()
@@ -775,7 +776,10 @@ impl EffectWindow {
                                 actor,
                                 player_condition.as_deref(),
                             );
-                            if !cond_ok || (*allow_loyalty && loyalty_cost.is_some()) {
+                            if is_mana_ability
+                                || !cond_ok
+                                || (*allow_loyalty && loyalty_cost.is_some())
+                            {
                                 false
                             } else if *enchanted_player {
                                 active.source_object.is_some_and(|src| {
@@ -855,7 +859,10 @@ impl EffectWindow {
                                 actor,
                                 player_condition.as_deref(),
                             );
-                            if !cond_ok || (*allow_loyalty && loyalty_cost.is_some()) {
+                            if is_mana_ability
+                                || !cond_ok
+                                || (*allow_loyalty && loyalty_cost.is_some())
+                            {
                                 false
                             } else if *enchanted_player {
                                 permanent.attached_to == Some(TargetRef::Player(actor))
@@ -1952,7 +1959,9 @@ impl EffectWindow {
                 return Err(EffectError::InvalidCastResource);
             }
         }
-        self.check_split_second(&evaluated)?;
+        if !is_mana_ability {
+            self.check_split_second(&evaluated)?;
+        }
         if selected.body.target == same_name_ability_target()
             && !target.is_some_and(|target| {
                 self.target_shares_ability_source_name(source, target, &evaluated)
@@ -3474,8 +3483,13 @@ impl EffectWindow {
         if let Some(x) = chosen_x.as_ref().or(selected_tap_count.as_ref()) {
             next.window.set_chosen_x(entry, x.clone())?;
         }
+        let is_mana_ability_body = !is_loyalty && !body.requires_target() && body.could_add_mana();
         let mut payload = StackPayload::from_body(body, None);
         if let StackPayload::Instructions(value) = &mut payload {
+            value.is_activated_mana_ability = is_mana_ability_body;
+            value.tapped_source_for_mana = is_mana_ability_body
+                && (selected.source_cost.taps_source()
+                    || extra_activation_costs.iter().any(|c| c.taps_source()));
             value.modes = fixed_segments;
             if let Some(captured) = multi_target_activation {
                 value.slot_bindings = captured.slot_bindings;
@@ -4697,11 +4711,21 @@ impl EffectWindow {
             None,
             &mut append,
             |_, _, _| {
-                let mut events = vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
-                    entry,
-                    source: activation.source.clone(),
-                    ability,
-                }];
+                let mut events = if is_mana_ability_body {
+                    vec![crate::occurrence::RulesOccurrence::ManaAbility {
+                        source: activation.source.clone(),
+                        ability: crate::mana::ManaAbilityRef::Printed(crate::mana::ManaAbilityId(
+                            ability.0,
+                        )),
+                        controller: actor,
+                    }]
+                } else {
+                    vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
+                        entry,
+                        source: activation.source.clone(),
+                        ability,
+                    }]
+                };
                 if let Some(choice) = modal_choice {
                     events.push(choice);
                 }
@@ -4714,6 +4738,11 @@ impl EffectWindow {
                 Ok(events)
             },
         )?;
+        if is_mana_ability_body {
+            next.window = next
+                .window
+                .promote_top_to_immediate_mana_resolution(next.window.revision(), entry)?;
+        }
         Ok(AbilityActivationTransition::new(
             next,
             crate::activated::AbilityActivationResult {

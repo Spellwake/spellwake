@@ -1979,6 +1979,12 @@ struct InstructionPayload {
     is_cycling_ability: bool,
     /// True once a `ReplaceableEvent::CyclingDraw` replacement has replaced this cycling draw (CR 614.5).
     cycling_draw_replaced: bool,
+    /// True when this entry is an activated mana ability resolving immediately without the stack (CR 605.1a / 605.3b).
+    is_activated_mana_ability: bool,
+    /// True when this activated mana ability included `{T}` in its activation cost (CR 106.12a).
+    tapped_source_for_mana: bool,
+    /// Accumulated mana produced while this activated mana ability resolved (for CR 106.12a / CR 605.1b).
+    produced_mana: BTreeMap<ManaType, RulesInteger>,
     paid_creature_taps: usize,
     paid_named_counters: Option<RulesInteger>,
     paid_energy: Option<RulesInteger>,
@@ -2108,6 +2114,9 @@ impl StackPayload {
             source_lki: None,
             is_cycling_ability: false,
             cycling_draw_replaced: false,
+            is_activated_mana_ability: false,
+            tapped_source_for_mana: false,
+            produced_mana: BTreeMap::new(),
             paid_creature_taps: 0,
             paid_named_counters: None,
             paid_energy: None,
@@ -4150,6 +4159,68 @@ impl EffectWindow {
     pub fn waiting_triggers(&self) -> impl Iterator<Item = &WaitingInstance> {
         self.triggers.waiting().values()
     }
+    /// Whether any waiting triggered ability is a CR 605.1b triggered mana ability
+    /// that must resolve immediately without using the stack (CR 605.4a).
+    #[must_use]
+    pub fn has_waiting_triggered_mana_ability(&self) -> bool {
+        self.triggers
+            .waiting()
+            .values()
+            .any(|waiting| waiting.is_mana_ability)
+    }
+    /// Record mana produced during execution of an activated mana ability's body so
+    /// completion can emit `PermanentTappedForMana` / `ManaProduced` once (CR 106.12a).
+    pub(crate) fn record_entry_produced_mana(
+        &mut self,
+        entry: StackEntryId,
+        produced: &BTreeMap<ManaType, RulesInteger>,
+    ) {
+        if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+            && payload.is_activated_mana_ability
+        {
+            for (&kind, amount) in produced {
+                if amount.is_positive() {
+                    let slot = payload
+                        .produced_mana
+                        .entry(kind)
+                        .or_insert_with(|| 0.into());
+                    *slot = slot.plus(amount);
+                }
+            }
+        }
+    }
+    /// Pop the next waiting CR 605.1b triggered mana ability and begin resolving it
+    /// immediately without placing it onto the stack (CR 605.4a).
+    pub(crate) fn begin_next_triggered_mana_ability(
+        &self,
+        expected: u64,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        let Some(instance_id) = self
+            .triggers
+            .waiting()
+            .iter()
+            .find_map(|(&id, waiting)| waiting.is_mana_ability.then_some(id))
+        else {
+            return Err(EffectError::WrongPhase);
+        };
+        let mut next = self.clone();
+        next.revision = revision;
+        let (triggers, mut taken) =
+            std::mem::take(&mut next.triggers).take_waiting(&[instance_id])?;
+        *next.triggers = triggers;
+        let waiting = taken.pop().ok_or(EffectError::InconsistentProgram)?;
+        let _ = next.triggers.take_triggering_cause(instance_id);
+        let (window, entry_id) = next.window.begin_immediate_mana_trigger(
+            next.window.revision(),
+            waiting.controller,
+            waiting.source.object.clone(),
+            waiting.definition,
+        )?;
+        next.window = window;
+        next.install_waiting_payload(entry_id, waiting, None)?;
+        Ok(RulesTransition::new(next, (), RulesJournal::default()))
+    }
     /// Inspect every retained payload without relying on a live stack entry.
     /// No evaluation, normalization or cloning of owned source snapshots occurs.
     pub fn retained_stack_payloads(&self) -> impl Iterator<Item = RetainedStackPayload<'_>> {
@@ -5181,6 +5252,7 @@ impl EffectWindow {
             .entries()
             .iter()
             .find(|value| value.id() == entry)
+            .or_else(|| self.window.resolving().filter(|value| value.id() == entry))
             .ok_or(EffectError::InconsistentProgram)?;
         let has_fixed_clauses = waiting
             .body
@@ -5296,6 +5368,9 @@ impl EffectWindow {
                     source_lki: None,
                     is_cycling_ability: false,
                     cycling_draw_replaced: false,
+                    is_activated_mana_ability: false,
+                    tapped_source_for_mana: false,
+                    produced_mana: BTreeMap::new(),
                     paid_creature_taps: 0,
                     paid_named_counters: None,
                     paid_energy: None,
@@ -12642,6 +12717,12 @@ impl EffectWindow {
                         Some(activation.source.id()),
                     )
                 });
+            let is_mana_ability = matches!(
+                self.payloads.get(&activation.entry),
+                Some(StackPayload::Instructions(payload)) if payload.is_activated_mana_ability
+            );
+            let activation_entry = activation.entry;
+            let activation_controller = activation.controller;
             self.emit_from(
                 crate::occurrence::EventCause::ActivatedAbilityCompleted {
                     entry: activation.entry,
@@ -12651,17 +12732,33 @@ impl EffectWindow {
                 None,
                 &mut append,
                 |_, _, _| {
-                    let mut events = vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
-                        entry: activation.entry,
-                        source: activation.source,
-                        ability: activation.ability,
-                    }];
+                    let mut events = if is_mana_ability {
+                        vec![crate::occurrence::RulesOccurrence::ManaAbility {
+                            source: activation.source,
+                            ability: crate::mana::ManaAbilityRef::Printed(
+                                crate::mana::ManaAbilityId(activation.ability.0),
+                            ),
+                            controller: activation_controller,
+                        }]
+                    } else {
+                        vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
+                            entry: activation.entry,
+                            source: activation.source,
+                            ability: activation.ability,
+                        }]
+                    };
                     if let Some(choice) = modal_choice {
                         events.push(choice);
                     }
                     Ok(events)
                 },
             )?;
+            if is_mana_ability {
+                self.window = self.window.promote_top_to_immediate_mana_resolution(
+                    self.window.revision(),
+                    activation_entry,
+                )?;
+            }
         }
         if matches!(self.pending_work, Some(PendingWork::Checks(_))) {
             return self.progress_checks(CheckJournal::default(), append, turn);

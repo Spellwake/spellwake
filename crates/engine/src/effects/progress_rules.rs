@@ -4258,6 +4258,8 @@ impl EffectWindow {
                         crate::mana::ManaSpendEffect::RetainUntilCleanup,
                     )?;
                 }
+                let produced_map: BTreeMap<_, _> = [(color, qty.clone())].into();
+                self.record_entry_produced_mana(entry.id(), &produced_map);
                 self.emit_from(
                     crate::occurrence::EventCause::Instruction {
                         entry: entry.id(),
@@ -4271,7 +4273,7 @@ impl EffectWindow {
                             crate::occurrence::RulesOccurrence::ManaAddedByEffect {
                                 entry: entry.id(),
                                 player,
-                                produced: [(color, qty.clone())].into(),
+                                produced: produced_map,
                                 before: [(color, prior)].into(),
                                 after: [(color, after)].into(),
                             },
@@ -4323,6 +4325,7 @@ impl EffectWindow {
                         crate::mana::ManaSpendEffect::RetainUntilCleanup,
                     )?;
                 }
+                self.record_entry_produced_mana(entry.id(), bundle);
                 self.emit_from(
                     crate::occurrence::EventCause::Instruction {
                         entry: entry.id(),
@@ -4390,6 +4393,8 @@ impl EffectWindow {
                         crate::mana::ManaSpendEffect::RetainUntilCleanup,
                     )?;
                 }
+                let produced_map: BTreeMap<_, _> = [(*kind, qty.clone())].into();
+                self.record_entry_produced_mana(entry.id(), &produced_map);
                 self.emit_from(
                     crate::occurrence::EventCause::Instruction {
                         entry: entry.id(),
@@ -4403,7 +4408,7 @@ impl EffectWindow {
                             crate::occurrence::RulesOccurrence::ManaAddedByEffect {
                                 entry: entry.id(),
                                 player,
-                                produced: [(*kind, qty.clone())].into(),
+                                produced: produced_map,
                                 before: [(*kind, prior)].into(),
                                 after: [(*kind, after)].into(),
                             },
@@ -4545,6 +4550,7 @@ impl EffectWindow {
                             crate::mana::ManaSpendEffect::RetainUntilCleanup,
                         )?;
                     }
+                    self.record_entry_produced_mana(entry.id(), &combined_map);
                     self.emit_from(
                         crate::occurrence::EventCause::Instruction {
                             entry: entry.id(),
@@ -4717,27 +4723,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::FilterProducible {
                 filter,
@@ -4760,27 +4773,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::ColorAmong {
                 filter,
@@ -4886,27 +4906,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::ColoredManaSymbolsOf(query) => {
                 let ids = self.eval_object_query_at(
@@ -4973,27 +5000,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::CommanderIdentity { amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
@@ -5006,27 +5040,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::DraftColorsForCardsNamed { card_name, amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
@@ -5054,27 +5095,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::SourceCircledColors { amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
@@ -5103,27 +5151,34 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                let color = self
-                    .resolution_cursor()
-                    .and_then(|cursor| cursor.chosen_effect_color);
-                let Some(color) = color else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: recipient,
-                        colors,
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
-                };
-                if !colors.contains(&color) {
-                    return Err(EffectError::InconsistentProgram);
+                if colors.len() == 1
+                    && let Some(&only) = colors.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    let color = self
+                        .resolution_cursor()
+                        .and_then(|cursor| cursor.chosen_effect_color);
+                    let Some(color) = color else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    if !colors.contains(&color) {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_effect_color = None;
+                    [(color, resolved)].into()
                 }
-                self.resolution_cursor_mut()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .chosen_effect_color = None;
-                [(color, resolved)].into()
             }
             EffectManaYield::SourceChosenColor {
                 amount,
@@ -5180,6 +5235,8 @@ impl EffectWindow {
                             crate::mana::ManaSpendEffect::RetainUntilCleanup,
                         )?;
                     }
+                    let produced_map: BTreeMap<_, _> = [(color, resolved.clone())].into();
+                    self.record_entry_produced_mana(entry.id(), &produced_map);
                     self.emit_from(
                         crate::occurrence::EventCause::Instruction {
                             entry: entry.id(),
@@ -5193,7 +5250,7 @@ impl EffectWindow {
                                 crate::occurrence::RulesOccurrence::ManaAddedByEffect {
                                     entry: entry.id(),
                                     player,
-                                    produced: [(color, resolved.clone())].into(),
+                                    produced: produced_map,
                                     before: [(color, prior)].into(),
                                     after: [(color, after)].into(),
                                 },
@@ -5685,6 +5742,7 @@ impl EffectWindow {
             inner_yield,
             EffectManaYield::RetainedUntilEndOfCombat { firebend: true, .. }
         );
+        self.record_entry_produced_mana(entry.id(), &produced);
         self.emit_from(
             crate::occurrence::EventCause::Instruction {
                 entry: entry.id(),

@@ -3649,6 +3649,35 @@ pub enum Instruction {
     StackOp(Box<crate::toolbox::StackOpSpec>),
 }
 impl Instruction {
+    /// Whether executing this instruction could add mana to a player's mana pool
+    /// (CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn could_add_mana(&self) -> bool {
+        match self {
+            Self::MutatePlayer(spec) => {
+                matches!(spec.op, crate::toolbox::PlayerMutation::AddMana(_))
+            }
+            Self::RepeatLoop(spec) => spec.body.could_add_mana(),
+            Self::ForEach { body, .. }
+            | Self::ForEachPlayerQuery { body, .. }
+            | Self::FixedTargetClause(body) => body.could_add_mana(),
+            _ => false,
+        }
+    }
+
+    /// Whether this instruction requires choosing a target (CR 115.6 / CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn requires_target(&self) -> bool {
+        match self {
+            Self::FixedTargetClause(body) => body.requires_target(),
+            Self::RepeatLoop(spec) => spec.body.requires_target(),
+            Self::ForEach { body, .. } | Self::ForEachPlayerQuery { body, .. } => {
+                body.requires_target()
+            }
+            _ => false,
+        }
+    }
+
     /// Relocate absolute instruction jump destinations `>= min_dest` by `delta`.
     /// Exhaustive over every `Instruction` variant so new jump-carrying operations
     /// cannot silently be missed when prepending or splicing instructions.
@@ -4778,6 +4807,32 @@ pub struct ExecutableBody {
     pub targets_must_share_card_type: bool,
     /// When true, this body still resolves even if its target becomes illegal (Gilded Drake).
     pub resolves_if_target_illegal: bool,
+}
+
+impl ExecutableBody {
+    /// Whether resolving this body could add mana to a player's mana pool
+    /// (CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn could_add_mana(&self) -> bool {
+        self.instructions.iter().any(Instruction::could_add_mana)
+            || self.triggered_modes.as_ref().is_some_and(|modes| {
+                modes.prefix.as_deref().is_some_and(Self::could_add_mana)
+                    || modes.suffix.as_deref().is_some_and(Self::could_add_mana)
+                    || modes.options.iter().any(Self::could_add_mana)
+            })
+    }
+
+    /// Whether this body requires a target (CR 115.6 / CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn requires_target(&self) -> bool {
+        self.target != BodyTarget::None
+            || self.instructions.iter().any(Instruction::requires_target)
+            || self.triggered_modes.as_ref().is_some_and(|modes| {
+                modes.prefix.as_deref().is_some_and(Self::requires_target)
+                    || modes.suffix.as_deref().is_some_and(Self::requires_target)
+                    || modes.options.iter().any(Self::requires_target)
+            })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12018,6 +12073,18 @@ pub struct TriggeredAbility {
     /// Partition actual matches within one publication, source and definition.
     pub grouping: TriggerGrouping,
     pub body: ExecutableBody,
+}
+impl TriggeredAbility {
+    /// CR 605.1b: A triggered ability is a mana ability if it doesn't require a target,
+    /// triggers from the activation or resolution of an activated mana ability or from mana
+    /// being added to a player's mana pool, and could add mana to a player's mana pool when
+    /// it resolves.
+    #[must_use]
+    pub fn is_mana_ability(&self) -> bool {
+        !self.body.requires_target()
+            && self.condition.event.triggers_from_mana_ability()
+            && self.body.could_add_mana()
+    }
 }
 /// Keyword abilities with individual instances that use the stack (CR 702).
 #[derive(Debug, Clone, PartialEq, Eq)]

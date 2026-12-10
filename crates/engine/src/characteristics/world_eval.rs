@@ -1191,9 +1191,24 @@ fn object_has_nontap_activated_ability(p: &ObjectCharacteristics) -> bool {
 }
 
 fn object_has_activated_non_mana_ability(p: &ObjectCharacteristics) -> bool {
-    !p.abilities.activated.is_empty()
-        || !p.inherited_activation_terms.is_empty()
-        || !p.granted_activated.is_empty()
+    p.printed_text.activated.iter().any(|a| {
+        let is_loyalty = p
+            .printed_text
+            .activation_tables
+            .loyalty_costs
+            .contains_key(&a.id)
+            || p.printed_text
+                .activation_tables
+                .variable_loyalty_costs
+                .contains(&a.id);
+        p.abilities.activated.contains(&a.id) && !a.is_mana_ability(is_loyalty)
+    }) || p.granted_activated.iter().any(|(key, a)| {
+        let is_loyalty = p
+            .inherited_activation_terms
+            .get(key)
+            .is_some_and(|t| t.loyalty.is_some() || t.variable_loyalty);
+        !a.is_mana_ability(is_loyalty)
+    })
 }
 
 fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
@@ -1202,6 +1217,33 @@ fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
         || !p.granted_fixed_mana.is_empty()
         || !p.abilities.mana.is_empty()
         || !p.inherited_mana.is_empty()
+        || p.printed_text.activated.iter().any(|a| {
+            let is_loyalty = p
+                .printed_text
+                .activation_tables
+                .loyalty_costs
+                .contains_key(&a.id)
+                || p.printed_text
+                    .activation_tables
+                    .variable_loyalty_costs
+                    .contains(&a.id);
+            p.abilities.activated.contains(&a.id) && a.is_mana_ability(is_loyalty)
+        })
+        || p.granted_activated.iter().any(|(key, a)| {
+            let is_loyalty = p
+                .inherited_activation_terms
+                .get(key)
+                .is_some_and(|t| t.loyalty.is_some() || t.variable_loyalty);
+            a.is_mana_ability(is_loyalty)
+        })
+        || p.printed_text
+            .triggered
+            .iter()
+            .any(|t| p.abilities.triggered.contains(&t.id) && t.is_mana_ability())
+        || p.granted_triggers
+            .values()
+            .flatten()
+            .any(crate::program::TriggeredAbility::is_mana_ability)
 }
 
 pub(crate) fn object_can_produce_mana_in_mask(

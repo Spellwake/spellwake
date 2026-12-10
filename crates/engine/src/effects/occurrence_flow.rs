@@ -156,6 +156,38 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<Option<ObjectMovement>, EffectError> {
         let before = self.rules_snapshot(None)?;
+        let activated_mana_completion = (completion
+            == crate::occurrence::EntryCompletion::Resolved)
+            .then(|| {
+                let StackKind::ActivatedAbility { source } = entry.kind() else {
+                    return None;
+                };
+                let StackPayload::Instructions(payload) = self.payloads.get(&entry.id())? else {
+                    return None;
+                };
+                if !payload.is_activated_mana_ability || payload.produced_mana.is_empty() {
+                    return None;
+                }
+                let ability_id = payload
+                    .activated_ability
+                    .as_ref()
+                    .map(|origin| crate::mana::ManaAbilityId(origin.original_id().0))
+                    .unwrap_or(crate::mana::ManaAbilityId(0));
+                Some((
+                    source.id(),
+                    ability_id,
+                    entry.controller(),
+                    payload.tapped_source_for_mana,
+                    payload.produced_mana.clone(),
+                ))
+            })
+            .flatten();
+        if let Some((source_id, _, _, _, ref produced)) = activated_mana_completion {
+            self.characteristics
+                .last_mana_produced_by_source
+                .insert(source_id, produced.keys().copied().collect());
+        }
+        let track_tapped = self.track_artifact_tapped_for_mana;
         let saga_completion = (completion == crate::occurrence::EntryCompletion::Resolved)
             .then(|| self.final_saga_chapter_completed(entry.id(), &before))
             .flatten();
@@ -609,6 +641,48 @@ impl EffectWindow {
                 };
                 let mut rows = vec![value];
                 rows.extend(saga_completion);
+                if let Some((source_id, ability_id, controller, tapped_source, produced)) =
+                    activated_mana_completion
+                {
+                    let produced_types: BTreeSet<ManaType> = produced.keys().copied().collect();
+                    let after_pool = current
+                        .mana_pool(controller)
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    rows.push(RulesOccurrence::ManaProduced {
+                        production: ManaProductionRecord {
+                            source: source_id,
+                            ability: crate::mana::ManaAbilityRef::Printed(ability_id),
+                            controller,
+                            recipient: None,
+                            produced,
+                            restriction: None,
+                        },
+                        before: previous
+                            .mana_pool(controller)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                        after: after_pool,
+                    });
+                    if tapped_source && track_tapped {
+                        let was_artifact = previous.evaluated.get(source_id).is_some_and(|obj| {
+                            obj.zone == ObjectZone::Battlefield
+                                && obj.has_type(crate::program::CardType::Artifact)
+                        });
+                        if was_artifact {
+                            rows.push(RulesOccurrence::ArtifactTappedForMana {
+                                source: source_id,
+                                actor: controller,
+                            });
+                        }
+                        if let Some(appearance) = previous.appearance(source_id) {
+                            rows.push(RulesOccurrence::PermanentTappedForMana {
+                                source: source_id,
+                                actor: controller,
+                                appearance: Box::new(appearance),
+                                produced_types,
+                            });
+                        }
+                    }
+                }
                 if let Some((object, player, half, fully_unlocked)) = entry_door_unlocked {
                     rows.push(RulesOccurrence::DoorUnlocked {
                         object,

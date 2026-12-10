@@ -1673,6 +1673,9 @@ pub struct WaitingInstance {
     pub mana_produced: Option<RulesInteger>,
     /// Per-instance snapshotted object bindings for linked delayed triggers (CR 603.7 / CR 607).
     pub bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
+    /// True when this triggered ability is a CR 605.1b triggered mana ability that resolves
+    /// immediately without using the stack (CR 605.4a).
+    pub is_mana_ability: bool,
 }
 /// Execution keeps no duplicate controller; the real StackEntry controls the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2670,6 +2673,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -3706,6 +3710,7 @@ impl TriggerState {
                         },
                         mana_produced: mana_produced_from_causes(&causes, &event.occurrences),
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: ability.is_mana_ability(),
                     };
                     self.next_instance = self
                         .next_instance
@@ -3914,6 +3919,9 @@ impl TriggerState {
                             if let Some(cond) = recheck_cond {
                                 prepend_intervening_if_recheck(&mut delayed_body, cond);
                             }
+                            let is_mana_ability = !delayed_body.requires_target()
+                                && delayed_body.could_add_mana()
+                                && delay.trigger.event.triggers_from_mana_ability();
                             let instance = WaitingInstance {
                                 id: TriggerInstanceId(self.next_instance),
                                 definition: TriggeredAbilityId(0),
@@ -3925,6 +3933,7 @@ impl TriggerState {
                                 upkeep_keyword: None,
                                 mana_produced: None,
                                 bound_env_objects: delay.bound_env_objects.clone(),
+                                is_mana_ability,
                             };
                             self.next_instance = self
                                 .next_instance
@@ -3979,6 +3988,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4053,6 +4063,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4101,6 +4112,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4158,6 +4170,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4216,6 +4229,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4257,6 +4271,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4307,6 +4322,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4348,6 +4364,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4406,6 +4423,7 @@ impl TriggerState {
                                         upkeep_keyword: None,
                                         mana_produced: None,
                                         bound_env_objects: Vec::new(),
+                                        is_mana_ability: false,
                                     };
                                     self.next_instance = self
                                         .next_instance
@@ -4463,6 +4481,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4665,6 +4684,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance

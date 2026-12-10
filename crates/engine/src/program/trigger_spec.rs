@@ -974,6 +974,34 @@ impl TriggerEvent {
         }
     }
 
+    /// Whether this trigger event triggers solely from the activation or resolution of an
+    /// activated mana ability or from mana being added to a player's mana pool (CR 605.1b).
+    #[must_use]
+    pub fn triggers_from_mana_ability(&self) -> bool {
+        match self {
+            Self::PlayerAction {
+                action:
+                    PlayerTriggerAction::ArtifactTappedForMana
+                    | PlayerTriggerAction::PermanentTappedForMana(_),
+                ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::ArtifactTappedForMana
+                    | PlayerTriggerAction::PermanentTappedForMana(_),
+                ..
+            }
+            | Self::AbilityActivated {
+                kind: ActivatedAbilityKindFilter::ManaAbility,
+                ..
+            } => true,
+            Self::AnyOf(events) => {
+                !events.is_empty() && events.iter().all(Self::triggers_from_mana_ability)
+            }
+            _ => false,
+        }
+    }
+
     /// Rewrite printed creature-type words when a text-changing effect applies.
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         let word = |kind: &mut CreatureTypeId| {

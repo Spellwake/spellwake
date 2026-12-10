@@ -919,6 +919,13 @@ pub struct ActivatedAbility {
     pub body: ExecutableBody,
 }
 impl ActivatedAbility {
+    /// CR 605.1a: An activated ability is a mana ability if it doesn't require a target,
+    /// could add mana to a player's mana pool when it resolves, and isn't a loyalty ability.
+    #[must_use]
+    pub fn is_mana_ability(&self, is_loyalty: bool) -> bool {
+        !is_loyalty && !self.body.requires_target() && self.body.could_add_mana()
+    }
+
     /// Construct the native crew or saddle ability (CR 702.122 and CR 702.171).
     pub fn tap_for_power(id: ActivatedAbilityId, kind: PowerAbility, minimum: u64) -> Self {
         Self {
