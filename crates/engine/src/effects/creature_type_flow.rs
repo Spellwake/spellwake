@@ -3219,6 +3219,32 @@ impl EffectWindow {
             ValueExpr::CounterCount { subject, kind } => match subject {
                 CounterSubjectRef::AbilitySource => {
                     if let Some(source_id) = explicit_source {
+                        if self.window.cards().get(source_id).is_some_and(|card| {
+                            matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Command)
+                        }) {
+                            return Ok(match kind {
+                                Some(k) => self.counters_of_kind(source_id, *k),
+                                None => self.characteristics.total_permanent_counters(source_id),
+                            });
+                        }
+                        if let Some(app) = self.departed_reflexive_sources.get(&source_id) {
+                            return Ok(match kind {
+                                Some(CounterKind::PlusOne) => app
+                                    .battlefield_counters
+                                    .as_ref()
+                                    .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                                Some(other) => app
+                                    .battlefield_all_counters
+                                    .as_ref()
+                                    .and_then(|map| map.get(other))
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()),
+                                None => app
+                                    .battlefield_total_counters
+                                    .clone()
+                                    .unwrap_or_else(|| 0.into()),
+                            });
+                        }
                         return Ok(match kind {
                             Some(k) => self.counters_of_kind(source_id, *k),
                             None => self.characteristics.total_permanent_counters(source_id),
@@ -3228,18 +3254,7 @@ impl EffectWindow {
                         .window
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
-                    match kind {
-                        Some(k) => self.source_counter_value_at_resolution(entry, *k),
-                        None => {
-                            let source_id = match entry.kind() {
-                                StackKind::CardSpell(source) => *source,
-                                StackKind::ActivatedAbility { source }
-                                | StackKind::TriggeredAbility { source } => source.id(),
-                                _ => return Err(EffectError::InconsistentProgram),
-                            };
-                            Ok(self.characteristics.total_permanent_counters(source_id))
-                        }
-                    }
+                    self.source_counter_value_at_resolution(entry, *kind)
                 }
                 CounterSubjectRef::TargetObject => {
                     let entry = self
@@ -6994,12 +7009,57 @@ impl EffectWindow {
                 }
                 EventValueKind::KickerCount(index) => {
                     if let Some(entry) = self.window.resolving() {
-                        Ok(entry
-                            .kicker_choices()
-                            .get(index)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into()))
-                    } else if let Some(src_id) = explicit_source {
+                        match entry.kind() {
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                return Ok(entry
+                                    .kicker_choices()
+                                    .get(index)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()));
+                            }
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => {
+                                let src_id = explicit_source.unwrap_or_else(|| source.id());
+                                if let Some(count) = self
+                                    .characteristics
+                                    .kicker_counts
+                                    .get(&src_id)
+                                    .and_then(|m| m.get(index))
+                                {
+                                    return Ok(count.clone());
+                                }
+                                if let Some(count) = cursor
+                                    .and_then(|c| self.execution_bindings(c.entry))
+                                    .and_then(|b| b.trigger.as_ref())
+                                    .and_then(|binding| {
+                                        let [member] = binding.causes.members() else {
+                                            return None;
+                                        };
+                                        let crate::occurrence::TriggerRelated::ZoneChange {
+                                            before,
+                                            ..
+                                        } = &member.related
+                                        else {
+                                            return None;
+                                        };
+                                        before.kicker_choices.get(index)
+                                    })
+                                {
+                                    return Ok(count.clone());
+                                }
+                                return Ok(
+                                    if *index == 0 && self.characteristics.kicked.contains(&src_id)
+                                    {
+                                        1.into()
+                                    } else {
+                                        0.into()
+                                    },
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(src_id) = explicit_source {
                         Ok(self
                             .characteristics
                             .kicker_counts

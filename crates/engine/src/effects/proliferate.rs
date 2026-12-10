@@ -884,11 +884,31 @@ impl EffectWindow {
     pub(super) fn source_counter_value_at_resolution(
         &self,
         entry: &crate::stack_window::StackEntry,
-        kind: CounterKind,
+        kind: Option<CounterKind>,
     ) -> Result<RulesInteger, EffectError> {
+        let live_count = |object: ObjectId| match kind {
+            Some(k) => self.counters_of_kind(object, k),
+            None => self.characteristics.total_permanent_counters(object),
+        };
+        let from_appearance = |app: &crate::occurrence::SupportedAppearance| match kind {
+            Some(CounterKind::PlusOne) => app
+                .battlefield_counters
+                .as_ref()
+                .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+            Some(other) => app
+                .battlefield_all_counters
+                .as_ref()
+                .and_then(|map| map.get(&other))
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+            None => app
+                .battlefield_total_counters
+                .clone()
+                .unwrap_or_else(|| 0.into()),
+        };
         let source = match entry.kind() {
             StackKind::CardSpell(source) => {
-                return Ok(self.counters_of_kind(*source, kind));
+                return Ok(live_count(*source));
             }
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
                 source.id()
@@ -898,25 +918,44 @@ impl EffectWindow {
         if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
             && !payload.departed_source_counters.is_empty()
         {
-            return Ok(payload
-                .departed_source_counters
-                .get(&kind)
-                .cloned()
-                .unwrap_or_else(|| 0.into()));
+            return Ok(match kind {
+                Some(k) => payload
+                    .departed_source_counters
+                    .get(&k)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+                None => payload
+                    .departed_source_counters
+                    .values()
+                    .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+            });
         }
         if self.window.cards().get(source).is_some_and(|card| {
             matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Command)
         }) {
-            return Ok(self.counters_of_kind(source, kind));
+            return Ok(live_count(source));
+        }
+        if let Some(app) = self.departed_reflexive_sources.get(&source) {
+            return Ok(from_appearance(app));
         }
         let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id()) else {
             return Err(EffectError::InconsistentProgram);
         };
-        Ok(payload
-            .departed_source_counters
-            .get(&kind)
-            .cloned()
-            .unwrap_or_else(|| 0.into()))
+        if let Some(trigger) = payload.bindings.trigger.as_ref() {
+            if trigger.source.object.zone() == ObjectZone::Battlefield {
+                return Ok(from_appearance(&trigger.source));
+            }
+            for member in trigger.causes.members() {
+                if let crate::occurrence::TriggerRelated::ZoneChange { before, .. } =
+                    &member.related
+                    && before.object.id() == source
+                    && before.object.zone() == ObjectZone::Battlefield
+                {
+                    return Ok(from_appearance(before));
+                }
+            }
+        }
+        Ok(0.into())
     }
 
     /// Current count of a player counter kind on a player.

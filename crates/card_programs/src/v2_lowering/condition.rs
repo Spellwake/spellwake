@@ -32,7 +32,7 @@ use crate::v2_lowering::{
     filter::{lower_object_filter, lower_permanent_selector, scan_filter_player_target},
     value::{
         lookup_party_roles, lower_value_expr, lower_value_object_ref, scan_subject_player_target,
-        scan_value_expr_player_target, simplify_any_of_predicates,
+        scan_value_expr_player_target, simplify_any_of_predicates, try_lower_died_this_turn_count,
         try_lower_graveyard_arrivals_count,
     },
 };
@@ -3762,6 +3762,9 @@ pub(crate) fn lower_resolution_condition(
         } => {
             if let Some(arrivals) = try_lower_graveyard_arrivals_count(filter, *zone, ctx)? {
                 return Ok(rc_ge_u16(arrivals, *min_count));
+            }
+            if let Some(died_count) = try_lower_died_this_turn_count(filter, Some(*zone), ctx)? {
+                return Ok(rc_ge_u16(died_count, *min_count));
             }
             let mut cleaned = simplify_any_of_predicates(filter);
             cleaned.zones.clear();

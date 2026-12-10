@@ -1083,8 +1083,10 @@ pub(crate) fn matches_zone_move_record(
             ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
+        let token_ok = clause.token.is_none_or(|want| want == rec.is_token);
         ctrl_ok
             && owner_ok
+            && token_ok
             && matches_compact_clause(
                 clause,
                 rec.types,

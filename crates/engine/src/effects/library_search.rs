@@ -560,7 +560,7 @@ impl EffectWindow {
             None => raw_library,
         };
         let counter_mana_value = match filter.and_then(LibrarySearch::source_counter_kind) {
-            Some(kind) => Some(self.source_counter_value_at_resolution(entry, kind)?),
+            Some(kind) => Some(self.source_counter_value_at_resolution(entry, Some(kind))?),
             None => None,
         };
         let forbidden_curse_names = match filter {

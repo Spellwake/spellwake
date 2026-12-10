@@ -223,6 +223,7 @@ pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) owner: SeatId,
     pub(crate) previous_controller: Option<SeatId>,
     pub(crate) from_battlefield: bool,
+    pub(crate) is_token: bool,
     pub(crate) from_zone: Option<crate::program::SourceZoneKind>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,

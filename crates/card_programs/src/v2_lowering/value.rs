@@ -4463,6 +4463,64 @@ pub(crate) fn try_lower_graveyard_arrivals_count(
     }
 }
 
+/// Lower a "creatures that died this turn" count filter carrying `DIED_THIS_TURN` (without
+/// `NOT_ON_BATTLEFIELD`, and with no zone or `Battlefield` zone) into
+/// `PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { from_battlefield_only: true, .. }`,
+/// since permanents that died this turn are no longer on the battlefield.
+pub(crate) fn try_lower_died_this_turn_count(
+    filter: &v2::ObjectFilter,
+    explicit_zone: Option<v2::ZoneRef>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<EngineValueExpr>> {
+    if !filter.flags.contains(v2::FilterFlags::DIED_THIS_TURN)
+        || filter.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD)
+    {
+        return Ok(None);
+    }
+    let zone_opt = explicit_zone.or_else(|| {
+        if filter.zones.len() == 1 {
+            Some(filter.zones[0])
+        } else {
+            None
+        }
+    });
+    if !filter.zones.is_empty() && explicit_zone.is_none() && filter.zones.len() != 1 {
+        return Ok(None);
+    }
+    let controller = match zone_opt {
+        None => None,
+        Some(z) if z.zone == v2::ZoneKind::Battlefield => match z.owner {
+            v2::ZoneOwner::Default
+            | v2::ZoneOwner::Any
+            | v2::ZoneOwner::All
+            | v2::ZoneOwner::EachPlayer => None,
+            v2::ZoneOwner::You => Some(ResolvingPlayer::Controller),
+            v2::ZoneOwner::ThatPlayer => Some(lower_world_resolving_player(
+                v2::PlayerRef::ThatPlayer,
+                ctx,
+            )?),
+            v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                Some(ResolvingPlayer::TargetPlayer)
+            }
+            v2::ZoneOwner::DefendingPlayer => Some(ResolvingPlayer::DefendingPlayer),
+            v2::ZoneOwner::EnchantedPlayer => Some(ResolvingPlayer::EnchantedPlayer),
+            _ => return Ok(None),
+        },
+        Some(_) => return Ok(None),
+    };
+    let mut cleaned = simplify_any_of_predicates(filter);
+    cleaned.zones.clear();
+    cleaned.flags.0 &= !v2::FilterFlags::DIED_THIS_TURN.0;
+    let ef = lower_object_filter(&cleaned, ctx)?;
+    Ok(Some(EngineValueExpr::PlayerStat(
+        PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+            filter: Box::new(ef),
+            from_battlefield_only: true,
+            controller,
+        },
+    )))
+}
+
 fn try_lower_spells_cast_this_turn_count(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
@@ -4658,6 +4716,9 @@ fn lower_count_expr(
         && let Some(arrivals) = try_lower_graveyard_arrivals_count(filter, filter.zones[0], ctx)?
     {
         return Ok(arrivals);
+    }
+    if let Some(died_count) = try_lower_died_this_turn_count(filter, None, ctx)? {
+        return Ok(died_count);
     }
     if filter.zones.len() == 1
         && filter.zones[0].zone == v2::ZoneKind::Hand

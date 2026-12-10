@@ -7045,7 +7045,8 @@ fn lower_case_solve_condition(
     );
     program.triggered.push(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
-        condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(gate),
+        condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
+            .only_if_rechecked(gate),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,

@@ -2550,28 +2550,10 @@ impl EffectWindow {
             if matches!(entry.kind(), StackKind::ActivatedAbility {source} | StackKind::TriggeredAbility {source} if source.id()==source_id)
                 && let Some(StackPayload::Instructions(payload)) =
                     self.payloads.get_mut(&entry.id())
+                && payload.departed_source_counters.is_empty()
             {
-                for op in &payload.body.instructions {
-                    let kind = match op {
-                        Instruction::SearchLibrary { filter } => filter.source_counter_kind(),
-                        Instruction::DrawCards(spec) => spec.amount.ability_source_counter_kind(),
-                        Instruction::DealDamage(spec) => match &spec.amount {
-                            crate::program::DamageAmountSpec::Expr(e) => {
-                                e.ability_source_counter_kind()
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    if let Some(kind) = kind {
-                        payload.departed_source_counters.insert(
-                            kind,
-                            before
-                                .characteristics
-                                .permanent_counter_count(source_id, kind),
-                        );
-                    }
-                }
+                payload.departed_source_counters =
+                    before.characteristics.all_permanent_counters(source_id);
             }
         }
         if self.needs_departed_copy_source(source_id)
@@ -3771,6 +3753,7 @@ impl EffectWindow {
                                 owner: change.before.object.owner(),
                                 previous_controller: Some(ctrl),
                                 from_battlefield: false,
+                                is_token: change.before.object.is_token(),
                                 from_zone: Some(crate::program::SourceZoneKind::Stack),
                                 types,
                                 colors,
@@ -4507,6 +4490,11 @@ impl EffectWindow {
                                     owner: view.owner,
                                     previous_controller: Some(ctrl),
                                     from_battlefield: true,
+                                    is_token: self
+                                        .window
+                                        .cards()
+                                        .get(attack.attacker)
+                                        .is_some_and(|o| o.is_token()),
                                     from_zone: Some(crate::program::SourceZoneKind::Battlefield),
                                     types,
                                     colors,
@@ -4619,6 +4607,7 @@ impl EffectWindow {
                                 owner: after.object.owner(),
                                 previous_controller: after.object.controller(),
                                 from_battlefield: false,
+                                is_token: after.object.is_token(),
                                 from_zone: None,
                                 types,
                                 colors,
@@ -6745,6 +6734,7 @@ fn appearance_to_zone_move_record(
         owner: appearance.object.owner(),
         previous_controller: change.before.object.controller(),
         from_battlefield: change.before.object.zone() == ObjectZone::Battlefield,
+        is_token: appearance.object.is_token(),
         from_zone,
         types,
         colors,
