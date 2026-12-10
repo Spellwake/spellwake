@@ -146,6 +146,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
     let first = vocabulary.resolve_label("Elf").unwrap();
     let second = vocabulary.resolve_label("Cat").unwrap();
     let program = Program {
+        starting_intensity: 0,
         loyalty_is_star: false,
         has_offspring: false,
         cannot_be_copied: false,

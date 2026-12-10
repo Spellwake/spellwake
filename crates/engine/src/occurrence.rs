@@ -152,6 +152,8 @@ pub struct SupportedAppearance {
     pub prepared: bool,
     /// This exact permanent was exerted this turn (CR 701.39).
     pub exerted: bool,
+    /// Persistent Alchemy intensity value at this appearance.
+    pub intensity: u32,
     /// This object's copiable definition has an Adventure alternative face (CR 715).
     pub has_adventure: bool,
     pub has_x_in_cost: bool,
@@ -238,6 +240,7 @@ impl SupportedAppearance {
             solved: false,
             prepared: false,
             exerted: false,
+            intensity: 0,
             has_adventure: false,
             has_x_in_cost: false,
             has_phyrexian_in_cost: false,
@@ -2311,6 +2314,7 @@ impl RulesView<'_> {
                 .characteristics
                 .exerted_objects_this_turn
                 .contains(&object),
+            intensity: current.intensity,
             has_adventure: current.defined.has_adventure,
             has_x_in_cost: current.defined.has_x_in_cost,
             has_phyrexian_in_cost: current.defined.has_phyrexian_in_cost,

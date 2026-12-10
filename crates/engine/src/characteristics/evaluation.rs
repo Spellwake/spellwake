@@ -453,6 +453,11 @@ pub(crate) fn evaluate(
             solved: world.state.solved_cases.contains(&physical_id),
             exerted: world.state.exerted_objects_this_turn.contains(&physical_id),
             is_combined: world.state.combined_permanents.contains(&physical_id),
+            intensity: world.state.intensity_for(
+                physical.origin(),
+                physical_id,
+                program.starting_intensity,
+            ),
             printing_metadata: program.printing_metadata.clone(),
             extended_printing_metadata: program.extended_printing_metadata.clone(),
             attached_to: world.state.attachments.get(&physical.id()).copied(),
@@ -3902,6 +3907,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::Loyalty
                             | crate::program::ObjectStatKind::ColorCount
                             | crate::program::ObjectStatKind::MutatedCount
+                            | crate::program::ObjectStatKind::Intensity
                             | crate::program::ObjectStatKind::TimesAttackedThisTurn
                             | crate::program::ObjectStatKind::EntryChosenNumber
                             | crate::program::ObjectStatKind::ColoredManaSymbols
@@ -3959,6 +3965,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::Loyalty
                             | crate::program::ObjectStatKind::ColorCount
                             | crate::program::ObjectStatKind::MutatedCount
+                            | crate::program::ObjectStatKind::Intensity
                             | crate::program::ObjectStatKind::TimesAttackedThisTurn
                             | crate::program::ObjectStatKind::EntryChosenNumber
                             | crate::program::ObjectStatKind::ColoredManaSymbols

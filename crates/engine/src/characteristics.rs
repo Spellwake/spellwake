@@ -32,7 +32,7 @@ pub use types::*;
 pub(crate) use world_eval::{
     TriggerEvalOverlay, WorldEvalCtx, eval_world_condition, eval_world_condition_expr,
     eval_world_condition_expr_with_overlay, eval_world_value_expr, graveyard_card_counts_as_named,
-    matches_world_object_filter,
+    matches_world_object_filter, object_has_keyword_tag,
 };
 
 use crate::priority::SeatId;
@@ -960,6 +960,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) harnessed: BTreeSet<ObjectId>,
     /// Battlefield permanents whose Motivate cost has been paid (`Lazier Goblin`).
     pub(crate) motivated: BTreeSet<ObjectId>,
+    /// Physical cards that have perpetually lost Alchemy `Double team`.
+    pub(crate) double_team_lost: BTreeSet<CardId>,
+    /// Object-scoped persistent Alchemy intensity for physical cards (persists across zone changes).
+    pub(crate) card_intensity: BTreeMap<CardId, u32>,
+    /// Alchemy intensity for token objects while on the battlefield.
+    pub(crate) token_intensity: BTreeMap<ObjectId, u32>,
     /// Permanent sources whose ransom has been paid (`UntilSourceLeavesOrRansomPaid`).
     pub(crate) ransom_paid_sources: BTreeSet<ObjectId>,
     pub(crate) end_step_casts: BTreeMap<ObjectId, crate::program::EndStepCast>,
@@ -1393,6 +1399,9 @@ impl Default for CharacteristicState {
             prepared: BTreeSet::new(),
             harnessed: BTreeSet::new(),
             motivated: BTreeSet::new(),
+            double_team_lost: BTreeSet::new(),
+            card_intensity: BTreeMap::new(),
+            token_intensity: BTreeMap::new(),
             end_step_casts: BTreeMap::new(),
             cast_summaries: BTreeMap::new(),
             spell_chosen_mode_counts: BTreeMap::new(),
@@ -4512,6 +4521,29 @@ impl CharacteristicState {
         self.attacked_objects_this_turn.insert(object);
         let entry = self.times_attacked_this_turn.entry(object).or_insert(0);
         *entry = entry.saturating_add(1);
+    }
+
+    #[must_use]
+    pub(crate) fn intensity_for(
+        &self,
+        origin: &crate::object_identity::ObjectOrigin,
+        object_id: ObjectId,
+        starting_intensity: u32,
+    ) -> u32 {
+        match origin {
+            crate::object_identity::ObjectOrigin::Card(card_id) => self
+                .card_intensity
+                .get(card_id)
+                .copied()
+                .unwrap_or(starting_intensity),
+            crate::object_identity::ObjectOrigin::Token { .. }
+            | crate::object_identity::ObjectOrigin::PermanentSpellCopy { .. }
+            | crate::object_identity::ObjectOrigin::SpellCopy { .. } => self
+                .token_intensity
+                .get(&object_id)
+                .copied()
+                .unwrap_or(starting_intensity),
+        }
     }
 
     #[must_use]

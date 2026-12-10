@@ -167,6 +167,90 @@ impl EffectWindow {
                 );
                 return Ok(());
             }
+            CombatTriggerKeyword::DoubleTeam => {
+                let controller = self
+                    .window
+                    .resolving()
+                    .ok_or(EffectError::WrongPhase)?
+                    .controller();
+                let Some(obj) = self.window.cards().get(source) else {
+                    return Ok(());
+                };
+                let crate::object_identity::ObjectOrigin::Card(card_id) = *obj.origin() else {
+                    // Double team only triggers / conjures for non-token creatures.
+                    return Ok(());
+                };
+                if self.characteristics.double_team_lost.contains(&card_id) {
+                    return Ok(());
+                }
+                let Some(mut duplicate_program) = self.programs.get(&card_id).cloned() else {
+                    return Ok(());
+                };
+                let strip_double_team = |prog: &mut crate::program::Program| {
+                    prog.triggered.retain(|trig| {
+                        !trig.body.instructions.iter().any(|ins| {
+                            matches!(
+                                ins,
+                                crate::program::Instruction::MutateObject(spec)
+                                    if matches!(
+                                        spec.op,
+                                        crate::toolbox::ObjectMutation::ResolveKeywordTrigger(
+                                            CombatTriggerKeyword::DoubleTeam
+                                        )
+                                    )
+                            )
+                        })
+                    });
+                };
+                strip_double_team(&mut duplicate_program);
+                if let Some(orig_prog) =
+                    std::sync::Arc::make_mut(&mut self.programs).get_mut(&card_id)
+                {
+                    strip_double_team(orig_prog);
+                }
+                let is_daybound = duplicate_program.nightbound_back.is_some();
+                let max_prog_id = self.programs.keys().next_back().map_or(0, |c| c.0);
+                let max_obj_id = self.window.cards().max_card_id().map_or(0, |c| c.0);
+                let new_card_id = max_prog_id
+                    .max(max_obj_id)
+                    .checked_add(1)
+                    .map(crate::object_identity::CardId)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let before = self.rules_snapshot(None)?;
+                std::sync::Arc::make_mut(&mut self.programs).insert(new_card_id, duplicate_program);
+                self.characteristics.double_team_lost.insert(card_id);
+                self.characteristics.double_team_lost.insert(new_card_id);
+                let created = self.window.conjure_card(
+                    new_card_id,
+                    controller,
+                    crate::object_identity::ObjectDestination::Hand,
+                    is_daybound,
+                )?;
+                let after_snap = self.rules_snapshot(None)?;
+                if let Some(after_app) = after_snap.view().appearance(created.id()) {
+                    let mut before_app = after_app.clone();
+                    before_app.object = after_app.object.as_outside_the_game();
+                    before_app.attached_to = None;
+                    self.emit_from(
+                        EventCause::Instruction { entry, instruction },
+                        &before,
+                        None,
+                        append,
+                        |_, _, _| {
+                            Ok(vec![crate::occurrence::RulesOccurrence::ZoneChange(
+                                Box::new(crate::occurrence::ZoneOccurrence {
+                                    additional_arrivals: Vec::new(),
+                                    madness: false,
+                                    before: before_app.clone(),
+                                    after: after_app.clone(),
+                                    reason: crate::occurrence::ZoneReason::Conjure,
+                                }),
+                            )])
+                        },
+                    )?;
+                }
+                return Ok(());
+            }
             CombatTriggerKeyword::Mobilize(_) => return Err(EffectError::InconsistentProgram), // Created by the token-entry driver.
             CombatTriggerKeyword::Ingest => {
                 let [cause] = trigger.causes.members() else {

@@ -393,6 +393,13 @@ pub enum KeywordKind {
     Proliferatelink,
     /// Playtest (`Kozilek, Compleated`): annihilator + infect hybrid.
     Annihinfect,
+    /// Alchemy (`Double team`): when this creature attacks, if it's not a token, conjure a
+    /// duplicate of the original card into your hand, then both perpetually lose double team.
+    DoubleTeam,
+    /// Alchemy (`Intensity` / `Starting intensity N`): persistent object-scoped numeric intensity.
+    Intensity,
+    /// Alchemy (`Specialize {cost}`): digital-only 6-face specialization (parsed in IR; Alchemy-gated in lowering).
+    Specialize,
     /// Playtest (`Brigid, Who's Seen Some Stuff`): nimble keyword.
     Nimble,
     /// Playtest (`Brigid, Who's Seen Some Stuff`): thoughtweft keyword.
@@ -1803,6 +1810,8 @@ pub enum ValueExpr {
         noncombat_only: bool,
     },
     MutatedCount,
+    /// Alchemy persistent numeric intensity on `subject` (`~'s intensity`, `its intensity`).
+    ObjectIntensity(Box<SubjectRef>),
     DistinctCounterKinds(Box<ObjectFilter>),
     DistinctCardTypesAmong(Box<ObjectFilter>),
     PlayersWhoDidThisTurn {
