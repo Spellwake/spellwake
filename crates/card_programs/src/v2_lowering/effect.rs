@@ -14802,6 +14802,33 @@ fn lower_one_effect(
             }
             Err(LoweringError::Unsupported("v2:effect:wave4-unsupported"))
         }
+        v2::Effect::AdjustIntensity {
+            subject,
+            op,
+            amount,
+        } => {
+            let query = super::atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let engine_amount = super::value::lower_value_expr(amount, ctx)?;
+            let engine_op = match op {
+                v2::IntensityOp::Increase => {
+                    spellwake_engine::toolbox::IntensityAdjustment::Increase
+                }
+                v2::IntensityOp::Decrease => {
+                    spellwake_engine::toolbox::IntensityAdjustment::Decrease
+                }
+                v2::IntensityOp::Set => spellwake_engine::toolbox::IntensityAdjustment::Set,
+            };
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                query,
+                spellwake_engine::toolbox::ObjectMutation::StateMarker(
+                    spellwake_engine::toolbox::ObjectStateMarkerOp::AdjustIntensity {
+                        op: engine_op,
+                        amount: Box::new(engine_amount),
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::Effect::Conjure {
             actor,
             count,

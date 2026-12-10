@@ -112,6 +112,7 @@ fn expected(helper: &Helper) -> Program {
         adventure: None,
         prepare_spell: None,
         enters_prepared: false,
+        starting_intensity: 0,
         entry_tap_unless: None,
         continues_until_eot_if_leaves: Default::default(),
         entry_tap_riders: Vec::new(),

@@ -2151,6 +2151,7 @@ enum CombatKeywordWire {
     Poisonous { amount: RulesInteger },
     Frenzy { amount: RulesInteger },
     Rampage { amount: RulesInteger },
+    DoubleTeam {},
 }
 impl CombatKeywordWire {
     fn native(self) -> CombatTriggerKeyword {
@@ -2170,6 +2171,7 @@ impl CombatKeywordWire {
             Self::Poisonous { amount } => CombatTriggerKeyword::Poisonous(amount),
             Self::Frenzy { amount } => CombatTriggerKeyword::Frenzy(amount),
             Self::Rampage { amount } => CombatTriggerKeyword::Rampage(amount),
+            Self::DoubleTeam {} => CombatTriggerKeyword::DoubleTeam,
         }
     }
 }
@@ -2191,6 +2193,7 @@ pub fn combat_keyword(keyword: &CombatTriggerKeyword) -> Value {
         CombatTriggerKeyword::Frenzy(amount) => json!({"tag":"Frenzy","amount":amount}),
         CombatTriggerKeyword::Rampage(amount) => json!({"tag":"Rampage","amount":amount}),
         CombatTriggerKeyword::ArtRampage(amount) => json!({"tag":"ArtRampage","amount":amount}),
+        CombatTriggerKeyword::DoubleTeam => json!({"tag":"DoubleTeam"}),
     }
 }
 fn ability_change(
@@ -8417,6 +8420,7 @@ pub fn decode_for_owner(
         .map(|ability| ability.native(vocabulary))
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
+        starting_intensity: 0,
         loyalty_is_star: false,
         has_offspring: false,
         cannot_be_copied: false,
@@ -11923,6 +11927,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         CombatTriggerKeyword::Frenzy(amount) => {
                             json!({"op":"Frenzy","amount":amount})
                         }
+                        CombatTriggerKeyword::DoubleTeam => json!({"op":"DoubleTeam"}),
                         CombatTriggerKeyword::Flanking => json!({"op":"Flanking"}),
                         CombatTriggerKeyword::ArtRampage(amount) => {
                             json!({"op":"ArtRampage","amount":amount})

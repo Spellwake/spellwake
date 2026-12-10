@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  closeAlertsForPrefix,
   dispatchDeduplicatedAlert,
   renderAlertHtml,
   resendIdempotencyKey,
@@ -20,6 +21,7 @@ import {
   buildWotcDriftAlerts,
   diffWotcSnapshots,
   extractRustKeywords,
+  isKeywordSupported,
   KNOWN_CARD_LAYOUTS,
   KNOWN_FOIL_PROMO_TYPES,
 } from "./check-wotc-schema-drift.ts";
@@ -123,6 +125,96 @@ describe("Resend & GitHub deduplicated alerting", () => {
     expect(second.githubIssueCreated).toBe(false);
     expect(second.resendEmailId).toBeNull();
     expect(resendCalls).toBe(1);
+  });
+
+  test("dispatchDeduplicatedAlert closes superseded open issues under the same prefix and closeAlertsForPrefix closes resolved ones", async () => {
+    const openIssues: Array<{ number: number; html_url: string; body: string; state: string }> = [
+      {
+        number: 330,
+        html_url: "https://github.com/Spellwake/spellwake/issues/330",
+        body: "Old alert\n\n<!-- spellwake-alert:wotc-drift:keywords:oldhash123 -->\n",
+        state: "open",
+      },
+      {
+        number: 400,
+        html_url: "https://github.com/Spellwake/spellwake/issues/400",
+        body: "Unrelated foil alert\n\n<!-- spellwake-alert:wotc-drift:foils:otherhash -->\n",
+        state: "open",
+      },
+    ];
+    const closedComments: Array<{ issue: number; body: string }> = [];
+
+    const fakeFetch = async (url: string, init?: RequestInit) => {
+      if (url.includes("/issues?state=open") && init?.method === "GET") {
+        return new Response(
+          JSON.stringify(openIssues.filter((i) => i.state === "open")),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/issues") && init?.method === "POST") {
+        const payload = JSON.parse(String(init.body)) as { body: string };
+        const created = {
+          number: 548,
+          html_url: "https://github.com/Spellwake/spellwake/issues/548",
+          body: payload.body,
+          state: "open",
+        };
+        openIssues.push(created);
+        return new Response(JSON.stringify(created), { status: 201 });
+      }
+      const commentMatch = url.match(/\/issues\/(\d+)\/comments$/);
+      if (commentMatch && init?.method === "POST") {
+        const payload = JSON.parse(String(init.body)) as { body: string };
+        closedComments.push({ issue: Number(commentMatch[1]), body: payload.body });
+        return new Response(JSON.stringify({ id: 1 }), { status: 201 });
+      }
+      const patchMatch = url.match(/\/issues\/(\d+)$/);
+      if (patchMatch && init?.method === "PATCH") {
+        const issue = openIssues.find((i) => i.number === Number(patchMatch[1]));
+        if (issue) issue.state = "closed";
+        return new Response(JSON.stringify(issue ?? {}), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const env = {
+      GITHUB_TOKEN: "ghp_test",
+      GITHUB_REPOSITORY: "Spellwake/spellwake",
+    };
+
+    const result = await dispatchDeduplicatedAlert(
+      {
+        fingerprint: "wotc-drift:keywords:newhash456",
+        supersedesPrefix: "wotc-drift:keywords:",
+        kind: "wotc_drift",
+        severity: "warning",
+        title: "[WotC Drift] 1 new keyword mechanic(s) spoiled: Warp",
+        summary: "Warp",
+        bodyMarkdown: "New keyword: `Warp`",
+      },
+      env,
+      fakeFetch,
+    );
+
+    expect(result.githubIssueNumber).toBe(548);
+    expect(result.githubIssueCreated).toBe(true);
+    expect(result.closedSupersededIssueNumbers).toEqual([330]);
+    expect(openIssues.find((i) => i.number === 330)?.state).toBe("closed");
+    // Unrelated category (`foils`) must NOT be touched.
+    expect(openIssues.find((i) => i.number === 400)?.state).toBe("open");
+    expect(closedComments.some((c) => c.issue === 330 && c.body.includes("#548"))).toBe(true);
+
+    // Once keyword drift drops to 0, closeAlertsForPrefix closes #548 while leaving #400 open.
+    const resolvedClosed = await closeAlertsForPrefix(
+      "wotc_drift",
+      "wotc-drift:keywords:",
+      "Resolved: 0 remaining keyword drift items.",
+      env,
+      fakeFetch,
+    );
+    expect(resolvedClosed).toEqual([548]);
+    expect(openIssues.find((i) => i.number === 548)?.state).toBe("closed");
+    expect(openIssues.find((i) => i.number === 400)?.state).toBe("open");
   });
 
   test("renderAlertHtml escapes untrusted error strings", () => {
@@ -322,6 +414,56 @@ describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:keywords:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:foils:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:layouts:"))).toBe(true);
+  });
+
+  test("recognizes parameterized keyword families (*cycling, Hexproof from, Partner with, *walk, * offering) without false positives", () => {
+    const repoKeywords = new Set([
+      "cycling",
+      "affinity",
+      "hexproof",
+      "partner",
+      "landwalk",
+      "offering",
+      "double team",
+      "intensity",
+      "forecast",
+      "max speed",
+      "solved",
+      "power-up",
+      "specialize",
+    ]);
+    const repoCreatures = new Set(["halfling", "sliver", "wizard", "fox"]);
+
+    for (const supported of [
+      "Typecycling",
+      "Forestcycling",
+      "Plainscycling",
+      "Islandcycling",
+      "Mountaincycling",
+      "Swampcycling",
+      "Slivercycling",
+      "Wizardcycling",
+      "Halflingcycling",
+      "Affinitycycling",
+      "Legendarycycling",
+      "Artifact landcycling",
+      "Hexproof from",
+      "Partner with",
+      "Fox offering",
+      "Double team",
+      "Intensity",
+      "Forecast",
+      "Max speed",
+      "Solved",
+      "Power-up",
+      "Specialize",
+    ]) {
+      expect(isKeywordSupported(supported, repoKeywords, repoCreatures)).toBe(true);
+    }
+
+    // Genuinely unsupported / unknown keywords still trigger drift.
+    expect(isKeywordSupported("Warp", repoKeywords, repoCreatures)).toBe(false);
+    expect(isKeywordSupported("Foozlebopcycling", repoKeywords, repoCreatures)).toBe(false);
   });
 
   test("CanLander fail-closed sync validates anchors and rejects truncated payloads", () => {

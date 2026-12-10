@@ -718,6 +718,7 @@ pub(crate) fn lower_value_expr(
                     ObjectStatKind::ManaValue
                     | ObjectStatKind::ColorCount
                     | ObjectStatKind::MutatedCount
+                    | ObjectStatKind::Intensity
                     | ObjectStatKind::TimesAttackedThisTurn
                     | ObjectStatKind::EntryChosenNumber
                     | ObjectStatKind::ColoredManaSymbols
@@ -955,6 +956,10 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::MutatedCount => Ok(EngineValueExpr::ObjectStat {
             subject: ValueObjectRef::AbilitySource,
             stat: ObjectStatKind::MutatedCount,
+        }),
+        v2::ValueExpr::ObjectIntensity(subject) => Ok(EngineValueExpr::ObjectStat {
+            subject: lower_value_object_ref(subject, ctx)?,
+            stat: ObjectStatKind::Intensity,
         }),
         v2::ValueExpr::DistinctCounterKinds(filter) => {
             if filter

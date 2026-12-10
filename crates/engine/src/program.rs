@@ -12040,6 +12040,9 @@ pub enum CombatTriggerKeyword {
     /// creature, it gets +N/+N until end of turn for each visible figure in the blocker's art beyond the first.
     ArtRampage(RulesInteger),
     Flanking,
+    /// Alchemy (`Double team`): when this creature attacks, if it's not a token, conjure a
+    /// duplicate of the original card into your hand, then both of them perpetually lose double team.
+    DoubleTeam,
 }
 
 impl CombatTriggerKeyword {
@@ -12071,9 +12074,11 @@ impl CombatTriggerKeyword {
                 ObjectFilter::self_object(),
                 AttackTriggerMode::HighestLifeDefender,
             ),
-            Self::Decayed | Self::Mobilize(_) | Self::Melee | Self::BattleCry => {
-                TriggerSpec::self_attacks()
-            }
+            Self::Decayed
+            | Self::Mobilize(_)
+            | Self::Melee
+            | Self::BattleCry
+            | Self::DoubleTeam => TriggerSpec::self_attacks(),
             Self::Renown(_) => TriggerSpec::self_deals_combat_damage_to_player()
                 .only_if(crate::toolbox::ConditionExpr::unrenowned_source()),
             Self::Training => TriggerSpec::attacks(
@@ -13334,6 +13339,8 @@ pub struct Program {
     pub prepare_spell: Option<Box<Program>>,
     /// Whether this permanent enters the battlefield prepared.
     pub enters_prepared: bool,
+    /// Printed starting intensity for Alchemy `Intensity` cards (defaults to 0).
+    pub starting_intensity: u32,
     /// Printed halves of a split instant or sorcery, combined outside the stack.
     pub split: Option<Box<SplitCard>>,
     /// Printed or copied keyword abilities before continuous effects are applied.
@@ -13932,6 +13939,7 @@ impl Program {
             adventure: None,
             prepare_spell: None,
             enters_prepared: false,
+            starting_intensity: 0,
             split: None,
             nightbound_back: None,
             transform_back: None,

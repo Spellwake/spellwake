@@ -1836,6 +1836,7 @@ fn value_sole_object_antecedent(expr: &v2::ValueExpr) -> CondAntecedent {
         | v2::ValueExpr::CommanderCastCount(_)
         | v2::ValueExpr::DamageDealtToOpponentsThisTurn { .. }
         | v2::ValueExpr::MutatedCount
+        | v2::ValueExpr::ObjectIntensity(_)
         | v2::ValueExpr::DistinctCounterKinds(_)
         | v2::ValueExpr::DistinctCardTypesAmong(_)
         | v2::ValueExpr::PlayersWhoDidThisTurn { .. }
@@ -5975,6 +5976,8 @@ fn lower_keyword_kind_to_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
         v2::KeywordKind::Flashback => Some(KeywordTag::Flashback),
         v2::KeywordKind::Cascade => Some(KeywordTag::Cascade),
         v2::KeywordKind::Affinity => Some(KeywordTag::Affinity),
+        v2::KeywordKind::DoubleTeam => Some(KeywordTag::DoubleTeam),
+        v2::KeywordKind::Intensity => Some(KeywordTag::Intensity),
         v2::KeywordKind::Dredge => Some(KeywordTag::Dredge),
         v2::KeywordKind::Exalted => Some(KeywordTag::Exalted),
         v2::KeywordKind::Persist => Some(KeywordTag::Persist),

@@ -4172,6 +4172,8 @@ pub struct ObjectCharacteristics {
     pub exerted: bool,
     /// True if this permanent is a combined/augmented creature (`Grusilda, Monster Masher`).
     pub is_combined: bool,
+    /// Persistent Alchemy intensity value for this object (defaults to printed starting intensity).
+    pub intensity: u32,
     /// Optional printed/physical metadata projected from this object's base program.
     pub printing_metadata: Option<Box<crate::program::PrintingMetadata>>,
     /// Optional extended printed/art/text/format metadata projected from this object's base program.

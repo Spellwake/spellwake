@@ -5330,6 +5330,7 @@ fn substitute_you_in_value(val: &mut ValueExpr, target_player: PlayerRef) -> boo
         ValueExpr::CounterCount { subject: s, .. }
         | ValueExpr::ColorCount(s)
         | ValueExpr::ObjectStat { subject: s, .. }
+        | ValueExpr::ObjectIntensity(s)
         | ValueExpr::StatDifference(s) => substitute_you_in_subject(s, target_player),
         ValueExpr::PlayerCounterCount { player, .. }
         | ValueExpr::DomainCount(player)

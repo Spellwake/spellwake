@@ -45,6 +45,7 @@ pub(in crate::effects) fn snapshot_stat(
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(snap.colors.len())),
+        ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(snap.intensity))),
         ObjectStatKind::MutatedCount
         | ObjectStatKind::TimesAttackedThisTurn
         | ObjectStatKind::EntryChosenNumber
@@ -125,6 +126,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(card.current_colors.len())),
+        ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(card.intensity))),
         ObjectStatKind::ColoredManaSymbols => Some(
             card.defined
                 .colored_mana_symbols
@@ -331,6 +333,7 @@ impl EffectWindow {
             keywords: chars.map(|c| c.keywords.clone()).unwrap_or_default(),
             tapped: obj.tapped(),
             counters,
+            intensity: chars.map_or(0, |c| c.intensity),
         }
     }
 
@@ -378,6 +381,7 @@ impl EffectWindow {
                 .battlefield_all_counters
                 .clone()
                 .unwrap_or_default(),
+            intensity: appearance.intensity,
         }
     }
 
@@ -419,6 +423,7 @@ impl EffectWindow {
             keywords: program.printed_keywords.clone(),
             tapped: obj.tapped(),
             counters: BTreeMap::new(),
+            intensity: program.starting_intensity,
         }
     }
 

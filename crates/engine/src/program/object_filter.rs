@@ -1601,6 +1601,8 @@ pub enum KeywordTag {
     Flashback,
     Cascade,
     Affinity,
+    DoubleTeam,
+    Intensity,
     Dredge,
     Exalted,
     Persist,
@@ -4059,6 +4061,16 @@ impl ObjectClause {
             .into_iter()
             .flatten()
             .any(|keyword| keywords_match_ability(&p.keywords, keyword))
+        {
+            return false;
+        }
+        if let Some(tag) = self.required_keyword_tag
+            && !crate::characteristics::object_has_keyword_tag(p, tag)
+        {
+            return false;
+        }
+        if let Some(tag) = self.forbidden_keyword_tag
+            && crate::characteristics::object_has_keyword_tag(p, tag)
         {
             return false;
         }

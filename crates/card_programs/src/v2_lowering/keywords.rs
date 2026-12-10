@@ -1076,6 +1076,11 @@ pub(crate) fn lower_granted_keywords(
                     .granted_combat_keywords
                     .push(CombatTriggerKeyword::Melee);
             }
+            (v2::KeywordKind::DoubleTeam, None) => {
+                out.ability_change
+                    .granted_combat_keywords
+                    .push(CombatTriggerKeyword::DoubleTeam);
+            }
             (v2::KeywordKind::Dethrone, None) => {
                 out.ability_change
                     .granted_combat_keywords
@@ -3129,6 +3134,16 @@ pub(crate) fn apply_face_keyword(
         }
         v2::KeywordKind::Melee if spec.param.is_none() => {
             push_combat_kw(program, ctx, CombatTriggerKeyword::Melee);
+            Ok(())
+        }
+        v2::KeywordKind::DoubleTeam if spec.param.is_none() => {
+            push_combat_kw(program, ctx, CombatTriggerKeyword::DoubleTeam);
+            Ok(())
+        }
+        v2::KeywordKind::Intensity => {
+            if let Some(v2::KeywordParam::Number(n)) = &spec.param {
+                program.starting_intensity = u32::from(*n);
+            }
             Ok(())
         }
         v2::KeywordKind::Dethrone if spec.param.is_none() => {

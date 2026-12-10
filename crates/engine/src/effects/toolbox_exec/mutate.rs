@@ -3027,6 +3027,44 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::AdjustIntensity { op, amount }) => {
+                let raw = self.resolve_value_expr(controller, amount)?;
+                let delta = raw
+                    .to_usize()
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(0);
+                for &id in &selected {
+                    let Some(obj) = self.window.cards().get(id) else {
+                        continue;
+                    };
+                    let origin = obj.origin();
+                    let starting = self
+                        .copiable_program(id)
+                        .map_or(0, |p| p.starting_intensity);
+                    let current = self.characteristics.intensity_for(origin, id, starting);
+                    let next = match op {
+                        crate::toolbox::IntensityAdjustment::Increase => {
+                            current.saturating_add(delta)
+                        }
+                        crate::toolbox::IntensityAdjustment::Decrease => {
+                            current.saturating_sub(delta)
+                        }
+                        crate::toolbox::IntensityAdjustment::Set => delta,
+                    };
+                    match origin {
+                        crate::object_identity::ObjectOrigin::Card(card_id) => {
+                            self.characteristics.card_intensity.insert(*card_id, next);
+                        }
+                        crate::object_identity::ObjectOrigin::Token { .. }
+                        | crate::object_identity::ObjectOrigin::PermanentSpellCopy { .. }
+                        | crate::object_identity::ObjectOrigin::SpellCopy { .. } => {
+                            self.characteristics.token_intensity.insert(id, next);
+                        }
+                    }
+                    mutated.push(id);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearGoaded) => {
                 for &id in &selected {
                     let removed = self.goaded.remove(&id).is_some()
