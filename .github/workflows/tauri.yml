@@ -392,7 +392,21 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ inputs.signed && secrets.ANDROID_STORE_PASSWORD || '' }}
           ANDROID_KEY_ALIAS: ${{ inputs.signed && secrets.ANDROID_KEY_ALIAS || '' }}
           ANDROID_KEY_PASSWORD: ${{ inputs.signed && secrets.ANDROID_KEY_PASSWORD || '' }}
-        run: bun run app:android:build --ci --apk --aab --config src-tauri/release.generated.json
+        shell: bash
+        run: |
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if bun run app:android:build --ci --apk --aab --config src-tauri/release.generated.json 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if (( attempt == 3 )) || ! grep -Eq 'repo[.]maven[.]apache[.]org/.*Received status code 429' "$log"; then
+              exit "$status"
+            fi
+            sleep $((30 * attempt))
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: spellwake-android
