@@ -828,6 +828,13 @@ impl EffectWindow {
             self.regeneration_shields.clear();
             self.half_prevention_shields
                 .retain(|shield| !shield.duration.expires_at_cleanup(active, number));
+            self.card_play_permissions.retain(|grant| {
+                !matches!(
+                    grant.duration,
+                    super::CardPlayDuration::ThroughTurn
+                        | super::CardPlayDuration::DuringNextTurnActive(_)
+                )
+            });
         }
         let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty()
             && self.damage_half.is_empty()

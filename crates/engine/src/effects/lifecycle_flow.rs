@@ -921,16 +921,6 @@ impl EffectWindow {
                 .retain(|tg| !tg.duration.expires_at_turn_start(active, position.number));
             next.forced_attack_targets
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
-            let mut promoted_permissions = Vec::new();
-            for mut grant in std::mem::take(&mut next.card_play_permissions) {
-                if let super::CardPlayDuration::DuringNextTurnWaiting(owner) = grant.duration
-                    && owner == active
-                {
-                    grant.duration = super::CardPlayDuration::DuringNextTurnActive(owner);
-                }
-                promoted_permissions.push(grant);
-            }
-            next.card_play_permissions = promoted_permissions;
             next.permanent_goaded.retain(|id, players| {
                 !players.is_empty()
                     && next.window.cards().get(*id).is_some_and(|c| {

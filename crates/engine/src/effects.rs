@@ -1225,7 +1225,6 @@ struct CardPlayPermission {
 enum CardPlayDuration {
     ThroughTurn,
     ThroughNextOwnTurn(SeatId),
-    ThroughNextOwnTurnSkipCurrent(SeatId),
     DuringNextTurnWaiting(SeatId),
     DuringNextTurnActive(SeatId),
     UntilNextEndStep(SeatId),
@@ -7091,6 +7090,7 @@ impl EffectWindow {
                 CardPlayDuration::WhileInZone
                 | CardPlayDuration::WhileCondition { .. }
                 | CardPlayDuration::UntilNextEndStep(_)
+                | CardPlayDuration::UntilEndOfNextEndStep(_)
                 | CardPlayDuration::UntilNextUpkeep(_) => {
                     updated_permissions.push(grant);
                 }
@@ -7100,20 +7100,16 @@ impl EffectWindow {
                     }
                     updated_permissions.push(grant);
                 }
-                CardPlayDuration::UntilEndOfNextEndStep(owner) if active_player != owner => {
+                CardPlayDuration::ThroughNextOwnTurn(owner) => {
+                    if active_player == owner {
+                        grant.duration = CardPlayDuration::ThroughTurn;
+                    }
                     updated_permissions.push(grant);
                 }
-                CardPlayDuration::ThroughNextOwnTurnSkipCurrent(owner) => {
-                    grant.duration = CardPlayDuration::ThroughNextOwnTurn(owner);
-                    updated_permissions.push(grant);
-                }
-                CardPlayDuration::ThroughNextOwnTurn(owner) if active_player != owner => {
-                    updated_permissions.push(grant);
-                }
-                CardPlayDuration::DuringNextTurnWaiting(_) => {
-                    updated_permissions.push(grant);
-                }
-                CardPlayDuration::DuringNextTurnActive(owner) if active_player != owner => {
+                CardPlayDuration::DuringNextTurnWaiting(owner) => {
+                    if active_player == owner {
+                        grant.duration = CardPlayDuration::DuringNextTurnActive(owner);
+                    }
                     updated_permissions.push(grant);
                 }
                 CardPlayDuration::WhileSourceControlled { source, .. }
@@ -7131,9 +7127,7 @@ impl EffectWindow {
                     updated_permissions.push(grant);
                 }
                 CardPlayDuration::ThroughTurn
-                | CardPlayDuration::ThroughNextOwnTurn(_)
                 | CardPlayDuration::DuringNextTurnActive(_)
-                | CardPlayDuration::UntilEndOfNextEndStep(_)
                 | CardPlayDuration::UntilControllerNextTurn(_) => {}
             }
         }
@@ -7159,11 +7153,7 @@ impl EffectWindow {
         match duration {
             crate::program::ImpulsePlayDuration::ThisTurn => CardPlayDuration::ThroughTurn,
             crate::program::ImpulsePlayDuration::UntilEndOfNextTurn => {
-                if self.window.active_player() == grantee {
-                    CardPlayDuration::ThroughNextOwnTurnSkipCurrent(grantee)
-                } else {
-                    CardPlayDuration::ThroughNextOwnTurn(grantee)
-                }
+                CardPlayDuration::ThroughNextOwnTurn(grantee)
             }
             crate::program::ImpulsePlayDuration::UntilNextEndStep => {
                 CardPlayDuration::UntilNextEndStep(grantee)

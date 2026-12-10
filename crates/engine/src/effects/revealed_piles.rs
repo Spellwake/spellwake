@@ -648,16 +648,19 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                         CardPlayDuration::ThroughTurn
                     }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::ThroughNextTurn { .. }
-                    | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn { .. } => {
-                        if self.window.active_player() == chooser {
-                            CardPlayDuration::ThroughNextOwnTurnSkipCurrent(chooser)
-                        } else {
-                            CardPlayDuration::ThroughNextOwnTurn(chooser)
-                        }
+                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                        CardPlayDuration::ThroughNextOwnTurn(chooser)
                     }
+                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => CardPlayDuration::ThroughNextOwnTurn(player),
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        CardPlayDuration::UntilControllerNextTurn(chooser)
+                    }
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    } => CardPlayDuration::UntilControllerNextTurn(player),
                     _ => CardPlayDuration::WhileInZone,
                 };
                 for movement in &movements {

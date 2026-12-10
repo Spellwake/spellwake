@@ -708,16 +708,19 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                         CardPlayDuration::ThroughTurn
                     }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::ThroughNextTurn { .. }
-                    | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn { .. } => {
-                        if self.window.active_player() == grantee {
-                            CardPlayDuration::ThroughNextOwnTurnSkipCurrent(grantee)
-                        } else {
-                            CardPlayDuration::ThroughNextOwnTurn(grantee)
-                        }
+                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                        CardPlayDuration::ThroughNextOwnTurn(grantee)
                     }
+                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => CardPlayDuration::ThroughNextOwnTurn(player),
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        CardPlayDuration::UntilControllerNextTurn(grantee)
+                    }
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    } => CardPlayDuration::UntilControllerNextTurn(player),
                     _ => CardPlayDuration::WhileInZone,
                 };
                 let one_shot_group = spec.one_shot.then(|| self.alloc_play_permission_group());
