@@ -29,7 +29,7 @@ async fn credit_coins(c: &tokio_postgres::Client, actor: Uuid, amount: i64) -> T
     let op = operation(c, actor).await?;
     c.execute(
         "INSERT INTO app.ledger_posting(operation_id,inventory_asset_id,direction,quantity,source_kind,source_ref) \
-         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::text)",
+         VALUES($1,$2,'credit',$3::bigint::numeric,'test_seed',$1::uuid::text)",
         &[&op, &inv, &amount],
     )
     .await?;

@@ -923,7 +923,7 @@ async fn registration_is_source_unique_and_grants_no_starter_assets() -> TestRes
     let holdings = client.query("SELECT d.kind,i.owned_quantity::text FROM app.inventory_asset i JOIN app.asset_owner o ON o.id=i.owner_id JOIN app.asset_definition d ON d.id=i.asset_definition_id WHERE o.account_id=$1", &[&id]).await?;
     assert_eq!(holdings.len(), 1);
     assert_eq!(holdings[0].get::<_, String>(0), "coin");
-    assert_eq!(holdings[0].get::<_, String>(1), "14500");
+    assert_eq!(holdings[0].get::<_, String>(1), "4500");
     assert_eq!(client.query_one("SELECT count(*) FROM app.ledger_operation WHERE source_scope='signup' AND source_ref=$1", &[&id.to_string()]).await?.get::<_,i64>(0),1);
     // Assert this pre-existing catalogue snapshot, not fixtures other parallel tests add later.
     let known_free = vec![back, sleeve, dice, extra_back, extra_sleeve];

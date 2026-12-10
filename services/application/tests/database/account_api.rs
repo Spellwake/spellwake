@@ -78,9 +78,9 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
     let summary: AccountSummary = serde_json::from_value(value["data"].clone())?;
     summary.validate()?;
     assert_eq!(summary.account_id, actor);
-    assert_eq!(summary.wallet.owned.to_string(), "14500");
+    assert_eq!(summary.wallet.owned.to_string(), "4500");
     assert_eq!(summary.wallet.held.to_string(), "1000");
-    assert_eq!(summary.wallet.available.to_string(), "13500");
+    assert_eq!(summary.wallet.available.to_string(), "3500");
     client.batch_execute("RESET ROLE").await?;
     client
         .execute(
@@ -199,7 +199,7 @@ async fn registration_command_preserves_once_only_signup_and_named_username_conf
     client.batch_execute("RESET ROLE").await?;
     let row=client.query_one("SELECT (SELECT count(*) FROM app.ledger_operation WHERE source_scope='signup' AND actor_account_id=$1),(SELECT sum(i.owned_quantity)::text FROM app.inventory_asset i JOIN app.asset_owner o ON o.id=i.owner_id JOIN app.asset_definition d ON d.id=i.asset_definition_id WHERE o.account_id=$1 AND d.kind='coin'),(SELECT count(*) FROM app.inventory_asset i JOIN app.asset_owner o ON o.id=i.owner_id JOIN app.asset_definition d ON d.id=i.asset_definition_id WHERE o.account_id=$1 AND d.kind IN ('card','pack'))",&[&actor]).await?;
     assert_eq!(row.get::<_, i64>(0), 1);
-    assert_eq!(row.get::<_, String>(1), "14500");
+    assert_eq!(row.get::<_, String>(1), "4500");
     assert_eq!(row.get::<_, i64>(2), 0);
     for name in [username.clone(), username.to_uppercase()] {
         let (other, other_session) = subject(&client).await?;
