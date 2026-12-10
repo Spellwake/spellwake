@@ -598,6 +598,39 @@ pub(super) fn parse_subject_trigger_verb(
             ));
         }
         if let Ok(z) = try_parse(ts, parse_zone_ref) {
+            let mut subject = subject;
+            let req_owner = match z.owner {
+                ZoneOwner::You => Some(ControllerRelation::OwnerYou),
+                ZoneOwner::Opponent | ZoneOwner::Opponents => {
+                    Some(ControllerRelation::OwnerOpponent)
+                }
+                _ => None,
+            };
+            if let Some(req_owner) = req_owner {
+                match &mut subject {
+                    SubjectRef::Group(flt)
+                    | SubjectRef::All(flt)
+                    | SubjectRef::Each(flt)
+                    | SubjectRef::Counted { filter: flt, .. } => {
+                        if flt.owner.is_none() {
+                            flt.owner = Some(req_owner);
+                        }
+                    }
+                    SubjectRef::Compound(parts) => {
+                        for part in parts {
+                            if let SubjectRef::Group(flt)
+                            | SubjectRef::All(flt)
+                            | SubjectRef::Each(flt)
+                            | SubjectRef::Counted { filter: flt, .. } = part
+                                && flt.owner.is_none()
+                            {
+                                flt.owner = Some(req_owner);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
             return Ok((
                 vec![TriggerEvent::ZoneChange {
                     from: Some(z.zone),
@@ -991,7 +1024,9 @@ pub(super) fn parse_subject_trigger_verb(
         let mut subject = subject;
         if from_zones.len() == 1
             && from_owner == Some(ZoneOwner::You)
-            && let SubjectRef::Group(ref mut flt) = subject
+            && let SubjectRef::Group(ref mut flt)
+            | SubjectRef::Each(ref mut flt)
+            | SubjectRef::All(ref mut flt) = subject
             && flt.owner.is_none()
         {
             flt.owner = Some(ControllerRelation::OwnerYou);
@@ -1319,9 +1354,12 @@ pub(super) fn parse_subject_trigger_verb(
                     if ts.eat_phrase(&["a", "single", "source"]) {
                         Some(SubjectRef::Group(Box::default()))
                     } else {
-                        let _ = ts.eat_phrase(&["one", "or", "more"]);
+                        let is_one_or_more_src = ts.eat_phrase(&["one", "or", "more"]);
                         if let Ok(src) = try_parse(ts, parse_subject_ref) {
-                            Some(src)
+                            Some(super::apply_trigger_subject_grouping(
+                                src,
+                                is_one_or_more_src,
+                            ))
                         } else {
                             ts.restore(bcp);
                             None
@@ -1548,7 +1586,7 @@ pub(super) fn parse_subject_trigger_verb(
     }
 
     // Playtest (`Toofer, Keeper of the Full Grip`): `a spell you control causes you to gain card advantage`
-    if let SubjectRef::Group(ref flt) = subject
+    if let SubjectRef::Group(ref flt) | SubjectRef::Each(ref flt) = subject
         && flt.any_spell
         && ts.eat_phrase(&["causes", "you", "to", "gain", "card", "advantage"])
     {

@@ -5447,13 +5447,17 @@ fn lower_zone_change_trigger(
             ((f.any_spell || f.is_ability) && *f == bare).then_some((f.any_spell, f.is_ability))
         };
         let stack_kinds = match subject {
-            v2::SubjectRef::Group(f) => is_plain_stack_filter(f),
+            v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                is_plain_stack_filter(f)
+            }
             v2::SubjectRef::Compound(parts) if !parts.is_empty() => {
                 let mut spells = false;
                 let mut abilities = false;
                 let mut all_ok = true;
                 for part in parts {
-                    if let v2::SubjectRef::Group(f) = part
+                    if let v2::SubjectRef::Group(f)
+                    | v2::SubjectRef::Each(f)
+                    | v2::SubjectRef::All(f) = part
                         && let Some((s, a)) = is_plain_stack_filter(f)
                     {
                         spells |= s;

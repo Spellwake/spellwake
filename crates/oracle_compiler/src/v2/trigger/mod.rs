@@ -1981,12 +1981,7 @@ fn parse_trigger_event_list_with_cond(
             if let Ok(mut subject) = try_parse(ts, parse_subject_ref)
                 && ts.eat_phrase(&["to", "be", "exiled"])
             {
-                if is_one_or_more {
-                    subject = match subject {
-                        SubjectRef::All(f) | SubjectRef::Each(f) => SubjectRef::Group(f),
-                        other => other,
-                    };
-                }
+                subject = apply_trigger_subject_grouping(subject, is_one_or_more);
                 let mut valid = true;
                 let mut from = None;
                 if ts.eat_word("from") {
@@ -2361,14 +2356,14 @@ fn parse_trigger_event_list_with_cond(
 
     // Subject-initiated events: support `one or more <flt>`, `fortified land`, compound `or`/`and/or` subjects,
     // comma-separated subject lists (`a Swamp, Mountain, black permanent, or red permanent`), and post-subject qualifiers.
-    let _ = ts.eat_phrase(&["one", "or", "more"]);
+    let is_one_or_more = ts.eat_phrase(&["one", "or", "more"]);
     let first_subj_res = if ts.eat_phrase(&["fortified", "land"]) {
         Ok(SubjectRef::Anaphora(AnaphoraRef::EnchantedPermanent))
     } else {
         parse_subject_ref(ts)
     };
     let first_subj = match first_subj_res {
-        Ok(s) => s,
+        Ok(s) => apply_trigger_subject_grouping(s, is_one_or_more),
         Err(err) => {
             if let Some(state_ev) = try_parse_state_trigger_fallback(ts, state_fallback_cp) {
                 return Ok((vec![state_ev], None));
@@ -2385,16 +2380,18 @@ fn parse_trigger_event_list_with_cond(
             let lcp = ts.checkpoint();
             if ts.eat_comma() {
                 if ts.eat_word("or") {
+                    let part_one_or_more = is_one_or_more || ts.eat_phrase(&["one", "or", "more"]);
                     if let Ok(last_s) = try_parse(ts, parse_subject_ref) {
-                        parts.push(last_s);
+                        parts.push(apply_trigger_subject_grouping(last_s, part_one_or_more));
                         list_ok = true;
                         break;
                     }
                     ts.restore(lcp);
                     break;
                 }
+                let part_one_or_more = is_one_or_more || ts.eat_phrase(&["one", "or", "more"]);
                 if let Ok(next_s) = try_parse(ts, parse_subject_ref) {
-                    parts.push(next_s);
+                    parts.push(apply_trigger_subject_grouping(next_s, part_one_or_more));
                     continue;
                 }
                 ts.restore(lcp);
@@ -2413,9 +2410,12 @@ fn parse_trigger_event_list_with_cond(
                 {
                     SubjectRef::BothPairedCreatures
                 } else {
-                    let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    let other_one_or_more = is_one_or_more || ts.eat_phrase(&["one", "or", "more"]);
                     if let Ok(other_subj) = try_parse(ts, parse_subject_ref) {
-                        SubjectRef::Compound(vec![first_subj, other_subj])
+                        SubjectRef::Compound(vec![
+                            first_subj,
+                            apply_trigger_subject_grouping(other_subj, other_one_or_more),
+                        ])
                     } else {
                         ts.restore(cp);
                         first_subj
@@ -5236,4 +5236,36 @@ fn eat_to_cast_spell_and_refuse_tail(ts: &mut TokenStream<'_>) -> bool {
     }
     ts.restore(cp);
     false
+}
+
+/// Normalize a trigger-event subject to reflect CR 603.2c batching (`one or more` -> `Group`,
+/// singular/individual -> `Each`) so lowering distinguishes batched triggers from per-object ones.
+pub(super) fn apply_trigger_subject_grouping(
+    subject: SubjectRef,
+    is_one_or_more: bool,
+) -> SubjectRef {
+    match subject {
+        SubjectRef::Group(f) => {
+            if is_one_or_more {
+                SubjectRef::Group(f)
+            } else {
+                SubjectRef::Each(f)
+            }
+        }
+        SubjectRef::All(f) | SubjectRef::Each(f) if is_one_or_more => SubjectRef::Group(f),
+        SubjectRef::Compound(parts) => SubjectRef::Compound(
+            parts
+                .into_iter()
+                .map(|p| apply_trigger_subject_grouping(p, is_one_or_more))
+                .collect(),
+        ),
+        SubjectRef::CompoundChoice { items, and_or } => SubjectRef::CompoundChoice {
+            items: items
+                .into_iter()
+                .map(|p| apply_trigger_subject_grouping(p, is_one_or_more))
+                .collect(),
+            and_or,
+        },
+        other => other,
+    }
 }

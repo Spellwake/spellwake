@@ -6234,7 +6234,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                 }] if matches!(
                     trig.events.as_slice(),
                     [TriggerEvent::DealsDamage {
-                        source: Some(SubjectRef::Group(_)),
+                        source: Some(SubjectRef::Each(_)),
                         target: Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature)),
                         ..
                     }]
