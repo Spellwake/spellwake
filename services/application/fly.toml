@@ -3,25 +3,6 @@ primary_region = "iad"
 kill_signal = "SIGTERM"
 kill_timeout = "30s"
 
-[env]
-  SPELLWAKE_API_BIND = "0.0.0.0:8080"
-  SPELLWAKE_API_ORIGINS = "https://app.spellwake.com"
-  SPELLWAKE_API_MAX_CONCURRENT_REQUESTS = "256"
-  SPELLWAKE_API_MAX_CONCURRENT_STREAMS = "512"
-  SPELLWAKE_NATIVE_ARTIFACT_CACHE_BYTES = "67108864"
-  SPELLWAKE_AI_ENABLED = "true"
-  SPELLWAKE_AI_PROVIDER = "chatgpt"
-  SPELLWAKE_AI_CODEX_CLI = "/opt/spellwake-codex/package/vendor/x86_64-unknown-linux-musl/bin/codex"
-  SPELLWAKE_AI_NORMAL_MODEL = "gpt-6.1-terra"
-  SPELLWAKE_AI_NORMAL_EFFORT = "medium"
-  SPELLWAKE_AI_ADVANCED_MODEL = "gpt-6.2-astra"
-  SPELLWAKE_AI_ADVANCED_EFFORT = "xhigh"
-  SPELLWAKE_AI_CONCURRENCY = "2"
-  SPELLWAKE_VISION_MODEL = "gpt-6.1-terra"
-  SPELLWAKE_PRICE_BUCKET = "spellwake-evidence"
-  SPELLWAKE_PRICE_STAGE = "/tmp/spellwake-price-stage"
-  RUST_LOG = "spellwake_application=info,application_api=info"
-
 [http_service]
   internal_port = 8080
   force_https = true
