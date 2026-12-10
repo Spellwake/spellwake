@@ -21,20 +21,21 @@ concurrency:
 
 jobs:
   mirror:
-    if: vars.GITLAB_MIRROR_ENABLED == 'true'
     runs-on: ${{ fromJSON(vars.GITLAB_MIRROR_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 45
     env:
+      MIRROR_ENABLED: ${{ secrets.GITLAB_MIRROR_ENABLED }}
       GH_TOKEN: ${{ github.token }}
       GH_REPOSITORY: ${{ github.repository }}
       GH_REPOSITORY_ID: ${{ github.repository_id }}
-      EXPECTED_SOURCE_ID: ${{ vars.GITLAB_MIRROR_SOURCE_ID }}
-      GL_PROJECT_ID: ${{ vars.GITLAB_MIRROR_PROJECT_ID }}
-      GL_PROJECT_PATH: ${{ vars.GITLAB_MIRROR_PROJECT_PATH }}
+      EXPECTED_SOURCE_ID: ${{ secrets.GITLAB_MIRROR_SOURCE_ID }}
+      GL_PROJECT_ID: ${{ secrets.GITLAB_MIRROR_PROJECT_ID }}
+      GL_PROJECT_PATH: ${{ secrets.GITLAB_MIRROR_PROJECT_PATH }}
       GL_SSH_KEY: ${{ secrets.GITLAB_MIRROR_SSH_KEY }}
     steps:
       # No checkout: source repository code and hooks are never executed.
       - name: Validate destination, mirror branches and tags, verify hashes
+        if: env.MIRROR_ENABLED == 'true'
         shell: bash
         run: |
           set -euo pipefail
