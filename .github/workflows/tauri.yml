@@ -371,11 +371,14 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           cmdline-tools-version: "16111833"
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: "false"
-      - name: Install pinned Android NDK
+          packages: ""
+          accept-android-sdk-licenses: "false"
+      - name: Accept Android SDK licenses and install pinned packages
+        shell: bash
         run: |
-          sdkmanager 'ndk;27.2.12479018' 'platforms;android-37.0' 'build-tools;36.0.0'
+          # sdkmanager can exit without reading stdin when licenses are already accepted.
+          sdkmanager --licenses < <(yes) > /dev/null
+          sdkmanager 'platform-tools' 'ndk;27.2.12479018' 'platforms;android-37.0' 'build-tools;36.0.0'
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - run: bun run app:android:init
       - run: bun run release:config
