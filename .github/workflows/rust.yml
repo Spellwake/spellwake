@@ -64,8 +64,8 @@ jobs:
 
   reference-report:
     name: Reference report replay
-    # Ubuntu runners repeatedly shut down while replaying this full capture.
-    runs-on: macos-15
+    # The replay is CPU-only. Keep native ARM64 execution independent of the Apple build queue.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 55
     env:
       CARGO_PROFILE_TEST_OPT_LEVEL: "3"
