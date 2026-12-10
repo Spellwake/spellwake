@@ -15,7 +15,8 @@ jobs:
   health-checks:
     name: Real domain health checks and honest badges
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Allow cold Rust builds and the complete serial database and browser checks.
+    timeout-minutes: 90
     env:
       RUST_MIN_STACK: "67108864"
     steps:
