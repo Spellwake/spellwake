@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatBotName, isGenericBotName } from "../lib/bot-names";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
@@ -636,7 +637,12 @@ export function useConnectedMatch(
       ) {
         map.set(seatId, raw["username"]);
       } else if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
-        map.set(seatId, "Spellwake Bot");
+        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
+        const rawName = typeof raw["username"] === "string" ? raw["username"] : null;
+        map.set(
+          seatId,
+          isGenericBotName(rawName) ? formatBotName(seatId, tier) : rawName!.trim(),
+        );
       }
     }
     return map;

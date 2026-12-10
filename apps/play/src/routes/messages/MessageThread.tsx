@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  type UIEventHandler,
+} from "react";
 import { motion } from "motion/react";
 import { ArrowUp } from "@spellwake/ui/icons";
 import * as s from "./messages.css";
@@ -98,9 +105,21 @@ export function MessageBubble({
   );
 }
 
+export type MessageComposerProps = {
+  label: string;
+  placeholder: string;
+  value: string;
+  maxLength?: number;
+  disabled?: boolean;
+  canSubmit: boolean;
+  isSending?: boolean;
+  onChange: (next: string) => void;
+  onSend: () => void;
+};
+
 /**
  * Canonical Spellwake pill chat composer shared across Messages, Trade Room,
- * Host / Table Lobby, and In-Game Chat.
+ * Host / Table Lobby, Tournament Hub, and In-Game Table Chat.
  * Enter sends; Shift+Enter adds a line; typing in an IME never sends.
  */
 export function MessageComposer({
@@ -113,17 +132,7 @@ export function MessageComposer({
   isSending = false,
   onChange,
   onSend,
-}: {
-  label: string;
-  placeholder: string;
-  value: string;
-  maxLength?: number;
-  disabled?: boolean;
-  canSubmit: boolean;
-  isSending?: boolean;
-  onChange: (next: string) => void;
-  onSend: () => void;
-}): ReactElement {
+}: MessageComposerProps): ReactElement {
   const ready = canSubmit && !disabled && !isSending;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -175,6 +184,154 @@ export function MessageComposer({
           <ArrowUp aria-hidden="true" />
         </button>
       </form>
+    </div>
+  );
+}
+
+export type ConversationMessage = {
+  id: string;
+  kind?: "message" | "system";
+  body: string;
+  createdAt: string;
+  /** Grouping key for consecutive messages (e.g. sender account ID or name). */
+  senderKey: string;
+  /** Optional display name shown in hover tooltip before the timestamp. */
+  senderName?: string;
+  isMine: boolean;
+};
+
+/**
+ * Canonical Spellwake conversation view — unified message list, timestamp
+ * dividers, burst grouping, 30px incoming avatars, and pill composer shared
+ * across Messages, Trade Room, Table Lobby, Tournament Hub, and Table Chat.
+ */
+export function MessageConversation({
+  messages,
+  scrollRef,
+  ariaLabel = "Messages",
+  tabIndex,
+  onScroll,
+  loading = false,
+  empty,
+  beforeMessages,
+  afterMessages,
+  renderAvatar,
+  statusBar,
+  composer,
+  footer,
+}: {
+  messages: readonly ConversationMessage[];
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  ariaLabel?: string;
+  tabIndex?: number;
+  onScroll?: UIEventHandler<HTMLDivElement>;
+  loading?: boolean;
+  empty?: ReactNode;
+  beforeMessages?: ReactNode;
+  afterMessages?: ReactNode;
+  renderAvatar?: (msg: ConversationMessage) => ReactNode;
+  statusBar?: ReactNode;
+  composer?: MessageComposerProps | null;
+  footer?: ReactNode;
+}): ReactElement {
+  return (
+    <div className={s.main}>
+      <div
+        ref={scrollRef}
+        className={s.body}
+        role="log"
+        aria-label={ariaLabel}
+        tabIndex={tabIndex}
+        onScroll={onScroll}
+      >
+        {loading ? (
+          <div className={s.empty}>
+            <span className={s.spinner} aria-hidden="true" />
+          </div>
+        ) : (
+          <>
+            {beforeMessages}
+            {messages.length === 0
+              ? empty
+              : messages.map((msg, idx) => {
+                  if (msg.kind === "system") {
+                    return (
+                      <MessageSystemDivider key={msg.id}>
+                        {msg.body}
+                      </MessageSystemDivider>
+                    );
+                  }
+                  const prev = idx > 0 ? messages[idx - 1] : null;
+                  const next =
+                    idx + 1 < messages.length ? messages[idx + 1] : null;
+                  const currMs = Date.parse(msg.createdAt);
+                  const prevMs = prev ? Date.parse(prev.createdAt) : null;
+                  const nextMs = next ? Date.parse(next.createdAt) : null;
+                  const showStamp =
+                    !Number.isNaN(currMs) &&
+                    (prevMs === null ||
+                      Number.isNaN(prevMs) ||
+                      currMs - prevMs >= STAMP_GAP_MS);
+                  const samePrev =
+                    !showStamp &&
+                    prev?.kind !== "system" &&
+                    prev?.senderKey === msg.senderKey &&
+                    prevMs !== null &&
+                    !Number.isNaN(currMs) &&
+                    !Number.isNaN(prevMs) &&
+                    currMs - prevMs < GROUP_GAP_MS;
+                  const sameNext =
+                    next?.kind !== "system" &&
+                    next?.senderKey === msg.senderKey &&
+                    nextMs !== null &&
+                    !Number.isNaN(currMs) &&
+                    !Number.isNaN(nextMs) &&
+                    nextMs - currMs < GROUP_GAP_MS;
+                  const groupPos: MessageGroupPosition =
+                    samePrev && sameNext
+                      ? "middle"
+                      : samePrev
+                        ? "last"
+                        : sameNext
+                          ? "first"
+                          : "solo";
+                  const stampLabel = !Number.isNaN(currMs)
+                    ? exactTimeOf(msg.createdAt)
+                    : undefined;
+                  const tooltip =
+                    msg.senderName && stampLabel
+                      ? `${msg.senderName} · ${stampLabel}`
+                      : stampLabel ?? msg.senderName;
+
+                  return (
+                    <div key={msg.id}>
+                      {showStamp && (
+                        <MessageSystemDivider>
+                          {formatRelativeStamp(msg.createdAt)}
+                        </MessageSystemDivider>
+                      )}
+                      <MessageBubble
+                        body={msg.body}
+                        isMine={msg.isMine}
+                        groupPos={groupPos}
+                        groupedWithNext={sameNext}
+                        {...(tooltip ? { title: tooltip } : {})}
+                        avatar={
+                          !msg.isMine && !sameNext && renderAvatar
+                            ? renderAvatar(msg)
+                            : undefined
+                        }
+                      />
+                    </div>
+                  );
+                })}
+            {afterMessages}
+          </>
+        )}
+      </div>
+      {statusBar}
+      {composer && <MessageComposer {...composer} />}
+      {footer}
     </div>
   );
 }

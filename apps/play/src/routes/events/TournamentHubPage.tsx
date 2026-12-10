@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -24,9 +31,12 @@ import type { EventTournamentStructure } from "@spellwake/application-contracts"
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { botBaseName, formatBotName } from "../../lib/bot-names";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import {
   BuilderListPane,
+  focusBuilderEntry,
+  useBuilderArrowNavigation,
   type BuilderListGroup,
   type BuilderListItem,
 } from "../../components/builder";
@@ -36,9 +46,8 @@ import {
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import {
-  exactTimeOf,
-  MessageBubble,
-  MessageComposer,
+  MessageConversation,
+  type ConversationMessage,
 } from "../messages/MessageThread";
 import {
   BASIC_LANDS,
@@ -87,15 +96,6 @@ type PairingRow = {
   status: string;
   /** Index into `players` for finished matches so the winner is unmistakable. */
   winnerIndex?: number;
-  isSelf?: boolean;
-};
-
-type BracketMatchData = {
-  a: string;
-  b: string;
-  aScore: string;
-  bScore: string;
-  winner?: "a" | "b";
   isSelf?: boolean;
 };
 
@@ -195,6 +195,11 @@ const DEMO_LIMITED_FULL_MAINBOARD: readonly EventCard[] = [
   })),
 ];
 
+const DEMO_BOT_1_FULL = formatBotName("demo-bot-1", "advanced");
+const DEMO_BOT_2_FULL = formatBotName("demo-bot-2", "normal");
+const DEMO_BOT_1_SHORT = botBaseName("demo-bot-1");
+const DEMO_BOT_2_SHORT = botBaseName("demo-bot-2");
+
 const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
   {
     id: "r2-m1",
@@ -209,7 +214,7 @@ const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
   {
     id: "r2-m2",
     round: 2,
-    players: [{ name: "Bot", isBot: true }, { name: "Riley" }],
+    players: [{ name: DEMO_BOT_1_FULL, isBot: true }, { name: "Riley" }],
     status: "Playing",
   },
   {
@@ -222,7 +227,7 @@ const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
   {
     id: "r2-m4",
     round: 2,
-    players: [{ name: "Jordan" }, { name: "Bot", isBot: true }],
+    players: [{ name: "Jordan" }, { name: DEMO_BOT_2_FULL, isBot: true }],
     status: "Jordan 2–0",
     winnerIndex: 0,
   },
@@ -255,8 +260,8 @@ const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
     id: "r1-m4",
     round: 1,
     players: [
-      { name: "Bot", isBot: true },
-      { name: "Bot", isBot: true },
+      { name: DEMO_BOT_1_FULL, isBot: true },
+      { name: DEMO_BOT_2_FULL, isBot: true },
     ],
     status: "2–1",
     winnerIndex: 0,
@@ -271,7 +276,7 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
       { name: "Aaron", isSelf: true },
       { name: "Morgan" },
       { name: "Riley" },
-      { name: "Bot", isBot: true },
+      { name: DEMO_BOT_1_FULL, isBot: true },
     ],
     status: "Checking in",
     isSelf: true,
@@ -283,7 +288,7 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
       { name: "Sam" },
       { name: "Alex" },
       { name: "Jordan" },
-      { name: "Bot", isBot: true },
+      { name: DEMO_BOT_2_FULL, isBot: true },
     ],
     status: "Playing",
   },
@@ -294,19 +299,230 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
       { name: "Aaron", isSelf: true },
       { name: "Sam" },
       { name: "Alex" },
-      { name: "Bot", isBot: true },
+      { name: DEMO_BOT_1_FULL, isBot: true },
     ],
     status: "Aaron won",
     isSelf: true,
   },
 ];
 
-const DEMO_BRACKET_QF: readonly BracketMatchData[] = [
-  { a: "Aaron", b: "Sam", aScore: "2", bScore: "0", winner: "a", isSelf: true },
-  { a: "Morgan", b: "Alex", aScore: "2", bScore: "1", winner: "a" },
-  { a: "Riley", b: "Jordan", aScore: "2", bScore: "0", winner: "a" },
-  { a: "Bot", b: "Bot", aScore: "2", bScore: "1", winner: "a" },
-];
+type BracketSlotData = {
+  name: string;
+  score: string;
+  isSelf?: boolean;
+  isBot?: boolean;
+  isTbd?: boolean;
+  accountId?: string | null;
+};
+
+type BracketMatchData = {
+  id: string;
+  a: BracketSlotData;
+  b: BracketSlotData;
+  winner?: "a" | "b";
+  isSelf?: boolean;
+};
+
+type BracketRoundData = {
+  title: string;
+  matches: readonly BracketMatchData[];
+};
+
+const BRACKET_SIZE_OPTIONS = [
+  { value: "4", label: "4p" },
+  { value: "8", label: "8p" },
+  { value: "16", label: "16p" },
+  { value: "32", label: "32p" },
+  { value: "64", label: "64p" },
+] as const;
+
+function bracketRoundLabel(matchCount: number): string {
+  if (matchCount === 1) return "Finals";
+  if (matchCount === 2) return "Semifinals";
+  if (matchCount === 4) return "Quarterfinals";
+  return `Round of ${matchCount * 2}`;
+}
+
+const DEMO_BRACKET_NAMES = [
+  "Aaron",
+  "Sam",
+  "Morgan",
+  "Alex",
+  "Riley",
+  "Jordan",
+  DEMO_BOT_1_SHORT,
+  DEMO_BOT_2_SHORT,
+  "Devon",
+  "Casey",
+  "Taylor",
+  "Quinn",
+  "Avery",
+  "Skyler",
+  "Rowan",
+  "Sage",
+  "Elliot",
+  "Harper",
+  "Blake",
+  "Drew",
+  "Kai",
+  "Reese",
+  "Parker",
+  "Sloane",
+  "Emery",
+  "Finley",
+  "Hayden",
+  "Jules",
+  "Kendall",
+  "Logan",
+  "Marlowe",
+  "Noel",
+] as const;
+
+function buildDemoBracketRounds(
+  size: number,
+  selfAccountId: string | null,
+): readonly BracketRoundData[] {
+  const bracketSize = Math.max(4, Math.min(64, size));
+  const totalRounds = Math.round(Math.log2(bracketSize));
+  const rounds: BracketRoundData[] = [];
+
+  // Round 1: finished matches with Aaron advancing 2-0
+  const r1Matches: BracketMatchData[] = [];
+  const r1Count = bracketSize / 2;
+  for (let i = 0; i < r1Count; i++) {
+    const aName =
+      i === 0
+        ? "Aaron"
+        : DEMO_BRACKET_NAMES[(i * 2) % DEMO_BRACKET_NAMES.length] ?? `Player ${i * 2 + 1}`;
+    const bName =
+      DEMO_BRACKET_NAMES[(i * 2 + 1) % DEMO_BRACKET_NAMES.length] ?? `Player ${i * 2 + 2}`;
+    const aIsSelf = i === 0;
+    const bScore = i % 2 === 0 ? "0" : "1";
+    r1Matches.push({
+      id: `r1-${i}`,
+      a: {
+        name: aName,
+        score: "2",
+        isSelf: aIsSelf,
+        isBot: aName === DEMO_BOT_1_SHORT || aName === DEMO_BOT_2_SHORT,
+        accountId: aIsSelf ? selfAccountId : null,
+      },
+      b: {
+        name: bName,
+        score: bScore,
+        isBot: bName === DEMO_BOT_1_SHORT || bName === DEMO_BOT_2_SHORT,
+      },
+      winner: "a",
+      isSelf: aIsSelf,
+    });
+  }
+  rounds.push({
+    title: bracketRoundLabel(r1Count),
+    matches: r1Matches,
+  });
+
+  // Round 2: in-progress / check-in matches populated by Round 1 winners
+  let prevMatches = r1Matches;
+  for (let r = 1; r < totalRounds; r++) {
+    const count = prevMatches.length / 2;
+    const matches: BracketMatchData[] = [];
+    for (let j = 0; j < count; j++) {
+      if (r === 1) {
+        const m1 = prevMatches[j * 2];
+        const m2 = prevMatches[j * 2 + 1];
+        const aWinner = m1?.a;
+        const bWinner = m2?.a;
+        const isSelfMatch = Boolean(aWinner?.isSelf || bWinner?.isSelf);
+        matches.push({
+          id: `r${r + 1}-${j}`,
+          a: aWinner
+            ? {
+                ...aWinner,
+                score: isSelfMatch ? "—" : j % 2 === 1 ? "1" : "—",
+              }
+            : { name: "TBD", score: "—", isTbd: true },
+          b: bWinner
+            ? {
+                ...bWinner,
+                score: isSelfMatch ? "—" : j % 2 === 1 ? "0" : "—",
+              }
+            : { name: "TBD", score: "—", isTbd: true },
+          isSelf: isSelfMatch,
+        });
+      } else {
+        matches.push({
+          id: `r${r + 1}-${j}`,
+          a: { name: "TBD", score: "—", isTbd: true },
+          b: { name: "TBD", score: "—", isTbd: true },
+        });
+      }
+    }
+    rounds.push({
+      title: bracketRoundLabel(count),
+      matches,
+    });
+    prevMatches = matches;
+  }
+
+  return rounds;
+}
+
+function buildLiveBracketRounds(
+  targetSeats: number,
+  standings: readonly HubStandingRow[],
+  selfAccountId: string | null,
+): readonly BracketRoundData[] {
+  if (standings.length < 2) return [];
+  const power = Math.min(
+    64,
+    Math.max(4, 2 ** Math.ceil(Math.log2(Math.max(2, targetSeats, standings.length)))),
+  );
+  const totalRounds = Math.round(Math.log2(power));
+  const rounds: BracketRoundData[] = [];
+  const r1Count = power / 2;
+  const r1Matches: BracketMatchData[] = [];
+  for (let i = 0; i < r1Count; i++) {
+    const pA = standings[i * 2];
+    const pB = standings[i * 2 + 1];
+    r1Matches.push({
+      id: `live-r1-${i}`,
+      a: pA
+        ? {
+            name: pA.playerName,
+            score: "—",
+            isSelf: Boolean(pA.isSelf),
+            isBot: Boolean(pA.isBot),
+            accountId: pA.isSelf ? selfAccountId : null,
+          }
+        : { name: "Bye", score: "—", isTbd: true },
+      b: pB
+        ? {
+            name: pB.playerName,
+            score: "—",
+            isSelf: Boolean(pB.isSelf),
+            isBot: Boolean(pB.isBot),
+            accountId: pB.isSelf ? selfAccountId : null,
+          }
+        : { name: "Bye", score: "—", isTbd: true },
+      isSelf: Boolean(pA?.isSelf || pB?.isSelf),
+    });
+  }
+  rounds.push({ title: bracketRoundLabel(r1Count), matches: r1Matches });
+  let count = r1Count / 2;
+  for (let r = 1; r < totalRounds; r++) {
+    const matches: BracketMatchData[] = [];
+    for (let j = 0; j < count; j++) {
+      matches.push({
+        id: `live-r${r + 1}-${j}`,
+        a: { name: "TBD", score: "—", isTbd: true },
+        b: { name: "TBD", score: "—", isTbd: true },
+      });
+    }
+    rounds.push({ title: bracketRoundLabel(count), matches });
+    count = Math.max(1, count / 2);
+  }
+  return rounds;
+}
 
 const DEMO_CHAT: readonly ChatItem[] = [
   {
@@ -469,6 +685,17 @@ export function TournamentHubPage(): ReactElement {
 
   const [demoStructure, setDemoStructure] = useState<HubStructure>("swiss");
   const [demoRoundState, setDemoRoundState] = useState<HubRoundState>("checkin");
+  const [demoBracketSize, setDemoBracketSize] = useState<string>("8");
+  const [canPanBracket, setCanPanBracket] = useState(false);
+  const [isDraggingBracket, setIsDraggingBracket] = useState(false);
+  const bracketWrapRef = useRef<HTMLDivElement>(null);
+  const bracketDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
   const [checkedIn, setCheckedIn] = useState(false);
   const [dropped, setDropped] = useState(false);
   const [confirmDropOpen, setConfirmDropOpen] = useState(false);
@@ -476,7 +703,7 @@ export function TournamentHubPage(): ReactElement {
   const [clockSeconds, setClockSeconds] = useState(268);
 
   const [mainTab, setMainTab] = useState<MainBoardTab>("standings");
-  const [sideTab, setSideTab] = useState<SidePanelTab>("prizes");
+  const [sideTab, setSideTab] = useState<SidePanelTab>("deck");
   const [mobilePane, setMobilePane] = useState<MobileHubPane>("event");
   const [selectedRound, setSelectedRound] = useState<number>(2);
 
@@ -492,6 +719,7 @@ export function TournamentHubPage(): ReactElement {
     origin: CardZoomOrigin;
   } | null>(null);
   const deckScrollRef = useRef<HTMLDivElement>(null);
+  const emptySearchRef = useRef<HTMLDivElement>(null);
 
   // Event Chat state
   const [localMessages, setLocalMessages] = useState<ChatItem[]>([...DEMO_CHAT]);
@@ -528,7 +756,9 @@ export function TournamentHubPage(): ReactElement {
   const totalRounds =
     !isDemo && typeof liveEvent?.totalRounds === "number" && liveEvent.totalRounds > 0
       ? liveEvent.totalRounds
-      : 3;
+      : isSingleElim
+        ? Math.round(Math.log2(Number(demoBracketSize) || 8))
+        : 3;
 
   const eventTitle =
     !isDemo && typeof liveEvent?.title === "string" && liveEvent.title.trim().length > 0
@@ -589,7 +819,6 @@ export function TournamentHubPage(): ReactElement {
         : DEMO_SWISS_STANDINGS;
       return base.map((row) => ({
         ...row,
-        playerName: row.isBot ? "Bot" : row.playerName,
         dropped: Boolean(row.dropped || (row.isSelf && dropped)),
       }));
     }
@@ -601,11 +830,14 @@ export function TournamentHubPage(): ReactElement {
         p.isSelf === true ||
           (session?.accountId && p.accountId === session.accountId),
       );
+      const participantSeed =
+        typeof p.id === "string" && p.id.length > 0 ? p.id : `seat-${idx + 1}`;
+      const aiTier = typeof p.aiTier === "string" ? p.aiTier : null;
       return {
         rank: idx + 1,
         playerName:
           p.controllerKind === "ai"
-            ? "Bot"
+            ? formatBotName(participantSeed, aiTier)
             : typeof p.username === "string" && p.username.length > 0
               ? p.username
               : `Seat ${idx + 1}`,
@@ -684,6 +916,86 @@ export function TournamentHubPage(): ReactElement {
     [deckGroupBy, deckMainCards, deckSection, deckSideCards, deckSortBy],
   );
 
+  const deckEntryById = useMemo(() => {
+    const map = new Map<string, BuilderListItem>();
+    for (const g of deckGroups) {
+      for (const e of g.entries) map.set(e.id, e);
+    }
+    return map;
+  }, [deckGroups]);
+
+  // Same shared keyboard navigation as Deck Builder for both List and Cards views.
+  useBuilderArrowNavigation({
+    disabled: sideTab !== "deck" || confirmDropOpen || Boolean(zoomedCard),
+    view: deckView,
+    groups: deckGroups,
+    selectedEntryId: selectedDeckEntry,
+    deckScrollRef,
+    searchWrapRef: emptySearchRef,
+    searchListRef: emptySearchRef,
+    onExpandGroup: (label) =>
+      setDeckCollapsed((prev) => prev.filter((x) => x !== label)),
+    onSelectEntry: (entryId) => setSelectedDeckEntry(entryId),
+    onHorizontalAction: () => {},
+  });
+
+  // Enter opens the selected card in CardZoomOverlay; Enter or Escape closes it and restores focus.
+  useEffect(() => {
+    if (sideTab !== "deck" || confirmDropOpen) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Enter") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (zoomedCard) {
+        event.preventDefault();
+        setZoomedCard(null);
+        if (selectedDeckEntry) focusBuilderEntry(deckScrollRef, selectedDeckEntry);
+        return;
+      }
+      if (!selectedDeckEntry) return;
+      const insideDeck = Boolean(target && deckScrollRef.current?.contains(target));
+      const onOtherButton =
+        !insideDeck && Boolean(target?.closest("button, a, [role='tab']"));
+      if (onOtherButton) return;
+      const entry = deckEntryById.get(selectedDeckEntry);
+      if (!entry) return;
+      event.preventDefault();
+      setZoomedCard({
+        card: { url: entry.faceUrl ?? null, name: entry.name },
+        origin: defaultCardZoomOrigin(),
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDropOpen, deckEntryById, selectedDeckEntry, sideTab, zoomedCard]);
+
+  useEffect(() => {
+    if (!isSingleElim || mainTab !== "pairings") {
+      setCanPanBracket(false);
+      return;
+    }
+    const el = bracketWrapRef.current;
+    if (!el) return;
+    const measure = (): void => {
+      setCanPanBracket(
+        el.scrollWidth > el.clientWidth + 1 ||
+          el.scrollHeight > el.clientHeight + 1,
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [demoBracketSize, isSingleElim, mainTab, standings.length]);
+
   const selfStanding = standings.find((row) => row.isSelf) ?? standings[0];
   const selfRecordText = selfStanding
     ? isCommanderPods
@@ -759,31 +1071,6 @@ export function TournamentHubPage(): ReactElement {
               ? `Round ${currentRound} · Your Pod`
               : `Round ${currentRound} · Your Match`;
 
-  const heroBadgeText = dropped
-    ? "Dropped"
-    : roundState === "complete"
-      ? "Finished"
-      : roundState === "eliminated"
-        ? "Eliminated"
-        : roundState === "bye"
-          ? "Automatic win"
-          : roundState === "waiting"
-            ? isDemo
-              ? "3 of 4 matches finished"
-              : "In progress"
-            : checkedIn
-              ? "Checked in"
-              : "Check-in open";
-
-  const heroBadgeTone =
-    dropped || roundState === "eliminated"
-      ? "danger"
-      : roundState === "complete" || checkedIn
-        ? "ready"
-        : roundState === "checkin"
-          ? "warn"
-          : undefined;
-
   return (
     <section className={b.page} aria-label="Tournament hub">
       <TaskHeader
@@ -807,17 +1094,35 @@ export function TournamentHubPage(): ReactElement {
                 value={demoStructure}
                 options={STRUCTURE_OPTIONS}
                 onValueChange={(v) => {
-                  setDemoStructure(v as HubStructure);
+                  const next = v as HubStructure;
+                  setDemoStructure(next);
+                  if (next === "multiplayer_pods" && demoRoundState === "eliminated") {
+                    setDemoRoundState("checkin");
+                  }
                   setCheckedIn(false);
                   setDropped(false);
                 }}
               />
             </span>
+            {isSingleElim && (
+              <span className={s.demoSelectWrap}>
+                <SelectMenu
+                  label="Bracket size"
+                  value={demoBracketSize}
+                  options={BRACKET_SIZE_OPTIONS}
+                  onValueChange={setDemoBracketSize}
+                />
+              </span>
+            )}
             <span className={s.demoSelectWrap}>
               <SelectMenu
                 label="Round state"
                 value={demoRoundState}
-                options={ROUND_STATE_OPTIONS}
+                options={
+                  isCommanderPods
+                    ? ROUND_STATE_OPTIONS.filter((o) => o.value !== "eliminated")
+                    : ROUND_STATE_OPTIONS
+                }
                 onValueChange={(v) => {
                   setDemoRoundState(v as HubRoundState);
                   setCheckedIn(false);
@@ -850,7 +1155,7 @@ export function TournamentHubPage(): ReactElement {
             commands={[
               {
                 id: "drop",
-                label: "Drop from Event",
+                label: "Drop Event",
                 leading: <LogOut />,
                 danger: true,
               },
@@ -882,9 +1187,6 @@ export function TournamentHubPage(): ReactElement {
               <div className={s.heroHead}>
                 <div className={s.heroTitleGroup}>
                   <h2 className={s.heroTitle}>{heroTitleText}</h2>
-                  <span className={s.statusPill} data-tone={heroBadgeTone}>
-                    {heroBadgeText}
-                  </span>
                 </div>
               </div>
 
@@ -938,12 +1240,14 @@ export function TournamentHubPage(): ReactElement {
                       <div className={s.seatMeta}>
                         <span className={s.seatName}>
                           {isDemo
-                            ? "1st Place · 3–0"
+                            ? isCommanderPods
+                              ? "1st Place · 10 pts"
+                              : "1st Place · 3–0"
                             : `Finished #${selfStanding?.rank ?? 1}`}
                         </span>
                         <span className={s.seatSub}>
                           {isDemo
-                            ? "Payout credited to your account"
+                            ? "Payout added to your account"
                             : "Event has concluded"}
                         </span>
                       </div>
@@ -1008,13 +1312,17 @@ export function TournamentHubPage(): ReactElement {
                             { name: "Aaron", self: true, checked: checkedIn },
                             { name: "Morgan", checked: true },
                             { name: "Riley", checked: true },
-                            { name: "Bot", bot: true, checked: true },
+                            { name: DEMO_BOT_1_FULL, bot: true, checked: true },
                           ].map((p, idx) => (
-                            <div key={`${p.name}-${idx}`} className={s.seatItem}>
+                            <div
+                              key={`${p.name}-${idx}`}
+                              className={s.podSeatCard}
+                              data-self={p.self ? "true" : undefined}
+                            >
                               <TableSeatAvatar
                                 accountId={p.self ? (session?.accountId ?? null) : null}
                                 isBot={Boolean(p.bot)}
-                                diameter={44}
+                                diameter={40}
                               />
                               <div className={s.seatMeta}>
                                 <span className={s.seatName}>{p.name}</span>
@@ -1129,7 +1437,7 @@ export function TournamentHubPage(): ReactElement {
                       <Tooltip
                         text={
                           isCommanderPods
-                            ? "TopDeck 5-1-0 scoring: 5 points for a win, 1 for a draw, 0 for a loss."
+                            ? "5 points for a pod win, 1 for a draw, 0 for a loss."
                             : "Matches won and lost in this event."
                         }
                         placement="top"
@@ -1196,85 +1504,183 @@ export function TournamentHubPage(): ReactElement {
                   </>
                 )
               ) : isSingleElim ? (
-                !isDemo ? (
-                  <div className={s.prizesWrap}>
-                    <EmptyState size="compact" title="Bracket pending" />
-                  </div>
-                ) : (
-                  <div className={s.bracketWrap}>
-                    <div className={s.bracketGrid}>
-                      <div className={s.bracketRoundCol}>
-                        <span className={s.bracketRoundTitle}>Quarterfinals</span>
-                        <div className={s.bracketMatchStack}>
-                          {DEMO_BRACKET_QF.map((m, i) => (
-                            <div
-                              key={i}
-                              className={s.bracketMatch}
-                              data-self={m.isSelf ? "true" : undefined}
-                            >
-                              <div
-                                className={s.bracketSlot}
-                                data-winner={m.winner === "a" ? "true" : undefined}
-                              >
-                                <span>{m.a}</span>
-                                <span className={s.bracketScore}>{m.aScore}</span>
-                              </div>
-                              <div
-                                className={s.bracketSlot}
-                                data-winner={m.winner === "b" ? "true" : undefined}
-                              >
-                                <span>{m.b}</span>
-                                <span className={s.bracketScore}>{m.bScore}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                (() => {
+                  const bracketRounds = isDemo
+                    ? buildDemoBracketRounds(
+                        Number(demoBracketSize) || 8,
+                        session?.accountId ?? null,
+                      )
+                    : buildLiveBracketRounds(
+                        typeof liveEvent?.targetSeats === "number"
+                          ? liveEvent.targetSeats
+                          : standings.length,
+                        standings,
+                        session?.accountId ?? null,
+                      );
+                  if (bracketRounds.length === 0) {
+                    return (
+                      <div className={s.prizesWrap}>
+                        <EmptyState size="compact" title="Bracket pending" />
                       </div>
+                    );
+                  }
+                  const gridTemplateColumns = bracketRounds
+                    .map(() => "212px")
+                    .join(" 32px ");
+                  return (
+                    <div
+                      ref={bracketWrapRef}
+                      className={s.bracketWrap}
+                      data-pannable={canPanBracket ? "true" : undefined}
+                      data-dragging={isDraggingBracket ? "true" : undefined}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0 || !canPanBracket) return;
+                        const el = bracketWrapRef.current;
+                        if (!el) return;
+                        bracketDragRef.current = {
+                          pointerId: event.pointerId,
+                          startX: event.clientX,
+                          startY: event.clientY,
+                          scrollLeft: el.scrollLeft,
+                          scrollTop: el.scrollTop,
+                        };
+                        el.setPointerCapture(event.pointerId);
+                        setIsDraggingBracket(true);
+                      }}
+                      onPointerMove={(event) => {
+                        const drag = bracketDragRef.current;
+                        const el = bracketWrapRef.current;
+                        if (!drag || !el || drag.pointerId !== event.pointerId) return;
+                        el.scrollLeft = drag.scrollLeft - (event.clientX - drag.startX);
+                        el.scrollTop = drag.scrollTop - (event.clientY - drag.startY);
+                      }}
+                      onPointerUp={(event) => {
+                        const drag = bracketDragRef.current;
+                        const el = bracketWrapRef.current;
+                        if (!drag || drag.pointerId !== event.pointerId) return;
+                        bracketDragRef.current = null;
+                        if (el?.hasPointerCapture(event.pointerId)) {
+                          el.releasePointerCapture(event.pointerId);
+                        }
+                        setIsDraggingBracket(false);
+                      }}
+                      onPointerCancel={() => {
+                        bracketDragRef.current = null;
+                        setIsDraggingBracket(false);
+                      }}
+                    >
+                      <div
+                        className={s.bracketGrid}
+                        style={{ gridTemplateColumns }}
+                      >
+                        {bracketRounds.map((round, roundIdx) => {
+                          const nextRound = bracketRounds[roundIdx + 1];
+                          const matchCount = round.matches.length;
+                          const connectorForks = nextRound
+                            ? nextRound.matches.length
+                            : 0;
+                          return (
+                            <Fragment key={round.title}>
+                              <div className={s.bracketRoundCol}>
+                                <span className={s.bracketRoundTitle}>
+                                  {round.title}
+                                </span>
+                                <div className={s.bracketMatchStack}>
+                                  {round.matches.map((m) => (
+                                    <div
+                                      key={m.id}
+                                      className={s.bracketMatch}
+                                      data-self={m.isSelf ? "true" : undefined}
+                                    >
+                                      {(["a", "b"] as const).map((side) => {
+                                        const slot = m[side];
+                                        return (
+                                          <div
+                                            key={side}
+                                            className={s.bracketSlot}
+                                            data-winner={
+                                              m.winner === side ? "true" : undefined
+                                            }
+                                            data-self={
+                                              slot.isSelf ? "true" : undefined
+                                            }
+                                          >
+                                            <span className={s.bracketSlotPlayer}>
+                                              {slot.isTbd ? (
+                                                <span
+                                                  className={s.bracketTbdDot}
+                                                  aria-hidden="true"
+                                                />
+                                              ) : (
+                                                <TableSeatAvatar
+                                                  accountId={slot.accountId ?? null}
+                                                  isBot={Boolean(slot.isBot)}
+                                                  diameter={24}
+                                                />
+                                              )}
+                                              <span>{slot.name}</span>
+                                            </span>
+                                            <span className={s.bracketScore}>
+                                              {slot.score}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
 
-                      <div className={s.bracketRoundCol}>
-                        <span className={s.bracketRoundTitle}>Semifinals</span>
-                        <div className={s.bracketMatchStack}>
-                          <div className={s.bracketMatch} data-self="true">
-                            <div className={s.bracketSlot} data-self="true">
-                              <span>Aaron</span>
-                              <span className={s.bracketScore}>—</span>
-                            </div>
-                            <div className={s.bracketSlot}>
-                              <span>Morgan</span>
-                              <span className={s.bracketScore}>—</span>
-                            </div>
-                          </div>
-                          <div className={s.bracketMatch}>
-                            <div className={s.bracketSlot}>
-                              <span>Riley</span>
-                              <span className={s.bracketScore}>1</span>
-                            </div>
-                            <div className={s.bracketSlot}>
-                              <span>Bot</span>
-                              <span className={s.bracketScore}>0</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className={s.bracketRoundCol}>
-                        <span className={s.bracketRoundTitle}>Finals</span>
-                        <div className={s.bracketMatchStack}>
-                          <div className={s.bracketMatch}>
-                            <div className={s.bracketSlot}>
-                              <span>TBD</span>
-                              <span className={s.bracketScore}>—</span>
-                            </div>
-                            <div className={s.bracketSlot}>
-                              <span>TBD</span>
-                              <span className={s.bracketScore}>—</span>
-                            </div>
-                          </div>
-                        </div>
+                              {nextRound && connectorForks > 0 && (
+                                <div
+                                  className={s.bracketConnectorCol}
+                                  aria-hidden="true"
+                                >
+                                  <svg
+                                    className={s.bracketConnectorSvg}
+                                    viewBox="0 0 36 1000"
+                                    preserveAspectRatio="none"
+                                  >
+                                    {Array.from(
+                                      { length: connectorForks },
+                                      (_, j) => {
+                                        const topY =
+                                          ((j * 2 + 0.5) / matchCount) * 1000;
+                                        const botY =
+                                          ((j * 2 + 1.5) / matchCount) * 1000;
+                                        const midY =
+                                          ((j + 0.5) / connectorForks) * 1000;
+                                        const isSelfPath = Boolean(
+                                          round.matches[j * 2]?.isSelf ||
+                                            round.matches[j * 2 + 1]?.isSelf ||
+                                            nextRound.matches[j]?.isSelf,
+                                        );
+                                        return (
+                                          <path
+                                            key={j}
+                                            d={`M 0 ${topY} H 18 V ${botY} H 0 M 18 ${midY} H 36`}
+                                            fill="none"
+                                            stroke={
+                                              isSelfPath
+                                                ? "rgba(242, 222, 176, 0.42)"
+                                                : "rgba(255, 255, 255, 0.16)"
+                                            }
+                                            strokeWidth="1.5"
+                                            vectorEffect="non-scaling-stroke"
+                                          />
+                                        );
+                                      },
+                                    )}
+                                  </svg>
+                                </div>
+                              )}
+                            </Fragment>
+                          );
+                        })}
                       </div>
                     </div>
-                  </div>
-                )
+                  );
+                })()
               ) : pairings.length === 0 ? (
                 <div className={s.prizesWrap}>
                   <EmptyState size="compact" title="No pairings yet" />
@@ -1329,11 +1735,12 @@ export function TournamentHubPage(): ReactElement {
                             data-self={p.isSelf ? "true" : undefined}
                             data-pod="true"
                           >
-                            <div className={s.pairingPodPlayers}>
+                            <div className={s.pairingPodGrid}>
                               {p.players.map((pl, idx) => (
-                                <span
+                                <div
                                   key={`${pl.name}-${idx}`}
-                                  className={s.playerCell}
+                                  className={s.pairingPodSeat}
+                                  data-self={pl.isSelf ? "true" : undefined}
                                 >
                                   <TableSeatAvatar
                                     accountId={
@@ -1343,7 +1750,7 @@ export function TournamentHubPage(): ReactElement {
                                     diameter={38}
                                   />
                                   <span className={s.playerName}>{pl.name}</span>
-                                </span>
+                                </div>
                               ))}
                             </div>
                             <div className={s.pairingStatusWrap}>{statusBadge}</div>
@@ -1359,9 +1766,16 @@ export function TournamentHubPage(): ReactElement {
                           className={s.pairingRow}
                           data-self={p.isSelf ? "true" : undefined}
                         >
-                          <div className={s.playerCell}>
+                          <div className={s.pairingPlayerLeft}>
                             {playerA && (
                               <>
+                                <span
+                                  className={s.pairingPlayerName}
+                                  data-winner={p.winnerIndex === 0 ? "true" : undefined}
+                                  data-loser={p.winnerIndex === 1 ? "true" : undefined}
+                                >
+                                  {playerA.name}
+                                </span>
                                 <TableSeatAvatar
                                   accountId={
                                     playerA.isSelf
@@ -1369,20 +1783,13 @@ export function TournamentHubPage(): ReactElement {
                                       : null
                                   }
                                   isBot={Boolean(playerA.isBot)}
-                                  diameter={38}
+                                  diameter={46}
                                 />
-                                <span
-                                  className={s.playerName}
-                                  data-winner={p.winnerIndex === 0 ? "true" : undefined}
-                                  data-loser={p.winnerIndex === 1 ? "true" : undefined}
-                                >
-                                  {playerA.name}
-                                </span>
                               </>
                             )}
                           </div>
                           <span className={s.vsDivider}>vs</span>
-                          <div className={s.playerCell}>
+                          <div className={s.pairingPlayerRight}>
                             {playerB && (
                               <>
                                 <TableSeatAvatar
@@ -1392,10 +1799,10 @@ export function TournamentHubPage(): ReactElement {
                                       : null
                                   }
                                   isBot={Boolean(playerB.isBot)}
-                                  diameter={38}
+                                  diameter={46}
                                 />
                                 <span
-                                  className={s.playerName}
+                                  className={s.pairingPlayerName}
                                   data-winner={p.winnerIndex === 1 ? "true" : undefined}
                                   data-loser={p.winnerIndex === 0 ? "true" : undefined}
                                 >
@@ -1427,9 +1834,9 @@ export function TournamentHubPage(): ReactElement {
                 value={sideTab}
                 onValueChange={(v) => setSideTab(v as SidePanelTab)}
                 tabs={[
-                  { value: "prizes", label: "Prizes" },
-                  { value: "chat", label: "Chat", count: chatMessages.length },
                   { value: "deck", label: "Deck" },
+                  { value: "chat", label: "Chat", count: chatMessages.length },
+                  { value: "prizes", label: "Prizes" },
                 ]}
               />
             </div>
@@ -1443,64 +1850,38 @@ export function TournamentHubPage(): ReactElement {
                 )}
               </div>
             ) : sideTab === "chat" ? (
-              <div className={s.sideTabBody}>
-                <div
-                  ref={chatScrollRef}
-                  className={s.chatList}
-                  role="log"
-                  aria-label="Event chat"
-                >
-                  {chatMessages.length === 0 ? (
-                    <EmptyState size="compact" title="No messages yet" />
-                  ) : (
-                    chatMessages.map((msg, idx) => {
-                      const prev = chatMessages[idx - 1];
-                      const next = chatMessages[idx + 1];
-                      const samePrev = Boolean(prev && prev.sender === msg.sender);
-                      const sameNext = Boolean(next && next.sender === msg.sender);
-                      const groupPos =
-                        samePrev && sameNext
-                          ? "middle"
-                          : samePrev
-                            ? "last"
-                            : sameNext
-                              ? "first"
-                              : "solo";
-                      return (
-                        <MessageBubble
-                          key={msg.id}
-                          body={msg.body}
-                          isMine={msg.isMine}
-                          groupPos={groupPos}
-                          groupedWithNext={sameNext}
-                          title={`${msg.sender} · ${exactTimeOf(msg.createdAt)}`}
-                          avatar={
-                            !msg.isMine && !sameNext ? (
-                              <TableSeatAvatar
-                                accountId={null}
-                                isBot={false}
-                                diameter={28}
-                              />
-                            ) : undefined
-                          }
-                        />
-                      );
-                    })
-                  )}
-                </div>
-                <div className={s.chatComposerWrap}>
-                  <MessageComposer
-                    label="Message event pod"
-                    placeholder="Message event pod…"
-                    value={chatDraft}
-                    maxLength={500}
-                    canSubmit={chatDraft.trim().length > 0}
-                    isSending={isSendingChat}
-                    onChange={setChatDraft}
-                    onSend={() => void handleSendChat()}
+              <MessageConversation
+                scrollRef={chatScrollRef}
+                ariaLabel="Event chat"
+                messages={chatMessages.map(
+                  (msg): ConversationMessage => ({
+                    id: msg.id,
+                    body: msg.body,
+                    createdAt: msg.createdAt,
+                    senderKey: msg.sender,
+                    senderName: msg.sender,
+                    isMine: msg.isMine,
+                  }),
+                )}
+                empty={<EmptyState size="compact" title="No messages yet" />}
+                renderAvatar={() => (
+                  <TableSeatAvatar
+                    accountId={null}
+                    isBot={false}
+                    diameter={30}
                   />
-                </div>
-              </div>
+                )}
+                composer={{
+                  label: "Message event pod",
+                  placeholder: "Message event pod…",
+                  value: chatDraft,
+                  maxLength: 500,
+                  canSubmit: chatDraft.trim().length > 0,
+                  isSending: isSendingChat,
+                  onChange: setChatDraft,
+                  onSend: () => void handleSendChat(),
+                }}
+              />
             ) : (
               <div className={s.sideTabBody}>
                 <BuilderListPane<BuilderListItem>
@@ -1604,7 +1985,12 @@ export function TournamentHubPage(): ReactElement {
         <CardZoomOverlay
           card={zoomedCard.card}
           origin={zoomedCard.origin}
-          onClose={() => setZoomedCard(null)}
+          onClose={() => {
+            setZoomedCard(null);
+            if (selectedDeckEntry) {
+              focusBuilderEntry(deckScrollRef, selectedDeckEntry);
+            }
+          }}
         />
       )}
 
@@ -1612,9 +1998,9 @@ export function TournamentHubPage(): ReactElement {
         open={confirmDropOpen}
         appearance="lobby"
         tone="danger"
-        title="Drop from event?"
+        title="Drop event?"
         description="Dropping forfeits all remaining rounds and releases your seat commitment. You will not be able to rejoin this event."
-        confirmLabel="Drop from Event"
+        confirmLabel="Drop Event"
         cancelLabel="Stay in Event"
         onConfirm={() => {
           if (!isDropping) void handleConfirmDrop();

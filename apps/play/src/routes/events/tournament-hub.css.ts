@@ -226,17 +226,39 @@ export const seatSub = style({
 });
 
 export const vsDivider = style({
-  color: t.ink.quiet,
-  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
+  color: t.ink.muted,
+  font: `600 ${t.type.md}/1 ${shellTokens.sans}`,
+  letterSpacing: "0.04em",
   textAlign: "center",
   flexShrink: 0,
 });
 
 export const podSeatGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
-  gap: "14px",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "10px",
   width: "100%",
+  maxWidth: "560px",
+  selectors: {
+    [phone]: { gridTemplateColumns: "1fr" },
+  },
+});
+
+export const podSeatCard = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+  padding: "10px 14px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.control,
+  minWidth: 0,
+  selectors: {
+    '&[data-self="true"]': {
+      borderColor: t.chrome.selectedBorder,
+      background: t.chrome.selected,
+    },
+  },
 });
 
 export const checkDot = style({
@@ -520,11 +542,11 @@ export const roundPill = style({
 
 export const pairingRow = style({
   display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) 36px minmax(0, 1fr) 128px",
+  gridTemplateColumns: "minmax(0, 1fr) 64px minmax(0, 1fr) 168px",
   alignItems: "center",
-  gap: "14px",
-  minHeight: "68px",
-  padding: "12px 28px",
+  gap: "20px",
+  minHeight: "86px",
+  padding: "16px 28px",
   borderBottom: `1px solid ${t.glass.divider}`,
   selectors: {
     "&:last-child": { borderBottom: "none" },
@@ -532,34 +554,89 @@ export const pairingRow = style({
       backgroundColor: t.chrome.selected,
     },
     '&[data-pod="true"]': {
-      display: "flex",
-      justifyContent: "space-between",
-      flexWrap: "wrap",
+      display: "grid",
+      gridTemplateColumns: "minmax(0, 1fr) 152px",
+      alignItems: "center",
+      gap: "24px",
+      padding: "20px 28px",
     },
     [phone]: {
-      gridTemplateColumns: "minmax(0, 1fr) 26px minmax(0, 1fr)",
+      gridTemplateColumns: "minmax(0, 1fr) 36px minmax(0, 1fr)",
       gap: "10px",
-      padding: "12px 16px",
+      minHeight: "72px",
+      padding: "14px 16px",
     },
   },
 });
 
-export const pairingPodPlayers = style({
+export const pairingPlayerLeft = style({
   display: "flex",
   alignItems: "center",
-  gap: "14px",
-  flex: "1 1 260px",
+  justifyContent: "flex-end",
+  gap: "16px",
   minWidth: 0,
-  flexWrap: "wrap",
+});
+
+export const pairingPlayerRight = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-start",
+  gap: "16px",
+  minWidth: 0,
+});
+
+export const pairingPlayerName = style({
+  color: t.ink.primary,
+  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  selectors: {
+    '&[data-winner="true"]': { color: t.ink.goldBright },
+    '&[data-loser="true"]': { opacity: 0.6 },
+    [phone]: { fontSize: t.type.md },
+  },
+});
+
+export const pairingPodGrid = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "12px",
+  minWidth: 0,
+  selectors: {
+    [phone]: {
+      gridTemplateColumns: "1fr",
+      gridColumn: "1 / -1",
+    },
+  },
+});
+
+export const pairingPodSeat = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+  padding: "12px 16px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.control,
+  minWidth: 0,
+  selectors: {
+    '&[data-self="true"]': {
+      borderColor: t.chrome.selectedBorder,
+      background: t.chrome.selected,
+    },
+  },
 });
 
 export const pairingStatusWrap = style({
   display: "flex",
   justifyContent: "flex-end",
+  paddingLeft: "12px",
   selectors: {
     [phone]: {
       gridColumn: "1 / -1",
       justifyContent: "flex-start",
+      paddingLeft: 0,
     },
   },
 });
@@ -568,8 +645,16 @@ export const bracketWrap = style([
   scroll,
   {
     flex: 1,
+    overflowX: "auto",
     padding: "20px 28px 24px",
     selectors: {
+      '&[data-pannable="true"]': {
+        cursor: "grab",
+      },
+      '&[data-dragging="true"]': {
+        cursor: "grabbing",
+        userSelect: "none",
+      },
       [phone]: { padding: "16px" },
     },
   },
@@ -577,10 +662,40 @@ export const bracketWrap = style([
 
 export const bracketGrid = style({
   display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(200px, 1fr))",
-  gap: "18px",
-  minWidth: "640px",
   alignItems: "stretch",
+  width: "max-content",
+});
+
+export const bracketConnectorCol = style({
+  position: "relative",
+});
+
+export const bracketConnectorSvg = style({
+  position: "absolute",
+  top: "24px",
+  left: 0,
+  right: 0,
+  bottom: 0,
+  width: "100%",
+  height: "calc(100% - 24px)",
+  overflow: "visible",
+});
+
+export const bracketSlotPlayer = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  minWidth: 0,
+  overflow: "hidden",
+});
+
+export const bracketTbdDot = style({
+  width: "24px",
+  height: "24px",
+  borderRadius: t.radius.pill,
+  border: `1px dashed ${t.glass.border}`,
+  background: t.glass.recessed,
+  flexShrink: 0,
 });
 
 export const bracketRoundCol = style({
@@ -668,22 +783,6 @@ export const prizesWrap = style([
     },
   },
 ]);
-
-export const chatList = style([
-  scroll,
-  {
-    flex: 1,
-    padding: "16px 20px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-]);
-
-export const chatComposerWrap = style({
-  flexShrink: 0,
-  borderTop: `1px solid ${t.glass.divider}`,
-});
 
 export const deckTabFooter = style({
   flexShrink: 0,

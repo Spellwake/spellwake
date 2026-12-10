@@ -9,6 +9,8 @@ import type {
   EventVisibility,
 } from "@spellwake/application-contracts";
 
+import { formatBotName, isGenericBotName } from "../../lib/bot-names";
+
 export interface TableParticipantPreview {
   id: string;
   seatIndex: number;
@@ -163,6 +165,8 @@ function bool(v: unknown, fallback = false): boolean {
 }
 
 export function parseParticipant(raw: Record<string, unknown>): TableParticipantPreview {
+  const id = str(raw.id);
+  const seatIndex = num(raw.seat_index, 0);
   const controllerKind = raw.controller_kind === "ai" ? "ai" : "human";
   const aiTier =
     raw.ai_tier === "advanced"
@@ -170,21 +174,22 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
       : raw.ai_tier === "normal"
         ? "normal"
         : null;
-  const fallbackName =
+  const rawUsername = typeof raw.username === "string" ? raw.username : null;
+  const username =
     controllerKind === "ai"
-      ? aiTier === "advanced"
-        ? "Advanced Bot"
-        : "Basic Bot"
-      : "Player";
+      ? isGenericBotName(rawUsername)
+        ? formatBotName(id || `seat-${seatIndex}`, aiTier)
+        : rawUsername!.trim()
+      : str(raw.username, "Player");
 
   return {
-    id: str(raw.id),
-    seatIndex: num(raw.seat_index, 0),
+    id,
+    seatIndex,
     controllerKind,
     aiTier,
     teamRef: nullableStr(raw.team_ref),
     accountId: nullableStr(raw.account_id),
-    username: str(raw.username, fallbackName),
+    username,
     isSelf: bool(raw.is_self, false),
     deckSubmitted:
       typeof raw.deckSubmitted === "boolean"

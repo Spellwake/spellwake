@@ -1,3 +1,4 @@
+import { formatBotName } from "../../lib/bot-names";
 import { scryfallImage, type ScryfallImage } from "../../data/scryfall-images";
 
 export type LimitedColor = "W" | "U" | "B" | "R" | "G" | "M" | "C" | "L";
@@ -655,18 +656,18 @@ export interface HubStandingRow {
 
 export const DEMO_SWISS_STANDINGS: readonly HubStandingRow[] = [
   { rank: 1, playerName: "Aaron", isSelf: true, wins: 1, losses: 0, draws: 0, matchPoints: 3, omwPct: 66.7, noShows: 0 },
-  { rank: 2, playerName: "Archivist Bot", isBot: true, aiTier: "advanced", wins: 1, losses: 0, draws: 0, matchPoints: 3, omwPct: 61.2, noShows: 0 },
+  { rank: 2, playerName: formatBotName("demo-bot-1", "advanced"), isBot: true, aiTier: "advanced", wins: 1, losses: 0, draws: 0, matchPoints: 3, omwPct: 61.2, noShows: 0 },
   { rank: 3, playerName: "Morgan", wins: 1, losses: 0, draws: 0, matchPoints: 3, omwPct: 55.6, noShows: 0 },
   { rank: 4, playerName: "Riley", wins: 1, losses: 0, draws: 0, matchPoints: 3, omwPct: 50.0, noShows: 0 },
   { rank: 5, playerName: "Sam", wins: 0, losses: 1, draws: 0, matchPoints: 0, omwPct: 66.7, noShows: 0 },
   { rank: 6, playerName: "Alex", wins: 0, losses: 1, draws: 0, matchPoints: 0, omwPct: 61.2, noShows: 1 },
   { rank: 7, playerName: "Jordan", wins: 0, losses: 1, draws: 0, matchPoints: 0, omwPct: 55.6, noShows: 0 },
-  { rank: 8, playerName: "Vanguard Bot", isBot: true, aiTier: "normal", wins: 0, losses: 1, draws: 0, matchPoints: 0, omwPct: 50.0, noShows: 0 },
+  { rank: 8, playerName: formatBotName("demo-bot-2", "normal"), isBot: true, aiTier: "normal", wins: 0, losses: 1, draws: 0, matchPoints: 0, omwPct: 50.0, noShows: 0 },
 ];
 
 export const DEMO_COMMANDER_STANDINGS: readonly HubStandingRow[] = [
   { rank: 1, playerName: "Aaron", isSelf: true, wins: 1, losses: 0, draws: 0, matchPoints: 5, omwPct: 64.0, noShows: 0 },
-  { rank: 2, playerName: "Archivist Bot", isBot: true, aiTier: "advanced", wins: 1, losses: 0, draws: 0, matchPoints: 5, omwPct: 58.3, noShows: 0 },
+  { rank: 2, playerName: formatBotName("demo-bot-1", "advanced"), isBot: true, aiTier: "advanced", wins: 1, losses: 0, draws: 0, matchPoints: 5, omwPct: 58.3, noShows: 0 },
   { rank: 3, playerName: "Morgan", wins: 0, losses: 0, draws: 1, matchPoints: 1, omwPct: 62.5, noShows: 0 },
   { rank: 4, playerName: "Riley", wins: 0, losses: 0, draws: 1, matchPoints: 1, omwPct: 54.2, noShows: 0 },
   { rank: 5, playerName: "Sam", wins: 0, losses: 1, draws: 0, matchPoints: 0, omwPct: 60.0, noShows: 0 },

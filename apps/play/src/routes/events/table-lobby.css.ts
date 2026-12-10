@@ -646,22 +646,6 @@ export const chatPanel = style({
   flexDirection: "column",
 });
 
-export const chatScroll = style({
-  flex: 1,
-  minHeight: 0,
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  padding: "16px 18px 12px",
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  scrollbarWidth: "thin",
-  scrollbarColor: `${t.chrome.scrollbar} transparent`,
-  vars: {
-    "--chat-avatar-size": "38px",
-  },
-});
-
 export const chatAvatarBtn = style({
   appearance: "none",
   padding: 0,

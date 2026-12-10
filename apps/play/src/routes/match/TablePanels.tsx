@@ -31,8 +31,6 @@ import {
   type RoomCatalogEntry,
 } from "@spellwake/game-scene";
 import {
-  ChatComposer,
-  ChatMessage,
   ConfirmationDialog,
   Dialog,
   RadioGroup,
@@ -41,6 +39,11 @@ import {
   SettingSwitch,
   toast,
 } from "@spellwake/ui";
+import {
+  MessageConversation,
+  type ConversationMessage,
+} from "../messages/MessageThread";
+import { TableSeatAvatar } from "../events/TableAvatar";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchChatEntry } from "../../match/match-sources";
 import {
@@ -143,11 +146,9 @@ export function TableChat({
               <X aria-hidden="true" />
             </button>
           </header>
-          <div
-            ref={log}
-            className={s.chatLog}
-            role="log"
-            aria-label="Table messages"
+          <MessageConversation
+            scrollRef={log}
+            ariaLabel="Table messages"
             tabIndex={0}
             onScroll={(event) => {
               const node = event.currentTarget;
@@ -155,34 +156,44 @@ export function TableChat({
                 node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
               if (atEnd.current && newest) onSeen(newest.id);
             }}
-          >
-            {messages.length === 0 ? (
-              <p className={s.chatQuiet}>No messages yet.</p>
-            ) : (
-              messages.map((message) => (
-                <ChatMessage
-                  key={message.id}
-                  surface="table"
-                  author={message.isMine ? "You" : message.senderName}
-                  body={message.body}
-                />
-              ))
+            messages={messages.map(
+              (message): ConversationMessage => ({
+                id: message.id,
+                body: message.body,
+                createdAt: message.sentAt,
+                senderKey: message.senderId,
+                senderName: message.isMine ? "You" : message.senderName,
+                isMine: message.isMine,
+              }),
             )}
-          </div>
-          {watching || !send ? (
-            <ChatComposer mode="watching" />
-          ) : (
-            <ChatComposer
-              mode="editable"
-              surface="table"
-              maxCharacters={CHAT_LIMIT}
-              pending={sending}
-              value={draft}
-              placeholder="Message the table…"
-              onChange={setDraft}
-              onSend={(text) => void submit(text)}
-            />
-          )}
+            empty={<p className={s.chatQuiet}>No messages yet.</p>}
+            renderAvatar={(msg) => (
+              <TableSeatAvatar
+                accountId={msg.senderKey || null}
+                isBot={false}
+                diameter={30}
+              />
+            )}
+            composer={
+              watching || !send
+                ? null
+                : {
+                    label: "Message the table",
+                    placeholder: "Message the table…",
+                    value: draft,
+                    maxLength: CHAT_LIMIT,
+                    canSubmit: draft.trim().length > 0,
+                    isSending: sending,
+                    onChange: setDraft,
+                    onSend: () => void submit(draft.trim()),
+                  }
+            }
+            footer={
+              watching || !send ? (
+                <p className={s.chatQuiet}>Chat is read-only.</p>
+              ) : undefined
+            }
+          />
         </motion.section>
       )}
     </AnimatePresence>

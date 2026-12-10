@@ -26,7 +26,7 @@ import {
 import type { EventVisibility } from "@spellwake/application-contracts";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
   type SealedProductLine,
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
@@ -55,6 +55,7 @@ import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { formatBotName } from "../../lib/bot-names";
 import {
   CardZoomOverlay,
   computeCardZoomOrigin,
@@ -64,15 +65,9 @@ import {
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import {
-  exactTimeOf,
-  formatRelativeStamp,
-  GROUP_GAP_MS,
-  MessageBubble,
-  MessageComposer,
-  MessageSystemDivider,
-  STAMP_GAP_MS,
+  MessageConversation,
+  type ConversationMessage,
 } from "../messages/MessageThread";
-import * as msgCss from "../messages/messages.css";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import {
   CoinPayoutRowsView,
@@ -153,11 +148,11 @@ function ChatAvatar({
         aria-label={`View ${senderName}’s profile`}
         onClick={() => onOpenProfile(accountId)}
       >
-        <Portrait portrait={portrait} sealId={sealId} diameter={38} />
+        <Portrait portrait={portrait} sealId={sealId} diameter={30} />
       </button>
     );
   }
-  return <Portrait portrait={portrait} sealId={sealId} diameter={38} />;
+  return <Portrait portrait={portrait} sealId={sealId} diameter={30} />;
 }
 
 export function TableLobbyView({
@@ -635,7 +630,7 @@ export function TableLobbyView({
         classifyMtgjsonProductLine(undefined, undefined, title);
       const model =
         (modelKind as SealedProductModelKind | null) ??
-        productLineToModelKind(line);
+        resolveSealedModelKind(line, title);
       return { line, model };
     };
 
@@ -782,9 +777,7 @@ export function TableLobbyView({
     const displayName = isSelf
       ? "You"
       : p.controllerKind === "ai"
-        ? p.aiTier === "advanced"
-          ? "Advanced Bot"
-          : "Basic Bot"
+        ? formatBotName(p.id || `seat-${p.seatIndex}`, p.aiTier)
         : p.username;
     const profileLabel = isSelf
       ? "View your public profile"
@@ -1485,96 +1478,52 @@ export function TableLobbyView({
 
           {sideTab === "chat" ? (
             <div className={s.chatPanel}>
-              {messages.length === 0 ? (
-                <div className={msgCss.empty}>
+              <MessageConversation
+                scrollRef={chatScrollRef}
+                ariaLabel="Table chat"
+                messages={messages.map((msg): ConversationMessage => {
+                  const senderName =
+                    (msg.senderAccountId
+                      ? senderNameByAccountId.get(msg.senderAccountId)
+                      : null) ?? "Player";
+                  return {
+                    id: msg.id,
+                    kind: msg.kind === "system" ? "system" : "message",
+                    body: msg.body,
+                    createdAt: msg.createdAt,
+                    senderKey: msg.senderAccountId ?? msg.id,
+                    senderName,
+                    isMine: Boolean(
+                      selfAccountId && msg.senderAccountId === selfAccountId,
+                    ),
+                  };
+                })}
+                empty={
                   <EmptyState
                     title="No messages yet"
                     illustration="conversation"
                   />
-                </div>
-              ) : (
-                <div ref={chatScrollRef} className={s.chatScroll}>
-                  {messages.map((msg, idx) => {
-                    if (msg.kind === "system") {
-                      return (
-                        <MessageSystemDivider key={msg.id}>
-                          {msg.body}
-                        </MessageSystemDivider>
-                      );
+                }
+                renderAvatar={(msg) => (
+                  <ChatAvatar
+                    accountId={
+                      messages.find((m) => m.id === msg.id)?.senderAccountId ??
+                      null
                     }
-                    const isMine = Boolean(
-                      selfAccountId && msg.senderAccountId === selfAccountId,
-                    );
-                    const prev = idx > 0 ? messages[idx - 1] : null;
-                    const next =
-                      idx + 1 < messages.length ? messages[idx + 1] : null;
-                    const currMs = Date.parse(msg.createdAt);
-                    const prevMs = prev ? Date.parse(prev.createdAt) : null;
-                    const nextMs = next ? Date.parse(next.createdAt) : null;
-                    const showStamp =
-                      prevMs === null || currMs - prevMs >= STAMP_GAP_MS;
-                    const samePrev =
-                      !showStamp &&
-                      prev?.kind === "message" &&
-                      prev.senderAccountId === msg.senderAccountId &&
-                      prevMs !== null &&
-                      currMs - prevMs < GROUP_GAP_MS;
-                    const sameNext =
-                      next?.kind === "message" &&
-                      next.senderAccountId === msg.senderAccountId &&
-                      nextMs !== null &&
-                      nextMs - currMs < GROUP_GAP_MS;
-                    const groupPos =
-                      samePrev && sameNext
-                        ? "middle"
-                        : samePrev
-                          ? "last"
-                          : sameNext
-                            ? "first"
-                            : "solo";
-                    const senderName =
-                      (msg.senderAccountId
-                        ? senderNameByAccountId.get(msg.senderAccountId)
-                        : null) ?? "Player";
-
-                    return (
-                      <div key={msg.id}>
-                        {showStamp && (
-                          <MessageSystemDivider>
-                            {formatRelativeStamp(msg.createdAt)}
-                          </MessageSystemDivider>
-                        )}
-                        <MessageBubble
-                          body={msg.body}
-                          isMine={isMine}
-                          groupPos={groupPos}
-                          groupedWithNext={sameNext}
-                          title={`${senderName} · ${exactTimeOf(msg.createdAt)}`}
-                          avatar={
-                            !isMine && !sameNext ? (
-                              <ChatAvatar
-                                accountId={msg.senderAccountId}
-                                senderName={senderName}
-                                onOpenProfile={openPlayerProfile}
-                              />
-                            ) : undefined
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <MessageComposer
-                label="Message table"
-                placeholder="Message table…"
-                value={chatDraft}
-                maxLength={500}
-                canSubmit={chatDraft.trim().length > 0}
-                isSending={sendingMessage}
-                onChange={setChatDraft}
-                onSend={handleSendChat}
+                    senderName={msg.senderName ?? "Player"}
+                    onOpenProfile={openPlayerProfile}
+                  />
+                )}
+                composer={{
+                  label: "Message table",
+                  placeholder: "Message table…",
+                  value: chatDraft,
+                  maxLength: 500,
+                  canSubmit: chatDraft.trim().length > 0,
+                  isSending: sendingMessage,
+                  onChange: setChatDraft,
+                  onSend: handleSendChat,
+                }}
               />
             </div>
           ) : (
@@ -1729,7 +1678,7 @@ export function TableLobbyView({
                             : null;
                         const sealedModel = sealedLine
                           ? ((slot.physicalModelKind as SealedProductModelKind | null) ??
-                            productLineToModelKind(sealedLine))
+                            resolveSealedModelKind(sealedLine, slot.label))
                           : null;
                         return (
                           <div key={slot.id} className={s.lobbyPrizeRow}>
