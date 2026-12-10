@@ -252,14 +252,7 @@ export function JoinTableDialog({
               ) : (
                 <span className={s.freeLabel}>Free</span>
               )}
-              {(totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0) && (
-            <div className={s.entrySummaryRow}>
-              <span>Prizes</span>
-              <PrizeSummaryInline table={table} />
-            </div>
-          )}
-
-          {showPackSubsidy && (
+              {showPackSubsidy && (
                 <span className={tl.entryBreakdownInline}>
                   <span>(</span>
                   <span className={tl.entryBreakdownPart}>
