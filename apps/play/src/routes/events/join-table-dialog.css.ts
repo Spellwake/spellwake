@@ -26,13 +26,7 @@ export const summaryGroup = style({
   position: "relative",
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
-  paddingTop: "10px",
-  paddingBottom: "10px",
   selectors: {
-    "&:last-child": {
-      paddingBottom: "2px",
-    },
     "&::before": {
       content: '""',
       position: "absolute",
@@ -57,12 +51,27 @@ export const summaryGroup = style({
 });
 
 export const entrySummaryRow = style({
+  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
+  paddingTop: "10px",
+  paddingBottom: "10px",
   font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
   color: t.ink.secondary,
+  selectors: {
+    "& + &::before": {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const freeLabel = style({
