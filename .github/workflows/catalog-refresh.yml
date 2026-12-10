@@ -117,8 +117,7 @@ jobs:
           print(f"| Stage 1: Strict AST parsed | {h['stage1AstParsed']:,} | `spellwake-oracle-compiler` (`allow_tabletop_honor_system=false`) |")
           pa = s.get("parserSemanticAudit")
           if pa:
-              print(f"| Stage 1 Audit: Zero structural corruption | {pa['zeroStructuralDefectCards']:,} / {pa['totalCards']:,} | Structural defect cards: {pa['cardsWithStructuralDefects']:,}; unparsed cards: {pa['cardsWithStrictFailures']:,} (`spellwake-oracle-audit`) |")
-              print(f"| Stage 1 Purity: Pure typed AST | {pa['fullyTypedPureCards']:,} / {pa['totalCards']:,} ({pa['pureTypedAstPercent']:.2f}%) | Cards with opaque fallbacks: {pa['cardsWithOpaqueStrings']:,} |")
+              print(f"| Stage 1 corpus audit | {pa['strictlyCompiledCards']:,} / {pa['totalCards']:,} compiled | {pa['cardsWithStrictFailures']:,} unparsed |")
           print(f"| Stage 2: Validated engine bound | {h['stage2EngineBound']:,} | `spellwake-card-programs` + `Program::validate` |")
           print(f"| Stage 3: Game qualified | {s3['verifiedCompleteCards'] if s3['verifiedCompleteCards'] is not None else 'unverified in this run'} | Declared hash-matched complete: {s3['declaredCompleteMatchingSnapshot']:,}; stale/drifted: {len(s3['staleOrDriftedEntries']):,} |")
           print(f"| Isolated preview format (`future`) | {p['eligibleByFormat'].get('future', 0):,} | Preview-only: {p['previewOnlyRecords']:,}; isolated from ordinary legality: `{p['isolatedFromOrdinaryLegality']}` |")

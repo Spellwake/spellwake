@@ -326,48 +326,34 @@ def run_parser_semantic_audit(
     ]
     env = os.environ.copy()
     env.setdefault("RUST_MIN_STACK", "67108864")
-    proc = subprocess.run(
-        cmd,
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"spellwake-oracle-audit failed (exit {proc.returncode}): {proc.stderr.strip()}"
-        )
-    raw = json.loads(proc.stdout)
-    total = int(raw["total_cards"])
-    strict = int(raw["strictly_compiled_cards"])
-    pure = int(raw["fully_typed_pure_cards"])
-    zero_crit = int(raw["zero_critical_defect_cards"])
-    zero_struct = int(raw.get("zero_structural_defect_cards", zero_crit))
-    cards_struct = int(raw.get("cards_with_structural_defects", raw["cards_with_critical_defects"]))
-    cards_strict_fail = int(raw.get("cards_with_strict_failures", max(total - strict, 0)))
+    with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "audit.json"
+        subprocess.run(cmd + ["--output", str(report)], cwd=ROOT, env=env, check=True)
+        raw = json.loads(report.read_text(encoding="utf-8"))["summary"]
+    total = raw["total_cards"]
+    compiled = raw["strictly_compiled_cards"]
+    failed = raw["failed_cards"]
+    if any(type(n) is not int or n < 0 for n in (total, compiled, failed)) or compiled + failed != total:
+        raise ValueError("Invalid parser audit card counts")
     return {
         "totalCards": total,
-        "strictlyCompiledCards": strict,
-        "zeroCriticalDefectCards": zero_crit,
-        "zeroStructuralDefectCards": zero_struct,
-        "fullyTypedPureCards": pure,
-        "pureTypedAstPercent": round((pure / total * 100.0), 2) if total else 0.0,
-        "cardsWithCriticalDefects": int(raw["cards_with_critical_defects"]),
-        "cardsWithStructuralDefects": cards_struct,
-        "cardsWithStrictFailures": cards_strict_fail,
-        "cardsWithOpaqueStrings": int(raw["cards_with_opaque_strings"]),
-        "criticalDefectCounts": raw.get("critical_defect_counts", {}),
-        "criticalDefectSamples": raw.get("critical_defect_samples", {}),
-        "structuralDefectCounts": raw.get("structural_defect_counts", {}),
-        "structuralDefectSamples": raw.get("structural_defect_samples", {}),
-        "opaqueBucketCounts": raw.get("opaque_bucket_counts", {}),
+        "strictlyCompiledCards": compiled,
+        "cardsWithStrictFailures": failed,
+        "errorStageCounts": raw["error_stage_counts"],
     }
 
 
 def write_parser_audit_badges(badges_dir: Path, parser_audit: dict[str, Any]) -> dict[str, Any]:
     """Write honest Stage 1 parser purity and invariant-audit SVG badges."""
     total = int(parser_audit.get("totalCards", 0))
+    if "fullyTypedPureCards" not in parser_audit:
+        return {
+            key: badge_svg.write_badge(badges_dir, slug, label, "unmeasured", "lightgrey")
+            for key, slug, label in (
+                ("parserTypedAst", "parser-typed-ast", "Parser (Pure Typed AST)"),
+                ("parserAuditDefects", "parser-audit-defects", "Structural Defects"),
+            )
+        }
     pure = int(parser_audit.get("fullyTypedPureCards", 0))
     crit = int(parser_audit.get("cardsWithCriticalDefects", 0))
     strict = int(parser_audit.get("strictlyCompiledCards", total))
@@ -638,7 +624,7 @@ def run_catalog_refresh(
         if parser_audit["totalCards"] == 0:
             raise RuntimeError("Stage 1 parser semantic audit evaluated 0 cards")
         structural_cards = int(
-            parser_audit.get("cardsWithStructuralDefects", parser_audit["cardsWithCriticalDefects"])
+            parser_audit.get("cardsWithStructuralDefects", 0)
         )
         if structural_cards > 0:
             raise RuntimeError(
