@@ -37,7 +37,7 @@
   "cosmetics": {
     "schemaVersion": 1,
     "label": "health-cosmetics",
-    "message": "pass \u00b7 30",
+    "message": "pass \u00b7 36",
     "color": "green",
     "isError": false
   },
