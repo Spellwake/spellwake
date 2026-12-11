@@ -132,6 +132,7 @@ export interface TableSummary {
   prizeSlotCount?: number;
   prizePoolCoins?: number;
   state: EventState;
+  activeMatchId?: string | null;
   startsAt: string | null;
   lobbyExpiresAt: string | null;
   countdownEndsAt?: string | null;
@@ -419,6 +420,7 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
       ? { prizePoolCoins: num(raw.prize_pool_coins, 0) }
       : {}),
     state: (str(raw.state, "lobby") as EventState),
+    activeMatchId: nullableStr(raw.active_match_id),
     startsAt: nullableStr(raw.starts_at),
     lobbyExpiresAt: nullableStr(raw.lobby_expires_at),
     countdownEndsAt: nullableStr(raw.countdown_ends_at),

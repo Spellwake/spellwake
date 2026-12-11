@@ -12,9 +12,11 @@ import {
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
 import {
+  DEFAULT_UNBADGED_SEAL_ID,
   resolvePortraitSealId,
   type RankBadgeInput,
 } from "@spellwake/rank-emblem/spec";
+import { botPortraitForTier } from "../routes/events/TableAvatar";
 import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
@@ -128,24 +130,33 @@ export function useConnectedMatch(
     },
   });
 
-  // Fallback: discover the account's latest active match/game when visiting `/match` directly.
+  // Resolve an explicit `?match=` param or discover the account's latest active match/game.
+  const explicitMatchId = isUuid(params.matchId) ? params.matchId : null;
   const latestMatch = useQuery({
-    queryKey: ["match-latest-active", owner?.accountId, owner?.sessionId],
+    queryKey: [
+      "match-latest-active",
+      owner?.accountId,
+      owner?.sessionId,
+      explicitMatchId,
+    ],
     enabled: !!owner && !!services && !directTarget && !isUuid(params.roomId),
     queryFn: async ({ signal }): Promise<ActiveGameTarget | null> => {
       if (!owner || !services) return null;
       const bearer = await ownerBearer(services, owner);
-      const listRes = await services.api.matches(bearer, null, 20, signal);
-      if (listRes.status !== "success") return null;
-      const items = Array.isArray(listRes.data["items"])
-        ? (listRes.data["items"] as Array<Record<string, unknown>>)
-        : [];
-      const active =
-        items.find(
-          (m) => m["state"] === "active" || m["state"] === "in_progress",
-        ) ?? items[0];
-      const matchId =
-        active && typeof active["id"] === "string" ? active["id"] : null;
+      let matchId = explicitMatchId;
+      if (!matchId) {
+        const listRes = await services.api.matches(bearer, null, 20, signal);
+        if (listRes.status !== "success") return null;
+        const items = Array.isArray(listRes.data["items"])
+          ? (listRes.data["items"] as Array<Record<string, unknown>>)
+          : [];
+        const active =
+          items.find(
+            (m) => m["state"] === "active" || m["state"] === "in_progress",
+          ) ?? items[0];
+        matchId =
+          active && typeof active["id"] === "string" ? active["id"] : null;
+      }
       if (!matchId) return null;
       const gamesRes = await services.api.matchGames(
         bearer,
@@ -571,7 +582,6 @@ export function useConnectedMatch(
       };
     };
     for (const raw of seatsQuery.data ?? []) {
-      if (raw["controllerKind"] !== "human") continue;
       const seatId =
         typeof raw["seatId"] === "string"
           ? raw["seatId"]
@@ -579,6 +589,15 @@ export function useConnectedMatch(
             ? raw["id"]
             : null;
       if (!seatId) continue;
+      if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
+        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
+        map.set(seatId, {
+          portrait: botPortraitForTier(tier),
+          sealId: DEFAULT_UNBADGED_SEAL_ID,
+        });
+        continue;
+      }
+      if (raw["controllerKind"] !== "human") continue;
       const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
       const artUrl = art.success
         ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)

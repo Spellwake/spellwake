@@ -437,6 +437,9 @@ export function UnifiedEventLobbyRoute({
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [demoBotTiers, setDemoBotTiers] = useState<
+    Record<string, "normal" | "advanced">
+  >({});
 
   const modeParam = searchParams.get("mode");
   const activeMode: EventPlayMode =
@@ -905,13 +908,38 @@ export function UnifiedEventLobbyRoute({
       : null;
   const polledPlayMode =
     polledEventRaw?.play_mode === "open" ? "open" : "collection";
+  const polledStructure =
+    typeof polledEventRaw?.tournament_structure === "string"
+      ? polledEventRaw.tournament_structure
+      : null;
+  const polledActiveMatchId =
+    typeof polledEventRaw?.active_match_id === "string" &&
+    polledEventRaw.active_match_id.length > 0
+      ? polledEventRaw.active_match_id
+      : null;
+  const polledHostIsSpectator =
+    polledEventRaw?.host_is_spectator === true &&
+    Boolean(owner?.accountId && polledEventRaw?.host_account_id === owner.accountId);
   useEffect(() => {
     if (!eventId || isDemo || !polledEventState || polledEventState === "lobby") {
       return;
     }
-    if (polledEventState === "cancelled") {
+    if (polledEventState === "canceled" || polledEventState === "cancelled") {
       navigate(
         polledPlayMode === "open" ? "/open-play/tables" : "/collection/tables",
+        { replace: true },
+      );
+      return;
+    }
+    if (
+      polledEventState === "running" &&
+      polledStructure === "single_match" &&
+      polledActiveMatchId
+    ) {
+      navigate(
+        polledHostIsSpectator
+          ? `/spectate/${encodeURIComponent(polledActiveMatchId)}`
+          : `/match?match=${encodeURIComponent(polledActiveMatchId)}`,
         { replace: true },
       );
       return;
@@ -928,7 +956,17 @@ export function UnifiedEventLobbyRoute({
     } else if (polledEventState === "running" || polledEventState === "completed") {
       navigate(`/events/${eventId}/hub`, { replace: true });
     }
-  }, [eventId, isDemo, navigate, polledCardSource, polledEventState, polledPlayMode]);
+  }, [
+    eventId,
+    isDemo,
+    navigate,
+    polledActiveMatchId,
+    polledCardSource,
+    polledEventState,
+    polledHostIsSpectator,
+    polledPlayMode,
+    polledStructure,
+  ]);
 
   // Live Table Lobby view (`/events/:eventId`)
   if (eventId) {
@@ -961,7 +999,11 @@ export function UnifiedEventLobbyRoute({
         : null;
 
     const resolvedParticipants: TableParticipantPreview[] = isDemo
-      ? (parsedTable?.participantsPreview ?? [])
+      ? (parsedTable?.participantsPreview ?? []).map((p) =>
+          p.controllerKind === "ai" && demoBotTiers[p.id]
+            ? { ...p, aiTier: demoBotTiers[p.id]! }
+            : p,
+        )
       : participants;
 
     const lentDecks: TableLentDeck[] = isDemo
@@ -1125,6 +1167,12 @@ export function UnifiedEventLobbyRoute({
         }
         onSetBotTier={async (participant, nextTier) => {
           if (!owner || !services || isDemo) {
+            if (isDemo) {
+              setDemoBotTiers((prev) => ({
+                ...prev,
+                [participant.id]: nextTier,
+              }));
+            }
             toast.info(
               nextTier === "advanced"
                 ? "Switched to Advanced Bot."
