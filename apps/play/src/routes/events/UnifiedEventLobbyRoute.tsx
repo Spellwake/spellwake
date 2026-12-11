@@ -495,15 +495,18 @@ export function UnifiedEventLobbyRoute({
     }
     if (
       polledEventState === "running" &&
-      polledStructure === "single_match" &&
-      polledActiveMatchId
+      polledStructure === "single_match"
     ) {
-      navigate(
-        polledHostIsSpectator
-          ? `/spectate/${encodeURIComponent(polledActiveMatchId)}`
-          : `/match?match=${encodeURIComponent(polledActiveMatchId)}`,
-        { replace: true },
-      );
+      if (polledActiveMatchId) {
+        navigate(
+          polledHostIsSpectator
+            ? `/spectate/${encodeURIComponent(polledActiveMatchId)}`
+            : `/match?match=${encodeURIComponent(polledActiveMatchId)}`,
+          { replace: true },
+        );
+      }
+      // Never bounce single-match tables through the multi-round Tournament Hub;
+      // remain on the lobby launching state until activeMatchId resolves.
       return;
     }
     if (
@@ -675,11 +678,26 @@ export function UnifiedEventLobbyRoute({
             if (res.status === "success") {
               invalidateTables();
               const nextState = String(res.data.state ?? "");
+              const startedMatchId =
+                typeof res.data.matchId === "string" && res.data.matchId.trim()
+                  ? res.data.matchId.trim()
+                  : null;
               if (nextState === "drafting")
                 navigate(`/events/${parsedTable.id}/draft`);
               else if (nextState === "deckbuilding")
                 navigate(`/events/${parsedTable.id}/deckbuild`);
-              else navigate(`/events/${parsedTable.id}/hub`);
+              else if (parsedTable.tournamentStructure === "single_match") {
+                if (startedMatchId) {
+                  navigate(
+                    polledHostIsSpectator
+                      ? `/spectate/${encodeURIComponent(startedMatchId)}`
+                      : `/match?match=${encodeURIComponent(startedMatchId)}`,
+                    { replace: true },
+                  );
+                }
+              } else {
+                navigate(`/events/${parsedTable.id}/hub`);
+              }
             } else {
               toast.error(extractFailMessage(res, "Could not start table."));
             }

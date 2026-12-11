@@ -6,12 +6,11 @@ import type { PlayerObject } from "@spellwake/application-contracts";
 import {
   designPixels,
   EmptyState,
-  LoadingShape,
-  LoadingState,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import * as frame from "../../components/shell/frames.css";
 import { useConnectedSpectator } from "../../match/connected-spectator";
 import type { ReplaySource } from "../../match/replay-sources";
@@ -24,13 +23,37 @@ import { useMatchTableSettings } from "../../match/use-match-table-settings";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { PHASE_MAP, useLowerDock } from "./MatchPage";
 import { MatchTable } from "./MatchTable";
 import { SpectatorOverlay } from "./SpectatorOverlay";
+import * as matchStyles from "./match.css";
 import * as s from "./replay.css";
 
 const ICON = designPixels(26);
 const noop = (): void => undefined;
+
+function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
+  return (
+    <div
+      className={matchStyles.matchLoadingOverlay}
+      data-ready="false"
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+    >
+      <div className={matchStyles.matchLoadingInner}>
+        <div className={matchStyles.matchLoadingLogoWrap} aria-hidden="true">
+          <SpellwakeLogo
+            active
+            mode="loader"
+            className={matchStyles.matchLoadingLogo}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function ReadySpectator({
   source,
@@ -45,6 +68,8 @@ function ReadySpectator({
   const { preferences, roomRequest } = useMatchTableSettings();
   const snapshot = source.snapshot;
   const [showHands, setShowHands] = useState(false);
+  const [tableReady, setTableReady] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
     seatId: string;
@@ -181,19 +206,25 @@ function ReadySpectator({
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
+            onTableReady={() => setTableReady(true)}
+            onLoadProgress={setLoadProgress}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
             onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
           />
         ) : (
-          <div className={s.reading}>
-            <LoadingState label="Connecting to delayed spectator stream…">
-              <LoadingShape width={260} height={36} />
-            </LoadingState>
-          </div>
+          <SpectatorConnectingScreen label="Connecting to live spectator stream…" />
         )}
       </ImmersiveFrame>
-      {overlayModel && (
+      {snapshot && (
+        <MatchLoadingScreen
+          ready={tableReady}
+          viewerLoadProgress={loadProgress}
+          snapshot={snapshot}
+          seatNames={source.seatNames}
+        />
+      )}
+      {overlayModel && tableReady && (
         <SpectatorOverlay
           model={overlayModel}
           canToggleHands={canRevealHands}
@@ -239,11 +270,7 @@ function AuthorizedConnectedSpectator({
   const source = useConnectedSpectator(matchId, serverPolicy);
   if (source.status === "loading") {
     return (
-      <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Connecting to live spectator stream…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
+      <SpectatorConnectingScreen label="Connecting to live spectator stream…" />
     );
   }
   if (source.status !== "ready") {
@@ -285,13 +312,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   });
 
   if (state.status === "loading") {
-    return (
-      <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Checking spectator access…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
-    );
+    return <SpectatorConnectingScreen label="Checking spectator access…" />;
   }
   if (!owner || !services) {
     return (
@@ -302,11 +323,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   }
   if (streamWindow.isLoading) {
     return (
-      <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Verifying anti-snipe spectator delay…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
+      <SpectatorConnectingScreen label="Verifying anti-snipe spectator delay…" />
     );
   }
   // Fail closed whenever the server policy cannot be verified or explicitly refuses spectating.

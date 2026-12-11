@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerTokens,
@@ -849,6 +849,17 @@ export const medallionGrid = style({
   },
 });
 
+const seatJoinEnter = keyframes({
+  from: {
+    opacity: 0,
+    transform: "translateY(8px) scale(0.96)",
+  },
+  to: {
+    opacity: 1,
+    transform: "translateY(0) scale(1)",
+  },
+});
+
 export const seatMedallion = style({
   position: "relative",
   display: "flex",
@@ -864,6 +875,7 @@ export const seatMedallion = style({
   textAlign: "center",
   "@media": {
     [standardMotion]: {
+      animation: `${seatJoinEnter} 280ms cubic-bezier(0.22, 1, 0.36, 1) both`,
       transition: "border-color 140ms ease, background-color 140ms ease",
     },
   },

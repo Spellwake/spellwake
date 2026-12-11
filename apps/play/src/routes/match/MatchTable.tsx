@@ -506,7 +506,52 @@ export function MatchTable({
     return () => window.clearTimeout(timer);
   }, [roomReady, playmatsReady]);
 
-  const tableReady = roomReady && playmatsReady;
+  // Hold the loading veil until initial visible card art textures have warmed
+  // (capped at 1.8s so a slow CDN never blocks table reveal), plus two animation
+  // frames so the lit tabletop and card art are painted before the fade-out begins.
+  const [initialArtReady, setInitialArtReady] = useState(false);
+  useEffect(() => {
+    if (!roomReady || !playmatsReady || initialArtReady) return;
+    let cancelled = false;
+    const urls = new Set<string>();
+    for (const obj of snapshot.visibleObjects) {
+      if (urls.size >= 16) break;
+      const url = faceOf(obj);
+      if (url) urls.add(url);
+    }
+    const finish = (): void => {
+      if (cancelled) return;
+      window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        window.requestAnimationFrame(() => {
+          if (!cancelled) setInitialArtReady(true);
+        });
+      });
+    };
+    const cap = window.setTimeout(finish, 1800);
+    if (urls.size === 0) {
+      finish();
+    } else {
+      let remaining = urls.size;
+      const onDone = (): void => {
+        remaining -= 1;
+        if (remaining <= 0) finish();
+      };
+      for (const url of urls) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = onDone;
+        img.onerror = onDone;
+        img.src = url;
+      }
+    }
+    return () => {
+      cancelled = true;
+      window.clearTimeout(cap);
+    };
+  }, [roomReady, playmatsReady, initialArtReady, snapshot.visibleObjects, faceOf]);
+
+  const tableReady = roomReady && playmatsReady && initialArtReady;
   useEffect(() => {
     if (tableReady) {
       onTableReadyRef.current?.();
