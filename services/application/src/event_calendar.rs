@@ -8,6 +8,7 @@
 //!   any Draft, Sealed, Prerelease, Cube, Swiss, or custom-card event with friends anytime.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// UTC weekday index (`0 = Monday` .. `6 = Sunday`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1090,6 +1091,7 @@ fn pick_supply_weighted_set(
     prefer_historical_era: bool,
     chaos_weight_bps: u16,
     chaos_byop_weight_bps: u16,
+    excluded_sets: &BTreeSet<String>,
 ) -> PickedLimitedSet {
     let clamped_chaos = u64::from(chaos_weight_bps.min(10_000));
     if clamped_chaos > 0 && (rng.next_u64() % 10_000) < clamped_chaos {
@@ -1103,11 +1105,20 @@ fn pick_supply_weighted_set(
     }
 
     let historical: Vec<&SetSupplyCandidate> = pool.iter().filter(|c| c.is_historical).collect();
-    let base_pool: Vec<&SetSupplyCandidate> = if prefer_historical_era && !historical.is_empty() {
+    let raw_pool: Vec<&SetSupplyCandidate> = if prefer_historical_era && !historical.is_empty() {
         historical
     } else {
         pool.iter().collect()
     };
+
+    // Prefer sets not already stamped onto another Limited event in the same ISO week.
+    // Fall back to the full pool only when a small pool has fewer sets than weekly slots.
+    let unseen: Vec<&SetSupplyCandidate> = raw_pool
+        .iter()
+        .copied()
+        .filter(|c| !excluded_sets.contains(&c.set_code.trim().to_ascii_uppercase()))
+        .collect();
+    let base_pool = if unseen.is_empty() { raw_pool } else { unseen };
 
     // When picking a flashback/era draft, first pick a MagicEra represented in the pool,
     // then select a supply-weighted set from within that era.
@@ -1190,6 +1201,7 @@ pub fn schedule_system_event_week(
     let mut rng = SplitMix64::new(input.seed ^ target_monday.cast_unsigned());
     let slots = default_collection_weekly_calendar();
     let mut out = Vec::new();
+    let mut used_week_sets: BTreeSet<String> = BTreeSet::new();
 
     // 1. Recurring weekly baseline with supply-weighted concrete sets on Limited slots.
     for offset in 0..7_i64 {
@@ -1239,6 +1251,7 @@ pub fn schedule_system_event_week(
                         prefer_historical,
                         chaos_bps,
                         input.chaos_byop_weight_bps,
+                        &used_week_sets,
                     );
                     if let Some(mode) = picked.chaos_pack_mode {
                         kind = ScheduledEventKind::ChaosDraft;
@@ -1261,6 +1274,7 @@ pub fn schedule_system_event_week(
                         }
                         magic_era = picked.magic_era;
                         entry.required_sealed_product_kind = Some(picked.product_kind);
+                        used_week_sets.insert(picked.set_code.clone());
                     }
                     Some(picked.set_code)
                 }
@@ -1375,8 +1389,12 @@ pub fn schedule_system_event_week(
                 true,
                 input.chaos_draft_weight_bps.max(2_500),
                 input.chaos_byop_weight_bps,
+                &used_week_sets,
             );
             let set_lower = picked.set_code.to_ascii_lowercase();
+            if picked.chaos_pack_mode.is_none() {
+                used_week_sets.insert(picked.set_code.clone());
+            }
             if let Some(mode) = picked.chaos_pack_mode {
                 let (title, req_kind, req_qty) = match mode {
                     ChaosDraftPackMode::BringYourOwnPacks => (
@@ -1620,7 +1638,6 @@ pub fn materialize_collection_calendar_window(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
 
     #[test]
     fn calendar_materializes_three_daily_flights_commander_brackets_premodern_and_prerelease() {
@@ -1879,5 +1896,61 @@ mod tests {
                 pair[1].starts_at_unix_seconds
             ));
         }
+    }
+
+    #[test]
+    fn monday_scheduler_picks_distinct_limited_sets_across_weekly_slots() {
+        let publish_monday = 20_787;
+        let recent_sets = [
+            ("FDN", "Foundations"),
+            ("DSK", "Duskmourn"),
+            ("BLB", "Bloomburrow"),
+            ("OTJ", "Outlaws of Thunder Junction"),
+            ("MKM", "Murders at Karlov Manor"),
+            ("TDM", "Tarkir: Dragonstorm"),
+            ("FIN", "Final Fantasy"),
+            ("EOE", "Edge of Eternities"),
+            ("SPM", "Spider-Man"),
+            ("TLA", "Avatar: The Last Airbender"),
+        ];
+        let input = WeeklySchedulerInput {
+            publish_monday_unix_day: publish_monday,
+            seed: 0xD157_1C75,
+            supply_pool: recent_sets
+                .into_iter()
+                .map(|(code, name)| SetSupplyCandidate {
+                    set_code: code.to_owned(),
+                    set_name: name.to_owned(),
+                    product_kind: "play_booster".to_owned(),
+                    available_supply: 25_000,
+                    is_historical: false,
+                    release_year: Some(2025),
+                })
+                .collect(),
+            chaos_draft_weight_bps: 0,
+            chaos_byop_weight_bps: DEFAULT_CHAOS_BYOP_WEIGHT_BPS,
+            active_prerelease: None,
+            spoiler_preview: None,
+        };
+
+        let week = schedule_system_event_week(&input);
+        let core_limited_sets: Vec<&str> = week
+            .iter()
+            .filter(|ev| {
+                matches!(
+                    ev.kind,
+                    ScheduledEventKind::FridayNightDraft | ScheduledEventKind::SealedChallenge
+                )
+            })
+            .filter_map(|ev| ev.set_code.as_deref())
+            .collect();
+
+        assert_eq!(core_limited_sets.len(), 6);
+        let unique: BTreeSet<&str> = core_limited_sets.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            core_limited_sets.len(),
+            "expected all 6 weekly core Limited events to use distinct sets, got {core_limited_sets:?}"
+        );
     }
 }
