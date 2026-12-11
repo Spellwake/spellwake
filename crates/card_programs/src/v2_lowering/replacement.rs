@@ -11694,6 +11694,46 @@ fn try_lower_event_replacement_static(
         body_slice
     };
 
+    // Mill amount modification: "If <player> would mill one or more cards, they mill that many
+    // cards plus <N> instead" (e.g. The Water Crystal). Lower to ModifyAmount so the engine's
+    // mill replacement scaling applies cleanly to the affected player without prompting in
+    // multiplayer.
+    if !optional
+        && matches!(replaceable, ReplaceableEvent::Mill { .. })
+        && let [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Mill,
+                count:
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::Add(lhs, rhs),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                ..
+            },
+        ] = body_slice
+    {
+        let extra = match (lhs.as_ref(), rhs.as_ref()) {
+            (v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany), other)
+            | (other, v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany)) => {
+                Some(other)
+            }
+            _ => None,
+        };
+        if let Some(extra_expr) = extra {
+            let add = lower_value_expr(extra_expr, ctx)?;
+            return Ok(Some(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: replaceable,
+                condition: condition.map(Box::new),
+                action: StaticReplacementAction::ModifyAmount {
+                    add: Box::new(add),
+                    multiply: 1,
+                },
+            }));
+        }
+    }
+
     // Abundance: "If you would draw a card, you may instead choose land or nonland and reveal
     // cards from the top of your library until you reveal a card of the chosen kind..."
     if matches!(

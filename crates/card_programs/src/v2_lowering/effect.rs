@@ -21853,6 +21853,7 @@ fn rewrite_difference_in_effect(eff: &mut v2::Effect, replacement: &v2::ValueExp
         } => rewrite_difference_in_value(amount, replacement),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. }
             | v2::ObjectMutation::KeywordAction { amount: count, .. } => {
@@ -23762,13 +23763,18 @@ fn effect_references_player_or_that_player(eff: &v2::Effect, target: v2::PlayerR
 /// Fuse `[MutateObject(PutCounters { kind, count }), AbilityCounterCap { kind, max }]`
 /// (e.g. Clockwork Steed/Avian/Swarm/Beast) by clamping added counters to `min(count, max - existing)`.
 fn try_fuse_ability_counter_cap(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
-    let v2::Effect::MutateObject {
-        subject,
-        mutation: v2::ObjectMutation::PutCounters { kind, count },
-        duration,
-    } = effects.get(i)?
-    else {
-        return None;
+    let (subject, kind, count, is_up_to, duration) = match effects.get(i)? {
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::PutCounters { kind, count },
+            duration,
+        } => (subject, kind, count, false, duration),
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::PutUpToCounters { kind, count },
+            duration,
+        } => (subject, kind, count, true, duration),
+        _ => return None,
     };
     let v2::Effect::AbilityCounterCap {
         kind: cap_kind,
@@ -23788,13 +23794,21 @@ fn try_fuse_ability_counter_cap(effects: &[v2::Effect], i: usize) -> Option<(v2:
         }),
     );
     let capped_count = v2::ValueExpr::Min(Box::new(count.clone()), Box::new(remaining_cap));
+    let mutation = if is_up_to {
+        v2::ObjectMutation::PutUpToCounters {
+            kind: kind.clone(),
+            count: capped_count,
+        }
+    } else {
+        v2::ObjectMutation::PutCounters {
+            kind: kind.clone(),
+            count: capped_count,
+        }
+    };
     Some((
         v2::Effect::MutateObject {
             subject: subject.clone(),
-            mutation: v2::ObjectMutation::PutCounters {
-                kind: kind.clone(),
-                count: capped_count,
-            },
+            mutation,
             duration: duration.clone(),
         },
         i + 2,
@@ -36196,6 +36210,7 @@ fn effect_uses_life_lost_this_way(eff: &v2::Effect) -> bool {
         v2::Effect::CopyObject { count, .. } => value_expr_uses_life_lost_this_way(count),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_uses_life_lost_this_way(count)
@@ -36333,6 +36348,7 @@ fn rewrite_life_lost_in_effect(eff: &mut v2::Effect) {
         v2::Effect::CopyObject { count, .. } => rewrite_life_lost_in_value_expr(count),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 rewrite_life_lost_in_value_expr(count);
@@ -36438,6 +36454,7 @@ fn effect_mentions_var_deep(eff: &v2::Effect, var: v2::VarName) -> bool {
         v2::Effect::CopyObject { count, .. } => value_expr_mentions_var(count, var),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_mentions_var(count, var)
@@ -37862,6 +37879,7 @@ fn rewrite_attached_anaphora_in_value_expr(expr: &v2::ValueExpr) -> v2::ValueExp
 fn object_mutation_references_attached_anaphora(obj_mut: &v2::ObjectMutation) -> bool {
     match obj_mut {
         v2::ObjectMutation::PutCounters { count, .. }
+        | v2::ObjectMutation::PutUpToCounters { count, .. }
         | v2::ObjectMutation::MoveCounters { count, .. }
         | v2::ObjectMutation::DistributeCounters { count, .. } => {
             value_expr_references_attached_anaphora(count)
@@ -38262,6 +38280,7 @@ fn effect_uses_energy_paid_this_way(eff: &v2::Effect) -> bool {
             .is_some_and(|cs| value_expr_uses_energy_paid_this_way(&cs.count)),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_uses_energy_paid_this_way(count)
@@ -38315,6 +38334,7 @@ fn rewrite_energy_paid_in_effect(eff: &mut v2::Effect) {
         } => rewrite_energy_paid_in_value_expr(&mut cs.count),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 rewrite_energy_paid_in_value_expr(count);
@@ -38432,6 +38452,7 @@ fn rewrite_prevented_amount_in_effects(effects: &mut [v2::Effect]) {
             } => rewrite_prevented_amount_in_value_expr(&mut cs.count),
             v2::Effect::MutateObject { mutation, .. } => match mutation {
                 v2::ObjectMutation::PutCounters { count, .. }
+                | v2::ObjectMutation::PutUpToCounters { count, .. }
                 | v2::ObjectMutation::MoveCounters { count, .. }
                 | v2::ObjectMutation::DistributeCounters { count, .. } => {
                     rewrite_prevented_amount_in_value_expr(count);

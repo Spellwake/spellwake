@@ -1096,6 +1096,37 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
+        v2::ObjectMutation::PutUpToCounters { kind, count } => {
+            require_instant_duration(duration, "v2:put-counters-unexpected-duration")?;
+            let engine_kind = atoms::lower_counter_kind(kind)?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let max_amount = value::lower_value_expr(count, ctx)?;
+            let chosen_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(max_amount),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: chosen_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Counters(CounterOp::Add {
+                    kind: engine_kind,
+                    amount: EngineValueExpr::BoundInt(chosen_slot),
+                }),
+                acc,
+                ctx,
+            )
+        }
         v2::ObjectMutation::RemoveCounters { kind, count, all } => {
             require_instant_duration(duration, "v2:remove-counters-unexpected-duration")?;
             let explicit_player_kind = match kind {

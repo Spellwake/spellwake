@@ -845,7 +845,7 @@ pub(super) fn try_parse_put_ext(
             return Some(Ok((
                 vec![mutate_obj(
                     subject,
-                    ObjectMutation::PutCounters { kind, count },
+                    ObjectMutation::PutUpToCounters { kind, count },
                     Duration::Instant,
                 )],
                 (),

@@ -425,12 +425,56 @@ impl EffectWindow {
             None
         };
 
-        let mut candidates = self.eval_object_query_at(
-            controller,
-            Some(entry),
-            &spec.source,
-            self.resolution_cursor(),
-        )?;
+        let mut candidates = if matches!(
+            spec.destination,
+            ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Mill
+            }
+        ) && let crate::toolbox::ObjectQuery::ZoneScan {
+            zone: crate::toolbox::QueryZone::Library(players),
+            filter,
+            slice: crate::toolbox::QuerySlice::Top(expr),
+        } = &spec.source
+        {
+            let cursor = self.resolution_cursor();
+            let evaluated = self.evaluated_characteristics()?;
+            let bound_filter =
+                self.bind_filter_chosen_x(**filter, controller, Some(entry), cursor, source_id);
+            let raw_amount =
+                self.resolve_value_expr_with_source(controller, expr, cursor, source_id)?;
+            let seats = self.eval_player_selector_at(controller, Some(entry), players, cursor)?;
+            let cards = self.window.cards();
+            let mut collected = Vec::new();
+            let mut seen = BTreeSet::new();
+            for seat in seats {
+                let adjusted = self.adjusted_library_action_amount(
+                    crate::effects::library_top::LibraryActionKind::Mill,
+                    seat,
+                    raw_amount.clone(),
+                )?;
+                let count = adjusted.to_usize().unwrap_or(0);
+                for &id in cards.library(seat).iter().take(count) {
+                    if self.object_passes_filter(
+                        id,
+                        bound_filter,
+                        controller,
+                        source_id,
+                        &evaluated,
+                    ) && seen.insert(id)
+                    {
+                        collected.push(id);
+                    }
+                }
+            }
+            collected
+        } else {
+            self.eval_object_query_at(
+                controller,
+                Some(entry),
+                &spec.source,
+                self.resolution_cursor(),
+            )?
+        };
         // CR 400.7e / 603.10a: When a triggered ability (such as an Aura's "When enchanted
         // creature dies, return this card from its owner's graveyard to the battlefield")
         // triggers while its source is on the battlefield and the source subsequently moves to

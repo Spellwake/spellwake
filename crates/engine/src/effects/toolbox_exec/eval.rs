@@ -1699,7 +1699,7 @@ impl EffectWindow {
 
     /// Bind X-dependent mana-value and power/toughness predicates on an `ObjectFilter`
     /// using the resolving entry's chosen X (or resolved `ValueExpr::chosen_x()`).
-    fn bind_filter_chosen_x(
+    pub(super) fn bind_filter_chosen_x(
         &self,
         mut filter: crate::program::ObjectFilter,
         controller: SeatId,

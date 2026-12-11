@@ -716,6 +716,10 @@ pub enum ObjectMutation {
         kind: CounterKind,
         count: ValueExpr,
     },
+    PutUpToCounters {
+        kind: CounterKind,
+        count: ValueExpr,
+    },
     RemoveCounters {
         kind: CounterKind,
         count: Option<ValueExpr>,
