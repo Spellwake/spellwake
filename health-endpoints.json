@@ -6,25 +6,11 @@
     "color": "green",
     "isError": false
   },
-  "patreon-live": {
-    "schemaVersion": 1,
-    "label": "health-patreon-live",
-    "message": "unknown",
-    "color": "lightgrey",
-    "isError": false
-  },
   "stripe": {
     "schemaVersion": 1,
     "label": "health-stripe",
     "message": "pass \u00b7 54",
     "color": "green",
-    "isError": false
-  },
-  "stripe-live": {
-    "schemaVersion": 1,
-    "label": "health-stripe-live",
-    "message": "unknown",
-    "color": "lightgrey",
     "isError": false
   },
   "matchmaking": {
@@ -34,25 +20,11 @@
     "color": "green",
     "isError": false
   },
-  "matchmaking-live": {
-    "schemaVersion": 1,
-    "label": "health-matchmaking-live",
-    "message": "unknown",
-    "color": "lightgrey",
-    "isError": false
-  },
   "predictions": {
     "schemaVersion": 1,
     "label": "health-predictions",
     "message": "pass \u00b7 94",
     "color": "green",
-    "isError": false
-  },
-  "predictions-live": {
-    "schemaVersion": 1,
-    "label": "health-predictions-live",
-    "message": "unknown",
-    "color": "lightgrey",
     "isError": false
   },
   "market": {
@@ -62,25 +34,11 @@
     "color": "green",
     "isError": false
   },
-  "market-live": {
-    "schemaVersion": 1,
-    "label": "health-market-live",
-    "message": "unknown",
-    "color": "lightgrey",
-    "isError": false
-  },
   "cosmetics": {
     "schemaVersion": 1,
     "label": "health-cosmetics",
-    "message": "partial \u00b7 30",
-    "color": "yellow",
-    "isError": false
-  },
-  "cosmetics-live": {
-    "schemaVersion": 1,
-    "label": "health-cosmetics-live",
-    "message": "unknown",
-    "color": "lightgrey",
+    "message": "pass \u00b7 30",
+    "color": "green",
     "isError": false
   },
   "account-auth": {
@@ -90,25 +48,11 @@
     "color": "green",
     "isError": false
   },
-  "account-auth-live": {
-    "schemaVersion": 1,
-    "label": "health-account-auth-live",
-    "message": "unknown",
-    "color": "lightgrey",
-    "isError": false
-  },
   "decks-collection": {
     "schemaVersion": 1,
     "label": "health-decks-collection",
     "message": "pass \u00b7 163",
     "color": "green",
-    "isError": false
-  },
-  "decks-collection-live": {
-    "schemaVersion": 1,
-    "label": "health-decks-collection-live",
-    "message": "n/a \u00b7 offline",
-    "color": "lightgrey",
     "isError": false
   },
   "custom-cards": {
@@ -118,25 +62,11 @@
     "color": "green",
     "isError": false
   },
-  "custom-cards-live": {
-    "schemaVersion": 1,
-    "label": "health-custom-cards-live",
-    "message": "unknown",
-    "color": "lightgrey",
-    "isError": false
-  },
   "social": {
     "schemaVersion": 1,
     "label": "health-social",
     "message": "pass \u00b7 84",
     "color": "green",
-    "isError": false
-  },
-  "social-live": {
-    "schemaVersion": 1,
-    "label": "health-social-live",
-    "message": "n/a \u00b7 offline",
-    "color": "lightgrey",
     "isError": false
   },
   "league-progression": {
@@ -146,25 +76,11 @@
     "color": "green",
     "isError": false
   },
-  "league-progression-live": {
-    "schemaVersion": 1,
-    "label": "health-league-progression-live",
-    "message": "n/a \u00b7 offline",
-    "color": "lightgrey",
-    "isError": false
-  },
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
     "message": "pass \u00b7 1943",
     "color": "green",
-    "isError": false
-  },
-  "rendering-live": {
-    "schemaVersion": 1,
-    "label": "health-rendering-live",
-    "message": "n/a \u00b7 offline",
-    "color": "lightgrey",
     "isError": false
   },
   "oracle-parser": {
@@ -174,13 +90,6 @@
     "color": "green",
     "isError": false
   },
-  "oracle-parser-live": {
-    "schemaVersion": 1,
-    "label": "health-oracle-parser-live",
-    "message": "n/a \u00b7 offline",
-    "color": "lightgrey",
-    "isError": false
-  },
   "rules-engine": {
     "schemaVersion": 1,
     "label": "health-rules-engine",
@@ -188,25 +97,11 @@
     "color": "green",
     "isError": false
   },
-  "rules-engine-live": {
-    "schemaVersion": 1,
-    "label": "health-rules-engine-live",
-    "message": "n/a \u00b7 offline",
-    "color": "lightgrey",
-    "isError": false
-  },
   "ai": {
     "schemaVersion": 1,
     "label": "health-ai",
     "message": "pass \u00b7 68",
     "color": "green",
-    "isError": false
-  },
-  "ai-live": {
-    "schemaVersion": 1,
-    "label": "health-ai-live",
-    "message": "unknown",
-    "color": "lightgrey",
     "isError": false
   },
   "rules-engine-benchmarks": {
