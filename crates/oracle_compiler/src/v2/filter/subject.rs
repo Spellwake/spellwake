@@ -3669,7 +3669,13 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 let last_ctrl_preds: Vec<_> = last_flt
                     .predicates
                     .iter()
-                    .filter(|p| matches!(p, FilterPredicate::ControlledByPlayerRef(_)))
+                    .filter(|p| {
+                        matches!(
+                            p,
+                            FilterPredicate::ControlledByPlayerRef(_)
+                                | FilterPredicate::AmongPriorCards
+                        )
+                    })
                     .cloned()
                     .collect();
                 let last_ctrl = last_flt.controller;
@@ -3686,10 +3692,13 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                             if f.controller.is_none()
                                 && f.owner.is_none()
                                 && f.zones.is_empty()
-                                && !f
-                                    .predicates
-                                    .iter()
-                                    .any(|p| matches!(p, FilterPredicate::ControlledByPlayerRef(_)))
+                                && !f.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        FilterPredicate::ControlledByPlayerRef(_)
+                                            | FilterPredicate::AmongPriorCards
+                                    )
+                                })
                     )
                 });
                 if has_trailing_scope && earlier_bare {

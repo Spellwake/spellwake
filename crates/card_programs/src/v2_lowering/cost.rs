@@ -5755,7 +5755,7 @@ fn lower_spell_mana_restriction(
             && flt.forbidden_types.is_empty()
             && flt.required_supertypes.is_empty()
             && flt.color_arity.is_none()
-            && (types.is_empty() || types == AstCardTypeMask::CREATURE)
+            && types == AstCardTypeMask::CREATURE
             && let Some(ct) = ctx.lookup_creature_type(&flt.subtypes[0])
         {
             return Some(ManaOutputRestriction::Fixed(

@@ -675,6 +675,13 @@ pub fn input(value: &GameInput) -> Value {
         } => {
             json!({"tag":"Transmute","source":opaque(source),"ability":ability.0,"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::Augment {
+            source,
+            host,
+            payment,
+        } => {
+            json!({"tag":"Augment","source":opaque(source),"host":opaque(host),"payment":payment.as_ref().map(spend)})
+        }
         GameCommand::Cycle {
             source,
             ability,

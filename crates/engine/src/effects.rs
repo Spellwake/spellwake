@@ -56,6 +56,7 @@ mod progress_rules;
 mod rule_resume;
 mod toolbox_exec;
 pub use commanders::CommanderRecord;
+mod augment;
 mod draw_replacement;
 pub(crate) mod event_replacement;
 mod face_down;

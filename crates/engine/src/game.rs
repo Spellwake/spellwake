@@ -444,6 +444,12 @@ pub enum GameCommand {
         ability: ActivatedAbilityId,
         payment: Option<ManaPayment>,
     },
+    /// Activate an Unstable Augment card's augment ability from hand onto a Host creature you control.
+    Augment {
+        source: ObjectId,
+        host: ObjectId,
+        payment: Option<ManaPayment>,
+    },
     /// Activate a nontargeted ability of a permanent on the battlefield.
     ActivateWithCreatures {
         source: ObjectId,
@@ -2353,6 +2359,26 @@ impl GameState {
                     payment,
                     &mut facts,
                 )?;
+                None
+            }
+            (
+                None,
+                GameCommand::Augment {
+                    source,
+                    host,
+                    payment,
+                },
+            ) => {
+                let augmented = self.execution.activate_augment(
+                    self.execution.revision(),
+                    input.actor,
+                    source,
+                    host,
+                    payment.as_ref(),
+                    self.turn.as_ref(),
+                )?;
+                let receipt = next.accept_execution(augmented, &mut facts);
+                facts.mana_payment = Some(receipt);
                 None
             }
             (None, GameCommand::PlayLand { land }) => {

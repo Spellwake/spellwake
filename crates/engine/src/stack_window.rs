@@ -4768,6 +4768,18 @@ impl StackWindow {
         self.revision = revision;
         Ok(melded)
     }
+    /// Combine an Augment card from hand onto a Host permanent on the battlefield.
+    pub(crate) fn merge_augmented_card(
+        &mut self,
+        augment: ObjectId,
+        host: ObjectId,
+        definition: crate::program::Program,
+    ) -> Result<crate::object_identity::GameObject, StackWindowError> {
+        let revision = self.next_revision(self.revision)?;
+        let combined = self.cards.merge_augmented_card(augment, host, definition)?;
+        self.revision = revision;
+        Ok(combined)
+    }
     /// Bestow and mutate explicitly continue resolving as an untargeted permanent
     /// spell when the only announced target is illegal (CR 702.103e and 702.140b).
     pub(crate) fn resolve_as_untargeted_permanent(

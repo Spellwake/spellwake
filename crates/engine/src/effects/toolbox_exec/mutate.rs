@@ -1284,6 +1284,14 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::Orientation(OrientationOp::Augment) => {
+                if let Some(&host) = selected.first()
+                    && self.augment_host_permanent(entry, host)?
+                {
+                    mutated.push(host);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::Regenerate => {
                 if !selected.is_empty() {
                     self.create_regeneration_shields(

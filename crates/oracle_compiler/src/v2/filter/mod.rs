@@ -1671,16 +1671,19 @@ fn parse_object_filter_opts(
             }
             // Allow Oxford comma inside card-type + subtype lists (`artifact, creature, or enchantment`, `artifacts, enchantments, and/or tokens`)
             if allow_comma_or && !card_types_seen.is_empty() {
+                let is_and_or = ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("and/or"));
                 if ts.peek_word().is_some_and(|w| {
                     w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
                 }) && ts.peek_n(1).is_some_and(|t| {
                     matches!(t.kind, TokenKind::Word(nw) if {
                         let nl = nw.to_ascii_lowercase();
                         is_filter_modifier_word(nw, ts.vocab)
+                            || (!is_and_or && matches!(nl.as_str(), "a" | "an"))
                             || matches!(
                                 nl.as_str(),
-                                "a" | "an"
-                                    | "token"
+                                "token"
                                     | "tokens"
                                     | "card"
                                     | "cards"
@@ -1816,15 +1819,16 @@ fn parse_object_filter_opts(
 
         // Conjunctions inside noun phrase (`blue or red`, `artifact or creature`, `spell or ability`, `attacking or blocking`)
         if matches!(low.as_str(), "or" | "and/or") {
+            let is_and_or = low == "and/or";
             let next_ok = lookup_subtype_at(ts, 1).is_some()
                 || ts.peek_n(1).is_some_and(|t| match t.kind {
                     TokenKind::Word(nw) => {
                         let nl = nw.to_ascii_lowercase();
                         is_filter_modifier_word(nw, ts.vocab)
+                            || (!is_and_or && matches!(nl.as_str(), "a" | "an"))
                             || matches!(
                                 nl.as_str(),
-                                "a" | "an"
-                                    | "activated"
+                                "activated"
                                     | "triggered"
                                     | "ability"
                                     | "abilities"

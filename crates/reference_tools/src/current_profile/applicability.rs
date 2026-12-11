@@ -1507,7 +1507,8 @@ native!(GameInput, self, {
         | GameCommand::ActivateUntargetedAbility { .. }
         | GameCommand::Cycle { .. }
         | GameCommand::Ninjutsu { .. }
-        | GameCommand::Transmute { .. } => Err(ApplicabilityError),
+        | GameCommand::Transmute { .. }
+        | GameCommand::Augment { .. } => Err(ApplicabilityError),
         GameCommand::Reply { choice, .. } => choice.check_current10(),
         GameCommand::CastUntargeted { .. }
         | GameCommand::PlayLand { .. }
