@@ -427,6 +427,14 @@
     ]
   },
   {
+    "name": "deck_pet",
+    "arguments": "d app.deck",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
     "name": "delete_custom_card_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_card_id uuid",
     "roles": [
