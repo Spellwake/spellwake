@@ -16,6 +16,8 @@ pub enum TriggerZone {
     Graveyard,
     Stack,
     CommandZone,
+    /// Functions while the source is on the battlefield or in the command zone (e.g. Eminence).
+    BattlefieldOrCommand,
     /// Functions while the source card is in exile (for example, Haunt CR 702.55c).
     Exile,
     /// Functions from any zone (for example, self-cycled triggers after discard).
@@ -31,6 +33,9 @@ impl TriggerZone {
             Self::Graveyard => matches!(zone, ObjectZone::Graveyard(_)),
             Self::Stack => matches!(zone, ObjectZone::Stack),
             Self::CommandZone => matches!(zone, ObjectZone::Command),
+            Self::BattlefieldOrCommand => {
+                matches!(zone, ObjectZone::Battlefield | ObjectZone::Command)
+            }
             Self::Exile => matches!(zone, ObjectZone::Exile),
             Self::Any => true,
         }
@@ -305,6 +310,8 @@ pub enum StateThresholdKind {
 pub enum DieRollTriggerFilter {
     /// Die roll equals this exact result (e.g., natural 20 for Critical Hit).
     Exact(u16),
+    /// Die roll is at least this result (`result >= n`, e.g., "roll a 5 or higher on a die").
+    AtLeast(u16),
     /// Die roll equals `value` on a die with exactly `sides` sides (e.g., 6 on a d6 for Chicken à la King).
     ExactWithSides { value: u16, sides: u16 },
     /// Die roll equals the die's highest natural result (`result == sides`, e.g., Netherese Puzzle-Ward).
@@ -574,6 +581,8 @@ pub enum ActivatedAbilityKindFilter {
     Ninjutsu,
     /// A power-up activated ability (CR 702.193).
     PowerUp,
+    /// A non-mana exhaust activated ability (CR 702.180).
+    Exhaust,
     /// An eternalize or embalm activated ability (CR 702.128 / 702.129).
     EternalizeOrEmbalm,
     /// An equip activated ability (CR 702.6).
@@ -971,6 +980,34 @@ impl TriggerEvent {
         match self {
             Self::AnyOf(events) => events.iter().any(|ev| ev.any_leaf(pred)),
             other => pred(other),
+        }
+    }
+
+    /// Whether this trigger event triggers solely from the activation or resolution of an
+    /// activated mana ability or from mana being added to a player's mana pool (CR 605.1b).
+    #[must_use]
+    pub fn triggers_from_mana_ability(&self) -> bool {
+        match self {
+            Self::PlayerAction {
+                action:
+                    PlayerTriggerAction::ArtifactTappedForMana
+                    | PlayerTriggerAction::PermanentTappedForMana(_),
+                ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::ArtifactTappedForMana
+                    | PlayerTriggerAction::PermanentTappedForMana(_),
+                ..
+            }
+            | Self::AbilityActivated {
+                kind: ActivatedAbilityKindFilter::ManaAbility,
+                ..
+            } => true,
+            Self::AnyOf(events) => {
+                !events.is_empty() && events.iter().all(Self::triggers_from_mana_ability)
+            }
+            _ => false,
         }
     }
 

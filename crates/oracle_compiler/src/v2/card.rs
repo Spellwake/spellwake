@@ -252,6 +252,8 @@ fn compile_face_v2_inner(
     });
 
     let mut pending_spell_bind_x: Option<(ValueExpr, String)> = None;
+    let mut current_class_level: Option<u8> = None;
+    let mut class_level_rep_start: usize = 0;
     let mut i = 0;
     while i < lines.len() {
         let raw_line = &lines[i];
@@ -264,6 +266,12 @@ fn compile_face_v2_inner(
         let is_power_up_line = raw_line
             .split_once(" \u{2014} ")
             .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("power-up"));
+        let is_forecast_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("forecast"));
+        let is_max_speed_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("max speed"));
         let line_owned = strip_ability_word_prefix(raw_line);
         let line = line_owned.as_str();
 
@@ -363,11 +371,27 @@ fn compile_face_v2_inner(
                     }
                 }
             } else {
+                // CR 721.2: On a Station permanent, a station threshold header (`N+ | ...`)
+                // governs all following lines until the next threshold header (or end of text).
+                let is_station_face = out
+                    .keywords
+                    .iter()
+                    .any(|k| k.kind == crate::v2::ir::KeywordKind::Station);
+                let block_text = if is_station_face {
+                    let mut row_lines = vec![rhs.to_string()];
+                    while i + 1 < lines.len() && split_pipe_table_row(&lines[i + 1]).is_none() {
+                        i += 1;
+                        row_lines.push(lines[i].clone());
+                    }
+                    row_lines.join("\n")
+                } else {
+                    rhs.to_string()
+                };
                 let compiled = compile_face_v2(
                     FaceInput {
                         name: face.name,
                         type_line: face.type_line,
-                        oracle_text: rhs,
+                        oracle_text: &block_text,
                     },
                     vocab,
                 );
@@ -378,7 +402,9 @@ fn compile_face_v2_inner(
                         open_ended,
                         payload: TableRowPayload::Face(Box::new(compiled)),
                     });
-                } else if let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab) {
+                } else if !is_station_face
+                    && let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab)
+                {
                     out.abilities.push(Ability::TableRow {
                         min,
                         max,
@@ -638,6 +664,7 @@ fn compile_face_v2_inner(
                     subject: SubjectRef::SelfObject,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             if let Some(hdr) = parse_modal_header(rhs, next_is_bullet, vocab) {
                 i += 1;
@@ -1308,9 +1335,26 @@ fn compile_face_v2_inner(
                         if is_power_up_line {
                             restrictions.push(ActivationRestriction::PowerUp);
                         }
+                        if is_forecast_line {
+                            // CR 702.57a-b: Forecast abilities may be activated only during
+                            // your upkeep and only once each turn.
+                            restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                            restrictions.push(ActivationRestriction::OnceEachTurn);
+                        }
+                        if is_max_speed_line {
+                            // CR 702.179d-e: `Max speed — <activated ability>` can be activated
+                            // only if your speed is 4 (max speed).
+                            restrictions.push(ActivationRestriction::OnlyIf(Box::new(
+                                max_speed_condition(),
+                            )));
+                        }
                         body.retain(|eff| match eff {
                             Effect::Restriction(rs) => {
-                                restrictions.extend(rs.iter().cloned());
+                                for r in rs {
+                                    if !restrictions.contains(r) {
+                                        restrictions.push(r.clone());
+                                    }
+                                }
                                 false
                             }
                             _ => true,
@@ -1348,9 +1392,24 @@ fn compile_face_v2_inner(
                             if is_power_up_line {
                                 restrictions.push(ActivationRestriction::PowerUp);
                             }
+                            if is_forecast_line {
+                                // CR 702.57a-b: Forecast abilities may be activated only during
+                                // your upkeep and only once each turn.
+                                restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                                restrictions.push(ActivationRestriction::OnceEachTurn);
+                            }
+                            if is_max_speed_line {
+                                restrictions.push(ActivationRestriction::OnlyIf(Box::new(
+                                    max_speed_condition(),
+                                )));
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
-                                    restrictions.extend(rs.iter().cloned());
+                                    for r in rs {
+                                        if !restrictions.contains(r) {
+                                            restrictions.push(r.clone());
+                                        }
+                                    }
                                     false
                                 }
                                 _ => true,
@@ -1393,9 +1452,24 @@ fn compile_face_v2_inner(
                             if is_power_up_line {
                                 restrictions.push(ActivationRestriction::PowerUp);
                             }
+                            if is_forecast_line {
+                                // CR 702.57a-b: Forecast abilities may be activated only during
+                                // your upkeep and only once each turn.
+                                restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                                restrictions.push(ActivationRestriction::OnceEachTurn);
+                            }
+                            if is_max_speed_line {
+                                restrictions.push(ActivationRestriction::OnlyIf(Box::new(
+                                    max_speed_condition(),
+                                )));
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
-                                    restrictions.extend(rs.iter().cloned());
+                                    for r in rs {
+                                        if !restrictions.contains(r) {
+                                            restrictions.push(r.clone());
+                                        }
+                                    }
                                     false
                                 }
                                 _ => true,
@@ -1430,13 +1504,47 @@ fn compile_face_v2_inner(
                                 if is_power_up_line {
                                     restrictions.push(ActivationRestriction::PowerUp);
                                 }
+                                if is_forecast_line {
+                                    // CR 702.57a-b: Forecast abilities may be activated only during
+                                    // your upkeep and only once each turn.
+                                    restrictions.push(ActivationRestriction::DuringYourUpkeep);
+                                    restrictions.push(ActivationRestriction::OnceEachTurn);
+                                }
+                                if is_max_speed_line {
+                                    restrictions.push(ActivationRestriction::OnlyIf(Box::new(
+                                        max_speed_condition(),
+                                    )));
+                                }
                                 body.retain(|eff| match eff {
                                     Effect::Restriction(rs) => {
-                                        restrictions.extend(rs.iter().cloned());
+                                        for r in rs {
+                                            if !restrictions.contains(r) {
+                                                restrictions.push(r.clone());
+                                            }
+                                        }
                                         false
                                     }
                                     _ => true,
                                 });
+                                if let Some(lvl) = extract_class_level_up_level_ir(&body) {
+                                    if let Some(prev_lvl) = current_class_level {
+                                        for rep in &mut out.replacements[class_level_rep_start..] {
+                                            let inner = std::mem::replace(
+                                                rep,
+                                                Replacement::EntersTapped { unless: None },
+                                            );
+                                            *rep = Replacement::ClassLevelGated {
+                                                level: prev_lvl,
+                                                inner: Box::new(inner),
+                                            };
+                                        }
+                                    }
+                                    current_class_level = Some(lvl);
+                                    class_level_rep_start = out.replacements.len();
+                                    out.statics.push(StaticAbility::LevelStructure(
+                                        crate::v2::ir::LevelMarker::ClassLevel(lvl),
+                                    ));
+                                }
                                 out.abilities.push(Ability::Activated {
                                     cost,
                                     body,
@@ -1501,6 +1609,7 @@ fn compile_face_v2_inner(
                 let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
                 let explicit_modal_tail =
                     line.trim_end().ends_with(EM_DASH) || line.trim_end().ends_with(':');
+                let prev_ab_len = out.abilities.len();
                 if (next_is_bullet || explicit_modal_tail)
                     && try_compile_triggered_modal(
                         line,
@@ -1511,10 +1620,18 @@ fn compile_face_v2_inner(
                         &mut out,
                     )
                 {
+                    if is_max_speed_line {
+                        for ab in &mut out.abilities[prev_ab_len..] {
+                            gate_triggered_with_max_speed(ab);
+                        }
+                    }
                     continue;
                 }
                 match parse_triggered_line(line, vocab) {
-                    Ok(ab) => {
+                    Ok(mut ab) => {
+                        if is_max_speed_line {
+                            gate_triggered_with_max_speed(&mut ab);
+                        }
                         out.abilities.push(ab);
                         i += 1;
                     }
@@ -1945,6 +2062,7 @@ fn compile_face_v2_inner(
                                                 event: SubjectTriggerKind::Exerted,
                                             }],
                                             intervening_if: None,
+                                            trigger_time_cond: None,
                                         },
                                         body,
                                     });
@@ -1979,6 +2097,7 @@ fn compile_face_v2_inner(
                                                         event: SubjectTriggerKind::Exerted,
                                                     }],
                                                     intervening_if: None,
+                                                    trigger_time_cond: None,
                                                 },
                                                 body,
                                             });
@@ -2037,6 +2156,16 @@ fn compile_face_v2_inner(
             Err(e) => out.errors.push(e),
         }
         i += 1;
+    }
+
+    if let Some(lvl) = current_class_level {
+        for rep in &mut out.replacements[class_level_rep_start..] {
+            let inner = std::mem::replace(rep, Replacement::EntersTapped { unless: None });
+            *rep = Replacement::ClassLevelGated {
+                level: lvl,
+                inner: Box::new(inner),
+            };
+        }
     }
 
     if let Some((expr, raw_line)) = pending_spell_bind_x {
@@ -2158,7 +2287,11 @@ fn cost_atom_has_variable_x(cost: &Cost) -> bool {
         | Cost::TapUntapped { count: v, .. }
         | Cost::UntapTapped { count: v, .. }
         | Cost::PutCounters { count: v, .. }
-        | Cost::RemoveCounters { count: v, .. }
+        | Cost::RemoveCounters {
+            count: v,
+            all: false,
+            ..
+        }
         | Cost::RevealFromHand { count: v, .. }
         | Cost::ExileTop { count: v, .. }
         | Cost::ExileTopMatching { count: v, .. }
@@ -4000,15 +4133,67 @@ fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Eff
             colors: spec.colors,
             un_colors: Vec::new(),
             card_types: CardTypeMask::CREATURE,
+            supertypes: crate::ast::SupertypeMask::EMPTY,
             subtypes: spec.subtypes,
             keywords: spec.keywords,
             abilities: spec.abilities,
+            name: None,
             chosen_color: false,
             chosen_creature_type: false,
             name_choices: Vec::new(),
         },
         modifiers: EntryModifiers::default(),
     }])
+}
+
+/// CR 702.179e: `you have max speed` (`Speed(You) >= 4`).
+fn max_speed_condition() -> ConditionExpr {
+    ConditionExpr::Compare {
+        lhs: Box::new(ValueExpr::Speed(PlayerRef::You)),
+        op: crate::ast::CompareOp::Ge,
+        rhs: Box::new(ValueExpr::Const(4)),
+    }
+}
+
+/// Gate a `Max speed — <triggered ability>` with `you have max speed` (CR 702.179e).
+fn gate_triggered_with_max_speed(ab: &mut Ability) {
+    if let Ability::Triggered { trigger, .. } = ab {
+        let cond = max_speed_condition();
+        trigger.intervening_if = Some(match trigger.intervening_if.take() {
+            Some(existing) => ConditionExpr::And(Box::new(cond), Box::new(existing)),
+            None => cond,
+        });
+    }
+}
+
+/// Extract the target Class level `N >= 2` from a `{cost}: Level N` activated ability body.
+fn extract_class_level_up_level_ir(body: &[Effect]) -> Option<u8> {
+    let mut found: Option<u8> = None;
+    for eff in body {
+        match eff {
+            Effect::Restriction(_) => {}
+            Effect::ApplyContinuous {
+                effect,
+                duration: Duration::Permanent | Duration::Instant,
+            } => match effect.as_ref() {
+                StaticAbility::LevelStructure(crate::v2::ir::LevelMarker::ClassLevel(lvl))
+                    if *lvl >= 2 =>
+                {
+                    if found.replace(*lvl).is_some() {
+                        return None;
+                    }
+                }
+                StaticAbility::ActivationCostModifier {
+                    less: true,
+                    condition: None,
+                    ..
+                } => {}
+                _ => return None,
+            },
+            _ => return None,
+        }
+    }
+    found
 }
 
 /// Strip CR 207.2c flavor-only ability word prefix (`Landfall`, `Threshold`, `Channel`,
@@ -4651,7 +4836,7 @@ fn parse_leveler_band_header(line: &str) -> Option<(u16, Option<u16>, bool)> {
 fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<ParseError>> {
     let toks = tokenize(line).map_err(|e| vec![e])?;
     let mut ts = TokenStream::new(line, &toks, vocab, ParseStage::Trigger);
-    let trigger = parse_trigger_header(&mut ts).map_err(|e| vec![e])?;
+    let mut trigger = parse_trigger_header(&mut ts).map_err(|e| vec![e])?;
     let ended_with_quoted_comma = ts
         .pos
         .checked_sub(1)
@@ -4660,6 +4845,7 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     if !ts.eat_comma() && !ended_with_quoted_comma {
         return Err(vec![ts.err("expected `,` after trigger header")]);
     }
+    let body_starts_with_if = ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("if"));
     let body_str = ts
         .peek()
         .map_or("", |t| line.get(t.span.start..).unwrap_or(""))
@@ -4667,7 +4853,8 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     if body_str.is_empty() {
         return Err(vec![ts.err("expected effect body after trigger header")]);
     }
-    let body = parse_effect_body_str(body_str, vocab)?;
+    let mut body = parse_effect_body_str(body_str, vocab)?;
+    crate::v2::trigger::hoist_leading_intervening_if(&mut trigger, &mut body, body_starts_with_if);
     Ok(Ability::Triggered { trigger, body })
 }
 

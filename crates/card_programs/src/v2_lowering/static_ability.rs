@@ -4637,6 +4637,7 @@ pub(crate) fn lower_static_into_program(
                     kind,
                     count,
                     subject,
+                    all: false,
                 } if subject.is_none()
                     || matches!(subject.as_ref(), Some(v2::SubjectRef::SelfObject)) =>
                 {
@@ -6745,6 +6746,7 @@ pub(crate) fn lower_static_into_program(
             let trig_spec = v2::TriggerSpec {
                 events: vec![condition.as_ref().clone()],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             let (specs, grouping, _intervening) =
                 super::trigger::lower_trigger_events(&trig_spec, ctx)?;
@@ -14227,12 +14229,15 @@ fn lower_rule_restriction_into_program(
         }
         v2::RuleRestrictionKind::CantBeCountered => match subject {
             None | Some(v2::SubjectRef::SelfObject) => {
-                if condition.is_some() {
-                    return Err(LoweringError::Unsupported(
-                        "v2:static-conditional-self-uncounterable",
-                    ));
+                if let Some(cond) = condition {
+                    if let Some(engine_cond) = lower_opt_static_cond(Some(cond), ctx)? {
+                        merge_cannot_be_countered_if(program, engine_cond);
+                    } else {
+                        program.cannot_be_countered = true;
+                    }
+                } else {
+                    program.cannot_be_countered = true;
                 }
-                program.cannot_be_countered = true;
                 Ok(())
             }
             Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
@@ -17123,6 +17128,7 @@ fn lower_bind_variable_into_program(
                 op: spellwake_oracle_compiler::ast::CompareOp::Le,
                 value: Box::new(expr.clone()),
                 total: false,
+                base: false,
             }],
             any_card: true,
             ..Default::default()
@@ -21287,13 +21293,19 @@ fn lower_subject_rule_into_program(
                 },
                 cond,
             ),
-            v2::SubjectRef::Anaphora(
-                v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EnchantedPermanent,
-            ) => push_static_ability(
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedCreature) => push_static_ability(
                 program,
                 StaticContinuousAbility::UntapRule {
                     id: ctx.alloc_static_id(),
                     rule: StaticUntapRule::EnchantedCreatureSkipsUntap,
+                },
+                cond,
+            ),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent) => push_static_ability(
+                program,
+                StaticContinuousAbility::UntapRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticUntapRule::EnchantedPermanentSkipsUntap,
                 },
                 cond,
             ),
@@ -21923,6 +21935,41 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
+        v2::SubjectStaticRule::PowerBonusForAction {
+            crew,
+            saddle,
+            station,
+            station_spacecraft_only,
+            bonus,
+        } => {
+            let station_bit = if *station {
+                if *station_spacecraft_only { 8u8 } else { 4u8 }
+            } else {
+                0u8
+            };
+            let abilities = (u8::from(*crew)) | (u8::from(*saddle) << 1) | station_bit;
+            if abilities == 0 || *bonus == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-power-bonus-for-action",
+                ));
+            }
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CrewAndSaddlePowerBonus {
+                        selector: Box::new(sel),
+                        abilities,
+                        contribution:
+                            spellwake_engine::characteristics::PowerAbilityContribution::Bonus(
+                                *bonus,
+                            ),
+                    },
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::CanBlockAsThoughUntapped => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
             push_static_ability(
@@ -22532,6 +22579,18 @@ fn lower_global_flag_into_program(
             None,
         ),
         v2::StaticFlagKind::XCantBeZero => {
+            // CR 702.62a: On cards with `Suspend X—{X}... . X can't be 0.` whose printed mana cost
+            // (and flashback cost) has no `{X}` (e.g. Roiling Horror, Aeon Chronicler, Benalish
+            // Commander), the restriction applies to the Suspend X special action rather than
+            // normal spell casting.
+            if let Some(spellwake_engine::program::ExileAction::SuspendX { x_non_zero, .. }) =
+                program.exile_action.as_mut()
+                && program.x_mana_symbols == 0
+                && program.flashback_x_mana_symbols == 0
+            {
+                *x_non_zero = true;
+                return Ok(());
+            }
             let restriction = CastTimingRestriction::XNonZero;
             program.cast_timing = Some(match program.cast_timing.take() {
                 None => restriction,
@@ -22871,6 +22930,7 @@ pub(super) fn try_lower_optional_cost_reduction_pair(
             kind,
             count: v2::ValueExpr::Var(v2::VarName::X),
             subject: Some(v2::SubjectRef::Group(filter)),
+            all: false,
         } if matches!(
             scale_expr,
             v2::ValueExpr::PriorActionCount(
@@ -24414,6 +24474,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: false,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24465,6 +24526,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: false,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24494,6 +24556,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: true,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24520,6 +24583,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: false,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24626,6 +24690,7 @@ fn lower_temp_zone_cast_permission_ext(
                 any_color: spend_as_any_color,
                 once,
                 sorcery_only: false,
+                exile_if_would_go_to_graveyard: false,
             },
             duration,
         ),
@@ -25149,7 +25214,8 @@ fn lower_activation_cost_modifier_into_program(
                 v2::ActivationAbilityCategory::Unearth => ActivatedCostScope::Unearth,
                 v2::ActivationAbilityCategory::Encore => ActivatedCostScope::Encore,
                 v2::ActivationAbilityCategory::Loyalty => ActivatedCostScope::Loyalty,
-                v2::ActivationAbilityCategory::Exhaust => ActivatedCostScope::Exhaust,
+                v2::ActivationAbilityCategory::Exhaust
+                | v2::ActivationAbilityCategory::ExhaustNonMana => ActivatedCostScope::Exhaust,
                 v2::ActivationAbilityCategory::PowerUp => ActivatedCostScope::PowerUp,
                 v2::ActivationAbilityCategory::Outlast
                 | v2::ActivationAbilityCategory::Eternalize
@@ -27970,6 +28036,15 @@ fn extract_zone_cast_rider_flags(
                 flags.any_type = true;
             }
             [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyColor),
+                    ..
+                },
+            ] => {
+                flags.spend_any_color = true;
+            }
+            [
                 v2::Effect::ApplyReplacement {
                     replacement,
                     duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
@@ -30255,6 +30330,7 @@ fn lower_pay_alternative_keyword_cost(
                 kind: counter_kind,
                 count,
                 subject: Some(from_subj),
+                all: false,
             },
         ] = alt_cost
     {
@@ -30434,5 +30510,24 @@ fn condition_mentions_attached_host(cond: &v2::ConditionExpr) -> bool {
         }
         v2::ConditionExpr::Not(inner) => condition_mentions_attached_host(inner),
         _ => false,
+    }
+}
+
+pub(crate) fn merge_cannot_be_countered_if(
+    program: &mut Program,
+    cond: spellwake_engine::toolbox::ConditionExpr,
+) {
+    if program.cannot_be_countered {
+        return;
+    }
+    match program.cannot_be_countered_if.take() {
+        None => {
+            program.cannot_be_countered_if = Some(Box::new(cond));
+        }
+        Some(existing) => {
+            program.cannot_be_countered_if = Some(Box::new(
+                spellwake_engine::toolbox::ConditionExpr::or(*existing, cond),
+            ));
+        }
     }
 }

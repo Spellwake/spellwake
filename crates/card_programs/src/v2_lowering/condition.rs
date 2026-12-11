@@ -32,7 +32,7 @@ use crate::v2_lowering::{
     filter::{lower_object_filter, lower_permanent_selector, scan_filter_player_target},
     value::{
         lookup_party_roles, lower_value_expr, lower_value_object_ref, scan_subject_player_target,
-        scan_value_expr_player_target, simplify_any_of_predicates,
+        scan_value_expr_player_target, simplify_any_of_predicates, try_lower_died_this_turn_count,
         try_lower_graveyard_arrivals_count,
     },
 };
@@ -1711,6 +1711,21 @@ fn resolve_shares_group_flag(
                 None
             }
         }
+        v2::SharedProperty::CardType => {
+            if types.is_empty()
+                && other_flt.required_supertypes.is_empty()
+                && other_flt.controller.is_none()
+                && other_flt.token.is_none()
+                && other_flt.flags == v2::FilterFlags::EXILED_WITH_SELF
+                && !other_flt.any_permanent
+                && (other_flt.zones.is_empty()
+                    || (other_flt.zones.len() == 1
+                        && other_flt.zones[0].zone == v2::ZoneKind::Exile))
+            {
+                return Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE);
+            }
+            None
+        }
         _ => None,
     }
 }
@@ -1805,6 +1820,22 @@ fn resolve_shares_other_flag(
                         Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_TRIGGER)
                     }
                     v2::SharedProperty::Name => Some(ObjectFilterFlags::SAME_NAME_AS_TRIGGER),
+                    _ => None,
+                };
+            }
+            if !bound_subject
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                )
+                && ctx.link_exiles_to_source
+                && ctx.last_moved_binding.is_none()
+            {
+                return match kind {
+                    v2::SharedProperty::CardType => {
+                        Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+                    }
+                    v2::SharedProperty::Name => Some(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE),
                     _ => None,
                 };
             }
@@ -3763,6 +3794,9 @@ pub(crate) fn lower_resolution_condition(
             if let Some(arrivals) = try_lower_graveyard_arrivals_count(filter, *zone, ctx)? {
                 return Ok(rc_ge_u16(arrivals, *min_count));
             }
+            if let Some(died_count) = try_lower_died_this_turn_count(filter, Some(*zone), ctx)? {
+                return Ok(rc_ge_u16(died_count, *min_count));
+            }
             let mut cleaned = simplify_any_of_predicates(filter);
             cleaned.zones.clear();
             let linked_exile = zone.zone == v2::ZoneKind::Exile
@@ -3823,8 +3857,10 @@ pub(crate) fn lower_resolution_condition(
                 }
                 v2::ZoneOwner::Opponent
                 | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent
                 | v2::ZoneOwner::EachPlayer
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All => {
                     return Err(LoweringError::Unsupported(
                         "v2:cond:top-card-ambiguous-owner",

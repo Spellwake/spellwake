@@ -81,6 +81,7 @@ fn make_card(
             mana_cost: (!mana_cost.is_empty()).then(|| mana_cost.to_owned()),
             power: pt.map(|(p, _)| p.to_owned()),
             toughness: pt.map(|(_, t)| t.to_owned()),
+            color_indicator: None,
         }],
         legalities: Default::default(),
         eligible_formats: Vec::new(),
@@ -665,8 +666,10 @@ fn runtime_the_big_top_adds_declared_clothing_color_mana() {
             payment: None,
         },
     );
-    game = pass(&game);
-    game = pass(&game);
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "CR 605.1a: The Big Top's mana ability must resolve without using the stack"
+    );
 
     let pending = game.pending_decision().expect("THS top-color prompt");
     match pending.frame() {

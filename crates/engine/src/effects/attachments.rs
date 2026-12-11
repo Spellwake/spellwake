@@ -7,6 +7,44 @@ impl EffectWindow {
         self.characteristics.attachments.get(&attachment).copied()
     }
 
+    /// Return the captured `ObjectCharacteristics` LKI of `source` from the currently resolving
+    /// (or target-checking) stack entry, if any (CR 608.2h).
+    pub(super) fn resolving_source_lki(
+        &self,
+        source: ObjectId,
+    ) -> Option<&crate::characteristics::ObjectCharacteristics> {
+        let entry = self
+            .window
+            .resolving()
+            .or_else(|| self.window.checking_targets())?;
+        let StackPayload::Instructions(payload) = self.payloads.get(&entry.id())? else {
+            return None;
+        };
+        payload
+            .source_lki
+            .as_deref()
+            .filter(|lki| lki.object == source)
+    }
+
+    fn departed_attachment_host(&self, source: ObjectId) -> Option<TargetRef> {
+        self.growth_last_known
+            .get(&source)
+            .and_then(|appearance| appearance.attached_to)
+            .or_else(|| {
+                self.resolving_source_lki(source)
+                    .and_then(|lki| lki.attached_to)
+            })
+            .or_else(|| {
+                self.window
+                    .resolving()
+                    .or_else(|| self.window.checking_targets())
+                    .and_then(|entry| self.execution_bindings(entry.id()))
+                    .and_then(|bindings| bindings.trigger.as_ref())
+                    .filter(|trigger| trigger.source.object.id() == source)
+                    .and_then(|trigger| trigger.source.attached_to)
+            })
+    }
+
     /// Read the live attachment or the last host of the exact departed source.
     pub(super) fn attachment_host_for_ability(&self, source: ObjectId) -> Option<TargetRef> {
         if self
@@ -17,9 +55,7 @@ impl EffectWindow {
         {
             self.attached_to(source)
         } else {
-            self.growth_last_known
-                .get(&source)
-                .and_then(|appearance| appearance.attached_to)
+            self.departed_attachment_host(source)
         }
     }
 
@@ -34,11 +70,7 @@ impl EffectWindow {
         {
             self.characteristics.all_attached_hosts(source)
         } else {
-            self.growth_last_known
-                .get(&source)
-                .and_then(|appearance| appearance.attached_to)
-                .into_iter()
-                .collect()
+            self.departed_attachment_host(source).into_iter().collect()
         }
     }
 

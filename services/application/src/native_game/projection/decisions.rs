@@ -2498,6 +2498,36 @@ impl Projection<'_, '_> {
                             excluded: excluded.clone(),
                         }
                     }
+                    ResolvedPromptDomain::Targets {
+                        candidates,
+                        min,
+                        max,
+                    } => {
+                        let options = candidates
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, target)| {
+                                let i = u8::try_from(idx)
+                                    .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                                let label = match target {
+                                    TargetRef::Player(seat) => format!("Player {}", seat.0 + 1),
+                                    TargetRef::Object(id) => format!("{id:?}"),
+                                    TargetRef::Stack(entry) => format!("{entry:?}"),
+                                };
+                                self.option(NativeReference::OptionIndex(i), label)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let minimum = u8::try_from(*min)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        let maximum = u8::try_from(*max)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        PlayerPromptDomain::Options {
+                            options,
+                            minimum,
+                            maximum,
+                            allow_repeat: false,
+                        }
+                    }
                 };
                 (
                     DecisionKind::PromptChoice,

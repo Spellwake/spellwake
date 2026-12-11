@@ -1061,14 +1061,30 @@ fn parse_keyword_spec_inner(
                 None
             };
             allow_commas.and_then(|commas| {
-                let mut parts = Vec::new();
-                while let Some(w) = ts.next_word() {
-                    parts.push(w);
-                    if commas && ts.eat_comma() {
-                        parts.push(",");
+                let start = ts.peek()?.span.start;
+                let mut end = start;
+                let mut consumed = false;
+                while let Some(tok) = ts.peek() {
+                    let ok = match tok.kind {
+                        TokenKind::Word(_) | TokenKind::Number(_) => true,
+                        TokenKind::Comma if commas => matches!(
+                            ts.peek_n(1).map(|next| &next.kind),
+                            Some(TokenKind::Word(_) | TokenKind::Number(_))
+                        ),
+                        _ => false,
+                    };
+                    if !ok {
+                        break;
                     }
+                    end = tok.span.end;
+                    consumed = true;
+                    ts.next_tok();
                 }
-                (!parts.is_empty()).then(|| KeywordParam::PartnerName(parts.join(" ")))
+                consumed
+                    .then(|| ts.source.get(start..end).map(str::trim))
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| KeywordParam::PartnerName(s.to_string()))
             })
         }
         _ => None,
@@ -1118,6 +1134,7 @@ fn mana_value_filter_param(op: CompareOp, value: ValueExpr) -> KeywordParam {
             op,
             value: Box::new(value),
             total: false,
+            base: false,
         }],
         ..Default::default()
     }))

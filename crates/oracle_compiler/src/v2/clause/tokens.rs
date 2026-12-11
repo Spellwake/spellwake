@@ -95,7 +95,7 @@ fn parse_token_creation_named(
     if explicit_name.is_none() {
         let ncp = ts.checkpoint();
         let mut name_parts: Vec<&str> = Vec::new();
-        while name_parts.len() < 7 {
+        while name_parts.len() < 10 {
             if ts.eat_tilde() {
                 if ts.eat_word("'s") {
                     name_parts.push("~'s");
@@ -109,10 +109,11 @@ fn parse_token_creation_named(
                 }
             } else if let Some(w) = ts.peek_word()
                 && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-                    || matches!(
-                        w.to_ascii_lowercase().as_str(),
-                        "the" | "of" | "and" | "to" | "in" | "at" | "on" | "from" | "for"
-                    ))
+                    || (!name_parts.is_empty()
+                        && matches!(
+                            w.to_ascii_lowercase().as_str(),
+                            "the" | "of" | "and" | "to" | "in" | "at" | "on" | "from" | "for"
+                        )))
             {
                 ts.next_word();
                 name_parts.push(w);
@@ -120,6 +121,7 @@ fn parse_token_creation_named(
                     if ts.peek_phrase(&["a", "legendary"]) || ts.peek_phrase(&["an", "legendary"]) {
                         break;
                     }
+                    name_parts.push(",");
                     continue;
                 }
             } else {
@@ -129,7 +131,7 @@ fn parse_token_creation_named(
         if !name_parts.is_empty()
             && (ts.peek_phrase(&["a", "legendary"]) || ts.peek_phrase(&["an", "legendary"]))
         {
-            let joined = name_parts.join(" ");
+            let joined = name_parts.join(" ").replace(" ,", ",");
             if let Ok(res) =
                 crate::v2::parser::try_parse(ts, |s| parse_token_creation_named(s, Some(&joined)))
             {
@@ -393,7 +395,18 @@ fn parse_token_creation_named(
 
     // Creature/artifact token: `[legendary] [<P>/<T>] [colors] [subtypes...] [card_types...] token(s) [named <Name>] [with <kws|"...">] [that are <colors>]`
     // Also supports `X/X`, `X/1`, `1/X` dynamic P/T tokens and non-P/T tokens (`black Vampire creature token`, `colorless artifact token named Lotus`)!
-    let _ = ts.eat_word("legendary");
+    let mut supertypes = crate::ast::SupertypeMask::EMPTY;
+    loop {
+        if ts.eat_word("legendary") {
+            supertypes = supertypes.union(crate::ast::SupertypeMask::LEGENDARY);
+        } else if ts.eat_word("snow") {
+            supertypes = supertypes.union(crate::ast::SupertypeMask::SNOW);
+        } else if ts.eat_word("basic") {
+            supertypes = supertypes.union(crate::ast::SupertypeMask::BASIC);
+        } else {
+            break;
+        }
+    }
     let mut colors = ColorMask::EMPTY;
     let mut un_colors = Vec::new();
     // Allow leading colors before P/T (e.g. `white 2/2 Cat creature token`).
@@ -457,7 +470,22 @@ fn parse_token_creation_named(
             saw_token_word = true;
             break;
         }
-        if low == "and" || low == "colorless" || low == "legendary" || low == "snow" {
+        if low == "legendary" {
+            ts.next_word();
+            supertypes = supertypes.union(crate::ast::SupertypeMask::LEGENDARY);
+            continue;
+        }
+        if low == "snow" {
+            ts.next_word();
+            supertypes = supertypes.union(crate::ast::SupertypeMask::SNOW);
+            continue;
+        }
+        if low == "basic" {
+            ts.next_word();
+            supertypes = supertypes.union(crate::ast::SupertypeMask::BASIC);
+            continue;
+        }
+        if low == "and" || low == "colorless" {
             ts.next_word();
             continue;
         }
@@ -524,27 +552,7 @@ fn parse_token_creation_named(
             }
         }
         if name_choices.is_empty() {
-            let mut parts: Vec<&str> = Vec::new();
-            if ts.eat_tilde() {
-                let _ = ts.eat_word("'s");
-                parts.push("~");
-            }
-            while parts.len() < 6
-                && let Some(w) = ts.peek_word()
-                && !w.eq_ignore_ascii_case("with")
-                && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-                    || (!parts.is_empty()
-                        && matches!(
-                            w.to_ascii_lowercase().as_str(),
-                            "of" | "the" | "in" | "on" | "and" | "to"
-                        )))
-            {
-                ts.next_word();
-                parts.push(w);
-            }
-            if !parts.is_empty() {
-                inline_name = Some(parts.join(" "));
-            }
+            inline_name = parse_token_proper_name(ts);
         }
     }
 
@@ -560,12 +568,12 @@ fn parse_token_creation_named(
             (false, false)
         };
 
-    let token_face_name = explicit_name.or(inline_name.as_deref()).unwrap_or("~");
     let mut keywords = Vec::new();
     let mut abilities = Vec::new();
     let mut power_expr = power_expr;
     let mut toughness_expr = toughness_expr;
     if ts.eat_word("with") {
+        let token_face_name = explicit_name.or(inline_name.as_deref()).unwrap_or("~");
         if ts.eat_phrase(&["those", "characteristics"]) {
             // Characteristics selected by a preceding modal choice.
         } else if (ts.eat_phrase(&["base", "power", "and", "toughness", "each", "equal", "to"])
@@ -651,15 +659,12 @@ fn parse_token_creation_named(
         }
     }
 
-    // Trailing `named <Proper Name>`
-    if ts.eat_word("named") {
-        while let Some(w) = ts.peek_word() {
-            if w.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-                ts.next_word();
-            } else {
-                break;
-            }
-        }
+    // Trailing `named <Proper Name>` (e.g. `with flying named Storm Crow`, `with flying named Ornithopter`)
+    if ts.eat_word("named")
+        && let Some(trailing_name) = parse_token_proper_name(ts)
+        && inline_name.is_none()
+    {
+        inline_name = Some(trailing_name);
     }
 
     // Trailing `that are blue, black, and red` / `that's all colors` / `that is every basic land type`
@@ -734,6 +739,7 @@ fn parse_token_creation_named(
             } else {
                 "Creature"
             };
+            let token_face_name = explicit_name.or(inline_name.as_deref()).unwrap_or("~");
             let mut parsed_any = false;
             loop {
                 let icp = ts.checkpoint();
@@ -774,6 +780,8 @@ fn parse_token_creation_named(
     }
     let final_count = finalize_token_count(ts, count, deferred_equal_to)?;
 
+    let name = explicit_name.map(str::to_owned).or(inline_name);
+
     Ok((
         final_count,
         TokenSpec::Creature {
@@ -782,15 +790,87 @@ fn parse_token_creation_named(
             colors,
             un_colors,
             card_types,
+            supertypes,
             subtypes,
             keywords,
             abilities,
+            name,
             chosen_color,
             chosen_creature_type,
             name_choices,
         },
         mods,
     ))
+}
+
+fn parse_token_proper_name(ts: &mut TokenStream<'_>) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    if ts.eat_tilde() {
+        if ts.eat_word("'s") {
+            parts.push("~'s");
+        } else {
+            parts.push("~");
+        }
+    }
+    while parts.len() < 8 {
+        let Some(w) = ts.peek_word() else {
+            break;
+        };
+        if w.eq_ignore_ascii_case("with") {
+            break;
+        }
+        if w.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+            ts.next_word();
+            parts.push(w);
+            let ccp = ts.checkpoint();
+            if ts.eat_comma() {
+                let next_ok = ts.peek_word().is_some_and(|nw| {
+                    nw.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                        || nw.eq_ignore_ascii_case("the")
+                });
+                if next_ok {
+                    parts.push(",");
+                } else {
+                    ts.restore(ccp);
+                    break;
+                }
+            }
+        } else if !parts.is_empty()
+            && matches!(
+                w.to_ascii_lowercase().as_str(),
+                "of" | "the" | "in" | "on" | "and" | "to" | "at" | "from" | "for"
+            )
+        {
+            let next_continues = match ts.peek_n(1).map(|t| &t.kind) {
+                Some(TokenKind::Word(nw))
+                    if nw.chars().next().is_some_and(|c| c.is_ascii_uppercase()) =>
+                {
+                    true
+                }
+                Some(TokenKind::Word(nw)) if nw.eq_ignore_ascii_case("the") => {
+                    matches!(
+                        ts.peek_n(2).map(|t| &t.kind),
+                        Some(TokenKind::Word(nw2))
+                            if nw2.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    )
+                }
+                _ => false,
+            };
+            if next_continues {
+                ts.next_word();
+                parts.push(w);
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" ").replace(" ,", ","))
+    }
 }
 
 pub(super) fn eat_proper_name_words(ts: &mut TokenStream<'_>) -> Option<String> {

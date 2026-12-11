@@ -1758,6 +1758,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -1786,6 +1787,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -2597,6 +2599,7 @@ fn try_parse_next_time_event(
                     TriggerEvent::RolledDie {
                         player: p,
                         value: 0,
+                        at_least: false,
                     },
                 ));
             }
@@ -2623,6 +2626,7 @@ fn try_parse_next_time_event(
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                     ));
                 }

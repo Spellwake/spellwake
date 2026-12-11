@@ -41,6 +41,9 @@ pub(crate) struct CastCopySource {
     target_controllers: BTreeMap<TargetId, SeatId>,
     splice_target_bodies: BTreeMap<TargetId, ExecutableBody>,
     modes: Vec<modes::SelectedMode>,
+    slot_bindings: Vec<(TargetClauseId, crate::toolbox::BindingId)>,
+    slot_clauses: Vec<multi_target::ExpandedSlotClause>,
+    slot_target_lki: BTreeMap<TargetId, multi_target::SlotTargetLki>,
     traits: CopiableSpellTraits,
     pub(crate) copy_exceptions: Option<Box<crate::program::CopyExceptions>>,
     pub(crate) prior_spells: RulesInteger,
@@ -299,6 +302,7 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         let traits = CopiableSpellTraits {
             cannot_be_countered: traits.cannot_be_countered,
+            cannot_be_countered_if: traits.cannot_be_countered_if.cloned().map(Box::new),
             colors: if let Some(program) = permanent.as_ref() {
                 CopiableSpellTraits::from_program(program).colors
             } else {
@@ -346,6 +350,11 @@ impl EffectWindow {
             revealed_cost_card: payload.and_then(|p| p.revealed_cost_card.clone()),
             discarded_cost_card: payload.and_then(|p| p.discarded_cost_card.clone()),
             modes: self.stack_modes(original).to_vec(),
+            slot_bindings: payload.map(|p| p.slot_bindings.clone()).unwrap_or_default(),
+            slot_clauses: payload.map(|p| p.slot_clauses.clone()).unwrap_or_default(),
+            slot_target_lki: payload
+                .map(|p| p.slot_target_lki.clone())
+                .unwrap_or_default(),
             entry,
             body,
             permanent,
@@ -884,6 +893,9 @@ impl EffectWindow {
         };
         if let StackPayload::Instructions(p) = &mut payload {
             p.modes.clone_from(&source.modes);
+            p.slot_bindings.clone_from(&source.slot_bindings);
+            p.slot_clauses.clone_from(&source.slot_clauses);
+            p.slot_target_lki.clone_from(&source.slot_target_lki);
             p.splice_target_bodies
                 .clone_from(&source.splice_target_bodies);
             p.target_controllers.clone_from(&source.target_controllers);

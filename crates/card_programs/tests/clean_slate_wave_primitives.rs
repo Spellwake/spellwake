@@ -193,6 +193,7 @@ fn face(
         mana_cost: mana_cost.map(str::to_owned),
         power: pt.map(|(p, _)| p.to_owned()),
         toughness: pt.map(|(_, t)| t.to_owned()),
+        color_indicator: None,
     }
 }
 
@@ -24667,6 +24668,8 @@ fn ferris_wheel_phases_out_until_attraction_roll_leq_3_and_blocks_retargeting() 
     );
     let mut base_act = shell_prog.activated[0].clone();
     let mut ferris_with_act = ferris_wheel;
+    // Printed Ferris Wheel lights (2, 6) so rolls 4 and 3 test phase-out release without re-triggering Visit.
+    ferris_with_act.attraction_lights = (1u8 << 2) | (1u8 << 6);
     let visit_ab_id = ActivatedAbilityId(90);
     let roll_ab_id = ActivatedAbilityId(91);
     base_act.id = visit_ab_id;
@@ -42695,5 +42698,449 @@ fn urzas_hot_tub_complete_word_sharing_filter() {
     assert!(
         no_discard_cost.is_err(),
         "SharesCompleteWordInNameWith(DiscardedObject) without a discard cost must fail closed"
+    );
+}
+
+#[test]
+fn partner_with_search_matcher_preserves_exact_partner_name() {
+    let vocab = test_vocab();
+
+    let cases = [
+        (
+            "Regna, the Redeemer",
+            "Legendary Creature — Angel",
+            "Partner with Krav, the Unredeemed\nFlying",
+            "Krav, the Unredeemed",
+        ),
+        (
+            "Sam, Loyal Attendant",
+            "Legendary Creature — Halfling",
+            "Partner with Frodo, Adventurous Hobbit",
+            "Frodo, Adventurous Hobbit",
+        ),
+        (
+            "Rocksteady, Mutant Marauder",
+            "Legendary Creature — Mutant",
+            "Partner with Bebop, Skull & Crossbones",
+            "Bebop, Skull & Crossbones",
+        ),
+    ];
+
+    for (name, type_line, oracle, expected_partner) in cases {
+        let card = make_card(
+            "normal",
+            name,
+            vec![face(name, type_line, Some("{3}"), Some(("2", "2")), oracle)],
+        );
+        let prog = compile_v2_with_reason(&card, &vocab)
+            .unwrap_or_else(|e| panic!("{name} must lower cleanly: {e:?}"));
+        let expected_name =
+            spellwake_contracts::names::EnglishCardName::new(expected_partner.to_string())
+                .expect("valid partner name");
+        let has_exact_search = prog.triggered.iter().any(|t| {
+            t.body.instructions.iter().any(|inst| {
+                matches!(
+                    inst,
+                    spellwake_engine::program::Instruction::SearchLibrary { filter }
+                        if matches!(
+                            &filter.matcher,
+                            spellwake_engine::program::SearchCardMatcher::AnyOfNames(names)
+                                if names.as_slice() == [expected_name.clone()]
+                        )
+                )
+            })
+        });
+        assert!(
+            has_exact_search,
+            "{name}: expected SearchLibrary AnyOfNames([{expected_partner:?}]), got triggered: {:#?}",
+            prog.triggered
+        );
+    }
+
+    // CR 702.124i-k deck-building variant `Partner—Father & Son` must preserve `&`
+    // and NOT emit a `Partner with` ETB search trigger.
+    let kratos = make_card(
+        "normal",
+        "Kratos, God of War",
+        vec![face(
+            "Kratos, God of War",
+            "Legendary Creature — God Warrior",
+            Some("{2}{R}{W}"),
+            Some(("4", "4")),
+            "Partner—Father & Son",
+        )],
+    );
+    let kratos_prog =
+        compile_v2_with_reason(&kratos, &vocab).expect("Partner—Father & Son must lower cleanly");
+    assert!(
+        kratos_prog.triggered.is_empty(),
+        "Partner—Father & Son must not emit an ETB tutor trigger, got: {:#?}",
+        kratos_prog.triggered
+    );
+}
+
+#[test]
+fn named_tokens_lower_with_specified_name_supertypes_and_legend_rule() {
+    use spellwake_contracts::names::EnglishCardName;
+    use spellwake_engine::checks::CheckDecision;
+    use spellwake_engine::program::{Instruction, Supertype};
+    use spellwake_engine::token::TokenName;
+
+    let mut members: Vec<String> = [
+        "Angel",
+        "Artificer",
+        "Bird",
+        "Elf",
+        "Human",
+        "Serpent",
+        "Soldier",
+        "Thopter",
+        "Troll",
+        "Warrior",
+        "Wizard",
+        "Wolf",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("named-tokens-test-vocab".to_owned(), [0u8; 32], members)
+            .expect("valid vocab"),
+    );
+
+    fn collect_token_defs<'a>(
+        insts: &'a [Instruction],
+        out: &mut Vec<&'a spellwake_engine::token::TokenDefinition>,
+    ) {
+        for inst in insts {
+            match inst {
+                Instruction::CreateTokens { creations } => {
+                    for c in creations {
+                        out.push(&c.definition);
+                    }
+                }
+                Instruction::PromptChoice(spec) => {
+                    for body in &spec.option_branches {
+                        collect_token_defs(&body.instructions, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    struct NamedTokenCase {
+        card_name: &'static str,
+        type_line: &'static str,
+        mana_cost: Option<&'static str>,
+        pt: Option<(&'static str, &'static str)>,
+        oracle: &'static str,
+        expected_name: &'static str,
+        expected_supertype: Option<Supertype>,
+    }
+
+    let cases = [
+        NamedTokenCase {
+            card_name: "Battle at the Helvault",
+            type_line: "Enchantment — Saga",
+            mana_cost: Some("{4}{W}{W}"),
+            pt: None,
+            oracle: "III — Create Avacyn, a legendary 8/8 white Angel creature token with flying, vigilance, and indestructible.",
+            expected_name: "Avacyn",
+            expected_supertype: Some(Supertype::Legendary),
+        },
+        NamedTokenCase {
+            card_name: "Tolsimir Wolfblood",
+            type_line: "Legendary Creature — Elf Warrior",
+            mana_cost: Some("{4}{G}{W}"),
+            pt: Some(("3", "4")),
+            oracle: "{T}: Create Voja, a legendary 2/2 green and white Wolf creature token.",
+            expected_name: "Voja",
+            expected_supertype: Some(Supertype::Legendary),
+        },
+        NamedTokenCase {
+            card_name: "Volo, Itinerant Scholar",
+            type_line: "Legendary Creature — Human Wizard",
+            mana_cost: Some("{2}{U}"),
+            pt: Some(("2", "3")),
+            oracle: "When Volo, Itinerant Scholar enters, create Volo's Journal, a legendary colorless Book artifact token with hexproof and \"Whenever you cast a creature spell, note one of its creature types that hasn't been noted for Volo's Journal.\"",
+            expected_name: "Volo's Journal",
+            expected_supertype: Some(Supertype::Legendary),
+        },
+        NamedTokenCase {
+            card_name: "Koma, World-Eater",
+            type_line: "Legendary Creature — Serpent",
+            mana_cost: Some("{3}{G}{G}{U}{U}"),
+            pt: Some(("8", "12")),
+            oracle: "Whenever Koma, World-Eater deals combat damage to a player, create four 3/3 blue Serpent creature tokens named Koma's Coil.",
+            expected_name: "Koma's Coil",
+            expected_supertype: None,
+        },
+        NamedTokenCase {
+            card_name: "Yotia Declares War",
+            type_line: "Enchantment — Saga",
+            mana_cost: Some("{1}{R}"),
+            pt: None,
+            oracle: "I — Create a 0/2 colorless Thopter artifact creature token with flying named Ornithopter.",
+            expected_name: "Ornithopter",
+            expected_supertype: None,
+        },
+        NamedTokenCase {
+            card_name: "Crow Storm",
+            type_line: "Sorcery",
+            mana_cost: Some("{2}{U}"),
+            pt: None,
+            oracle: "Create a 1/2 blue Bird creature token with flying named Storm Crow.",
+            expected_name: "Storm Crow",
+            expected_supertype: None,
+        },
+        NamedTokenCase {
+            card_name: "Farid, Enterprising Salvager",
+            type_line: "Legendary Creature — Human Artificer",
+            mana_cost: Some("{2}{R}"),
+            pt: Some(("3", "3")),
+            oracle: "Whenever a nontoken artifact you control is put into a graveyard from the battlefield, create a colorless artifact token named Scrap.",
+            expected_name: "Scrap",
+            expected_supertype: None,
+        },
+        NamedTokenCase {
+            card_name: "Stingerquill Charm",
+            type_line: "Instant",
+            mana_cost: Some("{W}{B}"),
+            pt: None,
+            oracle: "Choose one —\n• Target creature gets +2/+2 until end of turn.\n• Create a 2/2 colorless Wizard Soldier creature token named Cadet. It gains haste until end of turn.",
+            expected_name: "Cadet",
+            expected_supertype: None,
+        },
+        NamedTokenCase {
+            card_name: "Svella, Ice Shaper",
+            type_line: "Legendary Snow Creature — Troll Warrior",
+            mana_cost: Some("{1}{R}{G}"),
+            pt: Some(("2", "4")),
+            oracle: "{3}, {T}: Create a colorless snow artifact token named Icy Manalith with \"{T}: Add one mana of any color.\"",
+            expected_name: "Icy Manalith",
+            expected_supertype: Some(Supertype::Snow),
+        },
+    ];
+
+    for NamedTokenCase {
+        card_name,
+        type_line,
+        mana_cost,
+        pt,
+        oracle,
+        expected_name,
+        expected_supertype,
+    } in cases
+    {
+        let card = make_card(
+            "normal",
+            card_name,
+            vec![face(card_name, type_line, mana_cost, pt, oracle)],
+        );
+        let prog = compile_v2_with_reason(&card, &vocab)
+            .unwrap_or_else(|e| panic!("{card_name} must lower cleanly: {e:?}"));
+        let mut defs = Vec::new();
+        if let spellwake_engine::program::ProgramKind::Spell(spell) = &prog.kind {
+            collect_token_defs(&spell.body.instructions, &mut defs);
+            if let Some(modes) = &spell.modes {
+                for mode in &modes.additional {
+                    collect_token_defs(&mode.instructions, &mut defs);
+                }
+            }
+        }
+        for act in &prog.activated {
+            collect_token_defs(&act.body.instructions, &mut defs);
+        }
+        for trig in &prog.triggered {
+            collect_token_defs(&trig.body.instructions, &mut defs);
+        }
+        let expected_card_name =
+            EnglishCardName::new(expected_name.to_owned()).expect("valid token name");
+        let matched = defs.iter().any(|def| {
+            let name_ok = matches!(def.name(), TokenName::Specified(n) if n == &expected_card_name);
+            let super_ok = match expected_supertype {
+                Some(sup) => def.program().supertypes.contains(&sup),
+                None => def.program().supertypes.is_empty(),
+            };
+            name_ok && super_ok
+        });
+        assert!(
+            matched,
+            "{card_name}: expected TokenDefinition with name={expected_name:?} and supertype={expected_supertype:?}, got: {defs:#?}"
+        );
+    }
+
+    // Live GameState check: Crow Storm creates a nonlegendary token named "Storm Crow",
+    // and Tolsimir Wolfblood creates a legendary token named "Voja" that obeys CR 704.5j.
+    let crow_storm = compile_normal(
+        &vocab,
+        "Crow Storm",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Create a 1/2 blue Bird creature token with flying named Storm Crow.",
+    );
+    let tolsimir = compile_normal(
+        &vocab,
+        "Tolsimir Wolfblood",
+        "Legendary Creature — Elf Warrior",
+        Some("{4}{G}{W}"),
+        Some(("3", "4")),
+        "{T}: Create Voja, a legendary 2/2 green and white Wolf creature token.",
+    );
+    let tolsimir_ab = tolsimir.activated[0].id;
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: crow_storm,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tolsimir,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+    );
+
+    // Resolve Crow Storm -> battlefield token named "Storm Crow".
+    let crow_spell = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: crow_spell,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let storm_crow_name = EnglishCardName::new("Storm Crow".to_owned()).unwrap();
+    let crow_tokens: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .collect();
+    assert_eq!(crow_tokens.len(), 1, "Crow Storm must create 1 token");
+    let crow_ch = g
+        .execution()
+        .current_characteristics(crow_tokens[0].id())
+        .expect("characteristics query")
+        .expect("Storm Crow characteristics");
+    assert!(
+        crow_ch.defined.names.iter().any(|n| n == &storm_crow_name),
+        "Storm Crow token must be named 'Storm Crow', got: {:?}",
+        crow_ch.defined.names
+    );
+    assert!(
+        crow_ch.defined.supertypes.is_empty(),
+        "Storm Crow token must be nonlegendary, got: {:?}",
+        crow_ch.defined.supertypes
+    );
+
+    let advance_to_turn_main = |mut state: GameState, target_turn: u64| -> GameState {
+        for _ in 0..160 {
+            if state.turn().is_some_and(|t| {
+                t.position().number == target_turn && t.position().step == Step::PrecombatMain
+            }) {
+                break;
+            }
+            if matches!(
+                state.pending_decision().map(|d| d.frame()),
+                Some(RuleFrame::Combat(_))
+            ) {
+                state = reply(&state, DecisionReply::DeclareAttackers(vec![]));
+            } else {
+                state = pass(&state);
+            }
+        }
+        state
+    };
+
+    // Advance to Turn 3 (Alice's PrecombatMain) so Tolsimir no longer has summoning sickness.
+    g = advance_to_turn_main(g, 3);
+
+    // Activate Tolsimir -> creates legendary token named "Voja".
+    let tol_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: tol_id,
+            ability: tolsimir_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let voja_name = EnglishCardName::new("Voja".to_owned()).unwrap();
+    let voja_tokens: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| {
+            c.zone() == ObjectZone::Battlefield
+                && c.is_token()
+                && g.execution()
+                    .current_characteristics(c.id())
+                    .ok()
+                    .flatten()
+                    .is_some_and(|ch| ch.defined.names.iter().any(|n| n == &voja_name))
+        })
+        .collect();
+    assert_eq!(voja_tokens.len(), 1, "Tolsimir must create 1 Voja token");
+    let voja_ch = g
+        .execution()
+        .current_characteristics(voja_tokens[0].id())
+        .expect("characteristics query")
+        .expect("Voja characteristics");
+    assert!(
+        voja_ch.defined.supertypes.contains(&Supertype::Legendary),
+        "Voja token must have Supertype::Legendary, got: {:?}",
+        voja_ch.defined.supertypes
+    );
+
+    // Advance to Turn 5 (Alice's next PrecombatMain so Tolsimir untaps) and activate again ->
+    // creating a second legendary Voja must trigger CR 704.5j Legend Rule!
+    g = advance_to_turn_main(g, 5);
+    let tol_id_turn5 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: tol_id_turn5,
+            ability: tolsimir_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Resolve stack entry: Legend Rule SBA triggers immediately when the second Voja enters.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Checks(CheckDecision::Legend(_)))
+        ),
+        "Creating a second legendary Voja token must prompt the CR 704.5j legend rule, got: {:?}",
+        g.pending_decision()
     );
 }

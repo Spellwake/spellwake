@@ -1026,6 +1026,12 @@ pub enum PowerFilter {
     AtMost(i16),
     /// Power equals `exact`.
     Equal(i16),
+    /// Base power (Layer 7b, CR 208.4 / 613.4b) is at least `minimum`.
+    BaseAtLeast(i16),
+    /// Base power (Layer 7b, CR 208.4 / 613.4b) is at most `maximum`.
+    BaseAtMost(i16),
+    /// Base power (Layer 7b, CR 208.4 / 613.4b) equals `exact`.
+    BaseEqual(i16),
     /// Power is at most the announced X (bound at activation time).
     AtMostX,
     /// Power equals the announced X (bound at cast/activation time).
@@ -1056,6 +1062,12 @@ pub enum ToughnessFilter {
     AtMost(u16),
     /// Toughness equals `exact`.
     Equal(i16),
+    /// Base toughness (Layer 7b, CR 208.4 / 613.4b) is at least `minimum`.
+    BaseAtLeast(i16),
+    /// Base toughness (Layer 7b, CR 208.4 / 613.4b) is at most `maximum`.
+    BaseAtMost(i16),
+    /// Base toughness (Layer 7b, CR 208.4 / 613.4b) equals `exact`.
+    BaseEqual(i16),
     /// Toughness is at most the announced X.
     AtMostX,
     /// Toughness equals the announced X.
@@ -1401,6 +1413,8 @@ impl ObjectFilterFlags {
     pub const GREATEST_STAT_OPPONENTS: Self = Self::lo_bit(122);
     /// Card or spell has printed offspring (CR 702.175).
     pub const HAS_OFFSPRING: Self = Self::lo_bit(123);
+    /// Shares at least one card type with a card exiled with (linked to) the ability source.
+    pub const SHARES_CARD_TYPE_WITH_LINKED_EXILE: Self = Self::lo_bit(124);
 
     pub const DOUBLE_FACED: Self = Self::hi_bit(0);
     pub const FORETOLD: Self = Self::hi_bit(1);
@@ -4312,6 +4326,18 @@ impl ObjectClause {
                 .power_toughness
                 .as_ref()
                 .is_some_and(|pt| pt.derived.power == i64::from(exact).into()),
+            PowerFilter::BaseAtLeast(min) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.power >= i64::from(min).into()),
+            PowerFilter::BaseAtMost(max) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.power <= i64::from(max).into()),
+            PowerFilter::BaseEqual(exact) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.power == i64::from(exact).into()),
             PowerFilter::PowerOrToughnessAtMost(max) => {
                 p.power_toughness.as_ref().is_some_and(|pt| {
                     pt.derived.power <= i64::from(max).into()
@@ -4341,6 +4367,18 @@ impl ObjectClause {
                 .power_toughness
                 .as_ref()
                 .is_some_and(|pt| pt.derived.toughness == i64::from(exact).into()),
+            ToughnessFilter::BaseAtLeast(min) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.toughness >= i64::from(min).into()),
+            ToughnessFilter::BaseAtMost(max) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.toughness <= i64::from(max).into()),
+            ToughnessFilter::BaseEqual(exact) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.toughness == i64::from(exact).into()),
             ToughnessFilter::AtMostX | ToughnessFilter::EqualX | ToughnessFilter::AtLeastX => false,
             ToughnessFilter::CompareAnchor { .. } => true,
         };
@@ -4862,6 +4900,11 @@ impl ObjectFilter {
     #[must_use]
     pub const fn tapped(self) -> Self {
         map_const_clauses!(self, tapped)
+    }
+
+    #[must_use]
+    pub const fn untapped(self) -> Self {
+        map_const_clauses!(self, untapped)
     }
 
     #[must_use]
@@ -6048,6 +6091,28 @@ impl ObjectFilter {
             if !c.color.matches(&spell.colors) {
                 return false;
             }
+            let mana_value_ok = match c.mana_value {
+                ManaValueFilter::Any => true,
+                ManaValueFilter::AtMost(max) => spell.mana_value <= i64::from(max).into(),
+                ManaValueFilter::AtLeast(min) => spell.mana_value >= i64::from(min).into(),
+                ManaValueFilter::Equal(exact) => spell.mana_value == i64::from(exact).into(),
+                ManaValueFilter::Even => {
+                    spell.mana_value.nonnegative_half_rounded_up()
+                        == spell.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::Odd => {
+                    spell.mana_value.nonnegative_half_rounded_up()
+                        != spell.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::AtMostX
+                | ManaValueFilter::EqualX
+                | ManaValueFilter::AtLeastX
+                | ManaValueFilter::CompareAnchor { .. }
+                | ManaValueFilter::ExactGenericOnly { .. } => false,
+            };
+            if !mana_value_ok {
+                return false;
+            }
             let is_aura = spell
                 .enchantment_subtypes
                 .contains(&EnchantmentSubtype::Aura);
@@ -6430,15 +6495,15 @@ impl ObjectFilter {
             }
             let power_ok = match c.power {
                 PowerFilter::Any => true,
-                PowerFilter::AtLeast(min) => object
+                PowerFilter::AtLeast(min) | PowerFilter::BaseAtLeast(min) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.power >= i64::from(min).into()),
-                PowerFilter::AtMost(max) => object
+                PowerFilter::AtMost(max) | PowerFilter::BaseAtMost(max) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.power <= i64::from(max).into()),
-                PowerFilter::Equal(exact) => object
+                PowerFilter::Equal(exact) | PowerFilter::BaseEqual(exact) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.power == i64::from(exact).into()),
@@ -6460,9 +6525,9 @@ impl ObjectFilter {
             if !power_ok {
                 return false;
             }
-            match c.toughness {
+            let toughness_ok = match c.toughness {
                 ToughnessFilter::Any => true,
-                ToughnessFilter::AtLeast(min) => object
+                ToughnessFilter::AtLeast(min) | ToughnessFilter::BaseAtLeast(min) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.toughness >= i64::from(min).into()),
@@ -6470,7 +6535,11 @@ impl ObjectFilter {
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.toughness <= i64::from(max).into()),
-                ToughnessFilter::Equal(exact) => object
+                ToughnessFilter::BaseAtMost(max) => object
+                    .current_power_toughness
+                    .as_ref()
+                    .is_some_and(|pt| pt.toughness <= i64::from(max).into()),
+                ToughnessFilter::Equal(exact) | ToughnessFilter::BaseEqual(exact) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.toughness == i64::from(exact).into()),
@@ -6478,6 +6547,28 @@ impl ObjectFilter {
                 | ToughnessFilter::EqualX
                 | ToughnessFilter::AtLeastX
                 | ToughnessFilter::CompareAnchor { .. } => false,
+            };
+            if !toughness_ok {
+                return false;
+            }
+            match c.mana_value {
+                ManaValueFilter::Any => true,
+                ManaValueFilter::AtMost(max) => object.mana_value <= i64::from(max).into(),
+                ManaValueFilter::AtLeast(min) => object.mana_value >= i64::from(min).into(),
+                ManaValueFilter::Equal(exact) => object.mana_value == i64::from(exact).into(),
+                ManaValueFilter::Even => {
+                    object.mana_value.nonnegative_half_rounded_up()
+                        == object.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::Odd => {
+                    object.mana_value.nonnegative_half_rounded_up()
+                        != object.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::AtMostX
+                | ManaValueFilter::EqualX
+                | ManaValueFilter::AtLeastX
+                | ManaValueFilter::CompareAnchor { .. }
+                | ManaValueFilter::ExactGenericOnly { .. } => false,
             }
         }
         self.any_clause(|&clause| clause_ok(clause, source, controller, object))

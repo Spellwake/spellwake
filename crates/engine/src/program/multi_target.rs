@@ -584,6 +584,28 @@ impl TargetSlotRelation {
             | Self::ControlledByPlayerDamagedBySlotThisCombat { slot: j, .. } => j,
         }
     }
+
+    /// Rebase the referenced slot index by `offset` (used when composing multiple
+    /// `BodyTarget::MultiTarget` modes into a single stack entry).
+    #[must_use]
+    pub fn checked_shift_slot(self, offset: u8) -> Option<Self> {
+        let shifted = self.referenced_slot().checked_add(offset)?;
+        Some(match self {
+            Self::DistinctFromSlot(_) => Self::DistinctFromSlot(shifted),
+            Self::SameControllerAsSlot(_) => Self::SameControllerAsSlot(shifted),
+            Self::OwnedByPlayerSlot(_) => Self::OwnedByPlayerSlot(shifted),
+            Self::OwnedByControllerOfSlot(_) => Self::OwnedByControllerOfSlot(shifted),
+            Self::DifferentControllerFromSlot(_) => Self::DifferentControllerFromSlot(shifted),
+            Self::SharesCardTypeWithSlot(_) => Self::SharesCardTypeWithSlot(shifted),
+            Self::BlockedBySlotThisTurn(_) => Self::BlockedBySlotThisTurn(shifted),
+            Self::ControlledByPlayerDamagedBySlotThisCombat { combat_only, .. } => {
+                Self::ControlledByPlayerDamagedBySlotThisCombat {
+                    slot: shifted,
+                    combat_only,
+                }
+            }
+        })
+    }
 }
 
 pub(super) fn collect_instructions_bindings(

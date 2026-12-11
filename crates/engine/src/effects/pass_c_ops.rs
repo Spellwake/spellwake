@@ -3763,10 +3763,12 @@ impl EffectWindow {
                                     player: controller,
                                     duration: super::CardPlayDuration::ThroughTurn,
                                     any_color: false,
+                                    any_type: false,
                                     free: true,
                                     cast_only: true,
                                     one_shot_group: None,
                                     alt_cost: None,
+                                    exile_if_would_go_to_graveyard: false,
                                 });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
@@ -4816,6 +4818,7 @@ impl EffectWindow {
                                             bind_cast_as_spell: None,
                                             face_down_creature: false,
                                             bonus_max_modes: 0,
+                                            allow_multiple: false,
                                         },
                                     ),
                                 ))

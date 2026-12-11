@@ -427,6 +427,8 @@ pub struct ZoneReplacementBatch {
     history: Vec<ZoneReplacementStep>,
     stage: u64,
     phase: ZoneReplacementPhase,
+    /// When `true`, destruction in this batch cannot be regenerated (CR 701.19a).
+    prohibit_regenerate: bool,
 }
 struct PendingEntryCopy {
     object: ObjectId,
@@ -436,6 +438,9 @@ struct PendingEntryCopy {
 }
 
 impl ZoneReplacementBatch {
+    pub(super) fn set_prohibit_regenerate(&mut self, prohibit: bool) {
+        self.prohibit_regenerate = prohibit;
+    }
     #[cfg(test)]
     pub(crate) fn qualification_exhaust_stage(&mut self) {
         self.stage = u64::MAX;
@@ -878,13 +883,15 @@ impl ZoneReplacementBatch {
                             ..
                         }
                 )
-            ) && self
-                .evaluated
-                .get(candidate.before.id())
-                .is_some_and(|view| {
-                    view.blocking_restrictions
-                        .contains(&crate::characteristics::BlockingRestriction::CannotBeRegenerated)
-                });
+            ) && (self.prohibit_regenerate
+                || self
+                    .evaluated
+                    .get(candidate.before.id())
+                    .is_some_and(|view| {
+                        view.blocking_restrictions.contains(
+                            &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
+                        )
+                    }));
             if prohibited || !destroyed {
                 return false;
             }
@@ -3007,6 +3014,7 @@ impl EffectWindow {
             history: vec![],
             stage: 0,
             phase: ZoneReplacementPhase::Selecting,
+            prohibit_regenerate: false,
         };
         if may_devour {
             batch.enable_devour(self, devour_rules);

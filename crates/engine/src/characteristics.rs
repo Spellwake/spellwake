@@ -223,6 +223,7 @@ pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) owner: SeatId,
     pub(crate) previous_controller: Option<SeatId>,
     pub(crate) from_battlefield: bool,
+    pub(crate) is_token: bool,
     pub(crate) from_zone: Option<crate::program::SourceZoneKind>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
@@ -898,6 +899,10 @@ pub(crate) struct CharacteristicState {
     /// CR 123.5c: Typed power/toughness stickers placed on objects with CR 613.7 placement timestamps.
     pub(crate) pt_stickers:
         BTreeMap<ObjectId, Vec<(CharacteristicTimestamp, crate::program::StickerPtRow)>>,
+    /// CR 123.3a: Ability sticker row indices already removed from `(owner, sheet_card)`.
+    pub(crate) used_ability_sticker_rows: BTreeMap<(SeatId, CardId), BTreeSet<usize>>,
+    /// CR 123.3a: Power/toughness sticker row indices already removed from `(owner, sheet_card)`.
+    pub(crate) used_pt_sticker_rows: BTreeMap<(SeatId, CardId), BTreeSet<usize>>,
     /// Stored die roll results `(sides, value)` attached to permanents (e.g. Centaur of Attention).
     pub(crate) stored_die_results: BTreeMap<ObjectId, Vec<(u16, u16)>>,
     /// Free-text entry choices (word, artist, watermark, keyword/ability word, counter kind) keyed by ObjectId.
@@ -1358,6 +1363,8 @@ impl Default for CharacteristicState {
             name_stickers: BTreeMap::new(),
             ability_stickers: BTreeMap::new(),
             pt_stickers: BTreeMap::new(),
+            used_ability_sticker_rows: BTreeMap::new(),
+            used_pt_sticker_rows: BTreeMap::new(),
             stored_die_results: BTreeMap::new(),
             entry_chosen_texts: BTreeMap::new(),
             cards_revealed_this_turn: BTreeMap::new(),
@@ -4930,6 +4937,13 @@ impl CharacteristicState {
         if let Some(pts) = self.pt_stickers.remove(&from) {
             self.pt_stickers.entry(to).or_default().extend(pts);
         }
+    }
+
+    /// CR 123.3d: Remove all stickers from an object when it moves to a hidden zone.
+    pub(crate) fn clear_stickers(&mut self, object: ObjectId) {
+        self.name_stickers.remove(&object);
+        self.ability_stickers.remove(&object);
+        self.pt_stickers.remove(&object);
     }
 
     #[must_use]

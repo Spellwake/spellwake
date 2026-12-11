@@ -776,6 +776,10 @@ pub enum ZoneOwner {
     ThatPlayer,
     EachPlayer,
     Any,
+    /// A single player's zone (e.g. `from a single graveyard`, `from a single player's graveyard`).
+    SinglePlayer,
+    /// A single opponent's zone (e.g. `from a single opponent's graveyard`).
+    SingleOpponent,
     All,
     ItsOwner,
     TheirOwners,
@@ -1004,6 +1008,10 @@ pub struct StatBound {
     /// (e.g. "with total mana value 10 or less") rather than each object individually.
     #[serde(default)]
     pub total: bool,
+    /// True when the bound explicitly constrains *base* power or toughness (CR 208.4 / 613.4b,
+    /// e.g. "with base power or toughness 1 or less") rather than current/derived P/T.
+    #[serde(default)]
+    pub base: bool,
 }
 
 /// Structured relational predicate on `ObjectFilter`.

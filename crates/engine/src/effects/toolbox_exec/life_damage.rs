@@ -1365,16 +1365,17 @@ impl EffectWindow {
                 ),
                 DamageRecipientsRef::AttachedHost => Some(match entry.kind() {
                     StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => match self.attached_to(source.id())
-                    {
-                        Some(TargetRef::Object(host)) => current
-                            .get(host)
-                            .and_then(|v| v.damage_recipient())
-                            .into_iter()
-                            .collect(),
-                        Some(TargetRef::Player(p)) => vec![DamageRecipient::Player(p)],
-                        _ => Vec::new(),
-                    },
+                    | StackKind::TriggeredAbility { source } => {
+                        match self.attachment_host_for_ability(source.id()) {
+                            Some(TargetRef::Object(host)) => current
+                                .get(host)
+                                .and_then(|v| v.damage_recipient())
+                                .into_iter()
+                                .collect(),
+                            Some(TargetRef::Player(p)) => vec![DamageRecipient::Player(p)],
+                            _ => Vec::new(),
+                        }
+                    }
                     _ => Vec::new(),
                 }),
                 DamageRecipientsRef::Group(group) => {
@@ -3305,6 +3306,61 @@ impl EffectWindow {
                     },
                 }
             }
+            PlayerMutation::KeywordAction(PlayerKeywordAction::DeliverGift(gift_kind)) => {
+                let recipient = entry.cast_summary().gift_recipient.or_else(|| {
+                    let src = match entry.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        StackKind::TriggeredAbility { source }
+                        | StackKind::ActivatedAbility { source } => Some(source.id()),
+                        StackKind::SpellCopy { .. } => self.window.spell_object(entry),
+                        _ => None,
+                    }?;
+                    self.characteristics
+                        .cast_summaries
+                        .get(&src)
+                        .and_then(|s| s.gift_recipient)
+                });
+                let Some(recipient) =
+                    recipient.filter(|seat| self.window.participants().contains(seat))
+                else {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                };
+                match gift_kind {
+                    crate::program::GiftKind::Card => {
+                        let draw = crate::toolbox::DrawCardsSpec::simple(
+                            crate::toolbox::PlayerSelector::Fixed(recipient),
+                            crate::program::ValueExpr::Literal(1.into()),
+                        );
+                        return self.execute_draw_cards(ctx, entry, index, &draw);
+                    }
+                    crate::program::GiftKind::ExtraTurn => {
+                        let extra_turn = crate::toolbox::MutatePlayerSpec::take_extra_turn(
+                            crate::toolbox::PlayerSelector::Fixed(recipient),
+                        );
+                        return self.execute_mutate_player(ctx, entry, index, &extra_turn);
+                    }
+                    crate::program::GiftKind::Monarchy => {
+                        let monarch = crate::toolbox::MutatePlayerSpec::become_monarch(
+                            crate::toolbox::PlayerSelector::Fixed(recipient),
+                        );
+                        return self.execute_mutate_player(ctx, entry, index, &monarch);
+                    }
+                    crate::program::GiftKind::Treasure
+                    | crate::program::GiftKind::Food
+                    | crate::program::GiftKind::Fish
+                    | crate::program::GiftKind::TappedFish
+                    | crate::program::GiftKind::Octopus => {
+                        if let Some(creation) = self.build_gift_token_creation(*gift_kind) {
+                            return Ok(StepOutcome::Next(
+                                crate::program::Instruction::CreateTokens {
+                                    creations: vec![creation],
+                                },
+                            ));
+                        }
+                    }
+                }
+            }
             PlayerMutation::KeywordAction(PlayerKeywordAction::DoubleTriggerSpellX) => {
                 let trigger_objects: Vec<ObjectId> = self
                     .execution_bindings(entry.id())
@@ -4505,6 +4561,7 @@ impl EffectWindow {
                                         body: Box::new(body.clone()),
                                         chosen_x: None,
                                         subject: None,
+                                        related_player: None,
                                     }])
                                 },
                             )?;
@@ -4629,10 +4686,12 @@ impl EffectWindow {
                                 player: seat,
                                 duration: play_duration,
                                 any_color: *any_type_mana,
+                                any_type: *any_type_mana,
                                 free: false,
                                 cast_only: true,
                                 one_shot_group: None,
                                 alt_cost: None,
+                                exile_if_would_go_to_graveyard: false,
                             });
                             granted_ids.push(new_id);
                         }
@@ -4922,5 +4981,103 @@ impl EffectWindow {
             }
             _ => unreachable!("dispatched only for wave5 round4 batch b PlayerMutation variants"),
         }
+    }
+
+    /// Build the canonical CR 702.174 token creation for a token-producing `GiftKind`,
+    /// targeting `ResolvingPlayer::GiftRecipient`.
+    fn build_gift_token_creation(
+        &self,
+        kind: crate::program::GiftKind,
+    ) -> Option<crate::token::TokenCreation> {
+        use crate::{
+            activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
+            characteristics::Color,
+            mana::{ManaAbility, ManaAbilityId, ManaCost, ManaOutput, ManaSacrificeCost},
+            program::{
+                ArtifactSubtype, BodyTarget, ExecutableBody, GiftKind, Instruction, Program,
+                ResolvingPlayer, ValueExpr,
+            },
+            token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSubtype},
+            toolbox::{AdjustLifeSpec, PlayerSelector},
+        };
+        let vocabulary = self.creature_vocabulary();
+        let (def, name, enters_tapped) = match kind {
+            GiftKind::Treasure => {
+                let mut p = Program::artifact(None, vec![]);
+                p.artifact_subtypes.insert(ArtifactSubtype::Treasure);
+                p.effect_defined_colors = Some(BTreeSet::new());
+                p.mana.push(ManaAbility {
+                    id: ManaAbilityId(1),
+                    output: ManaOutput::ChooseColor {
+                        amount: 1.into(),
+                        colors: ManaOutput::all_colors(),
+                    }
+                    .sacrifice(ManaSacrificeCost::Source { tap: true }),
+                });
+                (
+                    p,
+                    TokenName::Default {
+                        ordered_subtypes: vec![TokenSubtype::Artifact(ArtifactSubtype::Treasure)],
+                    },
+                    false,
+                )
+            }
+            GiftKind::Food => {
+                let mut p = Program::artifact(
+                    None,
+                    vec![ActivatedAbility {
+                        id: ActivatedAbilityId(1),
+                        mana_cost: ManaCost::generic(2.into()),
+                        source_cost: SourceCost::TapSacrifice,
+                        body: ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+                                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                                ValueExpr::Literal(3.into()),
+                            )))],
+                        ),
+                    }],
+                );
+                p.artifact_subtypes.insert(ArtifactSubtype::Food);
+                p.effect_defined_colors = Some(BTreeSet::new());
+                (
+                    p,
+                    TokenName::Default {
+                        ordered_subtypes: vec![TokenSubtype::Artifact(ArtifactSubtype::Food)],
+                    },
+                    false,
+                )
+            }
+            GiftKind::Fish | GiftKind::TappedFish => {
+                let id = vocabulary.resolve_label("Fish")?;
+                let mut p = Program::creature(None, 1.into(), 1.into(), BTreeSet::from([id]));
+                p.effect_defined_colors = Some(BTreeSet::from([Color::Blue]));
+                (
+                    p,
+                    TokenName::Default {
+                        ordered_subtypes: vec![TokenSubtype::Creature(id)],
+                    },
+                    matches!(kind, GiftKind::TappedFish),
+                )
+            }
+            GiftKind::Octopus => {
+                let id = vocabulary.resolve_label("Octopus")?;
+                let mut p = Program::creature(None, 8.into(), 8.into(), BTreeSet::from([id]));
+                p.effect_defined_colors = Some(BTreeSet::from([Color::Blue]));
+                (
+                    p,
+                    TokenName::Default {
+                        ordered_subtypes: vec![TokenSubtype::Creature(id)],
+                    },
+                    false,
+                )
+            }
+            GiftKind::Card | GiftKind::ExtraTurn | GiftKind::Monarchy => return None,
+        };
+        let td = TokenDefinition::new(def, name, vocabulary).ok()?;
+        let mut creation = TokenCreation::one(td);
+        creation.enters_tapped = enters_tapped;
+        creation.recipients = TokenRecipients::Player(ResolvingPlayer::GiftRecipient);
+        Some(creation)
     }
 }

@@ -30,6 +30,12 @@ impl EffectWindow {
         &self.object_tags
     }
 
+    pub(crate) fn alloc_inline_tag_instance_id(&mut self) -> u64 {
+        let id = self.next_inline_tag_instance_id;
+        self.next_inline_tag_instance_id = self.next_inline_tag_instance_id.wrapping_add(1);
+        id
+    }
+
     /// Read-only access to the generic state-track store.
     #[must_use]
     pub fn state_tracks(&self) -> &crate::toolbox::StateTrackStore {
@@ -686,7 +692,9 @@ impl EffectWindow {
                 cast_only,
                 free,
                 any_color,
+                any_type,
                 impulse_duration,
+                exile_if_would_go_to_graveyard,
             } => {
                 let grantee = self
                     .eval_player_selector_at(
@@ -708,16 +716,19 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                         CardPlayDuration::ThroughTurn
                     }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::ThroughNextTurn { .. }
-                    | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn { .. } => {
-                        if self.window.active_player() == grantee {
-                            CardPlayDuration::ThroughNextOwnTurnSkipCurrent(grantee)
-                        } else {
-                            CardPlayDuration::ThroughNextOwnTurn(grantee)
-                        }
+                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                        CardPlayDuration::ThroughNextOwnTurn(grantee)
                     }
+                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => CardPlayDuration::ThroughNextOwnTurn(player),
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        CardPlayDuration::UntilControllerNextTurn(grantee)
+                    }
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    } => CardPlayDuration::UntilControllerNextTurn(player),
                     _ => CardPlayDuration::WhileInZone,
                 };
                 let one_shot_group = spec.one_shot.then(|| self.alloc_play_permission_group());
@@ -761,10 +772,12 @@ impl EffectWindow {
                             player: grantee,
                             duration: play_duration,
                             any_color: *any_color,
+                            any_type: *any_type,
                             free: *free,
                             cast_only: *cast_only,
                             one_shot_group,
                             alt_cost: None,
+                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -776,10 +789,12 @@ impl EffectWindow {
                             player: grantee,
                             duration: fallback_duration.clone(),
                             any_color: *any_color,
+                            any_type: *any_type,
                             free: *free,
                             cast_only: *cast_only,
                             one_shot_group,
                             alt_cost: None,
+                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -1686,7 +1701,8 @@ impl EffectWindow {
                     self.resolution_cursor(),
                 )?;
                 let source_id = self.entry_source_object(Some(entry));
-                if let Some(resolved_key) = key.resolve_for_source(source_id) {
+                let instance_id = Some(entry.id().raw());
+                if let Some(resolved_key) = key.resolve_for_context(source_id, instance_id) {
                     for id in ids {
                         match &value {
                             Some(v) => self.object_tags.set(id, resolved_key.clone(), v.clone()),

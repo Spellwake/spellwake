@@ -105,7 +105,7 @@ impl RulesView<'_> {
             0.into()
         } else if physical.transformed() && self.characteristics.copied_definition(object).is_none()
         {
-            self.programs.get(&physical.card_id()?)?.mana_value()
+            physical.front_program(self.programs)?.mana_value()
         } else {
             self.characteristics
                 .copiable_definition(physical, self.programs)?
@@ -156,6 +156,41 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<Option<ObjectMovement>, EffectError> {
         let before = self.rules_snapshot(None)?;
+        let activated_mana_completion = (completion
+            == crate::occurrence::EntryCompletion::Resolved)
+            .then(|| {
+                let StackKind::ActivatedAbility { source } = entry.kind() else {
+                    return None;
+                };
+                let StackPayload::Instructions(payload) = self.payloads.get(&entry.id())? else {
+                    return None;
+                };
+                if !payload.is_activated_mana_ability
+                    || (payload.produced_mana.is_empty() && !payload.tapped_source_for_mana)
+                {
+                    return None;
+                }
+                let ability_id = payload
+                    .activated_ability
+                    .as_ref()
+                    .map(|origin| crate::mana::ManaAbilityId(origin.original_id().0))
+                    .unwrap_or(crate::mana::ManaAbilityId(0));
+                Some((
+                    source.id(),
+                    ability_id,
+                    entry.controller(),
+                    payload.tapped_source_for_mana,
+                    payload.produced_mana.clone(),
+                    payload.source_lki.clone(),
+                ))
+            })
+            .flatten();
+        if let Some((source_id, _, _, _, ref produced, _)) = activated_mana_completion {
+            self.characteristics
+                .last_mana_produced_by_source
+                .insert(source_id, produced.keys().copied().collect());
+        }
+        let track_tapped = self.track_artifact_tapped_for_mana;
         let saga_completion = (completion == crate::occurrence::EntryCompletion::Resolved)
             .then(|| self.final_saga_chapter_completed(entry.id(), &before))
             .flatten();
@@ -609,6 +644,60 @@ impl EffectWindow {
                 };
                 let mut rows = vec![value];
                 rows.extend(saga_completion);
+                if let Some((
+                    source_id,
+                    ability_id,
+                    controller,
+                    tapped_source,
+                    produced,
+                    source_lki,
+                )) = activated_mana_completion
+                {
+                    let produced_types: BTreeSet<ManaType> = produced.keys().copied().collect();
+                    if !produced.is_empty() {
+                        let after_pool = current
+                            .mana_pool(controller)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        rows.push(RulesOccurrence::ManaProduced {
+                            production: ManaProductionRecord {
+                                source: source_id,
+                                ability: crate::mana::ManaAbilityRef::Printed(ability_id),
+                                controller,
+                                recipient: None,
+                                produced,
+                                restriction: None,
+                            },
+                            before: previous
+                                .mana_pool(controller)
+                                .ok_or(EffectError::InconsistentProgram)?,
+                            after: after_pool,
+                        });
+                    }
+                    if tapped_source && track_tapped {
+                        let was_artifact = previous
+                            .evaluated
+                            .get(source_id)
+                            .filter(|obj| obj.zone == ObjectZone::Battlefield)
+                            .or(source_lki.as_deref())
+                            .is_some_and(|obj| obj.has_type(crate::program::CardType::Artifact));
+                        if was_artifact {
+                            rows.push(RulesOccurrence::ArtifactTappedForMana {
+                                source: source_id,
+                                actor: controller,
+                            });
+                        }
+                        if let Some(appearance) =
+                            previous.appearance_with_lki(source_id, source_lki.as_deref())
+                        {
+                            rows.push(RulesOccurrence::PermanentTappedForMana {
+                                source: source_id,
+                                actor: controller,
+                                appearance: Box::new(appearance),
+                                produced_types,
+                            });
+                        }
+                    }
+                }
                 if let Some((object, player, half, fully_unlocked)) = entry_door_unlocked {
                     rows.push(RulesOccurrence::DoorUnlocked {
                         object,
@@ -2476,28 +2565,10 @@ impl EffectWindow {
             if matches!(entry.kind(), StackKind::ActivatedAbility {source} | StackKind::TriggeredAbility {source} if source.id()==source_id)
                 && let Some(StackPayload::Instructions(payload)) =
                     self.payloads.get_mut(&entry.id())
+                && payload.departed_source_counters.is_empty()
             {
-                for op in &payload.body.instructions {
-                    let kind = match op {
-                        Instruction::SearchLibrary { filter } => filter.source_counter_kind(),
-                        Instruction::DrawCards(spec) => spec.amount.ability_source_counter_kind(),
-                        Instruction::DealDamage(spec) => match &spec.amount {
-                            crate::program::DamageAmountSpec::Expr(e) => {
-                                e.ability_source_counter_kind()
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    if let Some(kind) = kind {
-                        payload.departed_source_counters.insert(
-                            kind,
-                            before
-                                .characteristics
-                                .permanent_counter_count(source_id, kind),
-                        );
-                    }
-                }
+                payload.departed_source_counters =
+                    before.characteristics.all_permanent_counters(source_id);
             }
         }
         if self.needs_departed_copy_source(source_id)
@@ -2991,10 +3062,32 @@ impl EffectWindow {
                     &evaluated,
                 )?);
             }
-            if let RulesOccurrence::ZoneChange(change) = occurrence
-                && change.before.object.zone() == ObjectZone::Stack
-            {
-                self.forget_departed_commander_mana(change.before.object.id());
+            if let RulesOccurrence::ZoneChange(change) = occurrence {
+                if change.before.object.zone() == ObjectZone::Stack {
+                    self.forget_departed_commander_mana(change.before.object.id());
+                }
+                // CR 123.3d: Stickers remain on an object moving between public zones
+                // (battlefield, graveyard, stack, exile, command) and fall off when moving
+                // to a hidden zone (hand, library).
+                let is_public = |z: ObjectZone| {
+                    matches!(
+                        z,
+                        ObjectZone::Battlefield
+                            | ObjectZone::Graveyard(_)
+                            | ObjectZone::Stack
+                            | ObjectZone::Exile
+                            | ObjectZone::Command
+                    )
+                };
+                if is_public(change.before.object.zone()) && is_public(change.after.object.zone()) {
+                    self.characteristics
+                        .transfer_stickers(change.before.object.id(), change.after.object.id());
+                    self.object_tags
+                        .transfer_sticker_tags(change.before.object.id(), change.after.object.id());
+                } else if !is_public(change.after.object.zone()) {
+                    self.characteristics
+                        .clear_stickers(change.before.object.id());
+                }
             }
         }
         values.extend(cast_spend_events);
@@ -3158,7 +3251,11 @@ impl EffectWindow {
                         .find(|item| item.id() == *entry)
                         .map(crate::stack_window::StackEntry::controller)
                         .unwrap_or_else(|| source.controller().unwrap_or_else(|| source.owner()));
-                    if exhaust_grew {
+                    let is_exhaust = exhaust_grew
+                        || self.payloads.get(entry).is_some_and(
+                            |p| matches!(p, StackPayload::Instructions(v) if v.is_exhaust_ability),
+                        );
+                    if is_exhaust {
                         derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
                             player: actor,
                             action: crate::program::PlayerTriggerAction::Exhausted,
@@ -3697,6 +3794,7 @@ impl EffectWindow {
                                 owner: change.before.object.owner(),
                                 previous_controller: Some(ctrl),
                                 from_battlefield: false,
+                                is_token: change.before.object.is_token(),
                                 from_zone: Some(crate::program::SourceZoneKind::Stack),
                                 types,
                                 colors,
@@ -4433,6 +4531,11 @@ impl EffectWindow {
                                     owner: view.owner,
                                     previous_controller: Some(ctrl),
                                     from_battlefield: true,
+                                    is_token: self
+                                        .window
+                                        .cards()
+                                        .get(attack.attacker)
+                                        .is_some_and(|o| o.is_token()),
                                     from_zone: Some(crate::program::SourceZoneKind::Battlefield),
                                     types,
                                     colors,
@@ -4545,6 +4648,7 @@ impl EffectWindow {
                                 owner: after.object.owner(),
                                 previous_controller: after.object.controller(),
                                 from_battlefield: false,
+                                is_token: after.object.is_token(),
                                 from_zone: None,
                                 types,
                                 colors,
@@ -6671,6 +6775,7 @@ fn appearance_to_zone_move_record(
         owner: appearance.object.owner(),
         previous_controller: change.before.object.controller(),
         from_battlefield: change.before.object.zone() == ObjectZone::Battlefield,
+        is_token: appearance.object.is_token(),
         from_zone,
         types,
         colors,

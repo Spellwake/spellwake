@@ -87,6 +87,7 @@ fn make_normal_card(
             oracle_text: Some(oracle_text.to_owned()),
             power: pt.map(|(p, _)| p.to_owned()),
             toughness: pt.map(|(_, t)| t.to_owned()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: vec![],
@@ -320,6 +321,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Target player gains X life.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "What".to_owned(),
@@ -328,6 +330,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Destroy target artifact.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "When".to_owned(),
@@ -336,6 +339,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Counter target creature spell.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Where".to_owned(),
@@ -344,6 +348,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Destroy target land.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Why".to_owned(),
@@ -352,6 +357,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Destroy target enchantment.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -380,6 +386,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Destroy target artifact.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Herd".to_owned(),
@@ -388,6 +395,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 oracle_text: Some("Create three 2/2 green Elk creature tokens.".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Saw".to_owned(),
@@ -399,6 +407,7 @@ fn r3_lane6_multi_face_split_cards_compile_and_cast_extra_faces() {
                 ),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -711,6 +720,7 @@ fn r3_lane6_star_loyalty_and_penguin_and_transform_back_mana_cost() {
                 ),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Curse of the Fire Penguin Creature".to_owned(),
@@ -722,6 +732,7 @@ fn r3_lane6_star_loyalty_and_penguin_and_transform_back_mana_cost() {
                 ),
                 power: Some("6".to_owned()),
                 toughness: Some("5".to_owned()),
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),

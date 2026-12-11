@@ -422,6 +422,62 @@ pub struct DealDamageSpec {
 }
 
 impl DealDamageSpec {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        if let DamageSourceQuery::Objects(q) = &mut self.source {
+            q.materialize_instance_tags(instance_id);
+        }
+        match &mut self.recipients {
+            DamageTargetQuery::Objects(q) => q.materialize_instance_tags(instance_id),
+            DamageTargetQuery::Players(p) => p.materialize_instance_tags(instance_id),
+            DamageTargetQuery::Both { objects, players } => {
+                objects.materialize_instance_tags(instance_id);
+                players.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::ExcessToController { inner, .. } => {
+                if let DamageTargetQuery::Objects(q) = inner.as_mut() {
+                    q.materialize_instance_tags(instance_id);
+                }
+            }
+            DamageTargetQuery::Fight { first, second }
+            | DamageTargetQuery::FightPairwise { first, second } => {
+                first.materialize_instance_tags(instance_id);
+                second.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::DividedEvenly { objects, total } => {
+                objects.materialize_instance_tags(instance_id);
+                total.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                objects.materialize_instance_tags(instance_id);
+                chooser.materialize_instance_tags(instance_id);
+                total.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::Divided { total, .. } => {
+                total.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::Targets
+            | DamageTargetQuery::Relative(_)
+            | DamageTargetQuery::AnnouncedTargets { .. }
+            | DamageTargetQuery::FromPower(_)
+            | DamageTargetQuery::CreaturePowerToOther { .. }
+            | DamageTargetQuery::TargetControllersCreatures { .. }
+            | DamageTargetQuery::OrderedTargets { .. }
+            | DamageTargetQuery::DivideThree
+            | DamageTargetQuery::FromGrantingPermanent
+            | DamageTargetQuery::BoundTargets(_) => {}
+        }
+        if let DamageAmountSpec::Expr(v)
+        | DamageAmountSpec::HalfUnits(v)
+        | DamageAmountSpec::PiUnits(v) = &mut self.amount
+        {
+            v.materialize_instance_tags(instance_id);
+        }
+    }
+
     #[must_use]
     pub const fn new(
         source: DamageSourceQuery,
@@ -949,6 +1005,8 @@ pub enum PlayerKeywordAction {
     /// Playtest (`All-Star Kicker`): one player on the team gives a permanent they control
     /// or a card in their hand to another player on the same team.
     PassTheBall,
+    /// CR 702.174 Gift: deliver the promised gift of `GiftKind` to the chosen opponent.
+    DeliverGift(crate::program::GiftKind),
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -1246,7 +1304,8 @@ impl PlayerMutation {
                 | PlayerKeywordAction::PayManaWithHalf { .. }
                 | PlayerKeywordAction::RollToVisitAttractions
                 | PlayerKeywordAction::ClaimAttractionPrize
-                | PlayerKeywordAction::PassTheBall,
+                | PlayerKeywordAction::PassTheBall
+                | PlayerKeywordAction::DeliverGift(_),
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -1550,6 +1609,15 @@ impl MutatePlayerSpec {
     #[must_use]
     pub const fn take_extra_turn(players: PlayerSelector) -> Self {
         Self::new(players, PlayerMutation::TurnFlow(TurnFlowOp::TakeExtraTurn))
+    }
+
+    /// Deliver a CR 702.174 promised gift to the opponent chosen when casting the source spell.
+    #[must_use]
+    pub const fn deliver_gift(kind: crate::program::GiftKind) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::DeliverGift(kind)),
+        )
     }
 
     #[must_use]

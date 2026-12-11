@@ -8718,6 +8718,7 @@ pub fn decode_for_owner(
             } else { HybridAlternative::Mana(self::mana(&other)?) }})
         }).collect::<Result<_,_>>()?,
         cannot_be_countered: raw.cannot_be_countered,
+        cannot_be_countered_if: None,
         cast_during_own_combat:raw.cast_during_own_combat,
         combat_limits:spellwake_engine::program::CombatDeclarationLimits {one_attacker:raw.one_attacker,one_blocker:raw.one_blocker,..Default::default()},
         attack_requirement: raw.attack_requirement.map(|name| {
@@ -10153,6 +10154,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticUntapRule::EnchantedCreatureSkipsUntap => {
                     json!({"tag":"EnchantedCreatureSkipsUntap","id":id.0})
+                }
+                StaticUntapRule::EnchantedPermanentSkipsUntap => {
+                    json!({"tag":"EnchantedPermanentSkipsUntap","id":id.0})
                 }
                 StaticUntapRule::SourceSkipsUntap => json!({"tag":"SourceSkipsUntap","id":id.0}),
                 StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
@@ -11661,7 +11665,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
                     }
                 }
-                TargetZone::AnyGraveyard { opponents_only } => {
+                TargetZone::AnyGraveyard { opponents_only, .. } => {
                     if !opponents_only && filter == ObjectFilter::any() {
                         json!({"tag":"AnyGraveyardCard"})
                     } else if !opponents_only && filter == ObjectFilter::creature() {
@@ -14577,8 +14581,16 @@ pub fn printed_text(value: &PrintedText) -> Value {
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
             }
-            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
-                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+            spellwake_engine::program::ExileAction::SuspendX {
+                price,
+                x_symbols,
+                x_non_zero,
+            } => {
+                if *x_non_zero {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols,"x_non_zero":true})
+                } else {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+                }
             }
         };
     }
@@ -14991,8 +15003,16 @@ pub fn view(value: &Program) -> Value {
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
             }
-            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
-                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+            spellwake_engine::program::ExileAction::SuspendX {
+                price,
+                x_symbols,
+                x_non_zero,
+            } => {
+                if *x_non_zero {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols,"x_non_zero":true})
+                } else {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+                }
             }
         };
     }
@@ -15313,7 +15333,8 @@ mod tests {
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
                 | ResolvingPlayer::ChallengeDeck
-                | ResolvingPlayer::PersonOutsideTheGame => {
+                | ResolvingPlayer::PersonOutsideTheGame
+                | ResolvingPlayer::GiftRecipient => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15362,7 +15383,8 @@ mod tests {
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
                 | ResolvingPlayer::ChallengeDeck
-                | ResolvingPlayer::PersonOutsideTheGame => {
+                | ResolvingPlayer::PersonOutsideTheGame
+                | ResolvingPlayer::GiftRecipient => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15673,7 +15695,8 @@ mod tests {
                         | ResolvingPlayer::BoundObjectOwner(_)
                         | ResolvingPlayer::BoundObjectController(_)
                         | ResolvingPlayer::ChallengeDeck
-                        | ResolvingPlayer::PersonOutsideTheGame,
+                        | ResolvingPlayer::PersonOutsideTheGame
+                        | ResolvingPlayer::GiftRecipient,
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)

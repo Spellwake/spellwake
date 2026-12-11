@@ -260,6 +260,21 @@ impl GameObject {
     pub fn is_spell_copy(&self) -> bool {
         matches!(self.origin, ObjectOrigin::SpellCopy { .. })
     }
+    /// Front/untransformed baseline definition belonging to this origin (before copy effects).
+    pub(crate) fn front_program<'a>(
+        &'a self,
+        programs: &'a BTreeMap<CardId, Program>,
+    ) -> Option<&'a Program> {
+        if let Some(combined) = &self.combined {
+            return Some(&combined.definition);
+        }
+        match &self.origin {
+            ObjectOrigin::Card(card) => programs.get(card),
+            ObjectOrigin::PermanentSpellCopy { definition }
+            | ObjectOrigin::SpellCopy { definition }
+            | ObjectOrigin::Token { definition } => Some(definition),
+        }
+    }
     /// Baseline before copy effects, from the sole definition belonging to this origin.
     pub(crate) fn base_program<'a>(
         &'a self,
@@ -284,8 +299,14 @@ impl GameObject {
                 }
             }
             ObjectOrigin::PermanentSpellCopy { definition }
-            | ObjectOrigin::SpellCopy { definition }
-            | ObjectOrigin::Token { definition } => Some(definition),
+            | ObjectOrigin::Token { definition } => {
+                if self.transformed {
+                    definition.back_face()
+                } else {
+                    Some(definition)
+                }
+            }
+            ObjectOrigin::SpellCopy { definition } => Some(definition),
         }
     }
     pub fn owner(&self) -> SeatId {

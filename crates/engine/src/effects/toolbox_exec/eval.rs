@@ -614,7 +614,7 @@ impl EffectWindow {
             }
             match c.power {
                 PowerFilter::Any => {}
-                PowerFilter::AtLeast(min) => {
+                PowerFilter::AtLeast(min) | PowerFilter::BaseAtLeast(min) => {
                     if !snap
                         .power
                         .as_ref()
@@ -623,7 +623,7 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                PowerFilter::AtMost(max) => {
+                PowerFilter::AtMost(max) | PowerFilter::BaseAtMost(max) => {
                     if !snap
                         .power
                         .as_ref()
@@ -632,7 +632,7 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                PowerFilter::Equal(eq) => {
+                PowerFilter::Equal(eq) | PowerFilter::BaseEqual(eq) => {
                     if !snap
                         .power
                         .as_ref()
@@ -662,7 +662,7 @@ impl EffectWindow {
             }
             match c.toughness {
                 ToughnessFilter::Any => {}
-                ToughnessFilter::AtLeast(min) => {
+                ToughnessFilter::AtLeast(min) | ToughnessFilter::BaseAtLeast(min) => {
                     if !snap
                         .toughness
                         .as_ref()
@@ -680,7 +680,16 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                ToughnessFilter::Equal(eq)
+                ToughnessFilter::BaseAtMost(max) => {
+                    if !snap
+                        .toughness
+                        .as_ref()
+                        .is_some_and(|t| *t <= RulesInteger::from(i64::from(max)))
+                    {
+                        return false;
+                    }
+                }
+                ToughnessFilter::Equal(eq) | ToughnessFilter::BaseEqual(eq)
                     if !snap
                         .toughness
                         .as_ref()
@@ -1106,6 +1115,7 @@ impl EffectWindow {
                             revealed_piles: None,
                             chosen_effect_color: None,
                             chosen_option_index: None,
+                            pending_sticker_kind: None,
                             chosen_distinct_colors: Vec::new(),
                             chosen_mana_split: None,
                             tempting_token_offer: None,
@@ -1687,6 +1697,44 @@ impl EffectWindow {
             .collect()
     }
 
+    /// Bind X-dependent mana-value and power/toughness predicates on an `ObjectFilter`
+    /// using the resolving entry's chosen X (or resolved `ValueExpr::chosen_x()`).
+    pub(super) fn bind_filter_chosen_x(
+        &self,
+        mut filter: crate::program::ObjectFilter,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        cursor: Option<&ResolutionCursor>,
+        source_id: Option<ObjectId>,
+    ) -> crate::program::ObjectFilter {
+        let needs_mv = filter.has_mana_value_at_most_x();
+        let needs_pt = filter.has_power_at_most_x();
+        if !needs_mv && !needs_pt {
+            return filter;
+        }
+        let x_val = entry
+            .and_then(|e| e.chosen_x().cloned())
+            .or_else(|| {
+                self.resolve_value_expr_with_source(
+                    controller,
+                    &ValueExpr::chosen_x(),
+                    cursor,
+                    source_id,
+                )
+                .ok()
+            })
+            .and_then(|v| v.to_usize());
+        if let Some(x) = x_val {
+            if needs_mv {
+                filter = filter.bind_mana_value_at_most_x(u32::try_from(x).unwrap_or(u32::MAX));
+            }
+            if needs_pt {
+                filter = filter.bind_power_at_most_x(u16::try_from(x).unwrap_or(u16::MAX));
+            }
+        }
+        filter
+    }
+
     /// Evaluate a composable [`ObjectQuery`] into an ordered, deduplicated list of `ObjectId`s.
     pub(in crate::effects) fn eval_object_query_at(
         &self,
@@ -1703,19 +1751,9 @@ impl EffectWindow {
                 filter,
                 slice,
             } => {
-                let bound_filter = Box::new(if filter.has_mana_value_at_most_x() {
-                    if let Some(x) = entry
-                        .and_then(|e| e.chosen_x())
-                        .and_then(RulesInteger::to_usize)
-                        .and_then(|v| u32::try_from(v).ok())
-                    {
-                        filter.bind_mana_value_at_most_x(x)
-                    } else {
-                        **filter
-                    }
-                } else {
-                    **filter
-                });
+                let bound_filter = Box::new(
+                    self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id),
+                );
                 let filter = &bound_filter;
                 match (zone, slice) {
                     (QueryZone::Library(players), QuerySlice::Top(expr)) => {
@@ -2032,8 +2070,10 @@ impl EffectWindow {
             }
             ObjectQuery::Filtered { source, filter } => {
                 let ids = self.eval_object_query_at(controller, entry, source, cursor)?;
+                let bound =
+                    self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id);
                 self.filter_query_candidates_with_extremum(
-                    ids, **filter, controller, source_id, &evaluated,
+                    ids, bound, controller, source_id, &evaluated,
                 )
             }
             ObjectQuery::LastFought => cursor
@@ -2213,8 +2253,10 @@ impl EffectWindow {
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
                     let ids = c.env.objects(*binding).to_vec();
+                    let bound =
+                        self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id);
                     self.filter_query_candidates_with_extremum(
-                        ids, **filter, controller, source_id, &evaluated,
+                        ids, bound, controller, source_id, &evaluated,
                     )
                 })
                 .unwrap_or_default(),
@@ -2463,7 +2505,8 @@ impl EffectWindow {
                 zone,
                 filter,
             } => {
-                let mut tagged = match key.resolve_for_source(source_id) {
+                let instance_id = entry.map(|e| e.id().raw());
+                let mut tagged = match key.resolve_for_context(source_id, instance_id) {
                     Some(resolved_key) => self
                         .object_tags
                         .objects_with_tag(&resolved_key, value.as_ref()),
@@ -2726,11 +2769,13 @@ impl EffectWindow {
                 let items = self.eval_query_with_lki(controller, entry, source, cursor)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let source_id = self.entry_source_object(entry);
+                let bound =
+                    self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id);
                 Ok(items
                     .into_iter()
                     .filter(|&(id, lki, snap)| {
                         self.object_or_lki_passes_filter(
-                            id, lki, snap, **filter, controller, source_id, &evaluated,
+                            id, lki, snap, bound, controller, source_id, &evaluated,
                         )
                     })
                     .collect())
@@ -2803,19 +2848,21 @@ impl EffectWindow {
                     }))
             }
             ConditionExpr::Compare { left, op, right } => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     left,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     right,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
                 Ok(compare_values(&lhs, *op, &rhs))
             }
@@ -2864,9 +2911,13 @@ impl EffectWindow {
             }
             ConditionExpr::HasTag { query, key, value } => {
                 let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
+                let instance_id = entry.map(|e| e.id().raw());
+                let Some(resolved_key) = key.resolve_for_context(source_id, instance_id) else {
+                    return Ok(false);
+                };
                 Ok(ids
                     .into_iter()
-                    .any(|id| self.object_tags.has(id, key, value.as_ref())))
+                    .any(|id| self.object_tags.has(id, &resolved_key, value.as_ref())))
             }
             ConditionExpr::And(cs) => {
                 for c in cs {
@@ -2907,19 +2958,21 @@ impl EffectWindow {
                 step_override,
             )?),
             ConditionExpr::Resolution(res_cond) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     &res_cond.left,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     &res_cond.right,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
                 Ok(res_cond.comparison.evaluate(&lhs, &rhs))
             }

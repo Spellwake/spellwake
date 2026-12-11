@@ -425,12 +425,56 @@ impl EffectWindow {
             None
         };
 
-        let mut candidates = self.eval_object_query_at(
-            controller,
-            Some(entry),
-            &spec.source,
-            self.resolution_cursor(),
-        )?;
+        let mut candidates = if matches!(
+            spec.destination,
+            ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Mill
+            }
+        ) && let crate::toolbox::ObjectQuery::ZoneScan {
+            zone: crate::toolbox::QueryZone::Library(players),
+            filter,
+            slice: crate::toolbox::QuerySlice::Top(expr),
+        } = &spec.source
+        {
+            let cursor = self.resolution_cursor();
+            let evaluated = self.evaluated_characteristics()?;
+            let bound_filter =
+                self.bind_filter_chosen_x(**filter, controller, Some(entry), cursor, source_id);
+            let raw_amount =
+                self.resolve_value_expr_with_source(controller, expr, cursor, source_id)?;
+            let seats = self.eval_player_selector_at(controller, Some(entry), players, cursor)?;
+            let cards = self.window.cards();
+            let mut collected = Vec::new();
+            let mut seen = BTreeSet::new();
+            for seat in seats {
+                let adjusted = self.adjusted_library_action_amount(
+                    crate::effects::library_top::LibraryActionKind::Mill,
+                    seat,
+                    raw_amount.clone(),
+                )?;
+                let count = adjusted.to_usize().unwrap_or(0);
+                for &id in cards.library(seat).iter().take(count) {
+                    if self.object_passes_filter(
+                        id,
+                        bound_filter,
+                        controller,
+                        source_id,
+                        &evaluated,
+                    ) && seen.insert(id)
+                    {
+                        collected.push(id);
+                    }
+                }
+            }
+            collected
+        } else {
+            self.eval_object_query_at(
+                controller,
+                Some(entry),
+                &spec.source,
+                self.resolution_cursor(),
+            )?
+        };
         // CR 400.7e / 603.10a: When a triggered ability (such as an Aura's "When enchanted
         // creature dies, return this card from its owner's graveyard to the battlefield")
         // triggers while its source is on the battlefield and the source subsequently moves to
@@ -896,7 +940,13 @@ impl EffectWindow {
                         if self.try_replace_destroy_permanent(id)? {
                             continue;
                         }
+                        let cant_regenerate = evaluated.get(id).is_some_and(|c| {
+                            c.blocking_restrictions.contains(
+                                &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
+                            )
+                        });
                         if *allow_regenerate
+                            && !cant_regenerate
                             && let Some(shields) = self.regeneration_shields.get_mut(&id)
                             && let Some(first) = shields.iter().next().copied()
                         {
@@ -1036,6 +1086,14 @@ impl EffectWindow {
                             },
                             None,
                         )?;
+                        if matches!(
+                            semantics,
+                            GraveyardSemantics::Destroy {
+                                allow_regenerate: false
+                            }
+                        ) {
+                            batch.set_prohibit_regenerate(true);
+                        }
                         let mut answers = self
                             .resolution_cursor_mut()
                             .map(|c| std::mem::take(&mut c.pending_zone_op_replacement_answers))
@@ -1196,6 +1254,18 @@ impl EffectWindow {
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let movements = self.move_zone_op_batch(&to_move)?;
+                    let newly_entered_battlefield: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|m| {
+                            m.after.zone() == ObjectZone::Battlefield
+                                && m.before.zone() != ObjectZone::Battlefield
+                        })
+                        .map(|m| m.after.id())
+                        .collect();
+                    if !newly_entered_battlefield.is_empty() {
+                        self.characteristics
+                            .register_battlefield_entries(&newly_entered_battlefield)?;
+                    }
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
                     if let Some(cur) = self.resolution_cursor_mut() {
@@ -1256,10 +1326,13 @@ impl EffectWindow {
                                             player: mv.before.owner(),
                                         },
                                     };
+                                    let madness = replacement_batch
+                                        .as_ref()
+                                        .is_some_and(|b| b.used_madness(mv.before.id()));
                                     occs.push(RulesOccurrence::ZoneChange(Box::new(
                                         ZoneOccurrence {
                                             additional_arrivals: Vec::new(),
-                                            madness: false,
+                                            madness,
                                             before: b,
                                             after: a,
                                             reason,
@@ -1632,10 +1705,12 @@ impl EffectWindow {
                                 player: owner,
                                 duration: crate::effects::CardPlayDuration::WhileInZone,
                                 any_color: false,
+                                any_type: false,
                                 free: false,
                                 cast_only: true,
                                 one_shot_group: None,
                                 alt_cost: Some(grant.owner_alt_cost.clone()),
+                                exile_if_would_go_to_graveyard: false,
                             });
                         }
                     }
@@ -2705,8 +2780,14 @@ impl EffectWindow {
         let before_controllers: Vec<SeatId> = snapshots.iter().map(|s| s.controller).collect();
 
         if let Some((tag_key, tag_val)) = &spec.tag_moved {
-            for &id in &moved_ids {
-                self.object_tags.set(id, tag_key.clone(), tag_val.clone());
+            let source_id = self.entry_source_object(Some(entry));
+            if let Some(resolved_key) =
+                tag_key.resolve_for_context(source_id, Some(entry.id().raw()))
+            {
+                for &id in &moved_ids {
+                    self.object_tags
+                        .set(id, resolved_key.clone(), tag_val.clone());
+                }
             }
         }
 

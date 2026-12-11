@@ -36,8 +36,7 @@ impl EffectWindow {
                 .copiable_program(object)
                 .ok_or(EffectError::InconsistentProgram)?;
             let fixed = if card.transformed() {
-                card.card_id()
-                    .and_then(|card| self.programs.get(&card))
+                card.front_program(&self.programs)
                     .map(Program::mana_value)
                     .ok_or(EffectError::InconsistentProgram)?
             } else {

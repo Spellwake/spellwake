@@ -946,21 +946,32 @@ fn lower_move(
             hidden: false,
         };
     }
-    let eff_dest_ir;
-    let dest_ref = if dest_ir.zone == v2::ZoneKind::Battlefield
+    let mut destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    // CR 110.2a: If an effect instructs a player to put an object onto the battlefield,
+    // that object enters the battlefield under that player's control unless the effect
+    // states otherwise.
+    if dest_ir.zone == v2::ZoneKind::Battlefield
         && dest_ir.under_control.is_none()
         && dest_ir.owner == v2::ZoneOwner::Default
-        && actor == v2::PlayerRef::ThatPlayer
+        && actor != v2::PlayerRef::You
+        && let EngineZoneDest::Battlefield {
+            ref mut controller, ..
+        } = destination
     {
-        eff_dest_ir = v2::ZoneDest {
-            under_control: Some(v2::ZoneOwner::ThatPlayer),
-            ..*dest_ir
-        };
-        &eff_dest_ir
-    } else {
-        dest_ir
-    };
-    let destination = atoms::lower_zone_dest(dest_ref, mods_ref, acc, ctx)?;
+        if actor == v2::PlayerRef::ThatPlayer {
+            *controller = ZoneController::Player(Box::new(atoms::lower_player_ref(
+                v2::PlayerRef::ThatPlayer,
+                acc,
+                ctx,
+            )?));
+        } else if matches!(actor, v2::PlayerRef::Targeted { .. })
+            && let ZoneSelection::Prompt { ref chooser, .. } = built.selection
+        {
+            *controller = ZoneController::Player(Box::new(chooser.clone()));
+        } else if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
+            *controller = ZoneController::Player(Box::new(PlayerSelector::Resolving(rp)));
+        }
+    }
     emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
     if let Some(player) = player_attach {
         let moved_q = ctx
@@ -3718,6 +3729,105 @@ fn build_source_and_selection(
         });
     }
     let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
+    if count.is_none()
+        && let v2::SubjectRef::CompoundChoice {
+            items: parts,
+            and_or: true,
+        } = subject
+        && parts.len() >= 2
+        && parts.iter().all(|p| {
+            matches!(
+                p,
+                v2::SubjectRef::Group(_)
+                    | v2::SubjectRef::Counted {
+                        count: v2::CountSpec {
+                            count: v2::ValueExpr::Const(1),
+                            ..
+                        },
+                        ..
+                    }
+            )
+        })
+    {
+        let part_filters: Vec<&v2::ObjectFilter> = parts
+            .iter()
+            .map(|p| match p {
+                v2::SubjectRef::Group(f) | v2::SubjectRef::Counted { filter: f, .. } => f.as_ref(),
+                _ => unreachable!(),
+            })
+            .collect();
+        let any_from_prior = part_filters.iter().any(|f| {
+            f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+        });
+        let prior_slot = if any_from_prior && from.is_empty() {
+            ctx.last_moved_binding
+        } else {
+            None
+        };
+        if !any_from_prior || prior_slot.is_some() {
+            let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+            let picked_slot = ctx.alloc_binding()?;
+            for (idx, raw_f) in part_filters.into_iter().enumerate() {
+                let (f_clean, _) = strip_among_prior_cards(raw_f);
+                effect::register_filter_player_targets(&f_clean, acc, ctx)?;
+                let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
+                let mut base_q = if let Some(src_slot) = prior_slot {
+                    ObjectQuery::BoundFiltered {
+                        binding: src_slot,
+                        filter: Box::new(ef),
+                    }
+                } else if !from.is_empty()
+                    && !(from.iter().all(|z| z.owner == v2::ZoneOwner::Default)
+                        && !f_clean.zones.is_empty())
+                {
+                    scan_zones_with_filter(from, ef, acc, ctx)?
+                } else {
+                    lower_group_with_clean_filter(&f_clean, ef, acc, ctx)?
+                };
+                if let Some(exc) = except {
+                    let exc_q = atoms::lower_subject_to_query(exc, acc, ctx)?;
+                    base_q = ObjectQuery::difference(base_q, exc_q);
+                }
+                let query = if idx == 0 {
+                    base_q
+                } else {
+                    ObjectQuery::difference(base_q, ObjectQuery::Bound(picked_slot))
+                };
+                let part_hidden = hidden_prompt
+                    || f_clean.zones.iter().any(|z| {
+                        matches!(z.zone, v2::ZoneKind::Hand | v2::ZoneKind::OutsideTheGame)
+                    });
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: chooser.clone(),
+                    domain: PromptDomain::Objects {
+                        query,
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: part_hidden,
+                        append_bindings: idx > 0,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: picked_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+            }
+            return Ok(BuiltZoneSource {
+                source: ObjectQuery::Bound(picked_slot),
+                selection: ZoneSelection::All,
+                prior_source_binding: prior_slot,
+                is_one_of_them: false,
+                max_total_power: None,
+            });
+        }
+    }
     if matches!(
         actor,
         v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent

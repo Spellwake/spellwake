@@ -1524,12 +1524,18 @@ impl EffectWindow {
             (Some(chosen), available) if available.contains(&chosen) => Some(chosen),
             _ => return Err(EffectError::InvalidCastResource),
         };
-        let (temp_zone_allowed, temp_zone_free, temp_zone_any_color, temp_zone_consumed_idx) =
-            if turn.is_some() {
-                self.temporary_zone_cast_grant(spell, actor, &current, Some(program), turn)
-            } else {
-                (false, false, false, None)
-            };
+        let (
+            temp_zone_allowed,
+            temp_zone_free,
+            temp_zone_any_color,
+            temp_zone_any_type,
+            temp_zone_exile_on_gy,
+            temp_zone_consumed_idx,
+        ) = if turn.is_some() {
+            self.temporary_zone_cast_grant(spell, actor, &current, Some(program), turn)
+        } else {
+            (false, false, false, false, false, None)
+        };
         let from_free_exile = turn.is_some()
             && (self.may_cast_free_face(spell, actor, Some(program))
                 || temp_zone_free
@@ -1561,7 +1567,8 @@ impl EffectWindow {
         let static_exile_once_permission = if source.zone() == ObjectZone::Exile
             && (!used_other_exile_permission
                 || static_exile_grant.free
-                || static_exile_grant.any_color)
+                || static_exile_grant.any_color
+                || static_exile_grant.any_type)
         {
             static_exile_grant.consumed_once
         } else {
@@ -2764,29 +2771,44 @@ impl EffectWindow {
                                         | crate::program::AdditionalCastCost::EntwineExtra { .. }
                                 ) && payment.additional.contains_key(&index)
                             });
-                        let kicker_count: usize = program
+                        let kicker_counts: BTreeMap<usize, usize> = program
                             .additional_cast_costs
                             .iter()
                             .enumerate()
-                            .filter(|(_, cost)| {
-                                matches!(cost, crate::program::AdditionalCastCost::Kicker(_))
+                            .filter_map(|(index, cost)| {
+                                if matches!(
+                                    cost,
+                                    crate::program::AdditionalCastCost::Kicker(_)
+                                        | crate::program::AdditionalCastCost::Multikicker(_)
+                                        | crate::program::AdditionalCastCost::MultikickerExtra {
+                                            ..
+                                        }
+                                        | crate::program::AdditionalCastCost::KickerX(_)
+                                        | crate::program::AdditionalCastCost::KickerExtra { .. }
+                                        | crate::program::AdditionalCastCost::BuybackExtra { .. }
+                                ) {
+                                    payment
+                                        .additional
+                                        .get(&index)
+                                        .and_then(RulesInteger::to_usize)
+                                        .map(|n| (index, n))
+                                } else {
+                                    None
+                                }
                             })
-                            .map(|(index, _)| {
-                                payment
-                                    .additional
-                                    .get(&index)
-                                    .and_then(|v| v.to_usize())
-                                    .unwrap_or(0)
-                            })
-                            .sum();
+                            .collect();
+                        let kicker_count: usize = kicker_counts.values().copied().sum();
                         let bonus_max_modes = resolving_cast
                             .and_then(|cast| cast.immediate_override)
                             .map_or(0, |ov| ov.bonus_max_modes);
-                        let (body, modes, targets) = self.select_modes_with_kicker(
+                        let (body, modes, targets, mode_multi) = self.select_modes_with_kicker(
                             spell,
                             &payment.modes,
                             entwined,
                             kicker_count,
+                            &kicker_counts,
+                            payment.chosen_x.as_ref(),
+                            &payment.target_division,
                             &current,
                             current_spell,
                             actor,
@@ -2803,9 +2825,13 @@ impl EffectWindow {
                         }) {
                             chose_modes_at_random = true;
                         }
+                        if mode_multi.selected_at_random {
+                            selected_targets_at_random = true;
+                        }
                         mode_clauses = modes
                             .iter()
-                            .filter_map(|mode| mode.clause.clone())
+                            .flat_map(modes::SelectedMode::clauses)
+                            .cloned()
                             .collect();
                         mode_targets = targets;
                         let mut payload = StackPayload::from_body(
@@ -2814,6 +2840,11 @@ impl EffectWindow {
                         );
                         if let StackPayload::Instructions(p) = &mut payload {
                             p.modes = modes;
+                            p.slot_bindings = mode_multi.slot_bindings;
+                            p.slot_clauses = mode_multi.slot_clauses;
+                            p.slot_target_lki = mode_multi.slot_target_lki;
+                            p.target_division.extend(mode_multi.target_division);
+                            p.target_controllers.extend(mode_multi.target_controllers);
                         }
                         payload
                     } else {
@@ -3283,6 +3314,10 @@ impl EffectWindow {
             && !target_contract
                 .multi_target()
                 .is_some_and(|spec| spec.division_slot.is_some())
+            && !matches!(
+                &payload,
+                StackPayload::Instructions(p) if !p.target_division.is_empty()
+            )
             && payload
                 .body()
                 .and_then(ExecutableBody::target_division_total)
@@ -5928,9 +5963,16 @@ impl EffectWindow {
             }
             flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
         }
-        if temp_zone_any_color || static_exile_grant.any_color || static_exile_grant.any_type {
-            flexible_any_type =
-                Some(flexible_any_type.unwrap_or(false) || static_exile_grant.any_type);
+        if temp_zone_any_color
+            || temp_zone_any_type
+            || static_exile_grant.any_color
+            || static_exile_grant.any_type
+        {
+            flexible_any_type = Some(
+                flexible_any_type.unwrap_or(false)
+                    || temp_zone_any_type
+                    || static_exile_grant.any_type,
+            );
         }
         if let Some(any_type) = flexible_any_type {
             // Only mana, after object-based payments and discount calculation, is flexible.
@@ -5970,6 +6012,25 @@ impl EffectWindow {
                 |kind| self.unrestricted_mana(actor, kind),
             );
         }
+        let optional_life_discounts =
+            self.optional_pay_life_color_discounts_for(&current, current_spell, actor);
+        if !optional_life_discounts.is_empty() {
+            let discounted_life = crate::mana::apply_optional_pay_life_color_discounts(
+                &mut unpaid_mana,
+                &optional_life_discounts,
+                payment.mana.as_ref(),
+                |kind| self.unrestricted_mana(actor, kind),
+            );
+            if discounted_life.is_positive() {
+                let needed_life = phyrexian_life.plus(&discounted_life);
+                if current.life_and_creature_costs_prohibited()
+                    || !self.can_pay_life_at(&current, actor, &needed_life)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                phyrexian_life = needed_life;
+            }
+        }
         let pay_life_subs = self.pay_life_instead_of_mana_symbols_for(&current, actor);
         if !pay_life_subs.is_empty() {
             let substituted_life = crate::mana::apply_pay_life_instead_of_mana(
@@ -5979,12 +6040,13 @@ impl EffectWindow {
                 |kind| self.unrestricted_mana(actor, kind),
             );
             if substituted_life.is_positive() {
+                let needed_life = phyrexian_life.plus(&substituted_life);
                 if current.life_and_creature_costs_prohibited()
-                    || !self.can_pay_life_at(&current, actor, &substituted_life)
+                    || !self.can_pay_life_at(&current, actor, &needed_life)
                 {
                     return Err(EffectError::InvalidCastResource);
                 }
-                phyrexian_life = phyrexian_life.plus(&substituted_life);
+                phyrexian_life = needed_life;
             }
         }
         // CR 702.132 Assist: another player may pay some or all of the spell's generic mana cost.
@@ -6019,6 +6081,16 @@ impl EffectWindow {
             } else {
                 None
             };
+        // CR 702.174 Gift: as an additional cost to cast a spell with gift, the caster may
+        // choose an opponent to promise the gift to.
+        if let Some(recipient) = payment.gift_recipient
+            && (program.gift.is_none()
+                || source.face_down().is_some()
+                || recipient == actor
+                || !self.window.participants().contains(&recipient))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         // CR 601.2h: "You can't spend mana to cast this spell" (Hogaak, Arisen Necropolis).
         // After convoke/delve/improvise and cost reductions, any remaining unpaid mana would
         // require spending mana from the pool and must be rejected.
@@ -6327,6 +6399,7 @@ impl EffectWindow {
         if (resolving_cast
             .and_then(|cast| cast.immediate_override)
             .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
+            || temp_zone_exile_on_gy
             || graveyard_permission.is_some_and(|(_, _, _, exile_on_gy, _, _)| exile_on_gy)
             || via_granted_beam_me_up
             || (via_gy_alt_cost.is_some()
@@ -6389,6 +6462,9 @@ impl EffectWindow {
         }
         if collected_evidence {
             window.mark_evidence_collected(entry)?;
+        }
+        if let Some(recipient) = payment.gift_recipient {
+            window.set_gift_promised(entry, recipient)?;
         }
         if !static_entering_counters.is_empty() {
             window.set_static_entering_counters(entry, static_entering_counters)?;
@@ -7449,6 +7525,76 @@ impl EffectWindow {
         out
     }
 
+    fn optional_pay_life_color_discounts_for(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        current_spell: &crate::characteristics::ObjectCharacteristics,
+        actor: SeatId,
+    ) -> BTreeMap<crate::mana::ManaType, Vec<u16>> {
+        let mut spell_as_cast = current_spell.clone();
+        spell_as_cast.controller = Some(actor);
+        let excluded = BTreeSet::new();
+        let mut out: BTreeMap<crate::mana::ManaType, Vec<u16>> = BTreeMap::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(actor) {
+                continue;
+            }
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    id,
+                    modifier:
+                        crate::characteristics::SpellCostModifier::OptionalPayLifeColorDiscount {
+                            filter,
+                            life,
+                            color,
+                        },
+                } = rule
+                {
+                    if *life == 0 {
+                        continue;
+                    }
+                    if let Some(cond) = perm.printed_text.static_conditions.get(id) {
+                        let wctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &evaluated.objects,
+                            source: perm.object,
+                            controller: actor,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        if !crate::characteristics::eval_world_condition_expr(&wctx, cond) {
+                            continue;
+                        }
+                    }
+                    if self.matches_object_filter(
+                        **filter,
+                        &spell_as_cast,
+                        actor,
+                        Some(perm.object),
+                        &excluded,
+                        evaluated,
+                    ) {
+                        out.entry(*color).or_default().push(u16::from(*life));
+                    }
+                }
+            }
+        }
+        for costs in out.values_mut() {
+            costs.sort_unstable();
+        }
+        out
+    }
+
     fn next_spell_keyword_for_cast(
         &self,
         active: &ActiveTemporaryRule,
@@ -7790,6 +7936,87 @@ impl EffectWindow {
                     .or_else(|| source_object.and_then(|src| self.entry_chosen_card_type(src)))
                     .is_some_and(|kind| spell.has_type(kind))
             {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE)
+                && !source_object.is_some_and(|src| {
+                    [
+                        self.characteristics.linked_exiles.get(&src),
+                        self.characteristics.imprinted_cards.get(&src),
+                        self.characteristics.ability_donors_in_exile.get(&src),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|&eid| evaluated.get(eid))
+                    .any(|ex| {
+                        ex.zone == ObjectZone::Exile
+                            && self
+                                .name_rules
+                                .shares_name(&spell.current_names, &ex.current_names)
+                    })
+                })
+            {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_OWN_GRAVEYARD_CARD)
+                && !evaluated.objects.values().any(|other| {
+                    other.zone == ObjectZone::Graveyard(rule_controller)
+                        && self
+                            .name_rules
+                            .shares_name(&spell.current_names, &other.current_names)
+                })
+            {
+                return false;
+            }
+            if c.flags.contains(
+                crate::program::ObjectFilterFlags::SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD,
+            ) && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Graveyard(actor)
+                    && self
+                        .name_rules
+                        .shares_name(&spell.current_names, &other.current_names)
+            }) {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_ANY_NONTOKEN_PERMANENT)
+                && !evaluated.objects.values().any(|other| {
+                    other.zone == ObjectZone::Battlefield
+                        && !other.is_token
+                        && self
+                            .name_rules
+                            .shares_name(&spell.current_names, &other.current_names)
+                })
+            {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_PERMANENT)
+                && !evaluated.objects.values().any(|other| {
+                    other.zone == ObjectZone::Battlefield
+                        && other.controller == Some(rule_controller)
+                        && self
+                            .name_rules
+                            .shares_name(&spell.current_names, &other.current_names)
+                })
+            {
+                return false;
+            }
+            if c.flags.contains(
+                crate::program::ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT,
+            ) && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(rule_controller)
+                    && other
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Legendary)
+                    && self
+                        .name_rules
+                        .shares_name(&spell.current_names, &other.current_names)
+            }) {
                 return false;
             }
             if let Some(rel_pred) = c.relation_predicate {
@@ -8764,6 +8991,7 @@ impl EffectWindow {
             if let Some(t) = mode.target {
                 all_targets.push(t);
             }
+            all_targets.extend(mode.targets.iter().copied());
         }
         let source_id = source_perm.map(|p| p.object);
         let source_ctrl = source_perm.and_then(|p| p.controller).unwrap_or(actor);

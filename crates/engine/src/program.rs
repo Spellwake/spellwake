@@ -141,14 +141,20 @@ pub enum ExileAction {
     /// CR 702.62. Pay the printed price to suspend with this many time counters.
     Suspend { counters: u16, price: ManaCost },
     /// CR 702.62. Suspend X — pay `price` plus `x_symbols * X` generic mana to exile with X time counters.
-    SuspendX { price: ManaCost, x_symbols: u8 },
+    SuspendX {
+        price: ManaCost,
+        x_symbols: u8,
+        x_non_zero: bool,
+    },
 }
 impl ExileAction {
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Foretell { price, .. } => price.valid(),
             Self::Suspend { counters, price } => *counters > 0 && price.valid(),
-            Self::SuspendX { price, x_symbols } => *x_symbols > 0 && price.valid(),
+            Self::SuspendX {
+                price, x_symbols, ..
+            } => *x_symbols > 0 && price.valid(),
         }
     }
 
@@ -711,6 +717,8 @@ pub enum ResolvingPlayer {
     ChallengeDeck,
     /// Tabletop Honor System: a person outside the game consulted for a decision.
     PersonOutsideTheGame,
+    /// CR 702.174 Gift: the opponent chosen to receive the promised gift when casting the source spell.
+    GiftRecipient,
 }
 impl ResolvingPlayer {
     pub(super) fn validate(
@@ -720,7 +728,7 @@ impl ResolvingPlayer {
         definitely_exiled_target: bool,
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
-            Self::Controller => Ok(None),
+            Self::Controller | Self::GiftRecipient => Ok(None),
             Self::DestructionTargetController => Err(DefinitionError::InvalidInstruction),
             Self::ExiledTargetController => {
                 if definitely_exiled_target {
@@ -888,9 +896,7 @@ impl ResolvingPlayer {
                     include_abilities: true,
                     ..
                 }
-                | BodyTarget::StackEntry(StackTargetKind::AnyEntry) => {
-                    Ok(Some(OperandFamily::StackEntry))
-                }
+                | BodyTarget::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -920,9 +926,7 @@ impl ResolvingPlayer {
                             include_abilities: true,
                             ..
                         }
-                        | SingleTargetKind::StackEntry(StackTargetKind::AnyEntry) => {
-                            Ok(Some(OperandFamily::StackEntry))
-                        }
+                        | SingleTargetKind::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
                         SingleTargetKind::Object {
                             zone: TargetZone::Battlefield,
                             ..
@@ -2161,6 +2165,7 @@ pub enum TemporaryRuleKind {
         any_color: bool,
         once: bool,
         sorcery_only: bool,
+        exile_if_would_go_to_graveyard: bool,
     },
     /// Duration-scoped non-layer static ability installed by a resolving spell or ability (CR 611.2a),
     /// optionally gated by `condition` or consumed on first application when `one_shot` is true.
@@ -3649,6 +3654,185 @@ pub enum Instruction {
     StackOp(Box<crate::toolbox::StackOpSpec>),
 }
 impl Instruction {
+    /// Whether executing this instruction could add mana to a player's mana pool
+    /// (CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn could_add_mana(&self) -> bool {
+        match self {
+            Self::MutatePlayer(spec) => {
+                matches!(spec.op, crate::toolbox::PlayerMutation::AddMana(_))
+            }
+            Self::PromptChoice(spec) => spec
+                .option_branches
+                .iter()
+                .any(ExecutableBody::could_add_mana),
+            Self::RepeatLoop(spec) => spec.body.could_add_mana(),
+            Self::ForEach { body, .. }
+            | Self::ForEachPlayerQuery { body, .. }
+            | Self::FixedTargetClause(body) => body.could_add_mana(),
+            _ => false,
+        }
+    }
+
+    /// Whether this instruction requires choosing a target (CR 115.6 / CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn requires_target(&self) -> bool {
+        match self {
+            Self::FixedTargetClause(body) => body.requires_target(),
+            Self::PromptChoice(spec) => spec
+                .option_branches
+                .iter()
+                .any(ExecutableBody::requires_target),
+            Self::RepeatLoop(spec) => spec.body.requires_target(),
+            Self::ForEach { body, .. } | Self::ForEachPlayerQuery { body, .. } => {
+                body.requires_target()
+            }
+            _ => false,
+        }
+    }
+
+    /// Materialize all symbolic [`crate::toolbox::TagKey::ResolvingInstance`] keys inside this
+    /// instruction into concrete [`crate::toolbox::TagKey::InstanceLabeled`] keys bound to
+    /// `instance_id`. Exhaustive over every `Instruction` variant.
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::ScheduleDelayedEventTrigger {
+                trigger,
+                extra_triggers,
+                body,
+                bind_objects,
+                bind_env_objects,
+                ..
+            } => {
+                if let Some(cond) = &mut trigger.intervening_if {
+                    cond.materialize_instance_tags(instance_id);
+                }
+                for extra in extra_triggers {
+                    if let Some(cond) = &mut extra.intervening_if {
+                        cond.materialize_instance_tags(instance_id);
+                    }
+                }
+                body.materialize_instance_tags(instance_id);
+                if let Some(q) = bind_objects {
+                    q.materialize_instance_tags(instance_id);
+                }
+                for (_, q) in bind_env_objects {
+                    q.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::RepeatLoop(spec) => {
+                spec.body.materialize_instance_tags(instance_id);
+                if let Some(v) = &mut spec.count {
+                    v.materialize_instance_tags(instance_id);
+                }
+                if let Some(c) = &mut spec.continue_if {
+                    c.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.optional_repeat_by {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::ScheduleDelayedStepTrigger { body, .. }
+            | Self::EmitReflexiveTrigger { body }
+            | Self::FixedTargetClause(body) => {
+                body.materialize_instance_tags(instance_id);
+            }
+            Self::ZoneOp(spec) => {
+                spec.source.materialize_instance_tags(instance_id);
+                if let Some((key, _)) = &mut spec.tag_moved {
+                    key.materialize_for_instance(instance_id);
+                }
+                if let Some(p) = &mut spec.shuffle_library {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.attacking_defender {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(q) = &mut spec.blocking_attacker {
+                    q.materialize_instance_tags(instance_id);
+                }
+                for (_, _, v) in &mut spec.conditional_entering_counters {
+                    v.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.actor {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::DrawCards(spec) => {
+                spec.players.materialize_instance_tags(instance_id);
+                spec.amount.materialize_instance_tags(instance_id);
+                if let Some(p) = &mut spec.library_owner {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::MutateObject(spec) => {
+                spec.source.materialize_instance_tags(instance_id);
+            }
+            Self::AdjustLife(spec) => {
+                spec.players.materialize_instance_tags(instance_id);
+            }
+            Self::DealDamage(spec) => {
+                spec.materialize_instance_tags(instance_id);
+            }
+            Self::MutatePlayer(spec) => {
+                spec.players.materialize_instance_tags(instance_id);
+            }
+            Self::ApplyContinuous(spec) => {
+                if let Some(q) = &mut spec.selector {
+                    q.materialize_instance_tags(instance_id);
+                }
+                if let Some(c) = &mut spec.condition {
+                    c.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.as_emblem {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.record_chosen_player {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::PromptChoice(spec) => {
+                spec.chooser.materialize_instance_tags(instance_id);
+                if let Some(key) = &mut spec.tag_partition {
+                    key.materialize_for_instance(instance_id);
+                }
+                for branch in &mut spec.option_branches {
+                    branch.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::BranchCondition { condition, .. } => {
+                condition.materialize_instance_tags(instance_id);
+            }
+            Self::ForEach { query, body, .. } => {
+                query.materialize_instance_tags(instance_id);
+                body.materialize_instance_tags(instance_id);
+            }
+            Self::ForEachPlayerQuery { selector, body, .. } => {
+                selector.materialize_instance_tags(instance_id);
+                body.materialize_instance_tags(instance_id);
+            }
+            Self::SetObjectTag { query, key, .. } => {
+                query.materialize_instance_tags(instance_id);
+                key.materialize_for_instance(instance_id);
+            }
+            Self::UpdateStateTrack { key, op } => {
+                key.materialize_instance_tags(instance_id);
+                op.materialize_instance_tags(instance_id);
+            }
+            Self::SideDeckOp(spec) => {
+                if let Some(p) = &mut spec.owner {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::SearchLibrary { .. }
+            | Self::Jump { .. }
+            | Self::OptionalSequence { .. }
+            | Self::CreateTokens { .. }
+            | Self::BindEnv { .. }
+            | Self::StackOp(_) => {}
+        }
+    }
+
     /// Relocate absolute instruction jump destinations `>= min_dest` by `delta`.
     /// Exhaustive over every `Instruction` variant so new jump-carrying operations
     /// cannot silently be missed when prepending or splicing instructions.
@@ -4089,6 +4273,18 @@ impl SplitCard {
                         .printed_keywords
                         .extend(other.printed_keywords.iter().copied());
                     combined.cannot_be_countered |= other.cannot_be_countered;
+                    if let Some(other_cond) = other.cannot_be_countered_if.as_ref() {
+                        combined.cannot_be_countered_if = match combined
+                            .cannot_be_countered_if
+                            .take()
+                        {
+                            Some(existing) => Some(Box::new(crate::toolbox::ConditionExpr::or(
+                                *existing,
+                                (**other_cond).clone(),
+                            ))),
+                            None => Some(other_cond.clone()),
+                        };
+                    }
                     match (&mut combined.color_indicator, &other.color_indicator) {
                         (Some(colors), Some(other_colors)) => {
                             colors.extend(other_colors.iter().copied());
@@ -4509,6 +4705,7 @@ pub enum TargetZone {
     OwnGraveyard,
     AnyGraveyard {
         opponents_only: bool,
+        single_graveyard: bool,
     },
     Exile {
         owned_flashback_only: bool,
@@ -4609,18 +4806,21 @@ impl BodyTarget {
     pub const ANY_GRAVEYARD_CARD: Self = Self::Object {
         zone: TargetZone::AnyGraveyard {
             opponents_only: false,
+            single_graveyard: false,
         },
         filter: ObjectFilter::any(),
     };
     pub const ANY_GRAVEYARD_CREATURE: Self = Self::Object {
         zone: TargetZone::AnyGraveyard {
             opponents_only: false,
+            single_graveyard: false,
         },
         filter: ObjectFilter::creature(),
     };
     pub const ANY_GRAVEYARD_CREATURE_OR_PLANESWALKER: Self = Self::Object {
         zone: TargetZone::AnyGraveyard {
             opponents_only: false,
+            single_graveyard: false,
         },
         filter: ObjectFilter::creature_or_planeswalker(),
     };
@@ -4671,7 +4871,21 @@ impl BodyTarget {
     #[must_use]
     pub const fn filtered_any_graveyard(filter: ObjectFilter, opponents_only: bool) -> Self {
         Self::Object {
-            zone: TargetZone::AnyGraveyard { opponents_only },
+            zone: TargetZone::AnyGraveyard {
+                opponents_only,
+                single_graveyard: false,
+            },
+            filter,
+        }
+    }
+
+    #[must_use]
+    pub const fn filtered_single_graveyard(filter: ObjectFilter, opponents_only: bool) -> Self {
+        Self::Object {
+            zone: TargetZone::AnyGraveyard {
+                opponents_only,
+                single_graveyard: true,
+            },
             filter,
         }
     }
@@ -4778,6 +4992,32 @@ pub struct ExecutableBody {
     pub targets_must_share_card_type: bool,
     /// When true, this body still resolves even if its target becomes illegal (Gilded Drake).
     pub resolves_if_target_illegal: bool,
+}
+
+impl ExecutableBody {
+    /// Whether resolving this body could add mana to a player's mana pool
+    /// (CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn could_add_mana(&self) -> bool {
+        self.instructions.iter().any(Instruction::could_add_mana)
+            || self.triggered_modes.as_ref().is_some_and(|modes| {
+                modes.prefix.as_deref().is_some_and(Self::could_add_mana)
+                    || modes.suffix.as_deref().is_some_and(Self::could_add_mana)
+                    || modes.options.iter().any(Self::could_add_mana)
+            })
+    }
+
+    /// Whether this body requires a target (CR 115.6 / CR 605.1a / CR 605.1b).
+    #[must_use]
+    pub fn requires_target(&self) -> bool {
+        self.target != BodyTarget::None
+            || self.instructions.iter().any(Instruction::requires_target)
+            || self.triggered_modes.as_ref().is_some_and(|modes| {
+                modes.prefix.as_deref().is_some_and(Self::requires_target)
+                    || modes.suffix.as_deref().is_some_and(Self::requires_target)
+                    || modes.options.iter().any(Self::requires_target)
+            })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5502,6 +5742,14 @@ impl BodyTarget {
 }
 
 impl ExecutableBody {
+    /// Materialize all symbolic [`crate::toolbox::TagKey::ResolvingInstance`] keys inside this
+    /// body into concrete [`crate::toolbox::TagKey::InstanceLabeled`] keys bound to `instance_id`.
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        for ins in &mut self.instructions {
+            ins.materialize_instance_tags(instance_id);
+        }
+    }
+
     /// Returns `true` when this body is a Ward triggered ability body (`Counter { ward_source: true }`).
     #[must_use]
     pub fn is_ward_trigger(&self) -> bool {
@@ -5828,6 +6076,30 @@ impl ExecutableBody {
     pub fn with_targets_must_share_card_type(mut self) -> Self {
         self.targets_must_share_card_type = true;
         self
+    }
+
+    /// True when this body targets cards from a single graveyard (all chosen targets must share
+    /// the same graveyard owner).
+    #[must_use]
+    pub const fn targets_must_share_graveyard(&self) -> bool {
+        matches!(
+            self.target,
+            BodyTarget::Object {
+                zone: TargetZone::AnyGraveyard {
+                    single_graveyard: true,
+                    ..
+                },
+                ..
+            }
+        )
+    }
+
+    /// True when this body enforces any relational constraint across multiple chosen targets.
+    #[must_use]
+    pub const fn has_multi_target_constraints(&self) -> bool {
+        self.targets_must_differ_in_controller
+            || self.targets_must_share_card_type
+            || self.targets_must_share_graveyard()
     }
 
     /// Set explicit `(minimum, maximum)` bounds for multi-permanent target clauses.
@@ -11999,6 +12271,9 @@ pub enum ProgramKind {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TriggeredAbilityId(pub u64);
+
+/// Reserved triggered-ability ID for the synthetic CR 702.174d permanent Gift ETB trigger.
+pub const GIFT_ETB_TRIGGER_ID: TriggeredAbilityId = TriggeredAbilityId(u64::MAX - 1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviousTurnCastCondition {
     NoSpells,
@@ -12018,6 +12293,18 @@ pub struct TriggeredAbility {
     /// Partition actual matches within one publication, source and definition.
     pub grouping: TriggerGrouping,
     pub body: ExecutableBody,
+}
+impl TriggeredAbility {
+    /// CR 605.1b: A triggered ability is a mana ability if it doesn't require a target,
+    /// triggers from the activation or resolution of an activated mana ability or from mana
+    /// being added to a player's mana pool, and could add mana to a player's mana pool when
+    /// it resolves.
+    #[must_use]
+    pub fn is_mana_ability(&self) -> bool {
+        !self.body.requires_target()
+            && self.condition.event.triggers_from_mana_ability()
+            && self.body.could_add_mana()
+    }
 }
 /// Keyword abilities with individual instances that use the stack (CR 702).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13270,6 +13557,8 @@ pub struct Program {
     pub splice: Option<SpliceAbility>,
     /// Whether this spell has a printed ability preventing it from being countered.
     pub cannot_be_countered: bool,
+    /// Optional stack-time condition under which this spell cannot be countered (CR 113.6b).
+    pub cannot_be_countered_if: Option<Box<crate::toolbox::ConditionExpr>>,
     /// Whether this spell has a printed ability preventing it from being copied (CR 707.10).
     pub cannot_be_copied: bool,
     /// CR 701.19: card may be cast from its owner's library while that player is searching it (e.g. Panglacial Wurm).
@@ -13919,6 +14208,7 @@ impl Program {
     ) -> Self {
         Self {
             cannot_be_countered: false,
+            cannot_be_countered_if: None,
             cannot_be_copied: false,
             cast_while_searching_library: false,
             mulligan_exile_hand_draw: false,
@@ -14278,6 +14568,9 @@ impl Program {
         restriction: crate::attachment::EnchantRestriction,
     ) -> Self {
         let mut program = Self::enchantment(casting_cost);
+        program
+            .enchantment_subtypes
+            .insert(EnchantmentSubtype::Aura);
         if let ProgramKind::Permanent(permanent) = &mut program.kind {
             permanent.attachment = Some(crate::attachment::AttachmentKind::Aura(restriction));
         }
@@ -14454,6 +14747,30 @@ impl Program {
             ProgramKind::Permanent(value) => Some(value),
             _ => None,
         }
+    }
+    /// Synthesize the CR 702.174d permanent ETB triggered ability for `gift`:
+    /// "When this permanent enters, if the gift was promised, [chosen opponent gets the gift]."
+    #[must_use]
+    pub fn synthetic_gift_trigger(&self) -> Option<TriggeredAbility> {
+        let gift_kind = self.gift?;
+        self.permanent()?;
+        Some(TriggeredAbility {
+            id: GIFT_ETB_TRIGGER_ID,
+            condition: TriggerSpec::enters(ObjectFilter::self_object()).only_if(
+                crate::toolbox::ConditionExpr::Compare {
+                    left: Box::new(ValueExpr::SourceState(SourceStateExpr::GiftPromised)),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(ValueExpr::Literal(1.into())),
+                },
+            ),
+            grouping: TriggerGrouping::EachOccurrence,
+            body: ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::MutatePlayer(Box::new(
+                    crate::toolbox::MutatePlayerSpec::deliver_gift(gift_kind),
+                ))],
+            ),
+        })
     }
     /// Defined single-face colors before continuous effects. Additional costs,
     /// activation costs and produced mana do not contribute colors (CR 202.2).
@@ -16043,9 +16360,7 @@ impl Program {
                             .activation_tables
                             .restrictions
                             .get(&ability.id)
-                            .is_some_and(
-                                crate::activated::ActivationRestriction::is_only_from_stack,
-                            )
+                            .is_some_and(|r| r.is_only_from_stack() || r.is_only_from_hand())
                         && !self
                             .activation_tables
                             .extra_costs
@@ -16855,7 +17170,7 @@ impl Program {
                         .activation_tables
                         .restrictions
                         .get(&ability.id)
-                        .is_some_and(crate::activated::ActivationRestriction::is_only_from_stack)
+                        .is_some_and(|r| r.is_only_from_stack() || r.is_only_from_hand())
                     || self
                         .activation_tables
                         .extra_costs
@@ -17000,42 +17315,9 @@ impl TriggeredAbility {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        if !self.condition.recheck_on_resolution
-            && let Some(cond) = self
-                .condition
-                .intervening_if
-                .as_ref()
-                .and_then(InterveningCondition::from_trigger_condition)
-        {
-            let needs_each_occurrence = matches!(
-                cond,
-                InterveningCondition::OwnCommander
-                    | InterveningCondition::GreatestArtifact
-                    | InterveningCondition::OpponentMoreLands
-            );
-            let is_req = |op: Option<&Instruction>| {
-                matches!(
-                    op,
-                    Some(Instruction::MutatePlayer(spec))
-                        if spec.op == crate::toolbox::PlayerMutation::RequireCondition(cond)
-                )
-            };
-            let has_require = is_req(self.body.instructions.first())
-                || matches!(
-                    self.body.instructions.first(),
-                    Some(Instruction::PromptChoice(spec))
-                        if !spec.option_branches.is_empty()
-                            && spec
-                                .option_branches
-                                .iter()
-                                .all(|branch| is_req(branch.instructions.first()))
-                );
-            if (needs_each_occurrence && self.grouping != TriggerGrouping::EachOccurrence)
-                || !has_require
-            {
-                return Err(DefinitionError::InvalidInstruction);
-            }
-        }
+        // Note: `recheck_on_resolution: false` with a trigger-time `intervening_if` (including
+        // conditions matching `InterveningCondition` shapes such as `while you're the monarch`)
+        // is valid for non-intervening-if trigger-event conditions (CR 603.4).
         if self.body.instructions.iter().any(
             |op| matches!(op, Instruction::SearchLibrary { filter } if filter.is_transfigure()),
         ) {

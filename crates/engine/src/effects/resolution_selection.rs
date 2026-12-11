@@ -1621,6 +1621,19 @@ impl EffectWindow {
                     let _ = self.put_attacking_at(new_id, seat, target);
                 }
             }
+        } else {
+            let newly_entered_battlefield: Vec<ObjectId> = movements
+                .iter()
+                .filter(|m| {
+                    m.after.zone() == ObjectZone::Battlefield
+                        && m.before.zone() != ObjectZone::Battlefield
+                })
+                .map(|m| m.after.id())
+                .collect();
+            if !newly_entered_battlefield.is_empty() {
+                self.characteristics
+                    .register_battlefield_entries(&newly_entered_battlefield)?;
+            }
         }
         self.emit_from(
             EventCause::Instruction {
@@ -1633,7 +1646,16 @@ impl EffectWindow {
             |previous, current, controllers| {
                 movements
                     .iter()
-                    .map(|m| zone_occurrence_at(previous, current, m, reason, controllers))
+                    .map(|m| {
+                        zone_occurrence_at(previous, current, m, reason, controllers).map(|value| {
+                            occurrence_flow::madness_replaced(
+                                value,
+                                replacement_batch
+                                    .as_ref()
+                                    .is_some_and(|b| b.used_madness(m.before.id())),
+                            )
+                        })
+                    })
                     .collect()
             },
         )?;

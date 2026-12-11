@@ -66,6 +66,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         negated: true,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -162,6 +163,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             target,
                         }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 }]);
@@ -246,16 +248,24 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     && !body.is_empty()
                 {
                     let event = if is_exhaust {
-                        match of_subj {
-                            Some(src) => TriggerEvent::ActivateKeywordAbility {
+                        if non_mana_only {
+                            TriggerEvent::ActivateKeywordAbility {
                                 player: PlayerRef::You,
-                                category: crate::v2::ir::ActivationAbilityCategory::Exhaust,
-                                source: Some(src),
-                            },
-                            None => TriggerEvent::PlayerAction {
-                                player: PlayerRef::You,
-                                action: crate::v2::ir::PlayerTriggerKind::ActivateExhaust,
-                            },
+                                category: crate::v2::ir::ActivationAbilityCategory::ExhaustNonMana,
+                                source: of_subj,
+                            }
+                        } else {
+                            match of_subj {
+                                Some(src) => TriggerEvent::ActivateKeywordAbility {
+                                    player: PlayerRef::You,
+                                    category: crate::v2::ir::ActivationAbilityCategory::Exhaust,
+                                    source: Some(src),
+                                },
+                                None => TriggerEvent::PlayerAction {
+                                    player: PlayerRef::You,
+                                    action: crate::v2::ir::PlayerTriggerKind::ActivateExhaust,
+                                },
+                            }
                         }
                     } else if is_loyalty {
                         match of_subj {
@@ -285,6 +295,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                             events: vec![event],
                             intervening_if: spend_cond,
+                            trigger_time_cond: None,
                         }),
                         body,
                     };
@@ -377,6 +388,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                         events,
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 };
@@ -427,6 +439,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             from_outside_hand: false,
                         }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 }]);
@@ -449,6 +462,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -846,9 +860,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 {
                     let atk_cond = ConditionExpr::SubjectCheck {
                         subject: Box::new(subj.clone()),
-                        kind: crate::v2::ir::SubjectConditionKind::AttackedThisCombat {
-                            or_blocked: false,
-                        },
+                        kind: crate::v2::ir::SubjectConditionKind::AttackedThisTurn,
                     };
                     let condition = if or_entered {
                         ConditionExpr::Not(Box::new(ConditionExpr::Or(
@@ -983,6 +995,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     trigger: DelayedTriggerKind::Event(TriggerSpec {
                         events: vec![TriggerEvent::Dies { subject }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 }]);
@@ -2461,7 +2474,13 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["mana", "of", "any"])
-            && ts.eat_any_word(&["type", "color"])
+            && let Some(action) = if ts.eat_word("type") {
+                Some(PlayerActionKind::SpendManaAsAnyType)
+            } else if ts.eat_word("color") {
+                Some(PlayerActionKind::SpendManaAsAnyColor)
+            } else {
+                None
+            }
             && ts.eat_phrase(&["can", "be", "spent", "to", "cast"])
             && ts.eat_any_phrase(&[
                 &["a", "spell", "this", "way"],
@@ -2475,7 +2494,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         {
             return Ok(vec![player_action(
                 PlayerRef::You,
-                PlayerActionKind::SpendManaAsAnyType,
+                action,
                 Duration::UntilEndOfTurn,
             )]);
         }
@@ -2564,6 +2583,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         or_planeswalker: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -2695,12 +2715,16 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     &["its", "owner's", "graveyard"],
                     &["their", "owners'", "graveyards"],
                 ])
+                && {
+                    let _ = ts.eat_phrase(&["this", "turn"]);
+                    true
+                }
                 && ts.eat_comma()
                 && ts.eat_any_phrase(&[&["exile", "it", "instead"], &["exile", "them", "instead"]])
                 && ts.is_eof()
             {
                 return Ok(vec![apply_replacement(
-                    Replacement::Rule(ReplacementRuleKind::LeaveBattlefieldExileInstead),
+                    Replacement::Rule(ReplacementRuleKind::CastSpellGraveyardExileInstead),
                     Duration::UntilEndOfTurn,
                 )]);
             }
@@ -2821,6 +2845,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         event: crate::v2::ir::SubjectTriggerKind::DiesOrHauntedDies,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -3275,6 +3300,7 @@ fn try_parse_inline_if_would(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
                         to: Some(crate::v2::ir::ZoneKind::Battlefield),
                         subject: SubjectRef::Group(Box::new(flt)),
                         by_controller_spell_or_ability: false,
+                        entered_tapped: None,
                     },
                     instead: vec![mutate_obj(
                         SubjectRef::Anaphora(AnaphoraRef::It),

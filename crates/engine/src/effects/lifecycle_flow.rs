@@ -921,16 +921,6 @@ impl EffectWindow {
                 .retain(|tg| !tg.duration.expires_at_turn_start(active, position.number));
             next.forced_attack_targets
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
-            let mut promoted_permissions = Vec::new();
-            for mut grant in std::mem::take(&mut next.card_play_permissions) {
-                if let super::CardPlayDuration::DuringNextTurnWaiting(owner) = grant.duration
-                    && owner == active
-                {
-                    grant.duration = super::CardPlayDuration::DuringNextTurnActive(owner);
-                }
-                promoted_permissions.push(grant);
-            }
-            next.card_play_permissions = promoted_permissions;
             next.permanent_goaded.retain(|id, players| {
                 !players.is_empty()
                     && next.window.cards().get(*id).is_some_and(|c| {
@@ -1716,7 +1706,16 @@ impl EffectWindow {
             {
                 excluded.insert(source.object);
             }
-            let always = source.has_battlefield_rule(|rule| {
+            let always_permanent = source.has_battlefield_rule(|rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::UntapRule {
+                        rule: crate::characteristics::StaticUntapRule::EnchantedPermanentSkipsUntap,
+                        ..
+                    }
+                )
+            });
+            let always_creature = source.has_battlefield_rule(|rule| {
                 matches!(
                     rule,
                     crate::characteristics::StaticContinuousAbility::UntapRule {
@@ -1725,7 +1724,7 @@ impl EffectWindow {
                     }
                 )
             });
-            if !always && !source.has_battlefield_rule(|rule| matches!(
+            if !always_permanent && !always_creature && !source.has_battlefield_rule(|rule| matches!(
                 rule, crate::characteristics::StaticContinuousAbility::UntapRule { rule: crate::characteristics::StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch, .. }
             )) {
                 continue;
@@ -1735,9 +1734,11 @@ impl EffectWindow {
             };
             if evaluated.get(host).is_some_and(|object| {
                 object.zone == ObjectZone::Battlefield
-                    && object.is_creature()
                     && object.controller == Some(next.window.active_player())
-                    && (always || object.controller != next.characteristics.monarch)
+                    && (always_permanent
+                        || (object.is_creature()
+                            && (always_creature
+                                || object.controller != next.characteristics.monarch)))
             }) {
                 excluded.insert(host);
             }

@@ -444,6 +444,12 @@ pub enum GameCommand {
         ability: ActivatedAbilityId,
         payment: Option<ManaPayment>,
     },
+    /// Activate an Unstable Augment card's augment ability from hand onto a Host creature you control.
+    Augment {
+        source: ObjectId,
+        host: ObjectId,
+        payment: Option<ManaPayment>,
+    },
     /// Activate a nontargeted ability of a permanent on the battlefield.
     ActivateWithCreatures {
         source: ObjectId,
@@ -2355,6 +2361,26 @@ impl GameState {
                 )?;
                 None
             }
+            (
+                None,
+                GameCommand::Augment {
+                    source,
+                    host,
+                    payment,
+                },
+            ) => {
+                let augmented = self.execution.activate_augment(
+                    self.execution.revision(),
+                    input.actor,
+                    source,
+                    host,
+                    payment.as_ref(),
+                    self.turn.as_ref(),
+                )?;
+                let receipt = next.accept_execution(augmented, &mut facts);
+                facts.mana_payment = Some(receipt);
+                None
+            }
             (None, GameCommand::PlayLand { land }) => {
                 let turn = self
                     .turn
@@ -3450,6 +3476,15 @@ impl GameState {
                 .is_some_and(|opening| !opening.complete())
             {
                 self.drive_opening(facts)?;
+                continue;
+            }
+            if matches!(self.execution.window().phase(), WindowPhase::Priority(_))
+                && self.execution.has_waiting_triggered_mana_ability()
+            {
+                let transition = self
+                    .execution
+                    .begin_next_triggered_mana_ability(self.execution.revision())?;
+                self.accept_execution(transition, facts);
                 continue;
             }
             match self.execution.window().phase() {

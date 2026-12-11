@@ -3346,6 +3346,7 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
                 static_optional_mana: BTreeMap::new(),
                 assist_player: None,
                 assist_mana: None,
+                gift_recipient: None,
             },
         },
     );
@@ -3838,6 +3839,7 @@ fn phase15_per_extra_target_cost_strive_charges_for_second_target() {
             static_optional_mana: BTreeMap::new(),
             assist_player: None,
             assist_mana: None,
+            gift_recipient: None,
         },
     };
 

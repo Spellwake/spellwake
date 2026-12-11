@@ -183,6 +183,8 @@ pub struct SupportedAppearance {
     pub battlefield_marked_damage: Option<RulesInteger>,
     /// Current numeric values in this appearance's exact zone (CR 208.3).
     pub current_power_toughness: Option<PowerToughness>,
+    /// Current mana value of this object in its zone (including chosen X on the stack; CR 202.3).
+    pub mana_value: RulesInteger,
 }
 /// Owned before/after values from the same complete operation boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,6 +260,7 @@ impl SupportedAppearance {
             battlefield_total_counters: None,
             battlefield_marked_damage: None,
             current_power_toughness: None,
+            mana_value: 0.into(),
         }
     }
     /// CR 702.30a checks acquisition since the start of the controller's previous upkeep.
@@ -921,6 +924,7 @@ pub enum RulesOccurrence {
         body: Box<ExecutableBody>,
         chosen_x: Option<RulesInteger>,
         subject: Option<ObjectId>,
+        related_player: Option<SeatId>,
     },
     CommanderTypeManaSpent {
         source: Box<SupportedAppearance>,
@@ -1673,6 +1677,9 @@ pub struct WaitingInstance {
     pub mana_produced: Option<RulesInteger>,
     /// Per-instance snapshotted object bindings for linked delayed triggers (CR 603.7 / CR 607).
     pub bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
+    /// True when this triggered ability is a CR 605.1b triggered mana ability that resolves
+    /// immediately without using the stack (CR 605.4a).
+    pub is_mana_ability: bool,
 }
 /// Execution keeps no duplicate controller; the real StackEntry controls the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2088,8 +2095,7 @@ impl RulesView<'_> {
                     .is_none()
             {
                 physical
-                    .card_id()
-                    .and_then(|id| self.programs.get(&id))
+                    .front_program(self.programs)
                     .map(crate::program::Program::mana_value)
             } else {
                 self.characteristics
@@ -2161,7 +2167,8 @@ impl RulesView<'_> {
             .evaluated
             .get(*object)
             .ok_or(TriggerError::InvalidWorld)?;
-        let spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
+        let mut spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
+        spell.mana_value = mana_value.clone();
         if spell.object.zone() != ObjectZone::Stack
             || spell.object.controller() != Some(controller)
             || spell.object.card_id().is_none()
@@ -2220,9 +2227,21 @@ impl RulesView<'_> {
         })
     }
     pub(crate) fn appearance(&self, object: ObjectId) -> Option<SupportedAppearance> {
+        self.appearance_with_lki(object, None)
+    }
+    pub(crate) fn appearance_with_lki(
+        &self,
+        object: ObjectId,
+        lki: Option<&crate::characteristics::ObjectCharacteristics>,
+    ) -> Option<SupportedAppearance> {
         let physical = self.cards.get(object)?;
-        let current = self.evaluated.get(object)?;
-        let battlefield = physical.zone() == ObjectZone::Battlefield;
+        let use_lki = physical.zone() != ObjectZone::Battlefield && lki.is_some();
+        let current = if use_lki {
+            lki?
+        } else {
+            self.evaluated.get(object)?
+        };
+        let battlefield = physical.zone() == ObjectZone::Battlefield || use_lki;
         let stack_spell = (physical.zone() == ObjectZone::Stack)
             .then(|| {
                 self.window
@@ -2341,6 +2360,7 @@ impl RulesView<'_> {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.clone()),
+            mana_value: current.defined.mana_value.clone(),
         })
     }
 }
@@ -2670,6 +2690,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -3706,6 +3727,7 @@ impl TriggerState {
                         },
                         mana_produced: mana_produced_from_causes(&causes, &event.occurrences),
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: ability.is_mana_ability(),
                     };
                     self.next_instance = self
                         .next_instance
@@ -3914,6 +3936,9 @@ impl TriggerState {
                             if let Some(cond) = recheck_cond {
                                 prepend_intervening_if_recheck(&mut delayed_body, cond);
                             }
+                            let is_mana_ability = !delayed_body.requires_target()
+                                && delayed_body.could_add_mana()
+                                && delay.trigger.event.triggers_from_mana_ability();
                             let instance = WaitingInstance {
                                 id: TriggerInstanceId(self.next_instance),
                                 definition: TriggeredAbilityId(0),
@@ -3925,6 +3950,7 @@ impl TriggerState {
                                 upkeep_keyword: None,
                                 mana_produced: None,
                                 bound_env_objects: delay.bound_env_objects.clone(),
+                                is_mana_ability,
                             };
                             self.next_instance = self
                                 .next_instance
@@ -3979,6 +4005,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4053,6 +4080,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4101,6 +4129,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4158,6 +4187,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4216,6 +4246,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4230,14 +4261,16 @@ impl TriggerState {
                 body,
                 chosen_x,
                 subject,
+                related_player,
             } = &occurrence.value
             {
+                let effective_related_player = related_player.or(Some(*controller));
                 let causes = TriggerCauseSet::new(
                     id,
                     TriggerCauseKey::Occurrence(occurrence.id),
                     vec![TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*controller),
+                        related_player: effective_related_player,
                         related: TriggerRelated::ReflexiveTrigger {
                             chosen_x: chosen_x.clone(),
                             subject: *subject,
@@ -4246,6 +4279,26 @@ impl TriggerState {
                 )?;
                 let mut instance_body = body.as_ref().clone();
                 instance_body.target = instance_body.target.with_ability_source(source.object.id());
+                if let Some(player) = effective_related_player {
+                    match &mut instance_body.target {
+                        crate::program::BodyTarget::Object { filter, .. }
+                            if filter.has_related_player() =>
+                        {
+                            *filter = filter.bind_related_player(player);
+                        }
+                        crate::program::BodyTarget::MultiTarget(spec) => {
+                            for slot in &mut spec.slots {
+                                if let crate::program::SingleTargetKind::Object { filter, .. } =
+                                    &mut slot.kind
+                                    && filter.has_related_player()
+                                {
+                                    *filter = filter.bind_related_player(player);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 let instance = WaitingInstance {
                     id: TriggerInstanceId(self.next_instance),
                     definition: TriggeredAbilityId(0),
@@ -4257,6 +4310,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4307,6 +4361,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4348,6 +4403,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4406,6 +4462,7 @@ impl TriggerState {
                                         upkeep_keyword: None,
                                         mana_produced: None,
                                         bound_env_objects: Vec::new(),
+                                        is_mana_ability: false,
                                     };
                                     self.next_instance = self
                                         .next_instance
@@ -4463,6 +4520,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4665,6 +4723,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance

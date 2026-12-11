@@ -751,13 +751,30 @@ impl EffectWindow {
                 .characteristics
                 .tabletop_external_chooser_seat
                 .unwrap_or_else(|| entry.controller()),
+            ResolvingPlayer::GiftRecipient => entry
+                .cast_summary()
+                .gift_recipient
+                .or_else(|| {
+                    let src = match entry.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        StackKind::TriggeredAbility { source }
+                        | StackKind::ActivatedAbility { source } => Some(source.id()),
+                        StackKind::SpellCopy { .. } => self.window.spell_object(entry),
+                        _ => None,
+                    }?;
+                    self.characteristics
+                        .cast_summaries
+                        .get(&src)
+                        .and_then(|s| s.gift_recipient)
+                })
+                .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::EnchantedPlayer => {
                 let src = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 }
@@ -768,7 +785,7 @@ impl EffectWindow {
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     Some(TargetRef::Object(host)) => self
                         .evaluated_characteristics()?

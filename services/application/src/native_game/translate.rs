@@ -1822,6 +1822,7 @@ impl NativeScope<'_> {
                 .map(|s| (usize::from(s.index), s.times.as_rules_integer().clone()))
                 .collect(),
             chosen_creature_type: None,
+            gift_recipient: None,
         })
     }
     fn objects(&self, handles: &[PlayerHandle]) -> Result<Vec<ObjectId>, NativeBridgeError> {
@@ -3192,6 +3193,22 @@ impl NativeScope<'_> {
                         ResolvedPromptDomain::Artist | ResolvedPromptDomain::ArtistExcluding(_),
                         PlayerPromptReply::Text { value },
                     ) => PromptChoiceReply::Artist(value.clone()),
+                    (
+                        ResolvedPromptDomain::Targets { candidates, .. },
+                        PlayerPromptReply::Options { options },
+                    ) => {
+                        let mut targets = Vec::with_capacity(options.len());
+                        for opt in options {
+                            let NativeReference::OptionIndex(idx) = self.reference(opt)? else {
+                                return Err(NativeBridgeError::WrongReferenceKind);
+                            };
+                            let target = *candidates
+                                .get(usize::from(idx))
+                                .ok_or(NativeBridgeError::InvalidReference)?;
+                            targets.push(target);
+                        }
+                        PromptChoiceReply::Targets(targets)
+                    }
                     _ => return Err(NativeBridgeError::Unsupported),
                 };
                 DecisionReply::PromptChoice(translated)

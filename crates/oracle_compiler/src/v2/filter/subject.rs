@@ -2538,7 +2538,22 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ts.restore(ecp);
         return Ok(SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature));
     }
-    if ts.eat_phrase(&["enchanted", "permanent"]) {
+    if ts.eat_any_phrase(&[
+        &["enchanted", "permanent"],
+        &["enchanted", "land"],
+        &["enchanted", "artifact"],
+        &["enchanted", "enchantment"],
+        &["enchanted", "planeswalker"],
+        &["enchanted", "battle"],
+        &["enchanted", "vehicle"],
+        &["enchanted", "wall"],
+        &["enchanted", "forest"],
+        &["enchanted", "island"],
+        &["enchanted", "mountain"],
+        &["enchanted", "plains"],
+        &["enchanted", "swamp"],
+    ]) {
+        let _ = ts.eat_word("creature");
         return Ok(SubjectRef::Anaphora(AnaphoraRef::EnchantedPermanent));
     }
     if ts.eat_phrase(&["enchanted", "library"]) {
@@ -3654,7 +3669,13 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 let last_ctrl_preds: Vec<_> = last_flt
                     .predicates
                     .iter()
-                    .filter(|p| matches!(p, FilterPredicate::ControlledByPlayerRef(_)))
+                    .filter(|p| {
+                        matches!(
+                            p,
+                            FilterPredicate::ControlledByPlayerRef(_)
+                                | FilterPredicate::AmongPriorCards
+                        )
+                    })
                     .cloned()
                     .collect();
                 let last_ctrl = last_flt.controller;
@@ -3671,10 +3692,13 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                             if f.controller.is_none()
                                 && f.owner.is_none()
                                 && f.zones.is_empty()
-                                && !f
-                                    .predicates
-                                    .iter()
-                                    .any(|p| matches!(p, FilterPredicate::ControlledByPlayerRef(_)))
+                                && !f.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        FilterPredicate::ControlledByPlayerRef(_)
+                                            | FilterPredicate::AmongPriorCards
+                                    )
+                                })
                     )
                 });
                 if has_trailing_scope && earlier_bare {

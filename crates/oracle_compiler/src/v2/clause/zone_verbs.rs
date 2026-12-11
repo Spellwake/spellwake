@@ -1024,7 +1024,7 @@ fn parse_zone_verb_frame_inner(
                     } else {
                         PlayerRef::ThatPlayer
                     }),
-                    ZoneOwner::Opponent => Some(PlayerRef::AnyOpponent),
+                    ZoneOwner::Opponent | ZoneOwner::SingleOpponent => Some(PlayerRef::AnyOpponent),
                     ZoneOwner::Opponents => Some(PlayerRef::EachOpponent),
                     ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
                     ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
@@ -1036,6 +1036,7 @@ fn parse_zone_verb_frame_inner(
                     ZoneOwner::ChallengeDeck(c) => Some(PlayerRef::ChallengeDeck(c)),
                     ZoneOwner::Default
                     | ZoneOwner::Any
+                    | ZoneOwner::SinglePlayer
                     | ZoneOwner::All
                     | ZoneOwner::TheirOwners
                     | ZoneOwner::TheirControllers

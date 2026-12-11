@@ -33,19 +33,50 @@ pub enum TagKey {
     ResolvingSource(String),
     /// Runtime-resolved association with a specific source object under a relation label.
     LinkedSourceLabeled(ObjectId, String),
+    /// Program-time symbolic key resolved against the current resolution instance (e.g. a
+    /// stack entry id or inline replacement execution id) into [`TagKey::InstanceLabeled`],
+    /// isolating delayed/reflexive trigger object tags across both different cards and
+    /// overlapping instances of the same card (CR 603.7c).
+    ResolvingInstance(String),
+    /// Runtime-resolved tag bound to a specific resolution instance id under a relation label.
+    InstanceLabeled(u64, String),
 }
 
 impl TagKey {
-    /// Resolve a symbolic program-time tag key against the resolving ability's source object.
+    /// Resolve a symbolic program-time tag key against the resolving ability's source object
+    /// and resolution instance id.
     ///
-    /// Returns `None` when the key requires a resolving source object and none is available.
+    /// Returns `None` when the key requires a source or instance id and none is available.
     #[must_use]
-    pub fn resolve_for_source(&self, source_id: Option<ObjectId>) -> Option<Self> {
+    pub fn resolve_for_context(
+        &self,
+        source_id: Option<ObjectId>,
+        instance_id: Option<u64>,
+    ) -> Option<Self> {
         match self {
             Self::ResolvingSource(label) => {
                 source_id.map(|src| Self::LinkedSourceLabeled(src, label.clone()))
             }
+            Self::ResolvingInstance(label) => {
+                instance_id.map(|id| Self::InstanceLabeled(id, label.clone()))
+            }
             other => Some(other.clone()),
+        }
+    }
+
+    /// Resolve a symbolic program-time tag key against the resolving ability's source object.
+    ///
+    /// Returns `None` when the key requires a resolving source object (or instance id) and none is available.
+    #[must_use]
+    pub fn resolve_for_source(&self, source_id: Option<ObjectId>) -> Option<Self> {
+        self.resolve_for_context(source_id, None)
+    }
+
+    /// Materialize a [`TagKey::ResolvingInstance`] key for a specific resolution instance id,
+    /// leaving all other key variants unchanged.
+    pub fn materialize_for_instance(&mut self, instance_id: u64) {
+        if let Self::ResolvingInstance(label) = self {
+            *self = Self::InstanceLabeled(instance_id, std::mem::take(label));
         }
     }
 }
@@ -122,15 +153,18 @@ impl ObjectTagStore {
         }
     }
 
-    /// Return all objects that carry any `TagKey::Label` starting with `prefix`.
+    /// Return all objects that carry any `TagKey::Label` or `TagKey::InstanceLabeled` starting with `prefix`.
     #[must_use]
     pub fn objects_with_label_prefix(&self, prefix: &str) -> Vec<ObjectId> {
         self.tags
             .iter()
             .filter(|(_, entries)| {
-                entries
-                    .keys()
-                    .any(|k| matches!(k, TagKey::Label(s) if s.starts_with(prefix)))
+                entries.keys().any(|k| {
+                    matches!(
+                        k,
+                        TagKey::Label(s) | TagKey::InstanceLabeled(_, s) if s.starts_with(prefix)
+                    )
+                })
             })
             .map(|(&id, _)| id)
             .collect()
@@ -198,6 +232,16 @@ pub struct StateTrackKeySpec {
     pub name: String,
 }
 
+impl StateTrackKeySpec {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match &mut self.scope {
+            StateTrackScope::Global => {}
+            StateTrackScope::Player(p) => p.materialize_instance_tags(instance_id),
+            StateTrackScope::Object(q) => q.materialize_instance_tags(instance_id),
+        }
+    }
+}
+
 /// Typed value held by a state track.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StateTrackValue {
@@ -219,6 +263,17 @@ pub enum StateTrackOp {
     SetLabel(String),
     SetObjects(Box<ObjectQuery>),
     Clear,
+}
+
+impl StateTrackOp {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::SetInt(v) | Self::AddInt(v) => v.materialize_instance_tags(instance_id),
+            Self::SetSeat(p) => p.materialize_instance_tags(instance_id),
+            Self::SetObjects(q) => q.materialize_instance_tags(instance_id),
+            Self::SetBool(_) | Self::ToggleBool | Self::SetLabel(_) | Self::Clear => {}
+        }
+    }
 }
 
 /// Deterministic store of generic global, per-player, and per-object state tracks.

@@ -281,7 +281,7 @@ pub(crate) fn evaluate(
         if physical.transformed()
             && physical.face_down().is_none()
             && copy_timestamp.is_none()
-            && let Some(front) = physical.card_id().and_then(|id| world.programs.get(&id))
+            && let Some(front) = physical.front_program(world.programs)
             && front.modal_back.is_none()
         {
             defined.mana_value = front.mana_value();
@@ -548,6 +548,7 @@ pub(crate) fn evaluate(
                         ) || paid == Some(crate::program::EndStepCast::Blitz)
                     })
                     .map(|ability| ability.id)
+                    .chain(program.synthetic_gift_trigger().map(|ability| ability.id))
                     .collect(),
                 continuous: program.continuous.as_ref().map(StaticContinuousAbility::id),
                 additional_battlefield_abilities: program
@@ -556,7 +557,20 @@ pub(crate) fn evaluate(
                     .map(StaticContinuousAbility::id)
                     .collect(),
             },
-            printed_text: PrintedText::from_program(program),
+            printed_text: {
+                let mut text = PrintedText::from_program(program);
+                if text.graveyard_self_cast.is_none()
+                    && let Some(rows) = world.state.ability_stickers.get(&physical.id())
+                {
+                    for (_, row) in rows.iter().rev() {
+                        if let Some(perm) = &row.graveyard_self_cast {
+                            text.graveyard_self_cast = Some(perm.clone());
+                            break;
+                        }
+                    }
+                }
+                text
+            },
             keywords: program.printed_keywords.clone(),
             toxic_value: program.printed_toxic.clone(),
             granted_exalted: BTreeMap::new(),

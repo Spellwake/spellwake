@@ -1284,6 +1284,14 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::Orientation(OrientationOp::Augment) => {
+                if let Some(&host) = selected.first()
+                    && self.augment_host_permanent(entry, host)?
+                {
+                    mutated.push(host);
+                    succeeded = true;
+                }
+            }
             ObjectMutation::Regenerate => {
                 if !selected.is_empty() {
                     self.create_regeneration_shields(
@@ -2471,30 +2479,42 @@ impl EffectWindow {
                 let resolved_kind = if *kind == crate::toolbox::StickerKind::Any
                     && !selected.is_empty()
                 {
-                    let chosen = self
-                        .resolution_cursor_mut()
-                        .and_then(|c| c.chosen_option_index.take());
-                    let Some(idx) = chosen else {
-                        if had_pending_reply && let Some(cur) = self.resolution_cursor_mut() {
-                            cur.pending_prompt_reply = Some(PromptChoiceReply::Objects(selected));
+                    if let Some(prev_kind) = self
+                        .resolution_cursor()
+                        .and_then(|c| c.pending_sticker_kind)
+                    {
+                        prev_kind
+                    } else {
+                        let chosen = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.chosen_option_index.take());
+                        let Some(idx) = chosen else {
+                            if had_pending_reply && let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_prompt_reply =
+                                    Some(PromptChoiceReply::Objects(selected));
+                            }
+                            return Ok(StepOutcome::Pending(self.option_frame(
+                                entry.id(),
+                                index,
+                                controller,
+                                vec![
+                                    "Name sticker".to_owned(),
+                                    "Art sticker".to_owned(),
+                                    "Ability sticker".to_owned(),
+                                    "Power/Toughness sticker".to_owned(),
+                                ],
+                            )?));
+                        };
+                        let resolved = match idx {
+                            0 => crate::toolbox::StickerKind::Name,
+                            1 => crate::toolbox::StickerKind::Art,
+                            2 => crate::toolbox::StickerKind::Ability,
+                            _ => crate::toolbox::StickerKind::PowerToughness,
+                        };
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_sticker_kind = Some(resolved);
                         }
-                        return Ok(StepOutcome::Pending(self.option_frame(
-                            entry.id(),
-                            index,
-                            controller,
-                            vec![
-                                "Name sticker".to_owned(),
-                                "Art sticker".to_owned(),
-                                "Ability sticker".to_owned(),
-                                "Power/Toughness sticker".to_owned(),
-                            ],
-                        )?));
-                    };
-                    match idx {
-                        0 => crate::toolbox::StickerKind::Name,
-                        1 => crate::toolbox::StickerKind::Art,
-                        2 => crate::toolbox::StickerKind::Ability,
-                        _ => crate::toolbox::StickerKind::PowerToughness,
+                        resolved
                     }
                 } else {
                     *kind
@@ -2513,7 +2533,7 @@ impl EffectWindow {
                 let ticket_kind = crate::effects::CounterKind::from_oracle_label("ticket");
                 let before = self.rules_snapshot(None)?;
                 let mut stickered_ids: Vec<ObjectId> = Vec::new();
-                for id in selected {
+                for &id in &selected {
                     if self.window.cards().get(id).is_some() {
                         let sheet_card = {
                             let deck = self.side_decks.get_mut_or_default(
@@ -2522,9 +2542,6 @@ impl EffectWindow {
                             );
                             deck.active.or_else(|| deck.advance_top())
                         };
-                        let sheet_opt = sheet_card
-                            .and_then(|cid| self.programs.get(&cid))
-                            .and_then(|prog| prog.sticker_sheet.as_deref());
                         let available_tickets = ticket_kind.map_or_else(
                             || RulesInteger::from(0),
                             |tk| self.player_counters_of_kind(controller, tk),
@@ -2535,46 +2552,171 @@ impl EffectWindow {
                                 && (*free || c <= available_tickets)
                         };
                         let mut paid_ticket_cost: u8 = 0;
-                        let placed_ability_row =
-                            if resolved_kind == crate::toolbox::StickerKind::Ability {
-                                if let Some(sheet) = sheet_opt {
-                                    let Some(row) = sheet
+                        let mut chosen_ability_row_idx: Option<usize> = None;
+                        let placed_ability_row = if resolved_kind
+                            == crate::toolbox::StickerKind::Ability
+                        {
+                            let eligible_opt = sheet_card
+                                .and_then(|cid| self.programs.get(&cid))
+                                .and_then(|prog| prog.sticker_sheet.as_deref())
+                                .map(|sheet| {
+                                    let used = sheet_card.and_then(|cid| {
+                                        self.characteristics
+                                            .used_ability_sticker_rows
+                                            .get(&(controller, cid))
+                                    });
+                                    sheet
                                         .ability_rows
                                         .iter()
-                                        .find(|r| row_eligible(r.ticket_cost))
-                                        .cloned()
-                                    else {
-                                        // CR 123.5b: No eligible ability sticker meets max_ticket_cost / {TK}.
-                                        continue;
-                                    };
-                                    paid_ticket_cost = row.ticket_cost;
-                                    Some(row)
-                                } else {
-                                    None
+                                        .enumerate()
+                                        .filter(|(idx, r)| {
+                                            !used.is_some_and(|u| u.contains(idx))
+                                                && row_eligible(r.ticket_cost)
+                                        })
+                                        .map(|(idx, r)| (idx, r.clone()))
+                                        .collect::<Vec<_>>()
+                                });
+                            if let Some(eligible) = eligible_opt {
+                                if eligible.is_empty() {
+                                    // CR 123.5b: No eligible unused ability sticker meets max_ticket_cost / {TK}.
+                                    continue;
                                 }
+                                let chosen_pair = if eligible.len() == 1 {
+                                    eligible.into_iter().next()
+                                } else {
+                                    let chosen = self
+                                        .resolution_cursor_mut()
+                                        .and_then(|c| c.chosen_option_index.take());
+                                    let Some(opt_idx) = chosen else {
+                                        if had_pending_reply
+                                            && let Some(cur) = self.resolution_cursor_mut()
+                                        {
+                                            cur.pending_prompt_reply =
+                                                Some(PromptChoiceReply::Objects(selected.clone()));
+                                        }
+                                        let labels: Vec<String> = eligible
+                                            .iter()
+                                            .map(|(row_idx, r)| {
+                                                format!(
+                                                    "Ability sticker #{} ({} TK)",
+                                                    row_idx + 1,
+                                                    r.ticket_cost
+                                                )
+                                            })
+                                            .collect();
+                                        return Ok(StepOutcome::Pending(self.option_frame(
+                                            entry.id(),
+                                            index,
+                                            controller,
+                                            labels,
+                                        )?));
+                                    };
+                                    eligible.len().checked_sub(1).and_then(|last| {
+                                        eligible.into_iter().nth(usize::from(opt_idx).min(last))
+                                    })
+                                };
+                                let Some((row_idx, row)) = chosen_pair else {
+                                    continue;
+                                };
+                                chosen_ability_row_idx = Some(row_idx);
+                                paid_ticket_cost = row.ticket_cost;
+                                Some(row)
                             } else {
                                 None
-                            };
-                        let placed_pt_row =
-                            if resolved_kind == crate::toolbox::StickerKind::PowerToughness {
-                                if let Some(sheet) = sheet_opt {
-                                    let Some(pt) = sheet
+                            }
+                        } else {
+                            None
+                        };
+                        let mut chosen_pt_row_idx: Option<usize> = None;
+                        let placed_pt_row = if resolved_kind
+                            == crate::toolbox::StickerKind::PowerToughness
+                        {
+                            let eligible_opt = sheet_card
+                                .and_then(|cid| self.programs.get(&cid))
+                                .and_then(|prog| prog.sticker_sheet.as_deref())
+                                .map(|sheet| {
+                                    let used = sheet_card.and_then(|cid| {
+                                        self.characteristics
+                                            .used_pt_sticker_rows
+                                            .get(&(controller, cid))
+                                    });
+                                    sheet
                                         .pt_rows
                                         .iter()
-                                        .find(|r| row_eligible(r.ticket_cost))
-                                        .cloned()
-                                    else {
-                                        // CR 123.5c: No eligible P/T sticker meets max_ticket_cost / {TK}.
-                                        continue;
-                                    };
-                                    paid_ticket_cost = pt.ticket_cost;
-                                    Some(pt)
-                                } else {
-                                    None
+                                        .enumerate()
+                                        .filter(|(idx, r)| {
+                                            !used.is_some_and(|u| u.contains(idx))
+                                                && row_eligible(r.ticket_cost)
+                                        })
+                                        .map(|(idx, r)| (idx, r.clone()))
+                                        .collect::<Vec<_>>()
+                                });
+                            if let Some(eligible) = eligible_opt {
+                                if eligible.is_empty() {
+                                    // CR 123.5c: No eligible unused P/T sticker meets max_ticket_cost / {TK}.
+                                    continue;
                                 }
+                                let chosen_pair = if eligible.len() == 1 {
+                                    eligible.into_iter().next()
+                                } else {
+                                    let chosen = self
+                                        .resolution_cursor_mut()
+                                        .and_then(|c| c.chosen_option_index.take());
+                                    let Some(opt_idx) = chosen else {
+                                        if had_pending_reply
+                                            && let Some(cur) = self.resolution_cursor_mut()
+                                        {
+                                            cur.pending_prompt_reply =
+                                                Some(PromptChoiceReply::Objects(selected.clone()));
+                                        }
+                                        let labels: Vec<String> = eligible
+                                            .iter()
+                                            .map(|(_, r)| {
+                                                format!(
+                                                    "{}/{} ({} TK)",
+                                                    r.power, r.toughness, r.ticket_cost
+                                                )
+                                            })
+                                            .collect();
+                                        return Ok(StepOutcome::Pending(self.option_frame(
+                                            entry.id(),
+                                            index,
+                                            controller,
+                                            labels,
+                                        )?));
+                                    };
+                                    eligible.len().checked_sub(1).and_then(|last| {
+                                        eligible.into_iter().nth(usize::from(opt_idx).min(last))
+                                    })
+                                };
+                                let Some((row_idx, pt)) = chosen_pair else {
+                                    continue;
+                                };
+                                chosen_pt_row_idx = Some(row_idx);
+                                paid_ticket_cost = pt.ticket_cost;
+                                Some(pt)
                             } else {
                                 None
-                            };
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some(cid) = sheet_card {
+                            if let Some(row_idx) = chosen_ability_row_idx {
+                                self.characteristics
+                                    .used_ability_sticker_rows
+                                    .entry((controller, cid))
+                                    .or_default()
+                                    .insert(row_idx);
+                            }
+                            if let Some(row_idx) = chosen_pt_row_idx {
+                                self.characteristics
+                                    .used_pt_sticker_rows
+                                    .entry((controller, cid))
+                                    .or_default()
+                                    .insert(row_idx);
+                            }
+                        }
                         if !*free
                             && paid_ticket_cost > 0
                             && let Some(tk) = ticket_kind
@@ -2654,6 +2796,9 @@ impl EffectWindow {
                                 .collect())
                         },
                     )?;
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.pending_sticker_kind = None;
                 }
             }
             ObjectMutation::Control(ControlOp::Gain {
@@ -4498,6 +4643,7 @@ impl EffectWindow {
                                         body: Box::new(body.clone()),
                                         chosen_x: None,
                                         subject: None,
+                                        related_player: None,
                                     }])
                                 },
                             )?;

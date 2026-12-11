@@ -317,6 +317,9 @@ pub struct StackWindow {
     max_distinct_stack_sources_this_turn: u32,
     copies: BTreeMap<StackEntryId, SpellCopyObject>,
     status: Status,
+    /// Saved priority round to restore when an immediate non-stack mana ability finishes
+    /// resolving (CR 605.3b / CR 605.4a).
+    immediate_mana_restore: Option<PriorityRound>,
 }
 
 /// One local draw call, borrowing its unchanged accepted basis. It is never
@@ -599,6 +602,7 @@ impl StackWindow {
             max_distinct_stack_sources_this_turn: 0,
             copies: BTreeMap::new(),
             status: Status::Priority(round),
+            immediate_mana_restore: None,
         })
     }
     pub fn revision(&self) -> u64 {
@@ -933,6 +937,7 @@ impl StackWindow {
             max_distinct_stack_sources_this_turn: self.max_distinct_stack_sources_this_turn,
             copies: self.copies.clone(),
             status: self.status.clone(),
+            immediate_mana_restore: self.immediate_mana_restore.clone(),
         }
     }
     /// Apply one already-evaluated battlefield control cut. All validation and
@@ -2554,6 +2559,7 @@ impl StackWindow {
         entry.cast_summary.chosen_x = original_entry.cast_summary.chosen_x.clone();
         entry.cast_summary.bargained = original_entry.cast_summary.bargained;
         entry.cast_summary.gift_promised = original_entry.cast_summary.gift_promised;
+        entry.cast_summary.gift_recipient = original_entry.cast_summary.gift_recipient;
         entry.cast_summary.cleaved = original_entry.cast_summary.cleaved;
         entry.cast_summary.evidence_collected = original_entry.cast_summary.evidence_collected;
         entry.cast_summary.paid_alternative = original_entry.cast_summary.paid_alternative;
@@ -2945,14 +2951,24 @@ impl StackWindow {
         id: StackEntryId,
         x: RulesInteger,
     ) -> Result<(), StackWindowError> {
-        let entry = self
-            .stack
-            .last_mut()
-            .filter(|entry| entry.id == id)
-            .ok_or(StackWindowError::InconsistentStack)?;
-        entry.cast_summary.chosen_x = Some(x.clone());
-        entry.chosen_x = Some(x);
-        Ok(())
+        let mut updated = false;
+        if let Some(entry) = self.stack.last_mut().filter(|entry| entry.id == id) {
+            entry.cast_summary.chosen_x = Some(x.clone());
+            entry.chosen_x = Some(x.clone());
+            updated = true;
+        }
+        if let Status::Resolving { entry, .. } = &mut self.status
+            && entry.id == id
+        {
+            entry.cast_summary.chosen_x = Some(x.clone());
+            entry.chosen_x = Some(x);
+            updated = true;
+        }
+        if updated {
+            Ok(())
+        } else {
+            Err(StackWindowError::InconsistentStack)
+        }
     }
     /// Bind X on the currently resolving stack entry (for `Instruction::BindResolutionX`).
     pub(crate) fn set_resolving_chosen_x(
@@ -2962,7 +2978,11 @@ impl StackWindow {
         let Status::Resolving { entry, .. } = &mut self.status else {
             return Err(StackWindowError::InconsistentStack);
         };
-        entry.chosen_x = Some(x);
+        let id = entry.id;
+        entry.chosen_x = Some(x.clone());
+        if let Some(stack_entry) = self.stack.last_mut().filter(|e| e.id == id) {
+            stack_entry.chosen_x = Some(x);
+        }
         Ok(())
     }
     /// CR 107.3c: Double the chosen value of X on a spell currently on the stack (e.g. Unbound Flourishing).
@@ -3094,6 +3114,21 @@ impl StackWindow {
             .filter(|s| s.id == id)
             .ok_or(StackWindowError::InconsistentStack)?;
         entry.cast_summary.evidence_collected = true;
+        Ok(())
+    }
+    pub(crate) fn set_gift_promised(
+        &mut self,
+        id: StackEntryId,
+        recipient: SeatId,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.gift_promised = true;
+        entry.cast_summary.gift_recipient = Some(recipient);
+        entry.cast_summary.additional_cost_paid = true;
         Ok(())
     }
     /// Mark the freshly announced physical spell. Copies allocate their own entry.
@@ -3240,6 +3275,7 @@ impl StackWindow {
         entry.bargained = source.bargained;
         entry.cast_summary.bargained = source.cast_summary.bargained;
         entry.cast_summary.gift_promised = source.cast_summary.gift_promised;
+        entry.cast_summary.gift_recipient = source.cast_summary.gift_recipient;
         entry.cast_summary.cleaved = source.cast_summary.cleaved;
         entry.cast_summary.evidence_collected = source.cast_summary.evidence_collected;
         entry.cast_summary.paid_alternative = source.cast_summary.paid_alternative;
@@ -4437,13 +4473,72 @@ impl StackWindow {
             }
         }
         next.stack.retain(|item| item.id != entry);
-        next.status = Status::Priority(PriorityRound::new(
-            self.order.clone(),
-            self.step_priority_candidate()?,
-            0,
-        )?);
+        next.status = if let Some(saved_round) = next.immediate_mana_restore.take() {
+            Status::Priority(saved_round)
+        } else {
+            Status::Priority(PriorityRound::new(
+                self.order.clone(),
+                self.step_priority_candidate()?,
+                0,
+            )?)
+        };
         next.revision = revision;
         Ok((next, receipt))
+    }
+
+    /// Pop an activated mana ability off the stack before it is ever exposed and begin
+    /// resolving it immediately without using the stack (CR 605.1a / CR 605.3b).
+    pub(crate) fn promote_top_to_immediate_mana_resolution(
+        &self,
+        expected: u64,
+        entry_id: StackEntryId,
+    ) -> Result<Self, StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let Status::Priority(round) = &self.status else {
+            return Err(StackWindowError::NotInPriority);
+        };
+        if self.stack.last().map(StackEntry::id) != Some(entry_id) {
+            return Err(StackWindowError::InconsistentStack);
+        }
+        let mut next = self.clone();
+        let entry = next
+            .stack
+            .pop()
+            .ok_or(StackWindowError::InconsistentStack)?;
+        next.immediate_mana_restore = Some(round.clone());
+        next.status = Status::Resolving {
+            entry,
+            targets: TargetAssessment::no_targets(),
+        };
+        next.revision = revision;
+        Ok(next)
+    }
+
+    /// Begin resolving a CR 605.1b triggered mana ability immediately without placing it
+    /// onto the stack (CR 605.4a).
+    pub(crate) fn begin_immediate_mana_trigger(
+        &self,
+        expected: u64,
+        controller: SeatId,
+        source: GameObject,
+        ability_id: crate::program::TriggeredAbilityId,
+    ) -> Result<(Self, StackEntryId), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let Status::Priority(round) = &self.status else {
+            return Err(StackWindowError::NotInPriority);
+        };
+        self.validate_player(controller)?;
+        let mut next = self.clone();
+        let mut entry = next.allocate(controller, StackKind::TriggeredAbility { source })?;
+        entry.triggered_ability_id = Some(ability_id);
+        let id = entry.id();
+        next.immediate_mana_restore = Some(round.clone());
+        next.status = Status::Resolving {
+            entry,
+            targets: TargetAssessment::no_targets(),
+        };
+        next.revision = revision;
+        Ok((next, id))
     }
     pub fn checking_targets(&self) -> Option<&StackEntry> {
         match &self.status {
@@ -4672,6 +4767,18 @@ impl StackWindow {
             .meld_exiled_pair(first, second, owner, controller, definition)?;
         self.revision = revision;
         Ok(melded)
+    }
+    /// Combine an Augment card from hand onto a Host permanent on the battlefield.
+    pub(crate) fn merge_augmented_card(
+        &mut self,
+        augment: ObjectId,
+        host: ObjectId,
+        definition: crate::program::Program,
+    ) -> Result<crate::object_identity::GameObject, StackWindowError> {
+        let revision = self.next_revision(self.revision)?;
+        let combined = self.cards.merge_augmented_card(augment, host, definition)?;
+        self.revision = revision;
+        Ok(combined)
     }
     /// Bestow and mutate explicitly continue resolving as an untargeted permanent
     /// spell when the only announced target is illegal (CR 702.103e and 702.140b).

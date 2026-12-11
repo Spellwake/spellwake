@@ -90,7 +90,7 @@ impl EffectWindow {
             let Some(current) = self.window.cards().get(id) else {
                 continue;
             };
-            let Some(front) = current.card_id().and_then(|card| self.programs.get(&card)) else {
+            let Some(front) = current.front_program(&self.programs) else {
                 continue;
             };
             let can_flip = front.flip_back.is_some() && !current.transformed();
@@ -158,8 +158,7 @@ impl EffectWindow {
             object.zone() == ObjectZone::Battlefield
                 && object.face_down().is_none()
                 && object
-                    .card_id()
-                    .and_then(|card| self.programs.get(&card))
+                    .front_program(&self.programs)
                     .is_some_and(|front| front.reverse_face().is_some() || front.disturb.is_some())
         }) {
             let Some(view) = evaluated.get(object.id()) else {

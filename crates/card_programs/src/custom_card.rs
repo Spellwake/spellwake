@@ -532,6 +532,7 @@ pub fn compile_custom_card(
             mana_cost: Some(f.mana_cost.clone().unwrap_or_default()),
             power: f.power.clone(),
             toughness: f.toughness.clone(),
+            color_indicator: f.color_indicator.clone().filter(|v| !v.is_empty()),
         })
         .collect();
     let card = InventoryCard {

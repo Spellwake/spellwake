@@ -1083,8 +1083,10 @@ pub(crate) fn matches_zone_move_record(
             ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
+        let token_ok = clause.token.is_none_or(|want| want == rec.is_token);
         ctrl_ok
             && owner_ok
+            && token_ok
             && matches_compact_clause(
                 clause,
                 rec.types,
@@ -1191,9 +1193,24 @@ fn object_has_nontap_activated_ability(p: &ObjectCharacteristics) -> bool {
 }
 
 fn object_has_activated_non_mana_ability(p: &ObjectCharacteristics) -> bool {
-    !p.abilities.activated.is_empty()
-        || !p.inherited_activation_terms.is_empty()
-        || !p.granted_activated.is_empty()
+    p.printed_text.activated.iter().any(|a| {
+        let is_loyalty = p
+            .printed_text
+            .activation_tables
+            .loyalty_costs
+            .contains_key(&a.id)
+            || p.printed_text
+                .activation_tables
+                .variable_loyalty_costs
+                .contains(&a.id);
+        p.abilities.activated.contains(&a.id) && !a.is_mana_ability(is_loyalty)
+    }) || p.granted_activated.iter().any(|(key, a)| {
+        let is_loyalty = p
+            .inherited_activation_terms
+            .get(key)
+            .is_some_and(|t| t.loyalty.is_some() || t.variable_loyalty);
+        !a.is_mana_ability(is_loyalty)
+    })
 }
 
 fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
@@ -1202,6 +1219,33 @@ fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
         || !p.granted_fixed_mana.is_empty()
         || !p.abilities.mana.is_empty()
         || !p.inherited_mana.is_empty()
+        || p.printed_text.activated.iter().any(|a| {
+            let is_loyalty = p
+                .printed_text
+                .activation_tables
+                .loyalty_costs
+                .contains_key(&a.id)
+                || p.printed_text
+                    .activation_tables
+                    .variable_loyalty_costs
+                    .contains(&a.id);
+            p.abilities.activated.contains(&a.id) && a.is_mana_ability(is_loyalty)
+        })
+        || p.granted_activated.iter().any(|(key, a)| {
+            let is_loyalty = p
+                .inherited_activation_terms
+                .get(key)
+                .is_some_and(|t| t.loyalty.is_some() || t.variable_loyalty);
+            a.is_mana_ability(is_loyalty)
+        })
+        || p.printed_text
+            .triggered
+            .iter()
+            .any(|t| p.abilities.triggered.contains(&t.id) && t.is_mana_ability())
+        || p.granted_triggers
+            .values()
+            .flatten()
+            .any(crate::program::TriggeredAbility::is_mana_ability)
 }
 
 pub(crate) fn object_can_produce_mana_in_mask(
@@ -1707,8 +1751,7 @@ fn object_mana_value(
                 .is_none()
         {
             return physical
-                .card_id()
-                .and_then(|id| ctx.programs.get(&id))
+                .front_program(ctx.programs)
                 .map(Program::mana_value);
         }
         return ctx
@@ -3109,6 +3152,27 @@ fn matches_world_clause_with_loop(
     }
     if clause
         .flags
+        .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+    {
+        let matches_linked = ctx.state.linked_exiles.get(&ctx.source).is_some_and(|ids| {
+            ids.iter()
+                .filter_map(|oid| ctx.objects.get(oid))
+                .any(|ex| p.current_types.iter().any(|t| ex.current_types.contains(t)))
+        }) || ctx
+            .state
+            .imprinted_cards
+            .get(&ctx.source)
+            .is_some_and(|ids| {
+                ids.iter()
+                    .filter_map(|oid| ctx.objects.get(oid))
+                    .any(|ex| p.current_types.iter().any(|t| ex.current_types.contains(t)))
+            });
+        if !matches_linked {
+            return false;
+        }
+    }
+    if clause
+        .flags
         .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE)
         && !ctx.objects.values().any(|other| {
             other.zone == ObjectZone::Battlefield
@@ -3217,7 +3281,7 @@ fn matches_world_clause_with_loop(
         && !ctx
             .cards
             .get(id)
-            .and_then(|c| c.base_program(ctx.programs))
+            .and_then(|c| c.front_program(ctx.programs))
             .is_some_and(|prog| {
                 prog.nightbound_back.is_some()
                     || prog.transform_back.is_some()

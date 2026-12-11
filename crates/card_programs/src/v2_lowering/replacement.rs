@@ -113,6 +113,9 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::Rule(v2::ReplacementRuleKind::CastSpellGraveyardExileInstead) => Err(
+            LoweringError::Unsupported("v2:temp-replacement-cast-spell-gy-exile-without-cast"),
+        ),
         v2::Replacement::Rule(v2::ReplacementRuleKind::LifeFloor(floor)) => {
             if *floor <= 0 {
                 return Err(LoweringError::Unsupported(
@@ -1609,7 +1612,8 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::EntersChooseSentence { .. }
         | v2::Replacement::EntersByPhysicalAction { .. }
         | v2::Replacement::HalveCounters { .. }
-        | v2::Replacement::EntersWithAttachedTokenCopy { .. } => Err(LoweringError::Unsupported(
+        | v2::Replacement::EntersWithAttachedTokenCopy { .. }
+        | v2::Replacement::ClassLevelGated { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:temp-replacement-unsupported",
         )),
     }
@@ -1662,6 +1666,36 @@ fn lower_replacement_with_condition(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rep {
+        v2::Replacement::ClassLevelGated { level, inner } => {
+            let prev_ids: BTreeSet<spellwake_engine::characteristics::StaticAbilityId> = program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .map(StaticContinuousAbility::id)
+                .collect();
+            lower_replacement_with_condition(inner, condition, program, ctx)?;
+            if *level >= 2 {
+                let gate =
+                    spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(*level);
+                let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> = program
+                    .continuous
+                    .iter()
+                    .chain(&program.additional_battlefield_abilities)
+                    .map(StaticContinuousAbility::id)
+                    .filter(|id| !prev_ids.contains(id))
+                    .collect();
+                for id in added_ids {
+                    let combined = match program.static_conditions.remove(&id) {
+                        Some(prev) => {
+                            spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                        }
+                        None => gate.clone(),
+                    };
+                    program.static_conditions.insert(id, combined);
+                }
+            }
+            Ok(())
+        }
         v2::Replacement::EntersTapped { unless } => {
             lower_enters_tapped(unless.as_ref(), condition, program, ctx)
         }
@@ -1749,8 +1783,10 @@ fn lower_replacement_with_condition(
                             to: Some(v2::ZoneKind::Battlefield),
                             subject: v2::SubjectRef::SelfObject,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         }],
                         intervening_if: Some(cond.clone()),
+                        trigger_time_cond: None,
                     };
                     let triggers = crate::v2_lowering::trigger::lower_triggered_ability(
                         &etb_spec,
@@ -8642,6 +8678,9 @@ fn lower_replacement_rule_kind(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule_kind {
+        v2::ReplacementRuleKind::CastSpellGraveyardExileInstead => Err(LoweringError::Unsupported(
+            "v2:replacement-cast-spell-gy-exile-static",
+        )),
         v2::ReplacementRuleKind::LeaveBattlefieldExileInstead => {
             if condition.is_some() {
                 return Err(LoweringError::Unsupported(
@@ -9428,6 +9467,7 @@ fn lower_event_instead_into_program(
                 to: None,
                 subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
                 by_controller_spell_or_ability: false,
+                ..
             }
         )
         && let [
@@ -11653,6 +11693,46 @@ fn try_lower_event_replacement_static(
     } else {
         body_slice
     };
+
+    // Mill amount modification: "If <player> would mill one or more cards, they mill that many
+    // cards plus <N> instead" (e.g. The Water Crystal). Lower to ModifyAmount so the engine's
+    // mill replacement scaling applies cleanly to the affected player without prompting in
+    // multiplayer.
+    if !optional
+        && matches!(replaceable, ReplaceableEvent::Mill { .. })
+        && let [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Mill,
+                count:
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::Add(lhs, rhs),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                ..
+            },
+        ] = body_slice
+    {
+        let extra = match (lhs.as_ref(), rhs.as_ref()) {
+            (v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany), other)
+            | (other, v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany)) => {
+                Some(other)
+            }
+            _ => None,
+        };
+        if let Some(extra_expr) = extra {
+            let add = lower_value_expr(extra_expr, ctx)?;
+            return Ok(Some(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: replaceable,
+                condition: condition.map(Box::new),
+                action: StaticReplacementAction::ModifyAmount {
+                    add: Box::new(add),
+                    multiply: 1,
+                },
+            }));
+        }
+    }
 
     // Abundance: "If you would draw a card, you may instead choose land or nonland and reveal
     // cards from the top of your library until you reveal a card of the chosen kind..."

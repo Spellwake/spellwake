@@ -317,13 +317,31 @@ impl EffectWindow {
                         spec.allow_repeat,
                     )
                 };
-            let (body, segments, choices) = self.compose_modes_with_wrap(
+            let empty_kicker_counts = BTreeMap::new();
+            let multi_ctx = super::modes::ModalMultiTargetContext {
+                actor,
+                source_ctx: TargetSourceContext {
+                    id: Some(source),
+                    names: Some(&current.current_names),
+                    related_player: None,
+                },
+                protection: protection::ProtectionSource::from(current)
+                    .with_ability_controller(actor),
+                chosen_x: chosen_x.as_ref(),
+                kicker_count: 0,
+                kicker_counts: &empty_kicker_counts,
+                target_division: &[],
+                evaluated: &evaluated,
+                excluding_stack_entry: None,
+            };
+            let (body, segments, choices, mode_multi) = self.compose_modes_with_wrap(
                 &bodies,
                 chosen_modes,
                 effective_bounds,
                 effective_allow_repeat,
                 spec.prefix.as_deref(),
                 spec.suffix.as_deref(),
+                Some(&multi_ctx),
                 |_, mode_body, target| {
                     let bound = mode_body.target.clone().with_ability_source(source);
                     let legal_target = if bound == mode_body.target {
@@ -375,7 +393,7 @@ impl EffectWindow {
                     }
                 }
             }
-            Some((body, segments, choices, extra_cost))
+            Some((body, segments, choices, extra_cost, mode_multi))
         } else {
             if matches!(origin, ActivationOrigin::Modal(_)) {
                 return Err(EffectError::InvalidCastResource);
@@ -613,14 +631,16 @@ impl EffectWindow {
         {
             return Err(EffectError::ActivationConditionNotMet);
         }
+        let is_loyalty = loyalty_cost.is_some() || variable_loyalty;
+        let is_mana_ability = selected.is_mana_ability(is_loyalty);
         let matches_category_filter = |kind: crate::program::ActivatedAbilityKindFilter| -> bool {
             use crate::program::ActivatedAbilityKindFilter;
             match kind {
                 ActivatedAbilityKindFilter::Any => true,
-                ActivatedAbilityKindFilter::Loyalty => loyalty_cost.is_some(),
+                ActivatedAbilityKindFilter::Loyalty => is_loyalty,
                 ActivatedAbilityKindFilter::WithoutTapCost => !selected.source_cost.taps_source(),
-                ActivatedAbilityKindFilter::WithTapCost { .. } => {
-                    selected.source_cost.taps_source()
+                ActivatedAbilityKindFilter::WithTapCost { non_mana_only } => {
+                    selected.source_cost.taps_source() && (!non_mana_only || !is_mana_ability)
                 }
                 ActivatedAbilityKindFilter::Boast => restriction
                     .as_ref()
@@ -628,6 +648,9 @@ impl EffectWindow {
                 ActivatedAbilityKindFilter::PowerUp => restriction
                     .as_ref()
                     .is_some_and(crate::activated::ActivationRestriction::has_power_up),
+                ActivatedAbilityKindFilter::Exhaust => restriction
+                    .as_ref()
+                    .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword),
                 ActivatedAbilityKindFilter::Ninjutsu => selected.source_cost.is_ninjutsu(),
                 ActivatedAbilityKindFilter::Unearth => {
                     matches!(
@@ -683,9 +706,8 @@ impl EffectWindow {
                             if matches!(spec.op, crate::toolbox::StackOpKind::Encore)
                     )
                 }),
-                ActivatedAbilityKindFilter::Outlast | ActivatedAbilityKindFilter::ManaAbility => {
-                    false
-                }
+                ActivatedAbilityKindFilter::Outlast => false,
+                ActivatedAbilityKindFilter::ManaAbility => is_mana_ability,
                 ActivatedAbilityKindFilter::HasXInCost => allows_x,
                 ActivatedAbilityKindFilter::HasXManaInCost => {
                     table_x_symbols > 0 || selected.source_cost.generic_x_symbols().is_some()
@@ -775,7 +797,10 @@ impl EffectWindow {
                                 actor,
                                 player_condition.as_deref(),
                             );
-                            if !cond_ok || (*allow_loyalty && loyalty_cost.is_some()) {
+                            if is_mana_ability
+                                || !cond_ok
+                                || (*allow_loyalty && loyalty_cost.is_some())
+                            {
                                 false
                             } else if *enchanted_player {
                                 active.source_object.is_some_and(|src| {
@@ -855,7 +880,10 @@ impl EffectWindow {
                                 actor,
                                 player_condition.as_deref(),
                             );
-                            if !cond_ok || (*allow_loyalty && loyalty_cost.is_some()) {
+                            if is_mana_ability
+                                || !cond_ok
+                                || (*allow_loyalty && loyalty_cost.is_some())
+                            {
                                 false
                             } else if *enchanted_player {
                                 permanent.attached_to == Some(TargetRef::Player(actor))
@@ -1187,14 +1215,69 @@ impl EffectWindow {
             match (&origin, &selected.body.target) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
                 (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
+                (ActivationOrigin::SelectedCost { target, objects }, body_target)
+                    if !extra_activation_costs.is_empty() =>
+                {
+                    let optional_single = selected.body.is_up_to_one_target()
+                        || selected.body.permanent_target_bounds() == Some((0, 1));
+                    if (*body_target == BodyTarget::None && target.is_some())
+                        || (*body_target != BodyTarget::None
+                            && target.is_none()
+                            && !optional_single)
+                    {
+                        return Err(if target.is_some() {
+                            EffectError::UnexpectedTarget
+                        } else {
+                            EffectError::TargetRequired
+                        });
+                    }
+                    let unique = objects.iter().copied().collect::<BTreeSet<_>>();
+                    if unique.len() != objects.len() {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
+                (
+                    ActivationOrigin::SelectedCostWithTargets { .. }
+                    | ActivationOrigin::SlotTargets { .. },
+                    _,
+                ) if !extra_activation_costs.is_empty() => {}
                 _ => return Err(EffectError::InvalidCastResource),
             }
         } else if let SourceCost::GraveyardSelf { unearth } = selected.source_cost {
             if card.zone() != ObjectZone::Graveyard(actor) {
                 return Err(EffectError::NotAbilitySource);
             }
-            if !matches!(origin, ActivationOrigin::Untargeted) {
-                return Err(EffectError::UnexpectedTarget);
+            match (&origin, &selected.body.target) {
+                (ActivationOrigin::Untargeted, BodyTarget::None) => {}
+                (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
+                (ActivationOrigin::SelectedCost { target, objects }, body_target)
+                    if !extra_activation_costs.is_empty() =>
+                {
+                    let optional_single = selected.body.is_up_to_one_target()
+                        || selected.body.permanent_target_bounds() == Some((0, 1));
+                    if (*body_target == BodyTarget::None && target.is_some())
+                        || (*body_target != BodyTarget::None
+                            && target.is_none()
+                            && !optional_single)
+                    {
+                        return Err(if target.is_some() {
+                            EffectError::UnexpectedTarget
+                        } else {
+                            EffectError::TargetRequired
+                        });
+                    }
+                    let unique = objects.iter().copied().collect::<BTreeSet<_>>();
+                    if unique.len() != objects.len() {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
+                (
+                    ActivationOrigin::SelectedCostWithTargets { .. }
+                    | ActivationOrigin::SlotTargets { .. },
+                    _,
+                ) if !extra_activation_costs.is_empty() => {}
+                (ActivationOrigin::Untargeted, _) => return Err(EffectError::TargetRequired),
+                _ => return Err(EffectError::UnexpectedTarget),
             }
             if unearth {
                 validate_main_phase(&self.window, turn, actor)?;
@@ -1294,7 +1377,8 @@ impl EffectWindow {
                 if card.zone() != ObjectZone::Graveyard(actor) {
                     return Err(EffectError::NotAbilitySource);
                 }
-            } else if extra_from_hand {
+            } else if restriction.as_ref().is_some_and(|r| r.is_only_from_hand()) || extra_from_hand
+            {
                 if card.zone() != ObjectZone::Hand(actor) {
                     return Err(EffectError::NotOwnHand);
                 }
@@ -1952,7 +2036,9 @@ impl EffectWindow {
                 return Err(EffectError::InvalidCastResource);
             }
         }
-        self.check_split_second(&evaluated)?;
+        if !is_mana_ability {
+            self.check_split_second(&evaluated)?;
+        }
         if selected.body.target == same_name_ability_target()
             && !target.is_some_and(|target| {
                 self.target_shares_ability_source_name(source, target, &evaluated)
@@ -2042,7 +2128,7 @@ impl EffectWindow {
         } else {
             selected.mana_cost.clone()
         };
-        let mut quoted = if let Some((_, _, _, extra)) = &modal_activation {
+        let mut quoted = if let Some((_, _, _, extra, _)) = &modal_activation {
             let mut merged = quoted;
             merged.generic = merged.generic.plus(&extra.generic);
             for (&color, amt) in &extra.required {
@@ -3278,12 +3364,16 @@ impl EffectWindow {
                 append,
             ));
         }
-        let announced = if let Some((_, segments, choices, _)) = &modal_activation {
+        let announced = if let Some((_, segments, choices, _, _)) = &modal_activation {
             if choices.is_empty() {
                 self.window
                     .record_activation(self.window.revision(), actor, card.clone())?
             } else {
-                let clauses = segments.iter().filter_map(|m| m.clause.clone()).collect();
+                let clauses = segments
+                    .iter()
+                    .flat_map(modes::SelectedMode::clauses)
+                    .cloned()
+                    .collect();
                 self.window.record_targeted_activation(
                     self.window.revision(),
                     actor,
@@ -3437,10 +3527,10 @@ impl EffectWindow {
             next.characteristics
                 .record_exhaust_activated_this_turn(actor);
         }
-        let (mut body, fixed_segments) = match (modal_activation, fixed_activation) {
-            (Some((body, segments, _, _)), _) => (body, segments),
-            (None, Some((body, segments, _))) => (body, segments),
-            (None, None) => (selected.body.clone(), Vec::new()),
+        let (mut body, fixed_segments, modal_multi) = match (modal_activation, fixed_activation) {
+            (Some((body, segments, _, _, mode_multi)), _) => (body, segments, Some(mode_multi)),
+            (None, Some((body, segments, _))) => (body, segments, None),
+            (None, None) => (selected.body.clone(), Vec::new(), None),
         };
         body.target = body.target.with_ability_source(source);
         if let Some(ref x_val) = chosen_x
@@ -3474,8 +3564,13 @@ impl EffectWindow {
         if let Some(x) = chosen_x.as_ref().or(selected_tap_count.as_ref()) {
             next.window.set_chosen_x(entry, x.clone())?;
         }
+        let is_mana_ability_body = !is_loyalty && !body.requires_target() && body.could_add_mana();
         let mut payload = StackPayload::from_body(body, None);
         if let StackPayload::Instructions(value) = &mut payload {
+            value.is_activated_mana_ability = is_mana_ability_body;
+            value.tapped_source_for_mana = is_mana_ability_body
+                && (selected.source_cost.taps_source()
+                    || extra_activation_costs.iter().any(|c| c.taps_source()));
             value.modes = fixed_segments;
             if let Some(captured) = multi_target_activation {
                 value.slot_bindings = captured.slot_bindings;
@@ -3483,6 +3578,14 @@ impl EffectWindow {
                 value.slot_target_lki = captured.slot_target_lki;
                 value.target_division.extend(captured.target_division);
                 value.target_controllers.extend(captured.target_controllers);
+            } else if let Some(mode_multi) = modal_multi {
+                value.slot_bindings = mode_multi.slot_bindings;
+                value.slot_clauses = mode_multi.slot_clauses;
+                value.slot_target_lki = mode_multi.slot_target_lki;
+                value.target_division.extend(mode_multi.target_division);
+                value
+                    .target_controllers
+                    .extend(mode_multi.target_controllers);
             }
             value.activated_ability = Some(terms.origin);
             value.granting_damage_source = granting_damage_source.map(Box::new);
@@ -3501,6 +3604,9 @@ impl EffectWindow {
                 selected.source_cost,
                 SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
             );
+            value.is_exhaust_ability = restriction
+                .as_ref()
+                .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword);
         }
         if let StackPayload::Instructions(value) = &mut payload
             && matches!(
@@ -4697,11 +4803,31 @@ impl EffectWindow {
             None,
             &mut append,
             |_, _, _| {
-                let mut events = vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
-                    entry,
-                    source: activation.source.clone(),
-                    ability,
-                }];
+                let mut events = if is_mana_ability_body {
+                    let mut evs = vec![crate::occurrence::RulesOccurrence::ManaAbility {
+                        source: activation.source.clone(),
+                        ability: crate::mana::ManaAbilityRef::Printed(crate::mana::ManaAbilityId(
+                            ability.0,
+                        )),
+                        controller: actor,
+                    }];
+                    if restriction
+                        .as_ref()
+                        .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword)
+                    {
+                        evs.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                            player: actor,
+                            action: crate::program::PlayerTriggerAction::Exhausted,
+                        });
+                    }
+                    evs
+                } else {
+                    vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
+                        entry,
+                        source: activation.source.clone(),
+                        ability,
+                    }]
+                };
                 if let Some(choice) = modal_choice {
                     events.push(choice);
                 }
@@ -4714,6 +4840,11 @@ impl EffectWindow {
                 Ok(events)
             },
         )?;
+        if is_mana_ability_body {
+            next.window = next
+                .window
+                .promote_top_to_immediate_mana_resolution(next.window.revision(), entry)?;
+        }
         Ok(AbilityActivationTransition::new(
             next,
             crate::activated::AbilityActivationResult {
@@ -5066,6 +5197,7 @@ impl EffectWindow {
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::OnlyFromExile
+            | ActivationRestriction::OnlyFromHand
             | ActivationRestriction::AnyZone
             | ActivationRestriction::OnlyFromStack
             | ActivationRestriction::AnywhereAnytime
