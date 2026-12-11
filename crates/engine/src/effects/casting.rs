@@ -1528,12 +1528,13 @@ impl EffectWindow {
             temp_zone_allowed,
             temp_zone_free,
             temp_zone_any_color,
+            temp_zone_any_type,
             temp_zone_exile_on_gy,
             temp_zone_consumed_idx,
         ) = if turn.is_some() {
             self.temporary_zone_cast_grant(spell, actor, &current, Some(program), turn)
         } else {
-            (false, false, false, false, None)
+            (false, false, false, false, false, None)
         };
         let from_free_exile = turn.is_some()
             && (self.may_cast_free_face(spell, actor, Some(program))
@@ -1566,7 +1567,8 @@ impl EffectWindow {
         let static_exile_once_permission = if source.zone() == ObjectZone::Exile
             && (!used_other_exile_permission
                 || static_exile_grant.free
-                || static_exile_grant.any_color)
+                || static_exile_grant.any_color
+                || static_exile_grant.any_type)
         {
             static_exile_grant.consumed_once
         } else {
@@ -5961,9 +5963,16 @@ impl EffectWindow {
             }
             flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
         }
-        if temp_zone_any_color || static_exile_grant.any_color || static_exile_grant.any_type {
-            flexible_any_type =
-                Some(flexible_any_type.unwrap_or(false) || static_exile_grant.any_type);
+        if temp_zone_any_color
+            || temp_zone_any_type
+            || static_exile_grant.any_color
+            || static_exile_grant.any_type
+        {
+            flexible_any_type = Some(
+                flexible_any_type.unwrap_or(false)
+                    || temp_zone_any_type
+                    || static_exile_grant.any_type,
+            );
         }
         if let Some(any_type) = flexible_any_type {
             // Only mana, after object-based payments and discount calculation, is flexible.

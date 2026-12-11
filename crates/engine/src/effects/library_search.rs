@@ -1187,6 +1187,7 @@ impl EffectWindow {
                     player: exile_controller,
                     duration: CardPlayDuration::WhileInZone,
                     any_color: spend_as_any_color,
+                    any_type: false,
                     free: false,
                     cast_only: false,
                     one_shot_group: None,

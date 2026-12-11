@@ -900,6 +900,7 @@ pub enum PlayerActionKind {
     RepeatProcessOnce,
     Recruit,
     FlashbackCostEqualsManaCost,
+    SpendManaAsAnyColor,
     SpendManaAsAnyType,
     NoMaxHandSize,
     ChooseSameModeMultiple,

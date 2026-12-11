@@ -5274,7 +5274,13 @@ fn parse_single_clause(
         if let Some(actor) = spend_actor {
             let _ = ts.eat_word("colorless");
             if ts.eat_phrase(&["mana", "as", "though", "it", "were", "mana", "of", "any"])
-                && ts.eat_any_word(&["color", "type"])
+                && let Some(action) = if ts.eat_word("type") {
+                    Some(PlayerActionKind::SpendManaAsAnyType)
+                } else if ts.eat_word("color") {
+                    Some(PlayerActionKind::SpendManaAsAnyColor)
+                } else {
+                    None
+                }
             {
                 let mut ok = true;
                 if ts.eat_phrase(&["to", "cast"]) {
@@ -5305,20 +5311,19 @@ fn parse_single_clause(
                 if ok {
                     let dur = subject_combat::parse_trailing_duration(ts)
                         .unwrap_or(Duration::UntilEndOfTurn);
-                    return Ok((
-                        vec![player_action(
-                            actor,
-                            PlayerActionKind::SpendManaAsAnyType,
-                            dur,
-                        )],
-                        Some(actor),
-                    ));
+                    return Ok((vec![player_action(actor, action, dur)], Some(actor)));
                 }
             }
         }
         ts.restore(scp);
         if ts.eat_phrase(&["mana", "of", "any"])
-            && ts.eat_any_word(&["type", "color"])
+            && let Some(action) = if ts.eat_word("type") {
+                Some(PlayerActionKind::SpendManaAsAnyType)
+            } else if ts.eat_word("color") {
+                Some(PlayerActionKind::SpendManaAsAnyColor)
+            } else {
+                None
+            }
             && ts.eat_phrase(&["can", "be", "spent", "to", "cast"])
             && (ts.eat_any_phrase(&[
                 &["a", "spell", "this", "way"],
@@ -5334,7 +5339,7 @@ fn parse_single_clause(
             return Ok((
                 vec![player_action(
                     inherited_actor.unwrap_or(PlayerRef::You),
-                    PlayerActionKind::SpendManaAsAnyType,
+                    action,
                     Duration::UntilEndOfTurn,
                 )],
                 inherited_actor,

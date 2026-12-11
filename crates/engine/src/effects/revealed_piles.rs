@@ -685,6 +685,7 @@ impl EffectWindow {
                                 player: chooser,
                                 duration: play_duration.clone(),
                                 any_color,
+                                any_type: false,
                                 free,
                                 cast_only,
                                 one_shot_group: None,

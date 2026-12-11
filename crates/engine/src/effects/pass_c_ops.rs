@@ -3763,6 +3763,7 @@ impl EffectWindow {
                                     player: controller,
                                     duration: super::CardPlayDuration::ThroughTurn,
                                     any_color: false,
+                                    any_type: false,
                                     free: true,
                                     cast_only: true,
                                     one_shot_group: None,

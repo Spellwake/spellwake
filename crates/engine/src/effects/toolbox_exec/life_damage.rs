@@ -4685,6 +4685,7 @@ impl EffectWindow {
                                 player: seat,
                                 duration: play_duration,
                                 any_color: *any_type_mana,
+                                any_type: *any_type_mana,
                                 free: false,
                                 cast_only: true,
                                 one_shot_group: None,

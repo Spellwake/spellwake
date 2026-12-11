@@ -8491,19 +8491,25 @@ fn is_copy_retarget_followup_matching(
         .all(|actor| copy_retarget_player_matches_actor(retarget_player, actor))
 }
 
-fn is_spend_mana_as_any_type(eff: &v2::Effect) -> bool {
+/// Returns `Some(true)` for "mana of any type" (CR 106.1b), `Some(false)` for "mana of any color",
+/// or `None` if `eff` is not a mana-flexibility player action.
+fn extract_spend_mana_flexibility(eff: &v2::Effect) -> Option<bool> {
     match eff {
         v2::Effect::MutatePlayer {
             mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyType),
             ..
-        } => true,
+        } => Some(true),
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyColor),
+            ..
+        } => Some(false),
         v2::Effect::Optional { body, .. }
         | v2::Effect::ScopedDuration { body, .. }
         | v2::Effect::IfPrevious {
             succeeded: true,
             body,
-        } => body.len() == 1 && is_spend_mana_as_any_type(&body[0]),
-        _ => false,
+        } if body.len() == 1 => extract_spend_mana_flexibility(&body[0]),
+        _ => None,
     }
 }
 
@@ -8914,9 +8920,9 @@ fn try_fuse_grant_play_with_any_color(
     let Some(next_eff) = effects.get(i + 1) else {
         return Ok(None);
     };
-    if !is_spend_mana_as_any_type(next_eff) {
+    let Some(any_type) = extract_spend_mana_flexibility(next_eff) else {
         return Ok(None);
-    }
+    };
     match &effects[i] {
         v2::Effect::MutatePlayer {
             player,
@@ -8929,7 +8935,7 @@ fn try_fuse_grant_play_with_any_color(
             duration,
         } => {
             mutation::lower_grant_play_permission(
-                *player, *cast_only, subject, *free, true, duration, acc, ctx,
+                *player, *cast_only, subject, *free, true, any_type, duration, acc, ctx,
             )?;
             Ok(Some(i + 2))
         }
@@ -8952,7 +8958,7 @@ fn try_fuse_grant_play_with_any_color(
             {
                 let effective = effective_grant_play_duration(outer_dur, inner_dur)?;
                 mutation::lower_grant_play_permission(
-                    *player, *cast_only, subject, *free, true, effective, acc, ctx,
+                    *player, *cast_only, subject, *free, true, any_type, effective, acc, ctx,
                 )?;
                 return Ok(Some(i + 2));
             }
@@ -32617,11 +32623,11 @@ fn lower_scoped_duration(
             }
             if let Some((player, cast_only, subject, free, inner_dur)) =
                 extract_grant_play_permission(&body[idx])
-                && body.get(idx + 1).is_some_and(is_spend_mana_as_any_type)
+                && let Some(any_type) = body.get(idx + 1).and_then(extract_spend_mana_flexibility)
             {
                 let effective = effective_grant_play_duration(outer_duration, inner_dur)?;
                 lower_scoped_grant_play_permission(
-                    player, cast_only, subject, free, true, effective, acc, ctx,
+                    player, cast_only, subject, free, true, any_type, effective, acc, ctx,
                 )?;
                 idx += 2;
                 continue;
@@ -32746,7 +32752,7 @@ fn lower_scoped_duration(
             } => {
                 let effective = effective_grant_play_duration(outer_duration, inner_dur)?;
                 lower_scoped_grant_play_permission(
-                    *player, *cast_only, subject, *free, false, effective, acc, ctx,
+                    *player, *cast_only, subject, *free, false, false, effective, acc, ctx,
                 )?;
             }
             v2::Effect::MutatePlayer {
@@ -33069,7 +33075,7 @@ fn lower_scoped_duration(
                 {
                     let effective = effective_grant_play_duration(outer_duration, inner_dur)?;
                     lower_scoped_grant_play_permission(
-                        player, cast_only, subject, free, false, effective, acc, ctx,
+                        player, cast_only, subject, free, false, false, effective, acc, ctx,
                     )?;
                     continue;
                 }
@@ -33408,6 +33414,7 @@ fn lower_scoped_grant_play_permission(
     subject: &v2::SubjectRef,
     free: bool,
     any_color: bool,
+    any_type: bool,
     effective: &v2::Duration,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -33444,12 +33451,13 @@ fn lower_scoped_grant_play_permission(
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::impulse_play_permission(
                 query, ps, impulse, cast_only, free, any_color,
-            ),
+            )
+            .with_any_type(any_type),
         )));
         return Ok(());
     }
     mutation::lower_grant_play_permission(
-        player, cast_only, subject, free, any_color, effective, acc, ctx,
+        player, cast_only, subject, free, any_color, any_type, effective, acc, ctx,
     )
 }
 
@@ -33490,15 +33498,15 @@ fn try_lower_face_down_look_and_play(
     if !is_while_exiled_duration(look_dur) && look_dur != play_dur {
         return Ok(None);
     }
-    let (any_color, consume_next) = if body.len() == 3 {
-        if !is_spend_mana_as_any_type(&body[2]) {
+    let (any_color, any_type, consume_next) = if body.len() == 3 {
+        let Some(any_type) = extract_spend_mana_flexibility(&body[2]) else {
             return Ok(None);
-        }
-        (true, false)
-    } else if effects.get(i + 1).is_some_and(is_spend_mana_as_any_type) {
-        (true, true)
+        };
+        (true, any_type, false)
+    } else if let Some(any_type) = effects.get(i + 1).and_then(extract_spend_mana_flexibility) {
+        (true, any_type, true)
     } else {
-        (false, false)
+        (false, false, false)
     };
     lower_scoped_grant_play_permission(
         v2::PlayerRef::You,
@@ -33506,6 +33514,7 @@ fn try_lower_face_down_look_and_play(
         subject,
         free,
         any_color,
+        any_type,
         play_dur,
         acc,
         ctx,

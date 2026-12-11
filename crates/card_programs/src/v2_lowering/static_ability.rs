@@ -28014,6 +28014,15 @@ fn extract_zone_cast_rider_flags(
                 flags.any_type = true;
             }
             [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyColor),
+                    ..
+                },
+            ] => {
+                flags.spend_any_color = true;
+            }
+            [
                 v2::Effect::ApplyReplacement {
                     replacement,
                     duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,

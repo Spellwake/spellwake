@@ -1647,6 +1647,7 @@ impl EffectWindow {
                                 player: owner,
                                 duration: crate::effects::CardPlayDuration::WhileInZone,
                                 any_color: false,
+                                any_type: false,
                                 free: false,
                                 cast_only: true,
                                 one_shot_group: None,

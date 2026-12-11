@@ -728,6 +728,7 @@ pub(crate) fn lower_object_mutation(
                         subject,
                         free,
                         false,
+                        false,
                         duration,
                         acc,
                         ctx,
@@ -4653,7 +4654,7 @@ fn lower_player_mutation_inner(
             subject,
             free,
         } => lower_grant_play_permission(
-            player, *cast_only, subject, *free, false, duration, acc, ctx,
+            player, *cast_only, subject, *free, false, false, duration, acc, ctx,
         ),
         v2::PlayerMutation::CreateEmblem(face) => {
             require_instant_duration(duration, "v2:create-emblem-unexpected-duration")?;
@@ -6346,7 +6347,7 @@ pub(crate) fn try_lower_bidding_sequence(
     Ok(Some(end_idx + 1))
 }
 
-/// Lower `PlayerMutation::GrantPlayPermission` with explicit `any_color` mana spending flag.
+/// Lower `PlayerMutation::GrantPlayPermission` with explicit `any_color` / `any_type` mana spending flags.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn lower_grant_play_permission(
     player: v2::PlayerRef,
@@ -6354,6 +6355,7 @@ pub(crate) fn lower_grant_play_permission(
     subject: &v2::SubjectRef,
     free: bool,
     any_color: bool,
+    any_type: bool,
     duration: &v2::Duration,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -6673,7 +6675,8 @@ pub(crate) fn lower_grant_play_permission(
     let impulse = atoms::lower_impulse_duration_with_ctx(duration, ctx)?;
     let spec = ApplyContinuousSpec::impulse_play_permission(
         query, ps, impulse, cast_only, free, any_color,
-    );
+    )
+    .with_any_type(any_type);
     acc.push(Instruction::ApplyContinuous(Box::new(spec)));
     Ok(())
 }
@@ -9831,21 +9834,31 @@ fn lower_player_action(
         v2::PlayerActionKind::FlashbackCostEqualsManaCost => Err(LoweringError::Unsupported(
             "v2:player-action-flashback-cost-equals-mana-cost",
         )),
-        v2::PlayerActionKind::SpendManaAsAnyType => {
+        v2::PlayerActionKind::SpendManaAsAnyColor | v2::PlayerActionKind::SpendManaAsAnyType => {
+            let is_any_type = matches!(action, v2::PlayerActionKind::SpendManaAsAnyType);
             if let Some(Instruction::ApplyContinuous(spec)) = acc.instructions.last_mut()
-                && let ContinuousPayload::PlayPermission { any_color, .. } = &mut spec.payload
+                && let ContinuousPayload::PlayPermission {
+                    any_color,
+                    any_type,
+                    ..
+                } = &mut spec.payload
             {
                 *any_color = true;
+                *any_type |= is_any_type;
                 return Ok(());
             }
             if let Some(Instruction::ForEach { body, .. }) = acc.instructions.last_mut() {
                 let mut patched = false;
                 for ins in &mut body.instructions {
                     if let Instruction::ApplyContinuous(spec) = ins
-                        && let ContinuousPayload::PlayPermission { any_color, .. } =
-                            &mut spec.payload
+                        && let ContinuousPayload::PlayPermission {
+                            any_color,
+                            any_type,
+                            ..
+                        } = &mut spec.payload
                     {
                         *any_color = true;
+                        *any_type |= is_any_type;
                         patched = true;
                     }
                 }
@@ -9878,7 +9891,7 @@ fn lower_player_action(
                             player: rel,
                             filter: None,
                             ability_source: None,
-                            any_type: true,
+                            any_type: is_any_type,
                         },
                     }),
                     dur,

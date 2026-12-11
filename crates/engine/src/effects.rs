@@ -1215,6 +1215,7 @@ struct CardPlayPermission {
     player: SeatId,
     duration: CardPlayDuration,
     any_color: bool,
+    any_type: bool,
     free: bool,
     cast_only: bool,
     one_shot_group: Option<u64>,
@@ -5665,19 +5666,28 @@ impl EffectWindow {
             return None;
         }
         if self.any_type_exile_cast.contains(&(object, player)) {
-            Some(true)
-        } else {
-            (self.card_play_permissions.iter().any(|grant| {
-                self.card_play_permission_active(grant)
-                    && grant.zone == CardPlayZone::Exile
-                    && grant.object == object
-                    && grant.player == player
-                    && grant.any_color
-            }) || self
+            return Some(true);
+        }
+        let mut found_any_color = false;
+        for grant in &self.card_play_permissions {
+            if self.card_play_permission_active(grant)
+                && grant.zone == CardPlayZone::Exile
+                && grant.object == object
+                && grant.player == player
+            {
+                if grant.any_type {
+                    return Some(true);
+                }
+                if grant.any_color {
+                    found_any_color = true;
+                }
+            }
+        }
+        (found_any_color
+            || self
                 .temporary_any_color_exile_cast
                 .contains(&(object, player)))
-            .then_some(false)
-        }
+        .then_some(false)
     }
     /// Whether this exact card still has the temporary flashback permission.
     /// Timing, chosen cost and target legality are checked during announcement.
@@ -5775,7 +5785,7 @@ impl EffectWindow {
     }
 
     /// Check active `CardPlayPermission` (non-exile) and `TemporaryRuleKind::ZoneCastPermission`
-    /// grants for casting `object`. Returns `(zone_allowed, free, any_color, exile_on_gy, consumed_rule_idx)`.
+    /// grants for casting `object`. Returns `(zone_allowed, free, any_color, any_type, exile_on_gy, consumed_rule_idx)`.
     pub(super) fn temporary_zone_cast_grant(
         &self,
         object: ObjectId,
@@ -5783,14 +5793,15 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
         face: Option<&Program>,
         turn: Option<&TurnScheduler>,
-    ) -> (bool, bool, bool, bool, Option<usize>) {
+    ) -> (bool, bool, bool, bool, bool, Option<usize>) {
         let Some(card) = self.window.cards().get(object) else {
-            return (false, false, false, false, None);
+            return (false, false, false, false, false, None);
         };
         let is_land = face.is_some_and(|p| p.has_type(CardType::Land));
         let mut zone_allowed = false;
         let mut free = false;
         let mut any_color = false;
+        let mut any_type = false;
         let mut exile_on_gy = false;
         for grant in &self.card_play_permissions {
             if self.card_play_permission_active(grant)
@@ -5802,6 +5813,7 @@ impl EffectWindow {
                 zone_allowed = true;
                 free |= grant.free && !is_land;
                 any_color |= grant.any_color;
+                any_type |= grant.any_type;
                 exile_on_gy |= grant.exile_if_would_go_to_graveyard && !is_land;
             }
         }
@@ -5933,7 +5945,14 @@ impl EffectWindow {
                 }
             }
         }
-        (zone_allowed, free, any_color, exile_on_gy, consumed_idx)
+        (
+            zone_allowed,
+            free,
+            any_color,
+            any_type,
+            exile_on_gy,
+            consumed_idx,
+        )
     }
 
     /// An unexpired free-cast permission constrained by its granting effect.

@@ -2467,7 +2467,13 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["mana", "of", "any"])
-            && ts.eat_any_word(&["type", "color"])
+            && let Some(action) = if ts.eat_word("type") {
+                Some(PlayerActionKind::SpendManaAsAnyType)
+            } else if ts.eat_word("color") {
+                Some(PlayerActionKind::SpendManaAsAnyColor)
+            } else {
+                None
+            }
             && ts.eat_phrase(&["can", "be", "spent", "to", "cast"])
             && ts.eat_any_phrase(&[
                 &["a", "spell", "this", "way"],
@@ -2481,7 +2487,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         {
             return Ok(vec![player_action(
                 PlayerRef::You,
-                PlayerActionKind::SpendManaAsAnyType,
+                action,
                 Duration::UntilEndOfTurn,
             )]);
         }

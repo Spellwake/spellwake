@@ -686,6 +686,7 @@ impl EffectWindow {
                 cast_only,
                 free,
                 any_color,
+                any_type,
                 impulse_duration,
                 exile_if_would_go_to_graveyard,
             } => {
@@ -765,6 +766,7 @@ impl EffectWindow {
                             player: grantee,
                             duration: play_duration,
                             any_color: *any_color,
+                            any_type: *any_type,
                             free: *free,
                             cast_only: *cast_only,
                             one_shot_group,
@@ -781,6 +783,7 @@ impl EffectWindow {
                             player: grantee,
                             duration: fallback_duration.clone(),
                             any_color: *any_color,
+                            any_type: *any_type,
                             free: *free,
                             cast_only: *cast_only,
                             one_shot_group,
