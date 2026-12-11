@@ -4,7 +4,7 @@
   "label": "Cosmetics",
   "category": "service-domain",
   "readinessStage": "active",
-  "description": "Player and deck cosmetics across implemented categories (card backs, sleeves, dice, and playmats), covering catalogue schemas, entitlements, Postgres reversals, and frontend selection rules.",
+  "description": "Player and deck cosmetics across all categories (card backs, sleeves, dice, playmats, and pets), covering catalogue schemas, entitlements, Postgres reversals, and frontend selection rules.",
   "localOnly": false,
   "unqualifiedReason": null,
   "hostedCredentials": [
@@ -13,7 +13,7 @@
     "SPELLWAKE_SUPABASE_SECRET_KEY",
     "Approved runtime cosmetic assets (Spellwake/spellwake-assets)"
   ],
-  "notes": "Card backs, sleeves, dice, and playmats have Rust validation, Postgres entitlement/reversal tests, and frontend selector contracts.",
+  "notes": "Account and deck appearance, entitlement and reversal checks include Wick. The approved volume is pinned in apps/play/release-assets.json.",
   "subdomains": [
     {
       "slug": "card-backs",
@@ -58,6 +58,25 @@
         "services/application/src/cosmetics.rs",
         "services/application/tests/database/cosmetics.rs",
         "apps/play/src/data/cosmetic-sources.test.ts"
+      ]
+    },
+    {
+      "slug": "pets",
+      "label": "Pets",
+      "description": "Companion pet appearance slots, entitlements, equip endpoints, and approved pet assets.",
+      "unqualifiedReason": null,
+      "relatedPaths": [
+        "services/application/src/cosmetics.rs",
+        "services/application/supabase/migrations/20261211000550_wick_store_listing.sql",
+        "services/application/supabase/migrations/20261211000600_wick_companion.sql",
+        "services/application/tests/database/cosmetics.rs",
+        "apps/play/src/data/cosmetic-sources.test.ts",
+        "services/application/tests/database/native_foundation/presentation.rs",
+        "apps/play/src/cosmetics/connected-cosmetics.ts",
+        "apps/play/src/routes/cosmetics/CosmeticPicker.tsx",
+        "apps/play/release-assets.json",
+        "packages/game-scene/src/seat-pets.ts",
+        "packages/game-scene/src/wick.ts"
       ]
     }
   ],

@@ -48,6 +48,7 @@ export const siteBrandAssets = [
 
 /** Application UI artwork packaged under `app/` in the pinned runtime snapshot. */
 export const appAssets = [
+  "cosmetics/pets/wick/flow.bin",
   ...siteBrandAssets,
   "coin.svg",
   "models/deck-box-leather.glb",

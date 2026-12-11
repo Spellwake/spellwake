@@ -98,6 +98,7 @@ export type MatchSource =
       gameId: string;
       snapshot: PlayerSnapshot;
       seatNames: ReadonlyMap<string, string>;
+      seatPets?: ReadonlyMap<string, string>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
       artByPrintingId: ReadonlyMap<string, string>;

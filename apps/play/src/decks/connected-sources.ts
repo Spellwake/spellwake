@@ -56,6 +56,7 @@ import {
   useConnectedAppearanceOptions,
 } from "../cosmetics/connected-cosmetics";
 import {
+  appearanceForSettings,
   entriesFrom,
   linesFrom,
   printingLabel,
@@ -449,8 +450,10 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                     }
                   }
                 }
-                const nextAppearance =
-                  resolvedAppearance ?? expectedSettings.appearance;
+                const nextAppearance = appearanceForSettings(
+                  resolvedAppearance,
+                  expectedSettings.appearance,
+                );
                 if (
                   !sameAppearance(nextAppearance, expectedSettings.appearance) ||
                   faceCardId !== undefined
@@ -1184,7 +1187,7 @@ export function useConnectedDeckBuilder(
               ...held,
               name: draft.name.trim() || "Untitled",
               formatId: draft.formatId,
-              appearance: chosen ?? held.appearance,
+              appearance: appearanceForSettings(chosen, held.appearance),
             };
             if (!sameAppearance(wanted.appearance, held.appearance)) {
               const setRes = await services.api.changeDeckSettings(bearer, {
@@ -1355,7 +1358,7 @@ export function useConnectedDeckBuilder(
         ...held,
         name: draft.name.trim(),
         formatId: draft.formatId,
-        appearance: chosen ?? held.appearance,
+        appearance: appearanceForSettings(chosen, held.appearance),
       };
       if (
         wanted.name !== held.name ||

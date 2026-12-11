@@ -87,6 +87,7 @@ impl NativeSourceRepository {
             .any(Uuid::is_nil)
             || free.validate().is_err()
             || free.playmat_id.is_some()
+            || free.pet_id.is_some()
         {
             return Err(invalid());
         }

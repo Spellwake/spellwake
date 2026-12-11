@@ -16,17 +16,25 @@ pub struct AppearanceSelection {
     pub dice_id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::nullable_uuid")]
     pub playmat_id: Option<Uuid>,
+    /// Older four-slot command receipts omit an empty companion slot.
+    #[serde(
+        default,
+        deserialize_with = "crate::identifiers::nullable_uuid",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pet_id: Option<Uuid>,
 }
 
 impl AppearanceSelection {
     /// Validate catalogue identities before invoking a canonical writer.
     ///
     /// # Errors
-    /// Returns an error for a nil cosmetic identity, including an explicit sleeve or playmat.
+    /// Returns an error for a nil cosmetic identity, including an explicit sleeve, playmat or pet.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.back_id.is_nil()
             || self.sleeve_id.is_some_and(|id| id.is_nil())
             || self.dice_id.is_nil()
+            || self.pet_id.is_some_and(|id| id.is_nil())
             || self.playmat_id.is_some_and(|id| id.is_nil())
         {
             return Err("invalid cosmetic selection");
@@ -96,6 +104,16 @@ mod tests {
                 .validate()
                 .is_ok()
         );
+        let mut with_pet = defaults.clone();
+        with_pet["appearance"]["petId"] = json!(Uuid::new_v4());
+        assert!(
+            serde_json::from_value::<ChangeProfileDefaults>(with_pet.clone())
+                .unwrap()
+                .validate()
+                .is_ok()
+        );
+        with_pet["appearance"]["petId"] = json!(Uuid::nil());
+        assert!(serde_json::from_value::<ChangeProfileDefaults>(with_pet).is_err());
         let mut missing = defaults.clone();
         missing.as_object_mut().unwrap().remove("expected");
         assert!(serde_json::from_value::<ChangeProfileDefaults>(missing).is_err());

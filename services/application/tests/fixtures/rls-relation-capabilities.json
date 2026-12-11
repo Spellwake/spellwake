@@ -680,7 +680,8 @@
         "pet_id",
         "face_definition_id",
         "face_custom_card_revision_id",
-        "face_printing_id"
+        "face_printing_id",
+        "pet_disabled"
       ],
       "service_role": [
         "id",
@@ -699,7 +700,8 @@
         "pet_id",
         "face_definition_id",
         "face_custom_card_revision_id",
-        "face_printing_id"
+        "face_printing_id",
+        "pet_disabled"
       ],
       "supabase_auth_admin": []
     }

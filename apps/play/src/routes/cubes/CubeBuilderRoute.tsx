@@ -323,7 +323,12 @@ export function CubeBuilderRoute(): ReactElement {
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
 
-  const appearanceOptions = useConnectedAppearanceOptions();
+  const allOptions = useConnectedAppearanceOptions();
+  const appearanceOptions = useMemo(() => ({
+    ...allOptions,
+    categories: allOptions.categories.filter((kind) => kind !== "pet"),
+    optional: allOptions.optional.filter((kind) => kind !== "pet"),
+  }), [allOptions]);
   const accountDefaults = useAccountDefaultSelection();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -607,7 +612,17 @@ export function CubeBuilderRoute(): ReactElement {
         description: draft.description,
         faceDefinitionId: draft.faceDefinitionId,
         facePrintingId: draft.facePrintingId,
-        ...(wireAppearance ? { appearance: wireAppearance } : {}),
+        // The cube contract has no player companion slot.
+        ...(wireAppearance
+          ? {
+              appearance: {
+                backId: wireAppearance.backId,
+                sleeveId: wireAppearance.sleeveId,
+                diceId: wireAppearance.diceId,
+                playmatId: wireAppearance.playmatId,
+              },
+            }
+          : {}),
         rules: draft.rules,
         entries: draft.entries.map((entry) => ({
           definitionId: entry.definitionId,
