@@ -391,6 +391,30 @@ pub(super) async fn detail(
                     ),
                 )
                 .unwrap_or_else(|_| json!([]));
+            let active_match_id = client
+                .authenticated_table_get(
+                    &token,
+                    &format!(
+                        "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=1&select=id,state"
+                    ),
+                )
+                .ok()
+                .and_then(|rows| {
+                    rows.as_array().and_then(|arr| arr.first()).and_then(|row| {
+                        let st = row.get("state").and_then(Value::as_str).unwrap_or("");
+                        if matches!(st, "completed" | "canceled" | "abandoned" | "voided") {
+                            None
+                        } else {
+                            row.get("id").and_then(Value::as_str).map(str::to_owned)
+                        }
+                    })
+                });
+            if let Some(ev_obj) = event_row.as_object_mut() {
+                ev_obj.insert(
+                    "active_match_id".to_owned(),
+                    active_match_id.map_or(Value::Null, Value::String),
+                );
+            }
             success(json!({
                 "event": event_row,
                 "participants": participants,
