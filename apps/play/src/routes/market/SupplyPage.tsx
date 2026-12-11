@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -11,7 +12,9 @@ import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   InspectorStage,
   SealedPreviewStage,
+  SplitStageSkeleton,
   tiltHoverHandlers,
+  useSignalFoldReady,
 } from "../../components/stage";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
 import { SetBadge } from "../../components/SetBadge";
@@ -139,11 +142,13 @@ function Tile({
   selected,
   eager = false,
   onSelect,
+  onStillReady,
 }: {
   tile: SupplyTile;
   selected: boolean;
   eager?: boolean;
   onSelect: () => void;
+  onStillReady?: (() => void) | undefined;
 }): ReactElement {
   const availability = tileAvailability(tile);
   const isSoldOut = availability === "sold-out";
@@ -203,6 +208,7 @@ function Tile({
             packCount={tile.packEquivalentUnits ?? null}
             soldOut={isSoldOut}
             eager={eager}
+            onReady={onStillReady}
           />
         </span>
         <span className={s.copy}>
@@ -493,11 +499,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           setVisibleLimit((limit) => Math.min(shown.length, limit + 32));
         }
       },
-      { rootMargin: "420px 0px" },
+      { root: galleryScrollRef.current, rootMargin: "420px 0px" },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMoreTiles, shown.length]);
+  }, [hasMoreTiles, shown.length, visibleLimit]);
 
   const pagedShown = useMemo(
     () => shown.slice(0, visibleLimit),
@@ -616,6 +622,46 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
       ((liveBallot.isOpen && !hasVote) ||
         (!liveBallot.isOpen && liveBallot.results != null)),
   );
+
+  const isDataLoading =
+    shown.length === 0 &&
+    (source.status === "loading" ||
+      (ready?.isAppending && ready.tiles.length === 0));
+  const firstFoldProductIds = useMemo(
+    () =>
+      pagedShown
+        .slice(0, 6)
+        .filter((tile) => tile.kind === "product")
+        .map((tile) => tile.id),
+    [pagedShown],
+  );
+  const [readyFoldIds, setReadyFoldIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const markStillReady = useCallback((id: string) => {
+    setReadyFoldIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+  const readyFoldCount = useMemo(
+    () =>
+      firstFoldProductIds.reduce(
+        (acc, id) => acc + (readyFoldIds.has(id) ? 1 : 0),
+        0,
+      ),
+    [firstFoldProductIds, readyFoldIds],
+  );
+  const foldReady = useSignalFoldReady(
+    firstFoldProductIds.length,
+    readyFoldCount,
+    !isDataLoading,
+    3500,
+  );
+  const showSkeletonOverlay =
+    !isDataLoading && firstFoldProductIds.length > 0 && !foldReady;
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
@@ -756,7 +802,41 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         </div>
       </div>
 
-      <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
+      {isDataLoading ? (
+        <SplitStageSkeleton label="Loading supply" variant="supply" />
+      ) : (
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+      {showSkeletonOverlay && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 2,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <SplitStageSkeleton label="Loading supply" variant="supply" />
+        </div>
+      )}
+      <div
+        className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}
+        aria-hidden={showSkeletonOverlay || undefined}
+        inert={showSkeletonOverlay || undefined}
+        style={
+          showSkeletonOverlay
+            ? { opacity: 0, pointerEvents: "none" }
+            : undefined
+        }
+      >
         <div ref={galleryScrollRef} className={s.galleryScroll}>
           {shown.length > 0 ? (
             <>
@@ -769,6 +849,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                     key={tile.id}
                     tile={tile}
                     eager={index < 12}
+                    onStillReady={
+                      index < 6 && tile.kind === "product" && !foldReady
+                        ? () => markStillReady(tile.id)
+                        : undefined
+                    }
                     selected={
                       !isCompact &&
                       tile.kind === "product" &&
@@ -799,10 +884,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             </>
           ) : (
             <StageEmpty>
-              {source.status === "loading" ||
-              (ready?.isAppending && ready.tiles.length === 0) ? (
-                <EmblemLoader label="Loading supply" />
-              ) : source.status === "signed-out" ||
+              {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" ||
@@ -845,6 +927,8 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           </InspectorStage>
         )}
       </div>
+      </div>
+      )}
 
       {isCompact && ready && selectedProduct && (
         <Dialog

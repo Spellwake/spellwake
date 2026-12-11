@@ -144,9 +144,16 @@ const scryfallSearchSchema = z.object({
   data: z.array(scryfallCardSchema).optional(),
 });
 
-const showcaseCache = new Map<string, Promise<SetShowcaseArt>>();
+const showcaseCache = new Map<string, SetShowcaseArt>();
 const ballotArtCache = new Map<string, Promise<string | null>>();
-let scryfallQueue: Promise<unknown> = Promise.resolve();
+
+type ScryfallQueueEntry = {
+  readonly run: () => Promise<void>;
+  readonly cancel: () => void;
+};
+
+const scryfallWaiters: ScryfallQueueEntry[] = [];
+let scryfallActive = false;
 let lastScryfallFetchAt = 0;
 const SCRYFALL_MIN_INTERVAL_MS = 110;
 
@@ -174,17 +181,103 @@ function extractCardUris(
   };
 }
 
-export function enqueueScryfallFetch<T>(task: () => Promise<T>): Promise<T> {
-  const next = scryfallQueue.then(async () => {
-    const wait = SCRYFALL_MIN_INTERVAL_MS - (Date.now() - lastScryfallFetchAt);
-    if (wait > 0) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
-    }
-    lastScryfallFetchAt = Date.now();
-    return task();
+function pumpScryfallQueue(): void {
+  if (scryfallActive) return;
+  const next = scryfallWaiters.shift();
+  if (!next) return;
+  scryfallActive = true;
+  void next.run().finally(() => {
+    scryfallActive = false;
+    pumpScryfallQueue();
   });
-  scryfallQueue = next.catch(() => undefined);
-  return next;
+}
+
+export function enqueueScryfallFetch<T>(
+  task: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const abortErr = () =>
+    typeof DOMException !== "undefined"
+      ? new DOMException("Scryfall fetch aborted.", "AbortError")
+      : new Error("Scryfall fetch aborted.");
+  if (signal?.aborted) {
+    return Promise.reject(abortErr());
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cleanup = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      const idx = scryfallWaiters.indexOf(entry);
+      if (idx !== -1) scryfallWaiters.splice(idx, 1);
+      reject(abortErr());
+    };
+    const entry: ScryfallQueueEntry = {
+      cancel: onAbort,
+      run: async () => {
+        if (settled || signal?.aborted) {
+          onAbort();
+          return;
+        }
+        const wait =
+          SCRYFALL_MIN_INTERVAL_MS - (Date.now() - lastScryfallFetchAt);
+        if (wait > 0) {
+          const waited = await new Promise<boolean>((done) => {
+            if (settled || signal?.aborted) {
+              done(false);
+              return;
+            }
+            const onWaitAbort = () => {
+              if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+              }
+              done(false);
+            };
+            signal?.addEventListener("abort", onWaitAbort, { once: true });
+            timer = setTimeout(() => {
+              timer = null;
+              signal?.removeEventListener("abort", onWaitAbort);
+              done(true);
+            }, wait);
+          });
+          if (!waited || settled || signal?.aborted) {
+            onAbort();
+            return;
+          }
+        }
+        if (settled || signal?.aborted) {
+          onAbort();
+          return;
+        }
+        lastScryfallFetchAt = Date.now();
+        try {
+          const result = await task();
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(result);
+        } catch (err) {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      },
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    scryfallWaiters.push(entry);
+    pumpScryfallQueue();
+  });
 }
 
 export type FormatShowcasePrinting = {
@@ -373,23 +466,33 @@ export function useFormatShowcaseCard(
   return resolveFormatShowcaseCard(scryfallFormat);
 }
 
-function fetchSetShowcaseArt(code: string): Promise<SetShowcaseArt> {
-  const existing = showcaseCache.get(code);
-  if (existing) return existing;
+function fetchSetShowcaseArt(
+  code: string,
+  signal?: AbortSignal,
+): Promise<SetShowcaseArt> {
+  const cached = showcaseCache.get(code);
+  if (cached) return Promise.resolve(cached);
 
-  const promise = enqueueScryfallFetch(async (): Promise<SetShowcaseArt> => {
+  return enqueueScryfallFetch(async (): Promise<SetShowcaseArt> => {
     const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(
       `e:${code}`,
     )}&order=edhrec&unique=cards`;
     const response = await fetch(url, {
       headers: { Accept: "application/json" },
+      ...(signal ? { signal } : {}),
     });
-    if (response.status === 404) return EMPTY_SHOWCASE;
+    if (response.status === 404) {
+      showcaseCache.set(code, EMPTY_SHOWCASE);
+      return EMPTY_SHOWCASE;
+    }
     if (!response.ok) {
       throw new Error(`Scryfall set search failed (${response.status})`);
     }
     const parsed = scryfallSearchSchema.safeParse(await response.json());
-    if (!parsed.success || !parsed.data.data?.length) return EMPTY_SHOWCASE;
+    if (!parsed.success || !parsed.data.data?.length) {
+      showcaseCache.set(code, EMPTY_SHOWCASE);
+      return EMPTY_SHOWCASE;
+    }
 
     const cards = parsed.data.data;
     const artCrops: string[] = [];
@@ -417,21 +520,16 @@ function fetchSetShowcaseArt(code: string): Promise<SetShowcaseArt> {
       }
     }
 
-    return {
+    const result: SetShowcaseArt = {
       isSettled: true,
       artUrl: artCrops[0] ?? null,
       secondaryArtUrl: artCrops[1] ?? artCrops[0] ?? null,
       commanderCardUrl: commanderCardUrl ?? normals[0] ?? null,
       dropCardUrls: normals,
     };
-  }).catch((error: unknown) => {
-    // Evict transient failures (429 / network / abort) so retries can recover.
-    showcaseCache.delete(code);
-    throw error;
-  });
-
-  showcaseCache.set(code, promise);
-  return promise;
+    showcaseCache.set(code, result);
+    return result;
+  }, signal);
 }
 
 /**
@@ -504,7 +602,7 @@ export function useSetShowcaseArt(
     /^[a-z0-9]{2,6}$/.test(code) && code !== "mtg" && code !== "chaos";
   const query = useQuery({
     queryKey: ["set-showcase-art-v1", code],
-    queryFn: () => fetchSetShowcaseArt(code),
+    queryFn: ({ signal }) => fetchSetShowcaseArt(code, signal),
     enabled: enabled && validCode,
     staleTime: Infinity,
     gcTime: Infinity,

@@ -3585,6 +3585,16 @@
     }
   },
   {
+    "relation": "sealed_product_still",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "automated_release_schedule",
     "kind": "table",
     "reads": {

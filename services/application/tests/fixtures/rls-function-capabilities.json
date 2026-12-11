@@ -2902,6 +2902,13 @@
     ]
   },
   {
+    "name": "read_sealed_product_still",
+    "arguments": "p_still_key text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_sealed_purchase_receipt",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_pool_id uuid, p_sealed_product_id uuid, p_quantity integer, p_max_total_coins text",
     "roles": [
@@ -3117,6 +3124,13 @@
   {
     "name": "reseed_commander_pods_round",
     "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_sealed_product_still",
+    "arguments": "p_actor uuid, p_still_key text, p_mime_type text, p_image_base64 text, p_image_sha256 text",
     "roles": [
       "service_role"
     ]

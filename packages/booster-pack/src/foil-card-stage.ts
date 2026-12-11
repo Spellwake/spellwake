@@ -1342,6 +1342,16 @@ function createPatternFoilTexture(kind: PatternFoilKind): THREE.CanvasTexture {
   return tex;
 }
 
+const sharedPatternTextures = new Map<PatternFoilKind, THREE.Texture>();
+
+function getSharedPatternFoilTexture(kind: PatternFoilKind): THREE.Texture {
+  const existing = sharedPatternTextures.get(kind);
+  if (existing) return existing;
+  const created = createPatternFoilTexture(kind);
+  sharedPatternTextures.set(kind, created);
+  return created;
+}
+
 interface BakedCpuMaps {
   albedoCanvas: HTMLCanvasElement;
   maskBytes: Uint8Array;
@@ -1358,7 +1368,8 @@ function buildTexturesFromCpuMaps(
   maxAnisotropy: number,
 ): BakedCardMaps {
   const cardTex = new THREE.CanvasTexture(cpu.albedoCanvas);
-  cardTex.colorSpace = THREE.SRGBColorSpace;
+  // Keep raw sRGB bytes and linearize explicitly in FOIL_FRAGMENT_SHADER.
+  cardTex.colorSpace = THREE.NoColorSpace;
   cardTex.anisotropy = Math.min(8, maxAnisotropy);
   cardTex.minFilter = THREE.LinearMipmapLinearFilter;
   cardTex.magFilter = THREE.LinearFilter;
@@ -1660,7 +1671,7 @@ export function mountFoilCardStage(
   const geometry = createCardGeometry(Boolean(options.squareCorners));
   const neonRgb = NEON_RGB[currentNeon];
   const borderRgb = BORDER_TINT_VEC[borderColor];
-  let patternTex = createPatternFoilTexture(currentPattern);
+  let patternTex = getSharedPatternFoilTexture(currentPattern);
   const uniforms = {
     uCardTex: { value: null as THREE.Texture | null },
     uMaskTex: { value: null as THREE.Texture | null },
@@ -1709,35 +1720,56 @@ export function mountFoilCardStage(
   let curX = 0;
   let curY = 0;
   let curHover = 0;
+  let settling = false;
+  let lastRenderMs = start;
+  const IDLE_FOIL_FRAME_INTERVAL_MS = 30;
 
   const renderFrame = (now: number, _allowSchedule = true): void => {
     if (disposed) return;
+    const dtSec = Math.min(Math.max((now - lastRenderMs) * 0.001, 0.001), 0.1);
+    lastRenderMs = now;
     const t = (now - start) * 0.001;
+    const isNonfoil = currentFinish === "nonfoil";
     uniforms.uFinish.value = SHADER_INDEX[currentFinish];
-    uniforms.uHasGlints.value = currentFinish === "nonfoil" ? 0.0 : 1.0;
+    uniforms.uHasGlints.value = isNonfoil ? 0.0 : 1.0;
     const activeNeon = NEON_RGB[currentNeon];
     uniforms.uNeonColor.value.set(activeNeon[0], activeNeon[1], activeNeon[2]);
     uniforms.uNeonRainbow.value =
       currentNeon === "rainbow" || currentNeon === "multicolor" ? 1.0 : 0.0;
     uniforms.uPatternKind.value = PATTERN_INDEX[currentPattern];
 
-    const idleX = reducedMotion ? 0 : Math.sin(t * 0.85) * 0.14;
-    const idleY = reducedMotion ? 0 : Math.cos(t * 0.65) * 0.22;
+    const idleX = reducedMotion || isNonfoil ? 0 : Math.sin(t * 0.85) * 0.14;
+    const idleY = reducedMotion || isNonfoil ? 0 : Math.cos(t * 0.65) * 0.22;
     const desiredX = hovering ? targetX : idleX;
     const desiredY = hovering ? targetY : idleY;
-    curX += (desiredX - curX) * (reducedMotion ? 0.5 : 0.12);
-    curY += (desiredY - curY) * (reducedMotion ? 0.5 : 0.12);
-    curHover += ((hovering ? 1 : 0) - curHover) * (reducedMotion ? 0.5 : 0.14);
+    const desiredHover = hovering ? 1 : 0;
+    const damp = reducedMotion ? 0.5 : 1 - Math.exp(-7.5 * dtSec);
+    const hoverDamp = reducedMotion ? 0.5 : 1 - Math.exp(-9 * dtSec);
+    curX += (desiredX - curX) * damp;
+    curY += (desiredY - curY) * damp;
+    curHover += (desiredHover - curHover) * hoverDamp;
+    if (
+      isNonfoil &&
+      Math.abs(desiredX - curX) < 0.0015 &&
+      Math.abs(desiredY - curY) < 0.0015 &&
+      Math.abs(desiredHover - curHover) < 0.0015
+    ) {
+      curX = desiredX;
+      curY = desiredY;
+      curHover = desiredHover;
+      settling = false;
+    }
     uniforms.uHover.value = curHover;
 
     mesh.rotation.x = curX * 0.22;
     mesh.rotation.y = curY * 0.28;
-    uniforms.uTime.value = reducedMotion ? 0.8 : t * 1.45;
+    uniforms.uTime.value = reducedMotion || isNonfoil ? 0.8 : t * 1.45;
     uniforms.uTiltX.value = curX;
     uniforms.uTiltY.value = curY;
-    uniforms.uLightSweep.value = reducedMotion
-      ? curY * 1.2 + 0.2
-      : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
+    uniforms.uLightSweep.value =
+      reducedMotion || isNonfoil
+        ? curY * 1.2 + 0.2
+        : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
 
     const sweep = uniforms.uLightSweep.value;
     uniforms.uLight1.value.set(
@@ -1759,8 +1791,20 @@ export function mountFoilCardStage(
   let hasNotifiedReady = false;
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `foil-card:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed && hasNotifiedReady && !reducedMotion,
+    isActive: () => {
+      if (disposed || !hasNotifiedReady || reducedMotion) return false;
+      if (currentFinish === "nonfoil") return settling;
+      return true;
+    },
     render: (_renderer, now) => {
+      if (
+        currentFinish !== "nonfoil" &&
+        !hovering &&
+        curHover < 0.002 &&
+        now - lastRenderMs < IDLE_FOIL_FRAME_INTERVAL_MS
+      ) {
+        return;
+      }
       renderFrame(now, false);
     },
   });
@@ -1775,8 +1819,8 @@ export function mountFoilCardStage(
       curHeight = Math.round(rect.height);
       camera.aspect = curWidth / curHeight;
       camera.updateProjectionMatrix();
-      if (reducedMotion && baked) renderFrame(performance.now(), false);
-      else sharedWebGLStudio.wake();
+      if (baked) renderFrame(performance.now(), false);
+      if (!reducedMotion) sharedWebGLStudio.wake();
     });
     resizeObserver.observe(host);
   }
@@ -1860,14 +1904,14 @@ export function mountFoilCardStage(
       if (extra?.neonColor) currentNeon = extra.neonColor;
       if (extra?.patternKind && extra.patternKind !== currentPattern) {
         currentPattern = extra.patternKind;
-        const nextTex = createPatternFoilTexture(currentPattern);
-        patternTex.dispose();
-        patternTex = nextTex;
+        patternTex = getSharedPatternFoilTexture(currentPattern);
         uniforms.uPatternTex.value = patternTex;
       }
-      if (reducedMotion && baked && !disposed) {
+      settling = true;
+      if (baked && !disposed) {
         renderFrame(performance.now(), false);
-      } else {
+      }
+      if (!reducedMotion) {
         sharedWebGLStudio.wake();
       }
     },
@@ -1875,6 +1919,7 @@ export function mountFoilCardStage(
       targetX = x;
       targetY = y;
       hovering = isHovering;
+      settling = true;
       if (reducedMotion && baked && !disposed) {
         renderFrame(performance.now(), false);
       } else {
@@ -1896,7 +1941,6 @@ export function mountFoilCardStage(
       baked?.cardTex.dispose();
       baked?.maskTex.dispose();
       baked?.normalTex.dispose();
-      patternTex.dispose();
       geometry.dispose();
       material.dispose();
       displayCanvas.remove();
@@ -1964,7 +2008,7 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
   try {
     const renderer = sharedWebGLStudio.getRenderer();
     if (!renderer) {
-      sharedStillFailed = true;
+      // Renderer may be transiently unavailable during context loss; do not permanently latch failure.
       return null;
     }
 
@@ -1979,9 +2023,7 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
     const cameraZ = CARD_H / (2 * Math.tan((fovDeg * Math.PI) / 360));
     camera.position.set(0, 0, cameraZ);
 
-    const patternCache = new Map<PatternFoilKind, THREE.Texture>();
-    const defaultPattern = createPatternFoilTexture("mana_foil");
-    patternCache.set("mana_foil", defaultPattern);
+    const defaultPattern = getSharedPatternFoilTexture("mana_foil");
 
     const defaultNeon = NEON_RGB.pink;
     const defaultBorder = BORDER_TINT_VEC.black;
@@ -2038,7 +2080,7 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
       roundMesh,
       squareMesh,
       uniforms,
-      patternCache,
+      patternCache: sharedPatternTextures,
     };
     return sharedStill;
   } catch {
@@ -2094,11 +2136,7 @@ export function renderFoilCardStill(
     const neon = options.neonColor ?? "pink";
     const pattern = options.patternKind ?? "mana_foil";
     const border = options.borderColor ?? "black";
-    let patternTex = ctx.patternCache.get(pattern);
-    if (!patternTex) {
-      patternTex = createPatternFoilTexture(pattern);
-      ctx.patternCache.set(pattern, patternTex);
-    }
+    const patternTex = getSharedPatternFoilTexture(pattern);
 
     let baked: BakedCardMaps | null = null;
     try {
@@ -2129,12 +2167,19 @@ export function renderFoilCardStill(
 
       ctx.roundMesh.visible = !options.squareCorners;
       ctx.squareMesh.visible = Boolean(options.squareCorners);
-      ctx.renderer.setPixelRatio(1);
-      ctx.renderer.setSize(STILL_W, STILL_H, false);
-      ctx.renderer.toneMappingExposure = 1.0;
-      ctx.renderer.render(ctx.scene, ctx.camera);
+      const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
+      if (!vp) return null;
+      vp.renderer.toneMappingExposure = 1.0;
+      vp.renderer.render(ctx.scene, ctx.camera);
 
-      const dataUrl = ctx.renderer.domElement.toDataURL("image/webp", 0.92);
+      const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
+        vp.pixelW,
+        vp.pixelH,
+        vp.srcY,
+        "image/webp",
+        0.92,
+      );
+      if (!dataUrl) return null;
       if (stillCache.size >= STILL_CACHE_MAX) {
         const oldestKey = stillCache.keys().next().value;
         if (oldestKey !== undefined) stillCache.delete(oldestKey);

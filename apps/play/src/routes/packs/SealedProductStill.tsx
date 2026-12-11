@@ -15,10 +15,19 @@ import {
   type SealedProductSkin,
 } from "@spellwake/sealed-products";
 import { inferPackTier } from "@spellwake/booster-pack";
-import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
+import { useAccount } from "../../auth/AccountProvider";
+import { ownerBearer } from "../../data/account";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { paletteFor } from "./pack-palette";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
+import {
+  fetchServerSealedStill,
+  hashStillSignatureHex,
+  makeSealedStillCacheKey,
+  readPersistedSealedStill,
+  uploadServerSealedStill,
+  writePersistedSealedStill,
+} from "./sealed-still-cache";
 
 const STILL_SIZE = 240;
 
@@ -103,6 +112,7 @@ export function SealedProductStill({
   soldOut = false,
   eager = false,
   fillHeight = false,
+  onReady,
   className,
 }: {
   setCode: string;
@@ -117,10 +127,23 @@ export function SealedProductStill({
   eager?: boolean;
   /** Size the 1:1 square canvas to match the host height (ideal for portrait booster slots with transparent side margins). */
   fillHeight?: boolean;
+  /** Fires once the still finishes decoding (or settles in error) for atomic first-fold reveal. */
+  onReady?: (() => void) | undefined;
   className?: string;
 }): ReactElement {
   const hostRef = useRef<HTMLSpanElement>(null);
   const [inView, setInView] = useState(eager);
+  const { state: accountState, services } = useAccount();
+  const activeOwner =
+    accountState.status === "ready" &&
+    accountState.session.state === "active"
+      ? accountState.session
+      : null;
+  const apiOrigin = services?.api.origin ?? "";
+
+  useEffect(() => {
+    if (eager) setInView(true);
+  }, [eager]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -139,35 +162,60 @@ export function SealedProductStill({
   }, [inView]);
 
   const symbol = useSetSymbol(setCode, setName);
-  const diceId = useActiveDiceId();
   const resolvedCode = symbol.code ?? setCode;
   const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
   const showcase = useSetShowcaseArt(resolvedCode, inView && needsShowcase);
   const resolvedArtUrl = artUrl ?? showcase.artUrl;
+  // Closed-box grid stills (`openProgress = 0`) never show interior dice, so
+  // omit user-equipped `diceId` to maximize shared server cache hits.
+  const stillKey = [
+    "sealed-product-still-v7",
+    modelKind,
+    productLine,
+    setCode.toUpperCase(),
+    setName,
+    title,
+    resolvedArtUrl ?? null,
+    showcase.secondaryArtUrl ?? null,
+    showcase.commanderCardUrl ?? null,
+    showcase.dropCardUrls.join("|"),
+    symbol.url,
+    packCount ?? null,
+    null,
+    STILL_SIZE,
+  ] as const;
+  const persistedKey = makeSealedStillCacheKey(stillKey);
+
   const still = useQuery({
-    queryKey: [
-      "sealed-product-still-v7",
-      modelKind,
-      productLine,
-      setCode.toUpperCase(),
-      setName,
-      title,
-      resolvedArtUrl ?? null,
-      showcase.secondaryArtUrl ?? null,
-      showcase.commanderCardUrl ?? null,
-      showcase.dropCardUrls.join("|"),
-      symbol.url,
-      packCount ?? null,
-      diceId ?? null,
-      STILL_SIZE,
-    ],
+    queryKey: stillKey,
     enabled:
       inView && symbol.isSettled && (!needsShowcase || showcase.isSettled),
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,
-    queryFn: () =>
-      renderSealedProductStill(
+    queryFn: async ({ signal }) => {
+      const cachedBitmap = await readPersistedSealedStill(persistedKey, signal);
+      if (cachedBitmap) return cachedBitmap;
+
+      const stillKeyHex = apiOrigin
+        ? await hashStillSignatureHex(persistedKey)
+        : null;
+      if (apiOrigin && stillKeyHex) {
+        const serverBitmap = await fetchServerSealedStill(
+          apiOrigin,
+          persistedKey,
+          stillKeyHex,
+          signal,
+        );
+        if (serverBitmap) return serverBitmap;
+      }
+
+      if (signal?.aborted) {
+        throw typeof DOMException !== "undefined"
+          ? new DOMException("Sealed product still render aborted.", "AbortError")
+          : new Error("Sealed product still render aborted.");
+      }
+      const rendered = await renderSealedProductStill(
         modelKind,
         buildSealedProductSkin({
           setCode,
@@ -180,15 +228,44 @@ export function SealedProductStill({
           commanderCardUrl: showcase.commanderCardUrl,
           dropCardUrls: showcase.dropCardUrls,
           packCount: packCount ?? null,
-          diceId,
         }),
         0,
         STILL_SIZE,
-      ),
+        {
+          signal,
+          priority: eager ? "high" : "normal",
+        },
+      );
+      void writePersistedSealedStill(persistedKey, rendered).then(
+        async (blob) => {
+          if (!blob || !apiOrigin || !stillKeyHex || !activeOwner || !services) {
+            return;
+          }
+          try {
+            const bearer = await ownerBearer(services, activeOwner);
+            await uploadServerSealedStill(apiOrigin, bearer, stillKeyHex, blob);
+          } catch {
+            // Ignore transient auth/network error during best-effort cache upload.
+          }
+        },
+      );
+      return rendered;
+    },
   });
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bitmap = still.data ?? null;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  const notifiedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!onReadyRef.current || notifiedKeyRef.current === persistedKey) return;
+    if (bitmap || still.isError) {
+      notifiedKeyRef.current = persistedKey;
+      onReadyRef.current();
+    }
+  }, [bitmap, still.isError, persistedKey, onReady]);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -205,6 +282,13 @@ export function SealedProductStill({
       data-ready={bitmap ? "true" : "false"}
       data-sold-out={soldOut ? "true" : "false"}
       aria-hidden="true"
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
     >
       {bitmap ? (
         <canvas
@@ -233,16 +317,18 @@ export function SealedProductStill({
       ) : (
         <span
           style={{
-            width: modelKind === "booster_pack" ? "64%" : "76%",
-            height: modelKind === "booster_pack" ? "88%" : "68%",
-            maxWidth: "100%",
-            maxHeight: "100%",
-            borderRadius: "4px",
+            height: modelKind === "booster_pack" ? "86%" : "72%",
+            width: "auto",
+            aspectRatio: modelKind === "booster_pack" ? "63 / 108" : "4 / 3",
+            maxWidth: "88%",
+            maxHeight: "90%",
+            borderRadius: "6px",
             background:
               "linear-gradient(160deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.02) 100%)",
             border: "1px solid rgba(255,255,255,0.09)",
             display: "grid",
             placeItems: "center",
+            flexShrink: 0,
           }}
         >
           {symbol.url ? (

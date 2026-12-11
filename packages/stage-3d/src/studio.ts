@@ -151,6 +151,11 @@ export function autoFrameCamera(
 class SharedWebGLStudio {
   private renderer: THREE.WebGLRenderer | null = null;
   private contextLost = false;
+  private bufferW = 0;
+  private bufferH = 0;
+  private lastLargeBufferUseMs = 0;
+  private shrinkTimer: ReturnType<typeof setTimeout> | null = null;
+  private scratchCanvas: HTMLCanvasElement | null = null;
   private readonly envCache = new Map<StudioLightingPreset, THREE.Texture>();
   private readonly stillCache = new Map<string, string>();
   private readonly stillQueue: Array<() => void> = [];
@@ -178,6 +183,8 @@ class SharedWebGLStudio {
       });
       renderer.domElement.addEventListener("webglcontextrestored", () => {
         this.contextLost = false;
+        this.bufferW = 0;
+        this.bufferH = 0;
         this.envCache.clear();
         this.wake();
       });
@@ -250,6 +257,137 @@ class SharedWebGLStudio {
     this.rafId = window.requestAnimationFrame(this.tick);
   }
 
+  private scheduleIdleShrink(): void {
+    const SOFT_BUFFER_CAP = 1024;
+    if (this.bufferW <= SOFT_BUFFER_CAP && this.bufferH <= SOFT_BUFFER_CAP) {
+      return;
+    }
+    if (this.shrinkTimer !== null) return;
+    this.shrinkTimer = setTimeout(() => {
+      this.shrinkTimer = null;
+      const renderer = this.getRenderer();
+      if (!renderer || renderer.getContext().isContextLost()) return;
+      if (performance.now() - this.lastLargeBufferUseMs < 14_000) {
+        this.scheduleIdleShrink();
+        return;
+      }
+      if (this.bufferW > SOFT_BUFFER_CAP || this.bufferH > SOFT_BUFFER_CAP) {
+        const nextW = Math.min(this.bufferW, SOFT_BUFFER_CAP);
+        const nextH = Math.min(this.bufferH, SOFT_BUFFER_CAP);
+        renderer.setPixelRatio(1);
+        renderer.setSize(nextW, nextH, false);
+        this.bufferW = nextW;
+        this.bufferH = nextH;
+      }
+    }, 15_000);
+  }
+
+  /**
+   * Grow the shared offscreen WebGL drawing buffer monotonically to fit at least
+   * `(pixelW, pixelH)` and configure a bottom-left scissor+viewport so concurrent
+   * consumers of different sizes never thrash GPU backbuffer reallocations.
+   *
+   * Clamps proportionally to preserve aspect ratio on ultra-wide/4K displays and
+   * releases oversized buffers (>1024px) back to 1024px after 15s without large use.
+   *
+   * Returns `srcY = bufferH - pixelH` for top-left-origin 2D `drawImage` / `createImageBitmap`.
+   */
+  prepareViewport(
+    pixelW: number,
+    pixelH: number,
+  ): {
+    renderer: THREE.WebGLRenderer;
+    pixelW: number;
+    pixelH: number;
+    srcY: number;
+  } | null {
+    const renderer = this.getRenderer();
+    if (!renderer) return null;
+    const rawW = Math.max(1, Math.round(pixelW));
+    const rawH = Math.max(1, Math.round(pixelH));
+    const maxDim = Math.min(2880, renderer.capabilities.maxTextureSize || 2048);
+    const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+    const w = Math.max(1, Math.round(rawW * scale));
+    const h = Math.max(1, Math.round(rawH * scale));
+    const nextW = Math.max(this.bufferW, w);
+    const nextH = Math.max(this.bufferH, h);
+    if (
+      nextW !== this.bufferW ||
+      nextH !== this.bufferH ||
+      renderer.domElement.width !== this.bufferW ||
+      renderer.domElement.height !== this.bufferH
+    ) {
+      renderer.setPixelRatio(1);
+      renderer.setSize(nextW, nextH, false);
+      this.bufferW = nextW;
+      this.bufferH = nextH;
+    }
+    if (w > 1024 || h > 1024) {
+      this.lastLargeBufferUseMs = performance.now();
+      this.scheduleIdleShrink();
+    }
+    renderer.shadowMap.enabled = false;
+    renderer.setViewport(0, 0, w, h);
+    renderer.setScissor(0, 0, w, h);
+    renderer.setScissorTest(true);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear(true, true, true);
+    return {
+      renderer,
+      pixelW: w,
+      pixelH: h,
+      srcY: this.bufferH - h,
+    };
+  }
+
+  /** Copy the prepared sub-region of the shared WebGL buffer into a data URL. */
+  captureRegionDataUrl(
+    pixelW: number,
+    pixelH: number,
+    srcY: number,
+    mimeType = "image/png",
+    quality?: number,
+  ): string | null {
+    const renderer = this.getRenderer();
+    if (!renderer || typeof document === "undefined") return null;
+    if (!this.scratchCanvas) {
+      this.scratchCanvas = document.createElement("canvas");
+    }
+    const scratch = this.scratchCanvas;
+    if (scratch.width !== pixelW || scratch.height !== pixelH) {
+      scratch.width = pixelW;
+      scratch.height = pixelH;
+    }
+    const ctx = scratch.getContext("2d");
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, pixelW, pixelH);
+    ctx.drawImage(
+      renderer.domElement,
+      0,
+      srcY,
+      pixelW,
+      pixelH,
+      0,
+      0,
+      pixelW,
+      pixelH,
+    );
+    return scratch.toDataURL(mimeType, quality);
+  }
+
+  /** Copy the prepared sub-region of the shared WebGL buffer into an ImageBitmap. */
+  captureRegionBitmap(
+    pixelW: number,
+    pixelH: number,
+    srcY: number,
+  ): Promise<ImageBitmap> {
+    const renderer = this.getRenderer();
+    if (!renderer) {
+      return Promise.reject(new Error("Shared WebGL studio renderer unavailable."));
+    }
+    return createImageBitmap(renderer.domElement, 0, srcY, pixelW, pixelH);
+  }
+
   /** Render a single scene into a 2D canvas using the shared WebGL renderer. */
   renderAndBlit(
     scene: THREE.Scene,
@@ -260,16 +398,16 @@ class SharedWebGLStudio {
     dpr: number,
     exposure = 1.08,
   ): boolean {
-    const renderer = this.getRenderer();
-    if (!renderer) return false;
-    const pixelW = Math.max(1, Math.round(width * dpr));
-    const pixelH = Math.max(1, Math.round(height * dpr));
+    const vp = this.prepareViewport(
+      Math.max(1, Math.round(width * dpr)),
+      Math.max(1, Math.round(height * dpr)),
+    );
+    if (!vp) return false;
+    const { renderer, pixelW, pixelH, srcY } = vp;
     if (targetCanvas.width !== pixelW || targetCanvas.height !== pixelH) {
       targetCanvas.width = pixelW;
       targetCanvas.height = pixelH;
     }
-    renderer.setPixelRatio(1);
-    renderer.setSize(pixelW, pixelH, false);
     renderer.toneMappingExposure = exposure;
     camera.aspect = width / Math.max(height, 1);
     camera.updateProjectionMatrix();
@@ -278,7 +416,17 @@ class SharedWebGLStudio {
     const ctx = targetCanvas.getContext("2d");
     if (!ctx) return false;
     ctx.clearRect(0, 0, pixelW, pixelH);
-    ctx.drawImage(renderer.domElement, 0, 0, pixelW, pixelH);
+    ctx.drawImage(
+      renderer.domElement,
+      0,
+      srcY,
+      pixelW,
+      pixelH,
+      0,
+      0,
+      pixelW,
+      pixelH,
+    );
     return true;
   }
 

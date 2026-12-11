@@ -87,6 +87,7 @@ export async function mountBoxMotion(
   ground.receiveShadow = true;
   scene.add(ground);
   let disposed = false;
+  let texturesReady = false;
   let body: THREE.Object3D | undefined;
   let flap: THREE.Object3D | undefined;
   let leather: LeatherBend | undefined;
@@ -109,10 +110,10 @@ export async function mountBoxMotion(
   const guides: THREE.Object3D[] = [];
   let frame = 0;
   const draw = (): void => {
-    if (disposed || frame) return;
+    if (disposed || frame || !texturesReady) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (!disposed) {
+      if (!disposed && texturesReady) {
         surface.render(scene, camera);
         if (body && canvas.width > 0 && canvas.height > 0) {
           options.onDraw?.();
@@ -154,7 +155,7 @@ export async function mountBoxMotion(
   };
   const animate = (now: number): void => {
     animationFrame = 0;
-    if (disposed || inspection) return;
+    if (disposed || inspection || !texturesReady) return;
     const target = pinned || hovered ? 1 : 0;
     const elapsed = Math.min((now - previousTime) / 1000, 0.05);
     previousTime = now;
@@ -351,19 +352,18 @@ export async function mountBoxMotion(
   reset();
   applyHostSize();
   options.signal?.addEventListener("abort", dispose, { once: true });
+  let model: THREE.Object3D | undefined;
   try {
     // Load the shared GLB model and shared leather PBR maps/glyphs in parallel.
     const [baseModel] = await Promise.all([
       preparedModel(url),
       preloadSharedBoxInputs(options.artworkUrl),
     ]);
-    const model = cloneSkinned(baseModel);
+    model = cloneSkinned(baseModel);
     if (disposed) {
-      disposeObject(model);
       options.signal?.throwIfAborted();
       throw new Error("Deck box was disposed while loading.");
     }
-    scene.add(model);
     body = model.getObjectByName("Case");
     flap = model.getObjectByName("Flap_Assembly");
     if (!body || !flap) {
@@ -372,7 +372,8 @@ export async function mountBoxMotion(
       );
     }
     leather = createLeatherBend(flap);
-    // Face art that arrives after the first paint needs a fresh frame.
+    // Apply leather PBR maps and deck color textures BEFORE adding the model to the
+    // scene so no early ResizeObserver/RAF frame can ever flash the untextured white GLB.
     textures = await createBoxTextures(
       model,
       options.artworkUrl,
@@ -380,15 +381,25 @@ export async function mountBoxMotion(
       draw,
       options.appearance,
     );
+    if (disposed) {
+      options.signal?.throwIfAborted();
+      throw new Error("Deck box was disposed while loading.");
+    }
     options.signal?.throwIfAborted();
+    scene.add(model);
     flap.add(rear, front);
     addJointGuide(rear, 0xe4b66c);
     addJointGuide(front, 0x83d9e4);
     setGuides(false);
-    pose();
+    texturesReady = true;
+    pose(false);
     draw();
   } catch (error) {
-    if (disposed) textures?.dispose();
+    if (model && !model.parent) disposeObject(model);
+    if (disposed) {
+      textures?.dispose();
+      textures = undefined;
+    }
     dispose();
     throw error;
   }

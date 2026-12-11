@@ -99,6 +99,8 @@ export interface SealedProductSkin {
   readonly diceId?: string | null;
   /** Explicit legality scope so memorabilia & Un-sets stay clear of competitive formats. */
   readonly legalityScope?: SealedLegalityScope;
+  /** Internal fast-path hint for closed 240px grid stills (skips invisible inner packs & uses compact canvas maps). */
+  readonly thumbnailMode?: boolean;
 }
 
 export const DEFAULT_PRODUCT_SKIN: SealedProductSkin = {

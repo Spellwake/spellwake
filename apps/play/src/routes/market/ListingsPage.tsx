@@ -29,7 +29,12 @@ import {
 } from "@spellwake/ui";
 import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
+import {
+  InspectorStage,
+  SplitStageSkeleton,
+  tiltHoverHandlers,
+  useImageFoldReady,
+} from "../../components/stage";
 import {
   CARD_COLORS,
   COLOR_NAMES,
@@ -294,6 +299,67 @@ export function ListingsPage({
     if (shown.length > 0) lastShown.current = shown;
   }, [shown]);
 
+  // Incrementally reveal tiles so large markets don't mount 100+ frosted-glass
+  // DOM nodes and 3D stills at once, matching SupplyPage's smooth windowing.
+  const INITIAL_VISIBLE_LISTINGS = 28;
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_LISTINGS);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_LISTINGS);
+  }, [deferredQueryKey]);
+
+  const selectedIndex = selected
+    ? shown.findIndex((entry) => entry.id === selected.id)
+    : -1;
+  const isSelectedMounted =
+    selectedIndex >= 0 && selectedIndex < visibleLimit;
+  useEffect(() => {
+    if (selectedIndex >= visibleLimit) {
+      setVisibleLimit(Math.min(shown.length, selectedIndex + 12));
+    }
+  }, [selectedIndex, visibleLimit, shown.length]);
+
+  const hasMoreListings = shown.length > visibleLimit;
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !hasMoreListings) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((limit) => Math.min(shown.length, limit + 28));
+        }
+      },
+      { root: scrollRegion.current, rootMargin: "420px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreListings, shown.length, visibleLimit]);
+
+  const pagedShown = useMemo(
+    () => shown.slice(0, visibleLimit),
+    [shown, visibleLimit],
+  );
+
+  const isDataLoading =
+    shown.length === 0 &&
+    (source.status === "loading" ||
+      (ready?.isAppending && ready.listings.length === 0));
+  const foldImageUrls = useMemo(
+    () =>
+      pagedShown
+        .slice(0, 12)
+        .map((listing) =>
+          listing.item.kind === "card" ? listing.item.faceUrl : null,
+        ),
+    [pagedShown],
+  );
+  const foldReady = useImageFoldReady(foldImageUrls, !isDataLoading, {
+    limit: 12,
+    timeoutMs: 1200,
+  });
+  const showSkeleton = isDataLoading || (pagedShown.length > 0 && !foldReady);
+
   const completed = ready?.completed ?? null;
   const handled = useRef<typeof completed>(null);
   useEffect(() => {
@@ -326,11 +392,11 @@ export function ListingsPage({
 
   const selectedId = selected?.id ?? null;
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId || !isSelectedMounted) return;
     scrollRegion.current
       ?.querySelector<HTMLElement>(`[data-listing="${CSS.escape(selectedId)}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [selectedId]);
+  }, [selectedId, isSelectedMounted]);
 
   useEffect(() => {
     setBuyQty(1);
@@ -942,6 +1008,13 @@ export function ListingsPage({
         </div>
       )}
 
+      {showSkeleton ? (
+        <SplitStageSkeleton
+          label="Loading listings"
+          variant="dense"
+          gridId="market-listings-grid"
+        />
+      ) : (
       <div
         className={showDesktopInspector ? s.splitGrid : s.splitGridSolo}
       >
@@ -955,12 +1028,13 @@ export function ListingsPage({
           </h2>
 
           {shown.length > 0 ? (
-            <div
-              className={s.productGrid}
-              role="region"
-              aria-label="Marketplace listings"
-            >
-              {shown.map((listing, index) => {
+            <>
+              <div
+                className={s.productGrid}
+                role="region"
+                aria-label="Marketplace listings"
+              >
+                {pagedShown.map((listing, index) => {
                 const isSelected = !isCompact && listing.id === selected?.id;
                 const name = listingName(listing.item);
                 const unitPrice = listingUnitPrice(listing);
@@ -1034,13 +1108,18 @@ export function ListingsPage({
               {ready?.isAppending && (
                 <EmblemLoader label="Loading more listings" size="sm" />
               )}
-            </div>
+              </div>
+              {hasMoreListings && (
+                <div
+                  ref={sentinelRef}
+                  aria-hidden="true"
+                  style={{ height: 1 }}
+                />
+              )}
+            </>
           ) : (
             <StageEmpty>
-              {source.status === "loading" ||
-              (ready?.isAppending && ready.listings.length === 0) ? (
-                <EmblemLoader label="Loading listings" />
-              ) : source.status === "signed-out" ||
+              {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" || ready?.isUnread ? null : isEmptyMarket ? (
@@ -1092,6 +1171,7 @@ export function ListingsPage({
           </InspectorStage>
         )}
       </div>
+      )}
 
       {isFilterOpen && filters && !isCompact && (
         <FilterPanel

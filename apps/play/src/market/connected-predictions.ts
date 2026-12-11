@@ -108,6 +108,7 @@ function useAllPages<Item>(
     queryKey: ["predictions", owner?.accountId, services?.api.origin, family],
     enabled: !!owner && !!services,
     initialPageParam: null as string | null,
+    staleTime: 30_000,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ pageParam, signal }) => {
       if (!owner || !services) throw new Error("Sign in to see predictions.");
@@ -883,7 +884,7 @@ export function useConnectedPredictions(): PredictionsSource {
               queryKey: ["predictions", owner.accountId],
             }),
             queries.invalidateQueries({ queryKey: ["account-summary"] }),
-            queries.invalidateQueries({ queryKey: ["inventory"] }),
+            queries.invalidateQueries({ queryKey: ["economy-inventory"] }),
           ]);
           return { ok: true };
         }

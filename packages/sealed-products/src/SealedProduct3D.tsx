@@ -7,7 +7,10 @@ import {
   type SealedProductSkin,
 } from "./product-spec";
 import { buildSealedProductModel } from "./product-geometry";
-import { configureProductStudioLights } from "./product-studio";
+import {
+  configureProductStudioLights,
+  getProductStudioEnvironment,
+} from "./product-studio";
 
 export interface SealedProduct3DProps {
   readonly kind: SealedProductModelKind;
@@ -99,7 +102,7 @@ export function SealedProduct3D({
     }
 
     const scene = new THREE.Scene();
-    const environment = configureProductStudioLights(scene, sharedRenderer);
+    configureProductStudioLights(scene, sharedRenderer);
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
     const isBoosterPack = kind === "booster_pack";
@@ -186,8 +189,12 @@ export function SealedProduct3D({
     };
     recenterModel();
 
-    let targetRotX = 0.08;
-    let targetRotY = -0.32;
+    const restRotX = 0.08;
+    const restRotY = -0.32;
+    let targetRotX = restRotX;
+    let targetRotY = restRotY;
+    pivot.rotation.set(restRotX, restRotY, 0);
+    let settling = false;
     let disposed = false;
 
     const onPointerMove = (event: PointerEvent) => {
@@ -196,13 +203,17 @@ export function SealedProduct3D({
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-      targetRotY = -0.32 + nx * 0.55;
-      targetRotX = 0.08 + ny * 0.3;
+      settling = true;
+      targetRotY = restRotY + nx * 0.55;
+      targetRotX = restRotX + ny * 0.3;
+      sharedWebGLStudio.wake();
     };
 
     const onPointerLeave = () => {
-      targetRotX = 0.08;
-      targetRotY = -0.32;
+      targetRotX = restRotX;
+      targetRotY = restRotY;
+      settling = true;
+      sharedWebGLStudio.wake();
     };
 
     if (interactive) {
@@ -210,10 +221,9 @@ export function SealedProduct3D({
       container.addEventListener("pointerleave", onPointerLeave);
     }
 
-    const startMs = performance.now();
     let ready = false;
     const blitOnce = () => {
-      if (disposed) return;
+      if (disposed || !ready || pausedRef.current) return;
       sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -226,15 +236,39 @@ export function SealedProduct3D({
     };
     renderOnceRef.current = blitOnce;
 
+    const onContextRestored = () => {
+      if (disposed) return;
+      const renderer = sharedWebGLStudio.getRenderer();
+      if (!renderer) return;
+      scene.environment = getProductStudioEnvironment(renderer);
+      if (ready) blitOnce();
+    };
+    sharedRenderer.domElement.addEventListener(
+      "webglcontextrestored",
+      onContextRestored,
+    );
+
     const unregisterLive = sharedWebGLStudio.registerLive({
       id: `sealed-product:${kind}:${Math.random().toString(36).slice(2)}`,
-      isActive: () => !disposed && ready && !prefersReduced && !pausedRef.current,
-      render: (_renderer, nowMs) => {
+      isActive: () =>
+        !disposed &&
+        ready &&
+        !prefersReduced &&
+        !pausedRef.current &&
+        settling,
+      render: (_renderer, _nowMs, dtSec) => {
         if (disposed) return;
-        const elapsedSec = (nowMs - startMs) * 0.001;
-        const idleYaw = Math.sin(elapsedSec * 0.7) * 0.12;
-        pivot.rotation.x += (targetRotX - pivot.rotation.x) * 0.1;
-        pivot.rotation.y += (targetRotY + idleYaw - pivot.rotation.y) * 0.1;
+        const damp = 1 - Math.exp(-7.5 * dtSec);
+        pivot.rotation.x += (targetRotX - pivot.rotation.x) * damp;
+        pivot.rotation.y += (targetRotY - pivot.rotation.y) * damp;
+        if (
+          Math.abs(targetRotX - pivot.rotation.x) < 0.0015 &&
+          Math.abs(targetRotY - pivot.rotation.y) < 0.0015
+        ) {
+          pivot.rotation.x = targetRotX;
+          pivot.rotation.y = targetRotY;
+          settling = false;
+        }
         blitOnce();
       },
     });
@@ -247,12 +281,13 @@ export function SealedProduct3D({
     void model.ready.then(() => {
       if (disposed) return;
       recenterModel();
+      applyOpenProgressRef.current?.(openProgressRef.current);
       ready = true;
       blitOnce();
       if (hadPreviousCanvas && displayCanvas.parentElement !== container) {
         container.replaceChildren(displayCanvas);
       }
-      if (!prefersReduced) sharedWebGLStudio.wake();
+      if (!prefersReduced && settling) sharedWebGLStudio.wake();
       displayCanvas.style.opacity = "1";
       onReadyRef.current?.();
     });
@@ -263,13 +298,16 @@ export function SealedProduct3D({
       applyOpenProgressRef.current = null;
       renderOnceRef.current = null;
       unregisterLive();
+      sharedRenderer.domElement.removeEventListener(
+        "webglcontextrestored",
+        onContextRestored,
+      );
       if (interactive) {
         container.removeEventListener("pointermove", onPointerMove);
         container.removeEventListener("pointerleave", onPointerLeave);
       }
       scene.remove(pivot);
       model.dispose();
-      environment?.dispose();
     };
   }, [
     kind,
@@ -297,9 +335,12 @@ export function SealedProduct3D({
     reducedMotion,
   ]);
 
-  // Wake the shared studio loop when resuming from a paused state.
+  // Wake the shared studio loop and repaint any missed frame when resuming from pause.
   useEffect(() => {
-    if (!paused) sharedWebGLStudio.wake();
+    if (!paused) {
+      renderOnceRef.current?.();
+      sharedWebGLStudio.wake();
+    }
   }, [paused]);
 
   // Articulate lid/slipcase open progress without recreating the WebGL context.

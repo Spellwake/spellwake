@@ -599,12 +599,46 @@ impl TableChatLimiter {
 }
 
 #[derive(Clone)]
+pub(crate) struct CachedSealedStill {
+    pub(crate) mime_type: String,
+    pub(crate) sha256: String,
+    pub(crate) bytes: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub(crate) struct SealedStillCache {
+    entries: Arc<Mutex<lru::LruCache<String, CachedSealedStill>>>,
+}
+
+impl SealedStillCache {
+    fn new(capacity: usize) -> Self {
+        let cap =
+            std::num::NonZeroUsize::new(capacity.max(1)).unwrap_or(std::num::NonZeroUsize::MIN);
+        Self {
+            entries: Arc::new(Mutex::new(lru::LruCache::new(cap))),
+        }
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<CachedSealedStill> {
+        let mut guard = self.entries.lock().ok()?;
+        guard.get(key).cloned()
+    }
+
+    pub(crate) fn insert(&self, key: String, value: CachedSealedStill) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.put(key, value);
+        }
+    }
+}
+
+#[derive(Clone)]
 struct ApiState {
     config: Arc<ApiConfig>,
     permits: Arc<Semaphore>,
     stream_permits: Arc<Semaphore>,
     account_streams: AccountStreamTracker,
     chat_limiter: TableChatLimiter,
+    sealed_stills: SealedStillCache,
 }
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
@@ -623,6 +657,7 @@ impl ApiState {
                 DEFAULT_MAX_STREAMS_PER_ACCOUNT,
             )),
             chat_limiter: TableChatLimiter::new(),
+            sealed_stills: SealedStillCache::new(256),
         }
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
@@ -663,8 +698,19 @@ pub fn router(config: ApiConfig) -> Router {
 fn router_with_state(state: ApiState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(state.config.origins.clone())
-        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::IF_NONE_MATCH,
+        ])
+        .expose_headers([header::ETAG])
         .max_age(Duration::from_secs(600));
     Router::new()
         .route(
@@ -1278,6 +1324,11 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/sealed/catalog",
             get(feature_routes::sealed_product_catalog),
         )
+        .route(
+            "/v1/sealed/stills/{still_key}",
+            get(feature_routes::sealed_product_still_get)
+                .put(feature_routes::sealed_product_still_put),
+        )
         .route("/v1/supply/shop", get(feature_routes::set_supply_shop))
         .route(
             "/v1/supply/shop/quote",
@@ -1419,7 +1470,9 @@ fn router_with_state(state: ApiState) -> Router {
                     }
                     apply_security_headers(response.headers_mut());
                     if is_private
-                        && !(status == 200 && custom_card_routes::is_immutable_art_path(&path))
+                        && !(method == Method::GET
+                            && matches!(status, 200 | 304)
+                            && custom_card_routes::is_immutable_art_path(&path))
                     {
                         command_routes::private(response)
                     } else {

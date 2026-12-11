@@ -19,6 +19,10 @@ import {
   type NeonInkColor,
   type PatternFoilKind,
 } from "../../cosmetics/card-foils";
+import {
+  isImageUrlDecoded,
+  rememberImageUrlDecoded,
+} from "../../components/stage";
 import * as s from "./cards.css";
 
 const FoilCardCanvas = lazy(() =>
@@ -97,6 +101,7 @@ export function CardFace({
   contentWarning = false,
   interactiveFoil = false,
   reportStatus = false,
+  pending = false,
   onStateChange,
   loading = "lazy",
 }: {
@@ -124,11 +129,15 @@ export function CardFace({
   hideFinishTag?: boolean;
   /** Says "Loading artwork…" over the frame while the face loads, as the inspector does. */
   reportStatus?: boolean;
+  /** True while the host is still resolving/baking `url`, showing a quiet loading shimmer instead of a missing-art placeholder. */
+  pending?: boolean;
   onStateChange?: (state: ArtState) => void;
   loading?: "lazy" | "eager";
 }): ReactElement {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<ArtState>(url ? "loading" : "none");
+  const [state, setState] = useState<ArtState>(() =>
+    !url ? "none" : isImageUrlDecoded(url) ? "loaded" : "loading",
+  );
   const [stageReady, setStageReady] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [hoverContainer, setHoverContainer] = useState<HTMLElement | null>(null);
@@ -193,9 +202,12 @@ export function CardFace({
     if (!url) {
       setState("none");
       setStageReady(false);
-    } else if (wantsInteractiveStage && stageReadyRef.current) {
-      // Keep the live WebGL2 FoilCardCanvas mounted so texture updates swap
-      // in-place with zero flash or remount flicker.
+    } else if (
+      isImageUrlDecoded(url) ||
+      (wantsInteractiveStage && stageReadyRef.current)
+    ) {
+      // Keep the live WebGL2 FoilCardCanvas mounted or skip dark placeholder
+      // when the URL was already pre-decoded in memory.
       setState("loaded");
     } else {
       setState("loading");
@@ -219,6 +231,7 @@ export function CardFace({
       img.complete &&
       img.naturalWidth > 0
     ) {
+      rememberImageUrlDecoded(url);
       setState("loaded");
     }
   }, [state, url, attempt]);
@@ -340,7 +353,10 @@ export function CardFace({
           loading={loading}
           decoding="async"
           draggable={false}
-          onLoad={() => setState("loaded")}
+          onLoad={() => {
+            rememberImageUrlDecoded(url);
+            setState("loaded");
+          }}
           onError={() => {
             if (attempt + 1 < ART_ATTEMPTS) {
               if (retryTimerRef.current !== null) {
@@ -393,7 +409,24 @@ export function CardFace({
             {resolvedSerial}
           </span>
         )}
-      {(state === "none" || state === "failed") && (
+      {((pending && !source) || (Boolean(source) && state === "loading")) &&
+        state !== "failed" && (
+          <span
+            className={s.pendingSurface}
+            role="img"
+            aria-label={`Loading ${name}`}
+          >
+            <span className={s.pendingTitleBar} aria-hidden="true" />
+            <span className={s.pendingArt} aria-hidden="true" />
+            <span className={s.pendingTypeBar} aria-hidden="true" />
+            <span className={s.pendingRules} aria-hidden="true">
+              <span className={s.pendingLine} style={{ width: "86%" }} />
+              <span className={s.pendingLine} style={{ width: "72%" }} />
+              <span className={s.pendingLine} style={{ width: "54%" }} />
+            </span>
+          </span>
+        )}
+      {(state === "failed" || (!pending && state === "none")) && (
         <span className={s.placeholder} role="img" aria-label={name}>
           {state === "failed" ? (
             <ImageOff className={s.placeholderIcon} aria-hidden="true" />

@@ -578,7 +578,14 @@ export function useConnectedPacks(): PacksSource {
         }
       : null;
 
-  if (gap) return { status: gap };
+  const hydratedAccountRef = useRef<string | null>(null);
+  const currentOwnerKey = session?.accountId ?? null;
+  if (gap) {
+    hydratedAccountRef.current = null;
+    return { status: gap };
+  }
+  const hasHydrated =
+    currentOwnerKey !== null && hydratedAccountRef.current === currentOwnerKey;
   const hasPackItems = inventory.pages.some((items) =>
     items.some(
       (item) =>
@@ -590,11 +597,20 @@ export function useConnectedPacks(): PacksSource {
     (products.hasNextPage && !products.isFetchNextPageError);
   const setsLoading =
     sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  // Hold the loading skeleton until all initial inventory pages resolve so
+  // packs don't trickle in 2 -> 6 -> 12, but never bounce back to loading
+  // after initial hydration or during an active pack opening.
   if (
-    inventory.isPending ||
-    (hasPackItems && (productsLoading || setsLoading))
+    !hasHydrated &&
+    target === null &&
+    (inventory.isPending ||
+      inventory.isAppending ||
+      (hasPackItems && (productsLoading || setsLoading)))
   ) {
     return { status: "loading" };
+  }
+  if (currentOwnerKey !== null) {
+    hydratedAccountRef.current = currentOwnerKey;
   }
   const isUnread = inventory.isExhausted && inventory.pages.length === 0;
   return {

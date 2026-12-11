@@ -24,7 +24,6 @@ import {
   type Outcome,
 } from "../../decks/deck-sources";
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
-import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
 import { QuestStrip } from "./QuestStrip";
 
@@ -247,7 +246,9 @@ export function DeckShelfPage({
         play({
           deck: playing,
           onFriends: () =>
-            void navigate(`${lobbyPath(mode)}?deck=${playing.id}`),
+            void navigate(
+              `${mode === "open" ? "/open-play/lobby" : "/collection/lobby"}?deck=${playing.id}`,
+            ),
           onClose: () => setPlaying(null),
         })}
       {isImporting && shelf && (

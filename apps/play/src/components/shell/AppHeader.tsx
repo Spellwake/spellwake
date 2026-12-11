@@ -15,6 +15,7 @@ import {
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { destinations, type Destination } from "../../routes/navigation";
+import { usePrefetchRoute } from "../../routes/route-preload";
 import type { OwnIdentity } from "../../account/account-sources";
 import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import { SpellwakeLogo } from "./SpellwakeLogo";
@@ -34,6 +35,7 @@ function DestinationNav({
   activeSystemEvent?: ActiveSystemEventSummary | null | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
+  const prefetchRoute = usePrefetchRoute();
   return (
     <nav className={s.destinationNav} aria-label="Application">
       {destinations.map((destination) => {
@@ -45,6 +47,8 @@ function DestinationNav({
             to={destination.path}
             className={s.destinationLink}
             aria-current={isCurrent ? "page" : undefined}
+            onPointerEnter={() => prefetchRoute(destination.path)}
+            onFocus={() => prefetchRoute(destination.path)}
           >
             <span className={s.destinationLabel}>
               {destination.label}

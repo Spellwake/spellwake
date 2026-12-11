@@ -217,7 +217,11 @@ function createPackV3MeshGroup(
           artUrl: skin.artUrl ?? null,
           serif: 'Georgia, "Times New Roman", serif',
         },
-        { thickness: thicknessProfile, anisotropy: 4, resolution: 1024 },
+        {
+          thickness: thicknessProfile,
+          anisotropy: 4,
+          resolution: skin.thumbnailMode ? 512 : 1024,
+        },
       );
       if (disposed) {
         baked.dispose();

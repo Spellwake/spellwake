@@ -33,8 +33,9 @@ pub(super) const IMMUTABLE_PRIVATE_ART_CACHE: &str = "private, max-age=31536000,
 
 /// Identify revision-addressed binary art paths that may keep their immutable cache headers on 200.
 pub(super) fn is_immutable_art_path(path: &str) -> bool {
-    (path.starts_with("/v1/custom-cards/revisions/")
-        && (path.contains("/art/") || path.contains("/baked/")))
+    path.starts_with("/v1/sealed/stills/")
+        || (path.starts_with("/v1/custom-cards/revisions/")
+            && (path.contains("/art/") || path.contains("/baked/")))
         || (path.starts_with("/v1/rooms/")
             && path.contains("/lent-decks/")
             && path.contains("/face-art/"))
