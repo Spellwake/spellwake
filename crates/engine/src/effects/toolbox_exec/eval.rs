@@ -1687,6 +1687,44 @@ impl EffectWindow {
             .collect()
     }
 
+    /// Bind X-dependent mana-value and power/toughness predicates on an `ObjectFilter`
+    /// using the resolving entry's chosen X (or resolved `ValueExpr::chosen_x()`).
+    fn bind_filter_chosen_x(
+        &self,
+        mut filter: crate::program::ObjectFilter,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        cursor: Option<&ResolutionCursor>,
+        source_id: Option<ObjectId>,
+    ) -> crate::program::ObjectFilter {
+        let needs_mv = filter.has_mana_value_at_most_x();
+        let needs_pt = filter.has_power_at_most_x();
+        if !needs_mv && !needs_pt {
+            return filter;
+        }
+        let x_val = entry
+            .and_then(|e| e.chosen_x().cloned())
+            .or_else(|| {
+                self.resolve_value_expr_with_source(
+                    controller,
+                    &ValueExpr::chosen_x(),
+                    cursor,
+                    source_id,
+                )
+                .ok()
+            })
+            .and_then(|v| v.to_usize());
+        if let Some(x) = x_val {
+            if needs_mv {
+                filter = filter.bind_mana_value_at_most_x(u32::try_from(x).unwrap_or(u32::MAX));
+            }
+            if needs_pt {
+                filter = filter.bind_power_at_most_x(u16::try_from(x).unwrap_or(u16::MAX));
+            }
+        }
+        filter
+    }
+
     /// Evaluate a composable [`ObjectQuery`] into an ordered, deduplicated list of `ObjectId`s.
     pub(in crate::effects) fn eval_object_query_at(
         &self,
@@ -1703,19 +1741,9 @@ impl EffectWindow {
                 filter,
                 slice,
             } => {
-                let bound_filter = Box::new(if filter.has_mana_value_at_most_x() {
-                    if let Some(x) = entry
-                        .and_then(|e| e.chosen_x())
-                        .and_then(RulesInteger::to_usize)
-                        .and_then(|v| u32::try_from(v).ok())
-                    {
-                        filter.bind_mana_value_at_most_x(x)
-                    } else {
-                        **filter
-                    }
-                } else {
-                    **filter
-                });
+                let bound_filter = Box::new(
+                    self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id),
+                );
                 let filter = &bound_filter;
                 match (zone, slice) {
                     (QueryZone::Library(players), QuerySlice::Top(expr)) => {
@@ -2032,8 +2060,10 @@ impl EffectWindow {
             }
             ObjectQuery::Filtered { source, filter } => {
                 let ids = self.eval_object_query_at(controller, entry, source, cursor)?;
+                let bound =
+                    self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id);
                 self.filter_query_candidates_with_extremum(
-                    ids, **filter, controller, source_id, &evaluated,
+                    ids, bound, controller, source_id, &evaluated,
                 )
             }
             ObjectQuery::LastFought => cursor
@@ -2213,8 +2243,10 @@ impl EffectWindow {
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
                     let ids = c.env.objects(*binding).to_vec();
+                    let bound =
+                        self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id);
                     self.filter_query_candidates_with_extremum(
-                        ids, **filter, controller, source_id, &evaluated,
+                        ids, bound, controller, source_id, &evaluated,
                     )
                 })
                 .unwrap_or_default(),
@@ -2726,11 +2758,13 @@ impl EffectWindow {
                 let items = self.eval_query_with_lki(controller, entry, source, cursor)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let source_id = self.entry_source_object(entry);
+                let bound =
+                    self.bind_filter_chosen_x(**filter, controller, entry, cursor, source_id);
                 Ok(items
                     .into_iter()
                     .filter(|&(id, lki, snap)| {
                         self.object_or_lki_passes_filter(
-                            id, lki, snap, **filter, controller, source_id, &evaluated,
+                            id, lki, snap, bound, controller, source_id, &evaluated,
                         )
                     })
                     .collect())

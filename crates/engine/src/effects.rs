@@ -5323,6 +5323,18 @@ impl EffectWindow {
                 crate::occurrence::TriggerRelated::ReflexiveTrigger { chosen_x, .. } => {
                     chosen_x.clone()
                 }
+                // CR 107.3i: If an object's enters-the-battlefield triggered ability refers to X,
+                // it uses the value chosen for X when the spell that became that permanent was cast.
+                crate::occurrence::TriggerRelated::ZoneChange { before, after }
+                    if after.object.id() == trigger.source.object.id() =>
+                {
+                    before.spell_x.clone().or_else(|| {
+                        self.characteristics
+                            .cast_summaries
+                            .get(&after.object.id())
+                            .and_then(|s| s.chosen_x.clone())
+                    })
+                }
                 _ => None,
             })
             .or_else(|| {

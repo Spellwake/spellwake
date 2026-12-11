@@ -2950,14 +2950,24 @@ impl StackWindow {
         id: StackEntryId,
         x: RulesInteger,
     ) -> Result<(), StackWindowError> {
-        let entry = self
-            .stack
-            .last_mut()
-            .filter(|entry| entry.id == id)
-            .ok_or(StackWindowError::InconsistentStack)?;
-        entry.cast_summary.chosen_x = Some(x.clone());
-        entry.chosen_x = Some(x);
-        Ok(())
+        let mut updated = false;
+        if let Some(entry) = self.stack.last_mut().filter(|entry| entry.id == id) {
+            entry.cast_summary.chosen_x = Some(x.clone());
+            entry.chosen_x = Some(x.clone());
+            updated = true;
+        }
+        if let Status::Resolving { entry, .. } = &mut self.status
+            && entry.id == id
+        {
+            entry.cast_summary.chosen_x = Some(x.clone());
+            entry.chosen_x = Some(x);
+            updated = true;
+        }
+        if updated {
+            Ok(())
+        } else {
+            Err(StackWindowError::InconsistentStack)
+        }
     }
     /// Bind X on the currently resolving stack entry (for `Instruction::BindResolutionX`).
     pub(crate) fn set_resolving_chosen_x(
@@ -2967,7 +2977,11 @@ impl StackWindow {
         let Status::Resolving { entry, .. } = &mut self.status else {
             return Err(StackWindowError::InconsistentStack);
         };
-        entry.chosen_x = Some(x);
+        let id = entry.id;
+        entry.chosen_x = Some(x.clone());
+        if let Some(stack_entry) = self.stack.last_mut().filter(|e| e.id == id) {
+            stack_entry.chosen_x = Some(x);
+        }
         Ok(())
     }
     /// CR 107.3c: Double the chosen value of X on a spell currently on the stack (e.g. Unbound Flourishing).
