@@ -2,37 +2,37 @@
   "patreon": {
     "schemaVersion": 1,
     "label": "health-patreon",
-    "message": "pass \u00b7 152",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "stripe": {
     "schemaVersion": 1,
     "label": "health-stripe",
-    "message": "pass \u00b7 54",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "matchmaking": {
     "schemaVersion": 1,
     "label": "health-matchmaking",
-    "message": "pass \u00b7 69",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "predictions": {
     "schemaVersion": 1,
     "label": "health-predictions",
-    "message": "pass \u00b7 94",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "market": {
     "schemaVersion": 1,
     "label": "health-market",
-    "message": "pass \u00b7 117",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "cosmetics": {
     "schemaVersion": 1,
@@ -44,44 +44,44 @@
   "account-auth": {
     "schemaVersion": 1,
     "label": "health-account-auth",
-    "message": "pass \u00b7 196",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "decks-collection": {
     "schemaVersion": 1,
     "label": "health-decks-collection",
-    "message": "pass \u00b7 163",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "custom-cards": {
     "schemaVersion": 1,
     "label": "health-custom-cards",
-    "message": "pass \u00b7 80",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "social": {
     "schemaVersion": 1,
     "label": "health-social",
-    "message": "pass \u00b7 84",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "league-progression": {
     "schemaVersion": 1,
     "label": "health-league-progression",
-    "message": "pass \u00b7 121",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 1943",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 error",
+    "color": "red",
+    "isError": true
   },
   "oracle-parser": {
     "schemaVersion": 1,
