@@ -148,6 +148,13 @@ impl EffectWindow {
                             && spec
                                 .zones
                                 .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                            && self.zone_cast_max_mv_ok(
+                                spec.max_mv.as_deref(),
+                                Some(card),
+                                actor,
+                                perm.object,
+                                &current,
+                            )
                             && self.matches_object_filter(
                                 *spec.filter,
                                 card,
@@ -196,6 +203,13 @@ impl EffectWindow {
                                         ));
                                 spec.grant_plot_equal_to_mana_cost
                                     && zone_ok
+                                    && self.zone_cast_max_mv_ok(
+                                        spec.max_mv.as_deref(),
+                                        Some(card),
+                                        actor,
+                                        perm.object,
+                                        &current,
+                                    )
                                     && self.matches_object_filter(
                                         *spec.filter,
                                         card,

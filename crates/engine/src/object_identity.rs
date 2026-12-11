@@ -1486,6 +1486,13 @@ impl GameObjects {
         }
         Ok((next, movements))
     }
+    /// True when CR 111.8 / CR 707.10a forbids this departed token or spell copy from moving zones.
+    pub(crate) fn is_departed_token_or_copy(&self, object: &GameObject) -> bool {
+        (object.is_token()
+            && object.zone() != ObjectZone::Battlefield
+            && !self.persistent_token_owners.contains(&object.owner()))
+            || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
+    }
     fn apply_zone_move_in_place(
         &mut self,
         expected: u64,
@@ -1496,10 +1503,7 @@ impl GameObjects {
             return Err(ObjectIdentityError::StaleRevision);
         }
         if let Some(object) = self.get(object)
-            && ((object.is_token()
-                && object.zone() != ObjectZone::Battlefield
-                && !self.persistent_token_owners.contains(&object.owner()))
-                || (object.is_spell_copy() && object.zone() != ObjectZone::Stack))
+            && self.is_departed_token_or_copy(object)
         {
             return Ok(ZoneMoveOutcome::Unchanged {
                 object: object.clone(),

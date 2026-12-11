@@ -2752,6 +2752,7 @@ pub enum AttackRequirement {
     /// Pay this amount for each creature attacking a protected defender.
     PayPerAttacker {
         protect_player: bool,
+        protect_planeswalkers: bool,
         symbol: AttackCostSymbol,
     },
     LimitAttacksAtTappedController,

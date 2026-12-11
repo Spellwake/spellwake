@@ -1262,11 +1262,12 @@ pub(super) fn matches_evaluated_permanent(
             return false;
         }
         if c.flags.contains(ObjectFilterFlags::SUSPECTED)
-            && !after
-                .characteristics
-                .suspect_counters
-                .get(&candidate.object)
-                .is_some_and(RulesInteger::is_positive)
+            && !(candidate.suspected
+                || after
+                    .characteristics
+                    .suspect_counters
+                    .get(&candidate.object)
+                    .is_some_and(RulesInteger::is_positive))
         {
             return false;
         }

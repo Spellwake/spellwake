@@ -7312,34 +7312,98 @@ impl EffectWindow {
                     Ok(i64::from(paid).into())
                 }
                 EventValueKind::Bargained => {
-                    let bargained = self
-                        .window
-                        .resolving()
-                        .is_some_and(crate::stack_window::StackEntry::bargained);
+                    let bargained = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
+                                entry.bargained() || entry.cast_summary().bargained
+                            }
+                            _ => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.bargained),
+                        }
+                    } else {
+                        self.window
+                            .resolving()
+                            .is_some_and(|entry| match entry.kind() {
+                                StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                    entry.bargained() || entry.cast_summary().bargained
+                                }
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&source.id())
+                                    .is_some_and(|s| s.bargained),
+                                _ => false,
+                            })
+                    };
                     Ok(i64::from(bargained).into())
                 }
                 EventValueKind::CastDuringOwnMain => {
-                    let during_main = self.window.resolving().is_some_and(
-                        crate::stack_window::StackEntry::controller_cast_during_own_main,
-                    );
+                    let during_main = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
+                                entry.controller_cast_during_own_main()
+                                    || entry.cast_summary().cast_during_own_main
+                            }
+                            _ => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.cast_during_own_main),
+                        }
+                    } else {
+                        self.window
+                            .resolving()
+                            .is_some_and(|entry| match entry.kind() {
+                                StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                    entry.controller_cast_during_own_main()
+                                        || entry.cast_summary().cast_during_own_main
+                                }
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&source.id())
+                                    .is_some_and(|s| s.cast_during_own_main),
+                                _ => false,
+                            })
+                    };
                     Ok(i64::from(during_main).into())
                 }
                 EventValueKind::CastFromGraveyard => {
-                    let entry = self
-                        .window
-                        .resolving()
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    let v = match entry.kind() {
-                        StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
-                            entry.cast_from_graveyard || entry.cast_summary().cast_from_graveyard
+                    let v = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
+                                entry.cast_from_graveyard
+                                    || entry.cast_summary().cast_from_graveyard
+                            }
+                            _ => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.cast_from_graveyard),
                         }
-                        StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => self
-                            .characteristics
-                            .cast_summaries
-                            .get(&source.id())
-                            .is_some_and(|s| s.cast_from_graveyard),
-                        _ => false,
+                    } else {
+                        let entry = self
+                            .window
+                            .resolving()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        match entry.kind() {
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                entry.cast_from_graveyard
+                                    || entry.cast_summary().cast_from_graveyard
+                            }
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&source.id())
+                                .is_some_and(|s| s.cast_from_graveyard),
+                            _ => false,
+                        }
                     };
                     Ok(i64::from(v).into())
                 }
@@ -7356,19 +7420,27 @@ impl EffectWindow {
                 | EventValueKind::Cleaved
                 | EventValueKind::EvidenceCollected
                 | EventValueKind::AdditionalCostPaid => {
-                    let summary = self
-                        .window
-                        .resolving()
-                        .and_then(|entry| match entry.kind() {
-                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                    let summary = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
                                 Some(entry.cast_summary())
                             }
-                            StackKind::ActivatedAbility { source }
-                            | StackKind::TriggeredAbility { source } => {
-                                self.characteristics.cast_summaries.get(&source.id())
-                            }
-                            _ => None,
-                        });
+                            _ => self.characteristics.cast_summaries.get(&id),
+                        }
+                    } else {
+                        self.window
+                            .resolving()
+                            .and_then(|entry| match entry.kind() {
+                                StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                    Some(entry.cast_summary())
+                                }
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => {
+                                    self.characteristics.cast_summaries.get(&source.id())
+                                }
+                                _ => None,
+                            })
+                    };
                     let val: RulesInteger = match kind {
                         EventValueKind::ManaSpentToCast => {
                             summary.map_or_else(|| 0.into(), |s| s.total_mana.clone())
@@ -7385,7 +7457,7 @@ impl EffectWindow {
                             source,
                             triggering_spell: false,
                         } => {
-                            let ability_source =
+                            let ability_source = explicit_source.or_else(|| {
                                 self.window
                                     .resolving()
                                     .and_then(|entry| match entry.kind() {
@@ -7395,7 +7467,8 @@ impl EffectWindow {
                                         }
                                         StackKind::CardSpell(s) => Some(*s),
                                         _ => None,
-                                    });
+                                    })
+                            });
                             summary.map_or_else(
                                 || 0.into(),
                                 |s| s.mana_spent_from_for_source(*source, ability_source),
