@@ -316,20 +316,3 @@ export const barIndeterminate = style({
     },
   },
 });
-
-export const statusLabel = style({
-  flexShrink: 0,
-  minWidth: "46px",
-  textAlign: "right",
-  font: `500 ${t.type.xs}/1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.gold,
-  selectors: {
-    [`${seatCard}[data-seat-ready="true"] &`]: {
-      color: t.status.successInk,
-    },
-    [`${seatCard}[data-connecting="true"] &`]: {
-      color: t.ink.muted,
-    },
-  },
-});

@@ -145,9 +145,11 @@ export function MatchLoadingScreen({
                     aria-valuemax={100}
                     aria-valuenow={pct ?? undefined}
                     aria-label={
-                      pct !== null
-                        ? `${name} loading ${pct}%`
-                        : `${name} connecting`
+                      isReady
+                        ? `${name} ready`
+                        : pct !== null
+                          ? `${name} loading ${pct}%`
+                          : `${name} connecting`
                     }
                   >
                     {pct !== null ? (
@@ -159,9 +161,6 @@ export function MatchLoadingScreen({
                       <span className={s.barIndeterminate} />
                     )}
                   </div>
-                  <span className={s.statusLabel}>
-                    {isConnecting ? "Loading" : isReady ? "Ready" : `${pct}%`}
-                  </span>
                 </div>
               </div>
             );

@@ -1144,6 +1144,39 @@ export function useConnectedMatch(
     [owner, services, target],
   );
 
+  const activeSessionQuery = useQuery({
+    queryKey: ["match-active-session", owner?.accountId, target?.matchId],
+    enabled: !!owner && !!services && !!target?.matchId,
+    staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const res = await services.api.readMyActiveSession(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return res.status === "success" ? res.data : null;
+    },
+  });
+
+  const formatName = useMemo(() => {
+    const syncTitle = activeSessionQuery.data?.activeSyncEvent?.title?.trim();
+    const matchesCurrent =
+      !activeSessionQuery.data?.activeMatch?.matchId ||
+      activeSessionQuery.data.activeMatch.matchId === target?.matchId;
+    if (syncTitle && matchesCurrent) return syncTitle;
+    const formatId = matchMetaQuery.data?.formatId;
+    if (!formatId) return undefined;
+    return (formats.data?.pages ?? [])
+      .flatMap((page) => page.items)
+      .find((item) => item.id === formatId)?.name;
+  }, [
+    activeSessionQuery.data?.activeSyncEvent?.title,
+    activeSessionQuery.data?.activeMatch?.matchId,
+    target?.matchId,
+    formats.data?.pages,
+    matchMetaQuery.data?.formatId,
+  ]);
+
   if (state.status === "signed_out") return { status: "signed-out" };
   if (state.status === "loading") return { status: "loading" };
   if (state.status !== "ready") return { status: "unavailable" };
@@ -1156,14 +1189,6 @@ export function useConnectedMatch(
     return { status: "idle" };
   }
   if (!snapshot) return { status: "loading" };
-
-  const formatName = useMemo(() => {
-    const formatId = matchMetaQuery.data?.formatId;
-    if (!formatId) return undefined;
-    return (formats.data?.pages ?? [])
-      .flatMap((page) => page.items)
-      .find((item) => item.id === formatId)?.name;
-  }, [formats.data?.pages, matchMetaQuery.data?.formatId]);
 
   const isSingleGame = matchMetaQuery.data
     ? matchMetaQuery.data.structure === "bo1"

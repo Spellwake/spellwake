@@ -275,6 +275,20 @@ export function useConnectedSpectator(
     return map;
   }, [match.data?.seats]);
 
+  const activeSessionQuery = useQuery({
+    queryKey: ["spectator-active-session", owner?.accountId, matchId],
+    enabled: read,
+    staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const res = await services.api.readMyActiveSession(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return res.status === "success" ? res.data : null;
+    },
+  });
+
   if (state.status === "loading" || match.isPending) {
     return { status: "loading" };
   }
@@ -294,9 +308,12 @@ export function useConnectedSpectator(
       .find((item) => item.id === match.data.detail.match.formatId)?.name ??
     "";
 
+  const tableTitle =
+    activeSessionQuery.data?.activeSyncEvent?.title?.trim() || formatName;
+
   return {
     status: "ready",
-    title: formatName,
+    title: tableTitle,
     isSingleGame: match.data.detail.match.structure === "bo1",
     games: playableGames.map((entry, index) => ({
       id: entry.id,
