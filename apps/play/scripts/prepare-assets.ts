@@ -1,13 +1,9 @@
 import { statSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { appAssets } from "./app-assets";
+import { appAssets, siteBrandAssets } from "./app-assets";
 import { runtimeAssets } from "./runtime-assets";
-import {
-  appAssetSource,
-  logoAssetSource,
-  tableAssetSource,
-} from "./release-asset-source";
+import { appAssetSource, tableAssetSource } from "./release-asset-source";
 
 // Release builds take only the pinned runtime asset package (logo, card back,
 // and accepted application UI artwork) and omit local deck-builder fixtures.
@@ -89,14 +85,13 @@ await Promise.all(
 );
 if (release) {
   const packagedApp = appAssetSource();
-  await Promise.all([
-    copyFile(logoAssetSource(), resolve(output, "logo.svg")),
-    ...appAssets.map(async (asset) => {
+  await Promise.all(
+    appAssets.map(async (asset) => {
       const destination = resolve(output, asset);
       await mkdir(dirname(destination), { recursive: true });
       await copyFile(resolve(packagedApp, asset), destination);
     }),
-  ]);
+  );
   // Also copy canonical card-frame masters and private card fonts when packaged in the
   // release asset snapshot (or local runtime cache) so release builds never drop to SVG fallback.
   const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
@@ -111,7 +106,7 @@ if (release) {
     ],
   );
   console.info(
-    `Prepared ${runtimeAssets.length + appAssets.length + 1} release application assets.`,
+    `Prepared ${runtimeAssets.length + appAssets.length} release application assets.`,
   );
   process.exit(0);
 }
@@ -125,7 +120,7 @@ const named = process.env.SPELLWAKE_PREVIEW_WORKSPACE;
 const workspace = resolve(named ?? resolve(import.meta.dir, "../../.."));
 const assetRoot = resolve(workspace, "assets");
 const applicationAssets = [
-  { from: logoAssetSource(), to: "logo.svg" },
+  ...siteBrandAssets.map((to) => ({ from: resolve(localCacheRoot, to), to })),
   { from: resolve(assetRoot, "ui-study/coin.svg"), to: "coin.svg" },
   {
     from: resolve(assetRoot, "deck-box/models/deck-box-leather.glb"),
