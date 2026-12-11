@@ -665,8 +665,10 @@ fn runtime_the_big_top_adds_declared_clothing_color_mana() {
             payment: None,
         },
     );
-    game = pass(&game);
-    game = pass(&game);
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "CR 605.1a: The Big Top's mana ability must resolve without using the stack"
+    );
 
     let pending = game.pending_decision().expect("THS top-color prompt");
     match pending.frame() {

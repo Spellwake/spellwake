@@ -3658,6 +3658,10 @@ impl Instruction {
             Self::MutatePlayer(spec) => {
                 matches!(spec.op, crate::toolbox::PlayerMutation::AddMana(_))
             }
+            Self::PromptChoice(spec) => spec
+                .option_branches
+                .iter()
+                .any(ExecutableBody::could_add_mana),
             Self::RepeatLoop(spec) => spec.body.could_add_mana(),
             Self::ForEach { body, .. }
             | Self::ForEachPlayerQuery { body, .. }
@@ -3671,6 +3675,10 @@ impl Instruction {
     pub fn requires_target(&self) -> bool {
         match self {
             Self::FixedTargetClause(body) => body.requires_target(),
+            Self::PromptChoice(spec) => spec
+                .option_branches
+                .iter()
+                .any(ExecutableBody::requires_target),
             Self::RepeatLoop(spec) => spec.body.requires_target(),
             Self::ForEach { body, .. } | Self::ForEachPlayerQuery { body, .. } => {
                 body.requires_target()
