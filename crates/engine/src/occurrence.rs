@@ -2091,8 +2091,7 @@ impl RulesView<'_> {
                     .is_none()
             {
                 physical
-                    .card_id()
-                    .and_then(|id| self.programs.get(&id))
+                    .front_program(self.programs)
                     .map(crate::program::Program::mana_value)
             } else {
                 self.characteristics

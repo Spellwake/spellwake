@@ -6070,10 +6070,10 @@ impl EffectWindow {
             .cloned()
             .unwrap_or_else(|| 0.into())
     }
-    /// Printed definition of the other physical face, if this is a double-faced card.
+    /// Printed definition of the other physical face, if this is a double-faced card or token.
     pub fn opposite_physical_face(&self, id: ObjectId) -> Option<&Program> {
         let card = self.window.cards().get(id)?;
-        let front = self.programs.get(&card.card_id()?)?;
+        let front = card.front_program(&self.programs)?;
         let back = front.back_face()?;
         Some(if card.transformed() { front } else { back })
     }
@@ -6094,7 +6094,7 @@ impl EffectWindow {
         }
         if permanent.transformed()
             && self.characteristics.copied_definition(id).is_none()
-            && let Some(front) = self.programs.get(&permanent.card_id()?)
+            && let Some(front) = permanent.front_program(&self.programs)
             && front.modal_back.is_none()
         {
             if let Some(back) = front.back_face()
@@ -15463,14 +15463,11 @@ impl EffectWindow {
         }
         if clause.flags.contains(ObjectFilterFlags::DOUBLE_FACED) {
             let is_dfc = self
-                .copiable_program(id)
-                .or_else(|| {
-                    self.window
-                        .cards()
-                        .get(id)
-                        .and_then(|o| o.card_id())
-                        .and_then(|cid| self.programs.get(&cid))
-                })
+                .window
+                .cards()
+                .get(id)
+                .and_then(|o| o.front_program(&self.programs))
+                .or_else(|| self.copiable_program(id))
                 .is_some_and(|prog| {
                     prog.transform_back.is_some()
                         || prog.nightbound_back.is_some()

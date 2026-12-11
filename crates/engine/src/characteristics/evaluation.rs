@@ -281,7 +281,7 @@ pub(crate) fn evaluate(
         if physical.transformed()
             && physical.face_down().is_none()
             && copy_timestamp.is_none()
-            && let Some(front) = physical.card_id().and_then(|id| world.programs.get(&id))
+            && let Some(front) = physical.front_program(world.programs)
             && front.modal_back.is_none()
         {
             defined.mana_value = front.mana_value();

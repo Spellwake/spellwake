@@ -2627,6 +2627,9 @@ fn build_predefined_token_program(
             let mut back = Program::creature(None, 0.into(), 0.into(), BTreeSet::from([phyrexian]));
             back.card_types.insert(CardType::Artifact);
             back.effect_defined_colors = Some(BTreeSet::new());
+            if let Ok(name) = EnglishCardName::new("Phyrexian Token".to_string()) {
+                back.names = spellwake_contracts::names::ObjectNames::single(name);
+            }
             let mut p = Program::artifact(
                 None,
                 vec![ActivatedAbility {

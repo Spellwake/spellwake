@@ -105,7 +105,7 @@ impl RulesView<'_> {
             0.into()
         } else if physical.transformed() && self.characteristics.copied_definition(object).is_none()
         {
-            self.programs.get(&physical.card_id()?)?.mana_value()
+            physical.front_program(self.programs)?.mana_value()
         } else {
             self.characteristics
                 .copiable_definition(physical, self.programs)?

@@ -1751,8 +1751,7 @@ fn object_mana_value(
                 .is_none()
         {
             return physical
-                .card_id()
-                .and_then(|id| ctx.programs.get(&id))
+                .front_program(ctx.programs)
                 .map(Program::mana_value);
         }
         return ctx
@@ -3261,7 +3260,7 @@ fn matches_world_clause_with_loop(
         && !ctx
             .cards
             .get(id)
-            .and_then(|c| c.base_program(ctx.programs))
+            .and_then(|c| c.front_program(ctx.programs))
             .is_some_and(|prog| {
                 prog.nightbound_back.is_some()
                     || prog.transform_back.is_some()
