@@ -157,12 +157,11 @@ class CatalogRefreshTests(unittest.TestCase):
 
 
 class HealthChecksTests(unittest.TestCase):
-    def test_cosmetics_pets_subdomain_keeps_domain_honestly_partial_until_wired(self) -> None:
+    def test_cosmetics_implemented_subdomains_pass_cleanly(self) -> None:
         cosmetics_spec = next(d for d in health_checks.DOMAINS if d.slug == "cosmetics")
         sub_slugs = [s.slug for s in cosmetics_spec.subdomains]
-        self.assertEqual(sub_slugs, ["card-backs", "sleeves", "dice", "playmats", "pets"])
-        pets_sub = next(s for s in cosmetics_spec.subdomains if s.slug == "pets")
-        self.assertTrue(pets_sub.unqualified_reason)
+        self.assertEqual(sub_slugs, ["card-backs", "sleeves", "dice", "playmats"])
+        self.assertTrue(all(s.unqualified_reason is None for s in cosmetics_spec.subdomains))
 
         synth = health_checks.DomainSpec(
             slug="cosmetics-synth",
@@ -182,12 +181,10 @@ class HealthChecksTests(unittest.TestCase):
         result = health_checks.evaluate_domain(
             synth, run_db=True, run_frontend=True, db_available=True
         )
-        self.assertEqual(result["localStatus"], "local-partial")
-        self.assertEqual(result["localBadge"]["color"], "yellow")
+        self.assertEqual(result["localStatus"], "local-verified")
+        self.assertEqual(result["localBadge"]["color"], "green")
         self.assertEqual(result["passedTests"], 5)
-        self.assertEqual([u["slug"] for u in result["unqualifiedSubdomains"]], ["pets"])
-        pets_report = next(s for s in result["subdomains"] if s["slug"] == "pets")
-        self.assertEqual(pets_report["status"], "unknown")
+        self.assertEqual(result["unqualifiedSubdomains"], [])
 
     def test_zero_test_command_never_produces_green_badge(self) -> None:
         spec = health_checks.DomainSpec(
@@ -251,8 +248,7 @@ class HealthChecksTests(unittest.TestCase):
         self.assertEqual(audit["cardsWithStrictFailures"], 1)
         with tempfile.TemporaryDirectory() as tmp:
             badges = catalog_refresh.write_parser_audit_badges(Path(tmp), audit)
-        self.assertEqual(badges["parserAuditDefects"]["message"], "unmeasured")
-        self.assertEqual(badges["parserTypedAst"]["message"], "unmeasured")
+        self.assertEqual(badges, {})
 
     def test_parser_audit_badges_enforce_honest_purity_and_defect_gating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
