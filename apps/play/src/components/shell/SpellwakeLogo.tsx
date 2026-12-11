@@ -3,7 +3,7 @@ import lottie, { type AnimationItem } from "lottie-web/build/player/lottie_svg";
 import { useAllowsControlMotion } from "@spellwake/ui";
 
 const asset = (path: string): string =>
-  `${import.meta.env.BASE_URL}${path}?v=sweep`;
+  `${import.meta.env.BASE_URL}${path}?v=sweep-full`;
 
 const animations = new Map<string, Promise<unknown>>();
 
