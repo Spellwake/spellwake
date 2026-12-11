@@ -600,7 +600,10 @@
     "kind": "table",
     "reads": {
       "anon": [],
-      "authenticated": [],
+      "authenticated": [
+        "id",
+        "key"
+      ],
       "service_role": [
         "id",
         "key",
@@ -4014,7 +4017,11 @@
         "started_at",
         "completed_at",
         "system_house_bonus_coins",
-        "system_house_bonus_max_players"
+        "system_house_bonus_max_players",
+        "conspiracy_enabled",
+        "pack_mix",
+        "pack_mix_label",
+        "countdown_ends_at"
       ],
       "service_role": [
         "id",
@@ -4211,7 +4218,8 @@
         "dropped",
         "active_commitment",
         "final_rank",
-        "joined_at"
+        "joined_at",
+        "is_ready"
       ],
       "service_role": [
         "id",
