@@ -2462,7 +2462,11 @@ pub(crate) fn apply_face_keyword(
                     if x_symbols == 0 || !hybrids.is_empty() || snow != 0 {
                         return Err(LoweringError::Unsupported("v2:kw:suspend-cost"));
                     }
-                    ExileAction::SuspendX { price, x_symbols }
+                    ExileAction::SuspendX {
+                        price,
+                        x_symbols,
+                        x_non_zero: false,
+                    }
                 }
                 _ => return Err(LoweringError::Unsupported("v2:kw:suspend-param")),
             };

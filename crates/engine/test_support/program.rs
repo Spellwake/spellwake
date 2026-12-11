@@ -14577,8 +14577,16 @@ pub fn printed_text(value: &PrintedText) -> Value {
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
             }
-            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
-                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+            spellwake_engine::program::ExileAction::SuspendX {
+                price,
+                x_symbols,
+                x_non_zero,
+            } => {
+                if *x_non_zero {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols,"x_non_zero":true})
+                } else {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+                }
             }
         };
     }
@@ -14991,8 +14999,16 @@ pub fn view(value: &Program) -> Value {
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
             }
-            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
-                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+            spellwake_engine::program::ExileAction::SuspendX {
+                price,
+                x_symbols,
+                x_non_zero,
+            } => {
+                if *x_non_zero {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols,"x_non_zero":true})
+                } else {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+                }
             }
         };
     }

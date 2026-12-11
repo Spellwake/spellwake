@@ -141,14 +141,20 @@ pub enum ExileAction {
     /// CR 702.62. Pay the printed price to suspend with this many time counters.
     Suspend { counters: u16, price: ManaCost },
     /// CR 702.62. Suspend X — pay `price` plus `x_symbols * X` generic mana to exile with X time counters.
-    SuspendX { price: ManaCost, x_symbols: u8 },
+    SuspendX {
+        price: ManaCost,
+        x_symbols: u8,
+        x_non_zero: bool,
+    },
 }
 impl ExileAction {
     pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Foretell { price, .. } => price.valid(),
             Self::Suspend { counters, price } => *counters > 0 && price.valid(),
-            Self::SuspendX { price, x_symbols } => *x_symbols > 0 && price.valid(),
+            Self::SuspendX {
+                price, x_symbols, ..
+            } => *x_symbols > 0 && price.valid(),
         }
     }
 

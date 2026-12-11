@@ -22569,6 +22569,18 @@ fn lower_global_flag_into_program(
             None,
         ),
         v2::StaticFlagKind::XCantBeZero => {
+            // CR 702.62a: On cards with `Suspend X—{X}... . X can't be 0.` whose printed mana cost
+            // (and flashback cost) has no `{X}` (e.g. Roiling Horror, Aeon Chronicler, Benalish
+            // Commander), the restriction applies to the Suspend X special action rather than
+            // normal spell casting.
+            if let Some(spellwake_engine::program::ExileAction::SuspendX { x_non_zero, .. }) =
+                program.exile_action.as_mut()
+                && program.x_mana_symbols == 0
+                && program.flashback_x_mana_symbols == 0
+            {
+                *x_non_zero = true;
+                return Ok(());
+            }
             let restriction = CastTimingRestriction::XNonZero;
             program.cast_timing = Some(match program.cast_timing.take() {
                 None => restriction,
