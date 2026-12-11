@@ -1125,3 +1125,96 @@ fn otharri_graveyard_return_ability_activatable_with_tap_rebel_cost() {
         "Otharri must enter the battlefield tapped"
     );
 }
+
+#[test]
+fn nocturnal_hunger_gift_promised_relocates_branch_jump_and_skips_life_loss() {
+    let hunger = compile_program(
+        "Nocturnal Hunger",
+        Some("{2}{B}"),
+        "Instant",
+        "Gift a Food (You may promise an opponent a gift as you cast this spell. If you do, they create a Food token before its other effects.)\n\
+         Destroy target creature. If the gift wasn't promised, you lose 2 life.",
+        None,
+    );
+    assert_eq!(hunger.gift, Some(GiftKind::Food));
+
+    let bob_bear = compile_program(
+        "Grizzly Bears",
+        Some("{1}{G}"),
+        "Creature — Bear",
+        "",
+        Some(("2", "2")),
+    );
+
+    let state = start_game(
+        ALICE,
+        vec![
+            seed(1, ALICE, ObjectDestination::Hand, hunger),
+            seed(2, BOB, bf(BOB), bob_bear),
+        ],
+        &[(ALICE, ManaType::Black, 3)],
+    );
+
+    // 1. Cast WITHOUT gift: Bob's creature dies, Bob gets 0 Food, Alice loses 2 life (20 -> 18).
+    let cast_no_gift = submit(
+        &state,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: obj(&state, 1),
+            target: Some(TargetRef::Object(obj(&state, 2))),
+            payment: CastingPayment {
+                mana: Some(pay(&[(ManaType::Black, 3)])),
+                ..Default::default()
+            },
+        },
+    );
+    let resolved_no_gift = resolve_all(cast_no_gift);
+    assert_eq!(card_zone(&resolved_no_gift, 2), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        resolved_no_gift.execution().life_total(ALICE),
+        Some(&RulesInteger::from(18)),
+        "Alice must lose 2 life when gift wasn't promised"
+    );
+
+    // 2. Cast WITH gift promised to BOB:
+    //    CR 702.174c prepends deliver_gift and MUST relocate absolute BranchCondition/Jump
+    //    destinations so "If the gift wasn't promised, you lose 2 life" is cleanly skipped!
+    let cast_with_gift = submit(
+        &state,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: obj(&state, 1),
+            target: Some(TargetRef::Object(obj(&state, 2))),
+            payment: CastingPayment {
+                mana: Some(pay(&[(ManaType::Black, 3)])),
+                gift_recipient: Some(BOB),
+                ..Default::default()
+            },
+        },
+    );
+    let resolved_with_gift = resolve_all(cast_with_gift);
+    assert_eq!(
+        card_zone(&resolved_with_gift, 2),
+        ObjectZone::Graveyard(BOB)
+    );
+    assert_eq!(
+        resolved_with_gift.execution().life_total(ALICE),
+        Some(&RulesInteger::from(20)),
+        "Alice must NOT lose 2 life when gift was promised (jump destination must be shifted)"
+    );
+    let bob_tokens = resolved_with_gift
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield
+                && o.controller() == Some(BOB)
+                && o.card_id().is_none()
+        })
+        .count();
+    assert_eq!(
+        bob_tokens, 1,
+        "Bob must receive 1 Food token from Gift a Food"
+    );
+}

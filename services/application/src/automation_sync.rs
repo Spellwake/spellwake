@@ -164,6 +164,7 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
 
     if let Some(card_faces) = raw.get("card_faces").and_then(Value::as_array) {
         for (idx, face) in card_faces.iter().enumerate() {
+            let face_ci = json_str_array(face.get("color_indicator"));
             faces.push(CatalogFace {
                 name: face
                     .get("name")
@@ -187,6 +188,7 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
                     .get("toughness")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                color_indicator: (!face_ci.is_empty()).then_some(face_ci.clone()),
             });
             loyalties.push(
                 face.get("loyalty")
@@ -198,14 +200,12 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
                     .and_then(Value::as_str)
                     .map(str::to_owned),
             );
-            if idx == 1 {
-                let ci = json_str_array(face.get("color_indicator"));
-                if !ci.is_empty() {
-                    back_indicator = Some(ci);
-                }
+            if idx == 1 && !face_ci.is_empty() {
+                back_indicator = Some(face_ci);
             }
         }
     } else {
+        let raw_ci = json_str_array(raw.get("color_indicator"));
         faces.push(CatalogFace {
             name: name.clone(),
             type_line: raw
@@ -225,6 +225,7 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
                 .get("toughness")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            color_indicator: (!raw_ci.is_empty()).then_some(raw_ci),
         });
         loyalties.push(
             raw.get("loyalty")

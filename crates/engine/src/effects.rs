@@ -11468,6 +11468,9 @@ impl EffectWindow {
             return;
         };
         if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id()) {
+            for instruction in &mut payload.body.instructions {
+                instruction.shift_jumps(1, 0);
+            }
             payload.body.instructions.insert(
                 0,
                 Instruction::MutatePlayer(Box::new(

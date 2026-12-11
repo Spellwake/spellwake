@@ -2227,9 +2227,21 @@ impl RulesView<'_> {
         })
     }
     pub(crate) fn appearance(&self, object: ObjectId) -> Option<SupportedAppearance> {
+        self.appearance_with_lki(object, None)
+    }
+    pub(crate) fn appearance_with_lki(
+        &self,
+        object: ObjectId,
+        lki: Option<&crate::characteristics::ObjectCharacteristics>,
+    ) -> Option<SupportedAppearance> {
         let physical = self.cards.get(object)?;
-        let current = self.evaluated.get(object)?;
-        let battlefield = physical.zone() == ObjectZone::Battlefield;
+        let use_lki = physical.zone() != ObjectZone::Battlefield && lki.is_some();
+        let current = if use_lki {
+            lki?
+        } else {
+            self.evaluated.get(object)?
+        };
+        let battlefield = physical.zone() == ObjectZone::Battlefield || use_lki;
         let stack_spell = (physical.zone() == ObjectZone::Stack)
             .then(|| {
                 self.window

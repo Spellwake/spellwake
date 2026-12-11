@@ -165,7 +165,9 @@ impl EffectWindow {
                 let StackPayload::Instructions(payload) = self.payloads.get(&entry.id())? else {
                     return None;
                 };
-                if !payload.is_activated_mana_ability || payload.produced_mana.is_empty() {
+                if !payload.is_activated_mana_ability
+                    || (payload.produced_mana.is_empty() && !payload.tapped_source_for_mana)
+                {
                     return None;
                 }
                 let ability_id = payload
@@ -179,10 +181,11 @@ impl EffectWindow {
                     entry.controller(),
                     payload.tapped_source_for_mana,
                     payload.produced_mana.clone(),
+                    payload.source_lki.clone(),
                 ))
             })
             .flatten();
-        if let Some((source_id, _, _, _, ref produced)) = activated_mana_completion {
+        if let Some((source_id, _, _, _, ref produced, _)) = activated_mana_completion {
             self.characteristics
                 .last_mana_produced_by_source
                 .insert(source_id, produced.keys().copied().collect());
@@ -641,39 +644,51 @@ impl EffectWindow {
                 };
                 let mut rows = vec![value];
                 rows.extend(saga_completion);
-                if let Some((source_id, ability_id, controller, tapped_source, produced)) =
-                    activated_mana_completion
+                if let Some((
+                    source_id,
+                    ability_id,
+                    controller,
+                    tapped_source,
+                    produced,
+                    source_lki,
+                )) = activated_mana_completion
                 {
                     let produced_types: BTreeSet<ManaType> = produced.keys().copied().collect();
-                    let after_pool = current
-                        .mana_pool(controller)
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    rows.push(RulesOccurrence::ManaProduced {
-                        production: ManaProductionRecord {
-                            source: source_id,
-                            ability: crate::mana::ManaAbilityRef::Printed(ability_id),
-                            controller,
-                            recipient: None,
-                            produced,
-                            restriction: None,
-                        },
-                        before: previous
+                    if !produced.is_empty() {
+                        let after_pool = current
                             .mana_pool(controller)
-                            .ok_or(EffectError::InconsistentProgram)?,
-                        after: after_pool,
-                    });
-                    if tapped_source && track_tapped {
-                        let was_artifact = previous.evaluated.get(source_id).is_some_and(|obj| {
-                            obj.zone == ObjectZone::Battlefield
-                                && obj.has_type(crate::program::CardType::Artifact)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                        rows.push(RulesOccurrence::ManaProduced {
+                            production: ManaProductionRecord {
+                                source: source_id,
+                                ability: crate::mana::ManaAbilityRef::Printed(ability_id),
+                                controller,
+                                recipient: None,
+                                produced,
+                                restriction: None,
+                            },
+                            before: previous
+                                .mana_pool(controller)
+                                .ok_or(EffectError::InconsistentProgram)?,
+                            after: after_pool,
                         });
+                    }
+                    if tapped_source && track_tapped {
+                        let was_artifact = previous
+                            .evaluated
+                            .get(source_id)
+                            .filter(|obj| obj.zone == ObjectZone::Battlefield)
+                            .or(source_lki.as_deref())
+                            .is_some_and(|obj| obj.has_type(crate::program::CardType::Artifact));
                         if was_artifact {
                             rows.push(RulesOccurrence::ArtifactTappedForMana {
                                 source: source_id,
                                 actor: controller,
                             });
                         }
-                        if let Some(appearance) = previous.appearance(source_id) {
+                        if let Some(appearance) =
+                            previous.appearance_with_lki(source_id, source_lki.as_deref())
+                        {
                             rows.push(RulesOccurrence::PermanentTappedForMana {
                                 source: source_id,
                                 actor: controller,

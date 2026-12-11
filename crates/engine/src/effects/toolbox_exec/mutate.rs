@@ -2611,8 +2611,9 @@ impl EffectWindow {
                                             labels,
                                         )?));
                                     };
-                                    let pick = usize::from(opt_idx).min(eligible.len() - 1);
-                                    Some(eligible.into_iter().nth(pick).expect("bounded index"))
+                                    eligible.len().checked_sub(1).and_then(|last| {
+                                        eligible.into_iter().nth(usize::from(opt_idx).min(last))
+                                    })
                                 };
                                 let Some((row_idx, row)) = chosen_pair else {
                                     continue;
@@ -2684,8 +2685,9 @@ impl EffectWindow {
                                             labels,
                                         )?));
                                     };
-                                    let pick = usize::from(opt_idx).min(eligible.len() - 1);
-                                    Some(eligible.into_iter().nth(pick).expect("bounded index"))
+                                    eligible.len().checked_sub(1).and_then(|last| {
+                                        eligible.into_iter().nth(usize::from(opt_idx).min(last))
+                                    })
                                 };
                                 let Some((row_idx, pt)) = chosen_pair else {
                                     continue;

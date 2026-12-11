@@ -62,6 +62,7 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
         GameCommand::ActivateWithRestrictedMana { .. } => "activate-with-restricted-mana",
         GameCommand::ActivateUntargetedAbility { .. } => "activate-untargeted-ability",
         GameCommand::Ninjutsu { .. } => "ninjutsu",
+        GameCommand::Augment { .. } => "augment",
         GameCommand::Transmute { .. } => "transmute",
         GameCommand::DiscardSpecialAction { .. } => "discard-special-action",
         GameCommand::Cycle { .. } => "cycle",
