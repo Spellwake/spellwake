@@ -3663,6 +3663,7 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let mut evoke_hybrid_symbols: Vec<crate::mana::HybridSymbol> = Vec::new();
+        let mut selected_hybrid_variant = false;
         let mut via_granted_dash = false;
         let mut cost = if let Some((_, _, _, alt_mana)) = &external_alternative {
             alt_mana.clone()
@@ -3978,6 +3979,89 @@ impl EffectWindow {
                 {
                     evoke_hybrid_symbols.extend(hybrid_symbols.iter().copied());
                     mana.clone()
+                } else if let crate::program::ConditionalCastCost::MutateHybrid(costs)
+                | crate::program::ConditionalCastCost::MayhemHybrid(costs) = alternative
+                {
+                    if !payment.hybrid_choices.is_empty() {
+                        let idx = match (costs.len(), payment.hybrid_choices.as_slice()) {
+                            (2, [crate::mana::HybridSide::First]) => 0,
+                            (2, [crate::mana::HybridSide::Second]) => 1,
+                            (3, [a, b])
+                                if !matches!(a, crate::mana::HybridSide::Third)
+                                    && !matches!(b, crate::mana::HybridSide::Third) =>
+                            {
+                                usize::from(*a == crate::mana::HybridSide::Second)
+                                    + usize::from(*b == crate::mana::HybridSide::Second)
+                            }
+                            (4, [a, b])
+                                if !matches!(a, crate::mana::HybridSide::Third)
+                                    && !matches!(b, crate::mana::HybridSide::Third) =>
+                            {
+                                usize::from(*a == crate::mana::HybridSide::Second) * 2
+                                    + usize::from(*b == crate::mana::HybridSide::Second)
+                            }
+                            _ => return Err(EffectError::InvalidCastResource),
+                        };
+                        selected_hybrid_variant = true;
+                        costs
+                            .get(idx)
+                            .cloned()
+                            .ok_or(EffectError::InvalidCastResource)?
+                    } else {
+                        let mut supply: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                        if let Some(mp) = &payment.mana {
+                            // Explicit `payment.mana.spend` already represents total mana spend
+                            // (unrestricted + restricted per `prepare_restricted_mana_payment`).
+                            for s in &mp.spend {
+                                let slot = supply.entry(s.mana_type).or_insert_with(|| 0.into());
+                                *slot = slot.plus(&s.amount);
+                            }
+                        } else {
+                            for mt in [
+                                ManaType::White,
+                                ManaType::Blue,
+                                ManaType::Black,
+                                ManaType::Red,
+                                ManaType::Green,
+                                ManaType::Colourless,
+                            ] {
+                                let avail = self.unrestricted_mana(actor, mt);
+                                if avail.is_positive() {
+                                    supply.insert(mt, avail);
+                                }
+                            }
+                            for r in &payment.restricted_mana {
+                                let slot = supply.entry(r.mana_type).or_insert_with(|| 0.into());
+                                *slot = slot.plus(&r.amount);
+                            }
+                        }
+                        let total_supply = supply
+                            .values()
+                            .fold(RulesInteger::from(0), |acc, v| acc.plus(v));
+                        let required_ok = |candidate: &ManaCost| -> bool {
+                            candidate.required.iter().all(|(mt, req)| {
+                                !req.is_positive()
+                                    || supply.get(mt).is_some_and(|avail| avail >= req)
+                            })
+                        };
+                        let fully_affordable = |candidate: &ManaCost| -> bool {
+                            if !required_ok(candidate) {
+                                return false;
+                            }
+                            let req_sum = candidate
+                                .required
+                                .values()
+                                .fold(RulesInteger::from(0), |acc, v| acc.plus(v));
+                            total_supply >= req_sum.plus(&candidate.generic)
+                        };
+                        costs
+                            .iter()
+                            .find(|candidate| fully_affordable(candidate))
+                            .or_else(|| costs.iter().find(|candidate| required_ok(candidate)))
+                            .or_else(|| costs.first())
+                            .cloned()
+                            .ok_or(EffectError::InvalidCastResource)?
+                    }
                 } else {
                     alternative.mana().clone()
                 }
@@ -4085,8 +4169,13 @@ impl EffectWindow {
         } else {
             &[]
         };
+        let hybrid_choices: &[crate::mana::HybridSide] = if selected_hybrid_variant {
+            &[]
+        } else {
+            &payment.hybrid_choices
+        };
         let mut phyrexian_life = cost
-            .choose_hybrid(symbols, &payment.hybrid_choices)
+            .choose_hybrid(symbols, hybrid_choices)
             .ok_or(EffectError::InvalidCastResource)?;
         let life_price = source
             .face_down()
@@ -8335,7 +8424,7 @@ impl EffectWindow {
         })
     }
 
-    fn zone_cast_max_mv_ok(
+    pub(super) fn zone_cast_max_mv_ok(
         &self,
         max_mv: Option<&crate::program::ValueExpr>,
         spell_view: Option<&crate::characteristics::ObjectCharacteristics>,

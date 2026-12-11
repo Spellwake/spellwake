@@ -8726,10 +8726,12 @@ pub fn decode_for_owner(
             use spellwake_engine::program::AttackCostSymbol::*;
             match name.as_str() {
                 "LimitAttacksAtTappedController" => Ok(LimitAttacksAtTappedController),
-                "TaxPlayerAndPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:true, symbol:OneGeneric }),
-                "TaxPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:false, symbol:OneGeneric }),
-                "TaxPlayerAndPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:true, symbol:WhitePhyrexian }),
-                "TaxPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:false, symbol:WhitePhyrexian }),
+                "TaxPlayerAndPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:true, symbol:OneGeneric }),
+                "TaxPlayerGeneric" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:false, symbol:OneGeneric }),
+                "TaxPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:false, protect_planeswalkers:true, symbol:OneGeneric }),
+                "TaxPlayerAndPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:true, symbol:WhitePhyrexian }),
+                "TaxPlayerWhitePhyrexian" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:false, symbol:WhitePhyrexian }),
+                "TaxPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:false, protect_planeswalkers:true, symbol:WhitePhyrexian }),
                 "FlyingCannotAttackController"=>Ok(FlyingCannotAttackController), "EnchantedCannotAttackOrBlockController"=>Ok(EnchantedCannotAttackOrBlockController), "EquippedCannotAttackControllerOrBeSacrificed"=>Ok(EquippedCannotAttackControllerOrBeSacrificed),
                 "SourceAttacks" => Ok(SourceAttacks), "SourceAttacksExceptOwner" => Ok(SourceAttacksExceptOwner),
                 "AllCreaturesAttack" => Ok(AllCreaturesAttack), "EnchantedCreatureIsGoaded" => Ok(EnchantedCreatureIsGoaded), "AttachedCreatureAttacks" => Ok(AttachedCreatureAttacks),
@@ -14782,13 +14784,15 @@ pub fn view(value: &Program) -> Value {
         let name = match requirement {
             AttackRequirement::PayPerAttacker {
                 protect_player,
+                protect_planeswalkers,
                 symbol,
             } => format!(
                 "Tax{}{}",
-                if protect_player {
-                    "PlayerAndPlaneswalkers"
-                } else {
-                    "Planeswalkers"
+                match (protect_player, protect_planeswalkers) {
+                    (true, true) => "PlayerAndPlaneswalkers",
+                    (true, false) => "Player",
+                    (false, true) => "Planeswalkers",
+                    (false, false) => "None",
                 },
                 match symbol {
                     AttackCostSymbol::OneGeneric | AttackCostSymbol::Generic(_) => "Generic",

@@ -26,9 +26,14 @@ impl EffectWindow {
             for req in object.abilities.all_attack_requirements() {
                 if let AttackRequirement::PayPerAttacker {
                     protect_player,
+                    protect_planeswalkers,
                     symbol,
                 } = req
-                    && (protect_player || matches!(target, TargetRef::Object(_)))
+                    && match target {
+                        TargetRef::Player(_) => protect_player,
+                        TargetRef::Object(_) => protect_planeswalkers,
+                        TargetRef::Stack(_) => false,
+                    }
                 {
                     match symbol {
                         crate::program::AttackCostSymbol::OneGeneric => {
@@ -170,9 +175,14 @@ impl EffectWindow {
                     for req in object.abilities.all_attack_requirements() {
                         if let AttackRequirement::PayPerAttacker {
                             protect_player,
+                            protect_planeswalkers,
                             symbol: crate::program::AttackCostSymbol::CountersOnAttacker,
                         } = req
-                            && (protect_player || matches!(target, TargetRef::Object(_)))
+                            && match target {
+                                TargetRef::Player(_) => protect_player,
+                                TargetRef::Object(_) => protect_planeswalkers,
+                                TargetRef::Stack(_) => false,
+                            }
                         {
                             cost.generic = cost.generic.plus(&total_counters);
                         }

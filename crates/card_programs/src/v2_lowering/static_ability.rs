@@ -2857,13 +2857,15 @@ pub(crate) fn lower_static_into_program(
                     "v2:static-attack-tax-not-per-creature",
                 ));
             };
-            let protect_player = match target {
-                v2::SubjectRef::Player(v2::PlayerRef::You) => true,
-                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => true,
+            let (protect_player, protect_planeswalkers) = match target {
+                v2::SubjectRef::Player(v2::PlayerRef::You) => (true, false),
+                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => {
+                    (true, true)
+                }
                 v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
                     if is_your_planeswalkers_filter(f) =>
                 {
-                    false
+                    (false, true)
                 }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-attack-tax-target"));
@@ -2890,6 +2892,7 @@ pub(crate) fn lower_static_into_program(
                 program,
                 AttackRequirement::PayPerAttacker {
                     protect_player,
+                    protect_planeswalkers,
                     symbol,
                 },
             );
@@ -17082,13 +17085,15 @@ fn lower_bind_variable_into_program(
         if let Some(mc) = effective_mana
             && matches!(mc.symbols.as_slice(), [v2::ManaSymbol::VariableX])
         {
-            let protect_player = match target {
-                v2::SubjectRef::Player(v2::PlayerRef::You) => true,
-                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => true,
+            let (protect_player, protect_planeswalkers) = match target {
+                v2::SubjectRef::Player(v2::PlayerRef::You) => (true, false),
+                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => {
+                    (true, true)
+                }
                 v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
                     if is_your_planeswalkers_filter(f) =>
                 {
-                    false
+                    (false, true)
                 }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-attack-tax-target"));
@@ -17098,6 +17103,7 @@ fn lower_bind_variable_into_program(
                 program,
                 AttackRequirement::PayPerAttacker {
                     protect_player,
+                    protect_planeswalkers,
                     symbol,
                 },
             );

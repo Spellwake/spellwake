@@ -4128,16 +4128,7 @@ impl CharacteristicState {
                     } if r.is_only_from_exile()
                 )
             });
-            let allows_stack = effect.parts.0.iter().any(|part| {
-                matches!(
-                    part,
-                    ResolvedPart::Abilities(change)
-                        if change
-                            .granted_keywords
-                            .iter()
-                            .any(|kw| matches!(kw, KeywordAbility::Devour(_)))
-                )
-            });
+            let allows_stack = effect.parts.allows_stack();
             if effect.duration == ResolvedDuration::Perpetually
                 && !effect.perpetual_cards.is_empty()
             {

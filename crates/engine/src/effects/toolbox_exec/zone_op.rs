@@ -150,6 +150,23 @@ impl EffectWindow {
         &mut self,
         to_move: &[(ObjectId, ObjectDestination)],
     ) -> Result<Vec<crate::object_identity::ObjectMovement>, EffectError> {
+        // CR 111.8 / CR 707.10a: a token that has left the battlefield (or a spell copy that has
+        // left the stack) cannot move to another zone and remains in its current zone instead.
+        let filtered: Vec<(ObjectId, ObjectDestination)> = to_move
+            .iter()
+            .copied()
+            .filter(|(id, _)| {
+                !self
+                    .window
+                    .cards()
+                    .get(*id)
+                    .is_some_and(|obj| self.window.cards().is_departed_token_or_copy(obj))
+            })
+            .collect();
+        if filtered.is_empty() {
+            return Ok(Vec::new());
+        }
+        let to_move = filtered.as_slice();
         let has_stack_card = to_move.iter().any(|(id, _)| {
             self.window
                 .cards()
@@ -1836,7 +1853,9 @@ impl EffectWindow {
                             deferred_self = true;
                             false
                         } else {
-                            self.window.cards().get(*id).is_some()
+                            self.window.cards().get(*id).is_some_and(|obj| {
+                                !self.window.cards().is_departed_token_or_copy(obj)
+                            })
                         }
                     })
                     .map(|id| (id, ObjectDestination::Hand))
@@ -2019,6 +2038,9 @@ impl EffectWindow {
                         continue;
                     }
                     if let Some(obj) = self.window.cards().get(id) {
+                        if self.window.cards().is_departed_token_or_copy(obj) {
+                            continue;
+                        }
                         if matches!(
                             effective_pos,
                             LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
@@ -2147,6 +2169,9 @@ impl EffectWindow {
                 let mut to_move = Vec::new();
                 for id in selected {
                     if let Some(obj) = self.window.cards().get(id) {
+                        if self.window.cards().is_departed_token_or_copy(obj) {
+                            continue;
+                        }
                         let from_zone = obj.zone();
                         let matches_prohibition =
                             |ab: &crate::characteristics::StaticContinuousAbility,

@@ -2429,7 +2429,7 @@ impl EffectWindow {
                         });
                     if creature_ok {
                         let f = RulesInteger::from(i64::from(*floor));
-                        if highest_floor.as_ref().is_none_or(|cur| f > *cur) {
+                        if f <= *current_life && highest_floor.as_ref().is_none_or(|cur| f > *cur) {
                             highest_floor = Some(f);
                         }
                     }
@@ -2454,7 +2454,7 @@ impl EffectWindow {
                         });
                     if creature_ok {
                         let f = RulesInteger::from(i64::from(*floor));
-                        if highest_floor.as_ref().is_none_or(|cur| f > *cur) {
+                        if f <= *current_life && highest_floor.as_ref().is_none_or(|cur| f > *cur) {
                             highest_floor = Some(f);
                         }
                     }
@@ -2498,7 +2498,9 @@ impl EffectWindow {
                             });
                         if creature_ok {
                             let f = RulesInteger::from(i64::from(*floor));
-                            if highest_floor.as_ref().is_none_or(|cur| f > *cur) {
+                            if f <= *current_life
+                                && highest_floor.as_ref().is_none_or(|cur| f > *cur)
+                            {
                                 highest_floor = Some(f);
                             }
                         }
