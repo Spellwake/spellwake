@@ -3,7 +3,7 @@ import lottie, { type AnimationItem } from "lottie-web/build/player/lottie_svg";
 import { useAllowsControlMotion } from "@spellwake/ui";
 
 const asset = (path: string): string =>
-  `${import.meta.env.BASE_URL}${path}?v=sweep`;
+  `${import.meta.env.BASE_URL}${path}?v=sweep-full`;
 
 const animations = new Map<string, Promise<unknown>>();
 
@@ -26,9 +26,8 @@ function loadMorphData(stepped: boolean): Promise<unknown> {
   return request;
 }
 
-const INTERACTIVE_SPEED = 1.15;
-// Sweep's four-second source matches the 2.4 second WebP at this speed.
-const LOADER_SPEED = 5 / 3;
+// The four-second Lottie source and the animated WebP both play in 2.4 seconds.
+const PLAYBACK_SPEED = 5 / 3;
 
 /**
  * The approved Spellwake gold emblem.
@@ -45,7 +44,7 @@ export function SpellwakeLogo({
 }: {
   /** Runs the continuous original-to-mirror morph animation while true. */
   active?: boolean;
-  /** `"loader"` plays at a brisk loading cadence; `"interactive"` uses hover-driven Lottie. */
+  /** `"loader"` plays continuously at the same speed as hover; `"interactive"` uses hover-driven Lottie. */
   mode?: "interactive" | "loader";
   /**
    * When set, each increment plays one half-cycle of the morph animation so the
@@ -57,7 +56,6 @@ export function SpellwakeLogo({
   const animate = useAllowsControlMotion();
   const isLoader = mode === "loader";
   const isStepped = halfCycleStep !== undefined;
-  const playSpeed = isLoader ? LOADER_SPEED : INTERACTIVE_SPEED;
   const hostRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<AnimationItem | null>(null);
   // lottie-web's playSegments() mutates item.totalFrames to the segment length,
@@ -89,6 +87,7 @@ export function SpellwakeLogo({
           preserveAspectRatio: "xMidYMid meet",
         },
       });
+      item.setSpeed(PLAYBACK_SPEED);
       const fullFrames = Math.max(2, Math.round(item.totalFrames));
       fullFramesRef.current = fullFrames;
       const midRest = Math.round(fullFrames * 0.45);
@@ -100,25 +99,13 @@ export function SpellwakeLogo({
       setLottieReady(true);
 
       if (!isStepped) {
-        // Pause cleanly on frame 0 whenever an unhovered settle completes.
-        let settling = false;
-        item.addEventListener("enterFrame", () => {
-          if (!item || activeRef.current || settling || item.isPaused) return;
-          const f = item.currentFrame;
-          if (item.playDirection < 0 && f <= 1.2) {
-            settling = true;
-            item.goToAndStop(0, true);
-            settling = false;
-          } else if (item.playDirection > 0 && f >= item.totalFrames - 1.5) {
-            settling = true;
-            item.goToAndStop(0, true);
-            settling = false;
-          }
+        // End a settle exactly at rest, even when a slow frame skips the loop boundary.
+        item.addEventListener("complete", () => {
+          if (!activeRef.current) item?.goToAndStop(0, true);
         });
 
         if (activeRef.current) {
           item.setDirection(1);
-          item.setSpeed(playSpeed);
           item.play();
         }
       }
@@ -132,7 +119,7 @@ export function SpellwakeLogo({
       setLottieReady(false);
       item?.destroy();
     };
-  }, [animate, playSpeed, isStepped]);
+  }, [animate, isStepped]);
 
   useEffect(() => {
     stepRef.current = halfCycleStep;
@@ -148,21 +135,20 @@ export function SpellwakeLogo({
     const secondStart = Math.round(total * 0.55);
     const secondEnd = Math.min(total - 1, Math.round(total * 0.84));
     item.setDirection(1);
-    item.setSpeed(playSpeed);
     if (Math.abs(halfCycleStep) % 2 === 1) {
       item.playSegments([firstStart, firstEnd], true);
     } else {
       item.playSegments([secondStart, secondEnd], true);
     }
-  }, [halfCycleStep, animate, playSpeed]);
+  }, [halfCycleStep, animate]);
 
   useEffect(() => {
     if (isStepped) return;
     const item = animRef.current;
     if (!item || !animate) return;
+    item.setLoop(active);
     if (active) {
       item.setDirection(1);
-      item.setSpeed(playSpeed);
       item.play();
       return;
     }
@@ -170,16 +156,11 @@ export function SpellwakeLogo({
     const f = item.currentFrame;
     if (f <= 1 || f >= item.totalFrames - 1) {
       item.goToAndStop(0, true);
-    } else if (f < item.totalFrames * 0.5) {
-      item.setDirection(-1);
-      item.setSpeed(1.25);
-      item.play();
     } else {
-      item.setDirection(1);
-      item.setSpeed(1.25);
+      item.setDirection(f < item.totalFrames * 0.5 ? -1 : 1);
       item.play();
     }
-  }, [active, animate, playSpeed, isStepped]);
+  }, [active, animate, isStepped]);
 
   const showFallback = !animate || !lottieReady;
   const useAnimatedFallback = isLoader && active && animate && !isStepped;

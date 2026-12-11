@@ -1386,11 +1386,13 @@ function drawSpellwakeLogoVector(
   stroke?: string | null,
   strokeW = 0,
 ): void {
+  const mark = spellwakePaths();
+  if (!mark) return;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
   ctx.translate(-30, -35);
-  const { upper, lower } = spellwakePaths();
+  const { upper, lower } = mark;
   if (stroke && strokeW > 0) {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = strokeW;
