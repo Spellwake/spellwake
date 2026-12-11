@@ -1,23 +1,41 @@
-# Spellwake
+<div align="center">
+  <a href="https://spellwake.com">
+    <img src="https://app.spellwake.com/logo.svg" alt="Spellwake" width="84" />
+  </a>
+  <h1>Spellwake</h1>
+  <p>
+    An unofficial digital tabletop for Magic: The Gathering, powered by a deterministic Rust rules engine,
+    a Postgres 17 / Supabase API, and a Three.js WebGL2 client built with React and Tauri.
+  </p>
+  <p>
+    <a href="https://spellwake.com"><strong>Website</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://app.spellwake.com"><strong>Play Now</strong></a>
+  </p>
+  <p>
+    <a href="https://github.com/Spellwake/spellwake/actions/workflows/tauri.yml"><img src="https://github.com/Spellwake/spellwake/actions/workflows/tauri.yml/badge.svg?branch=main" alt="Multi-OS Release" /></a>
+    <a href="https://github.com/Spellwake/spellwake/actions/workflows/rust.yml"><img src="https://github.com/Spellwake/spellwake/actions/workflows/rust.yml/badge.svg?branch=main" alt="Rust" /></a>
+    <a href="https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml"><img src="https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml/badge.svg?branch=main" alt="Application API" /></a>
+    <a href="https://github.com/Spellwake/spellwake/actions/workflows/domain-health.yml"><img src="https://github.com/Spellwake/spellwake/actions/workflows/domain-health.yml/badge.svg?branch=main" alt="Domain Health" /></a>
+    <a href="https://github.com/Spellwake/spellwake/actions/workflows/catalog-refresh.yml"><img src="https://github.com/Spellwake/spellwake/actions/workflows/catalog-refresh.yml/badge.svg?branch=main" alt="Catalog Refresh" /></a>
+  </p>
+  <p>
+    <img src="https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-ast.svg" alt="Parser Strict Parse" />
+    <img src="https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-engine.svg" alt="Rules Engine" />
+    <img src="https://raw.githubusercontent.com/Spellwake/spellwake/badges/rules-engine-benchmarks.svg" alt="Rules Benchmarks" />
+  </p>
+</div>
 
-An unofficial digital tabletop for Magic: The Gathering, powered by a deterministic Rust rules engine, a Postgres 17 / Supabase API, and a Three.js WebGL2 client built with React and Tauri.
+## Getting Started
 
-- **Website:** [spellwake.com](https://spellwake.com)
-- **Web App:** [app.spellwake.com](https://app.spellwake.com)
+Use Bun 1.3.11 and the Rust toolchain pinned in `rust-toolchain.toml`. Runtime artwork is supplied separately and is not included in this repository.
 
-Use Bun 1.3.11 and the Rust toolchain pinned in `rust-toolchain.toml`. Run `bun install --frozen-lockfile`, `bun run play:check`, `bun run play:test`, and `cargo test --workspace` for source checks. Runtime artwork is supplied separately and is not included in this repository.
-
-## Build & Card Support
-
-[![Multi-OS Release](https://github.com/Spellwake/spellwake/actions/workflows/tauri.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/tauri.yml)
-[![Rust](https://github.com/Spellwake/spellwake/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/rust.yml)
-[![Application API](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml)
-[![Domain Health](https://github.com/Spellwake/spellwake/actions/workflows/domain-health.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/domain-health.yml)
-[![Catalog Refresh](https://github.com/Spellwake/spellwake/actions/workflows/catalog-refresh.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/catalog-refresh.yml)
-
-![Parser Strict Parse](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-ast.svg)
-![Rules Engine](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-engine.svg)
-![Rules Benchmarks](https://raw.githubusercontent.com/Spellwake/spellwake/badges/rules-engine-benchmarks.svg)
+```sh
+bun install --frozen-lockfile
+bun run play:check
+bun run play:test
+cargo test --workspace
+```
 
 ## Verification Pillars
 
@@ -62,5 +80,7 @@ All 15 domain suites run automatically on `main` and daily CI (`badges` branch),
 
 ---
 
-Source code is licensed under the [MIT License](LICENSE); Spellwake branding, logos, and private artwork repositories are excluded.
-Spellwake is an independent project and is not affiliated with, endorsed, or sponsored by Wizards of the Coast.
+<p align="center">
+  <sub>Source code is licensed under the <a href="LICENSE">MIT License</a>; Spellwake branding, logos, and private artwork repositories are excluded.</sub><br />
+  <sub>Spellwake is an independent project and is not affiliated with, endorsed, or sponsored by Wizards of the Coast.</sub>
+</p>
