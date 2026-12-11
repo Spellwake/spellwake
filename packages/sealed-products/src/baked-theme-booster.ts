@@ -48,6 +48,7 @@ export async function createBakedThemeBoosterInstance(
         skin,
         artImg,
         i === 1,
+        true,
       ),
     ),
   );

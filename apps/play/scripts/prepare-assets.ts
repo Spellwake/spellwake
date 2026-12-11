@@ -65,6 +65,28 @@ async function prepareCardFrameAndFontAssets(
   }
 }
 
+async function prepareSealedModelAssets(
+  candidateSealedSources: readonly string[],
+): Promise<void> {
+  for (const sealedSource of candidateSealedSources) {
+    try {
+      await cp(sealedSource, resolve(output, "models/sealed"), {
+        recursive: true,
+        filter: (p) =>
+          p === sealedSource ||
+          p.endsWith(".glb") ||
+          p.endsWith(".png") ||
+          statSync(p).isDirectory(),
+      });
+      console.info(`Prepared baked 3D sealed models from ${sealedSource}.`);
+      return;
+    } catch {
+      // Try next fallback path if primary source is absent.
+    }
+  }
+  console.info("Baked 3D sealed models absent locally; procedural fallback active.");
+}
+
 const localCacheRoot = resolve(
   process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
   ".cache/sw-app-runtime",
@@ -110,6 +132,10 @@ if (release) {
       resolve(homeDir, ".cache/sw-app-runtime/fonts/cards"),
     ],
   );
+  await prepareSealedModelAssets([
+    resolve(packagedApp, "models/sealed"),
+    resolve(homeDir, ".cache/sw-app-runtime/models/sealed"),
+  ]);
   console.info(
     `Prepared ${runtimeAssets.length + appAssets.length + 1} release application assets.`,
   );
@@ -216,25 +242,14 @@ try {
   // Optional in code-only checkouts without local work/portrait-seals-* exports.
 }
 
-// Baked 3D sealed product base models (booster_openable.glb, booster_box.glb + shared 2K PBR maps).
-const cachedSealedModels = resolve(
-  process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
-  ".cache/sw-app-runtime/models/sealed",
-);
-try {
-  await cp(cachedSealedModels, resolve(output, "models/sealed"), {
-    recursive: true,
-    filter: (p) =>
-      p === cachedSealedModels || p.endsWith(".glb") || p.endsWith(".png"),
-  });
-  console.info("Prepared baked 3D sealed models (booster_pack + booster_box).");
-} catch {
-  // Optional in code-only checkouts without local ~/.cache/sw-app-runtime/models/sealed.
-}
+// Baked 3D sealed product models (all 16 sealed GLBs + shared 2K PBR maps).
+const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
+await prepareSealedModelAssets([
+  resolve(homeDir, ".cache/sw-app-runtime/models/sealed"),
+]);
 
 // Normalized canonical MTG card-frame masters (1062x1482 WebP + PNG alpha blend masks)
 // and private card typography fonts synced from local runtime cache (~/.cache/sw-app-runtime/).
-const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
 await prepareCardFrameAndFontAssets(
   [
     resolve(homeDir, ".cache/sw-app-runtime/card-frames"),

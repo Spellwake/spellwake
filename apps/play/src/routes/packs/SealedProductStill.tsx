@@ -15,6 +15,7 @@ import {
   type SealedProductSkin,
 } from "@spellwake/sealed-products";
 import { inferPackTier } from "@spellwake/booster-pack";
+import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { paletteFor } from "./pack-palette";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
@@ -40,6 +41,7 @@ export function buildSealedProductSkin(options: {
   dropCardUrls?: readonly string[];
   packCount?: number | null;
   hideInnerBoosterPacks?: boolean;
+  diceId?: string | null;
 }): SealedProductSkin {
   const {
     setCode,
@@ -53,6 +55,7 @@ export function buildSealedProductSkin(options: {
     dropCardUrls,
     packCount,
     hideInnerBoosterPacks,
+    diceId,
   } = options;
   const palette = paletteFor(setName);
   const packTier = inferPackTier(title);
@@ -79,6 +82,7 @@ export function buildSealedProductSkin(options: {
       : {}),
     ...(packCount ? { packCount } : {}),
     ...(hideInnerBoosterPacks ? { hideInnerBoosterPacks: true } : {}),
+    ...(diceId ? { diceId } : {}),
     retailBadgeOverride: retailBadge,
   };
 }
@@ -135,13 +139,14 @@ export function SealedProductStill({
   }, [inView]);
 
   const symbol = useSetSymbol(setCode, setName);
+  const diceId = useActiveDiceId();
   const resolvedCode = symbol.code ?? setCode;
   const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
   const showcase = useSetShowcaseArt(resolvedCode, inView && needsShowcase);
   const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const still = useQuery({
     queryKey: [
-      "sealed-product-still-v6",
+      "sealed-product-still-v7",
       modelKind,
       productLine,
       setCode.toUpperCase(),
@@ -153,6 +158,7 @@ export function SealedProductStill({
       showcase.dropCardUrls.join("|"),
       symbol.url,
       packCount ?? null,
+      diceId ?? null,
       STILL_SIZE,
     ],
     enabled:
@@ -174,6 +180,7 @@ export function SealedProductStill({
           commanderCardUrl: showcase.commanderCardUrl,
           dropCardUrls: showcase.dropCardUrls,
           packCount: packCount ?? null,
+          diceId,
         }),
         0,
         STILL_SIZE,

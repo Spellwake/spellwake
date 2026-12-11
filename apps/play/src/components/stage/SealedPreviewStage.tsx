@@ -17,6 +17,7 @@ import {
   type CardZoomOrigin,
 } from "../../routes/cards/CardZoomOverlay";
 import { buildSealedProductSkin } from "../../routes/packs/SealedProductStill";
+import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { useSetShowcaseArt, useSetSymbol } from "../../routes/packs/pack-assets";
 import { InspectorArtStage } from "./InspectorStage";
 
@@ -66,6 +67,7 @@ export function SealedPreviewStage({
   const [isModelReady, setIsModelReady] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
   const symbol = useSetSymbol(setCode, setName);
+  const diceId = useActiveDiceId();
   const resolvedCode = symbol.code ?? setCode;
   const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
   const showcase = useSetShowcaseArt(resolvedCode, needsShowcase);
@@ -93,6 +95,7 @@ export function SealedPreviewStage({
         commanderCardUrl: showcase.commanderCardUrl,
         dropCardUrls: showcase.dropCardUrls,
         ...(packCount ? { packCount } : {}),
+        diceId,
       })
     : null;
 

@@ -278,6 +278,7 @@ export async function createCardFaceMaterial(
   skin: SealedProductSkin,
   fallbackArt: ImageBitmap | HTMLImageElement | null,
   foil = true,
+  flipY = false,
 ): Promise<{ material: THREE.MeshPhysicalMaterial; dispose(): void }> {
   const cardImg = cardUrl ? await fetchImageCors(cardUrl) : null;
   const w = 512;
@@ -309,7 +310,7 @@ export async function createCardFaceMaterial(
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.flipY = false;
+  tex.flipY = flipY;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
 

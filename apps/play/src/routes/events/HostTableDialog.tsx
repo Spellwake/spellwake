@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/ico
 import { CubeBoxStill } from "@spellwake/deck-box";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
   type SealedProductLine,
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
@@ -1674,7 +1674,7 @@ export function HostTableDialog({
                       undefined,
                       pack.title,
                     );
-                    const modelKind = productLineToModelKind(productLine);
+                    const modelKind = resolveSealedModelKind(productLine, pack.title);
                     const unit = pack.packEquivalent ?? 1;
                     return (
                       <div key={entry.id} className={s.packMiniCard}>
@@ -1927,7 +1927,7 @@ export function HostTableDialog({
                             undefined,
                             itemName,
                           );
-                          const mKind = productLineToModelKind(pLine);
+                          const mKind = resolveSealedModelKind(pLine, itemName);
                           return (
                             <button
                               type="button"

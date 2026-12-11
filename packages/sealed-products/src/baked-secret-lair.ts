@@ -11,7 +11,7 @@ import {
 export const BAKED_SECRET_LAIR_MODEL_URL =
   "/models/sealed/secret_lair_sleeve.glb";
 
-const NATIVE_W = 0.156;
+const NATIVE_W = 0.168;
 const NATIVE_H = 0.122;
 const TARGET_W = 1.58;
 
@@ -185,7 +185,7 @@ export async function createBakedSecretLairInstance(
       c.node.position.set(
         c.basePos.x + t * 0.044 * pFan,
         c.basePos.y + (1 - Math.abs(t)) * 0.012 * pFan,
-        c.basePos.z + c.idx * 0.0005,
+        c.basePos.z,
       );
       c.node.rotation.set(0, 0, -(t * 24 * Math.PI / 180) * pFan);
     }
