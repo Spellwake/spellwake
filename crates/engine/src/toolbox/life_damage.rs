@@ -422,6 +422,62 @@ pub struct DealDamageSpec {
 }
 
 impl DealDamageSpec {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        if let DamageSourceQuery::Objects(q) = &mut self.source {
+            q.materialize_instance_tags(instance_id);
+        }
+        match &mut self.recipients {
+            DamageTargetQuery::Objects(q) => q.materialize_instance_tags(instance_id),
+            DamageTargetQuery::Players(p) => p.materialize_instance_tags(instance_id),
+            DamageTargetQuery::Both { objects, players } => {
+                objects.materialize_instance_tags(instance_id);
+                players.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::ExcessToController { inner, .. } => {
+                if let DamageTargetQuery::Objects(q) = inner.as_mut() {
+                    q.materialize_instance_tags(instance_id);
+                }
+            }
+            DamageTargetQuery::Fight { first, second }
+            | DamageTargetQuery::FightPairwise { first, second } => {
+                first.materialize_instance_tags(instance_id);
+                second.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::DividedEvenly { objects, total } => {
+                objects.materialize_instance_tags(instance_id);
+                total.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                objects.materialize_instance_tags(instance_id);
+                chooser.materialize_instance_tags(instance_id);
+                total.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::Divided { total, .. } => {
+                total.materialize_instance_tags(instance_id);
+            }
+            DamageTargetQuery::Targets
+            | DamageTargetQuery::Relative(_)
+            | DamageTargetQuery::AnnouncedTargets { .. }
+            | DamageTargetQuery::FromPower(_)
+            | DamageTargetQuery::CreaturePowerToOther { .. }
+            | DamageTargetQuery::TargetControllersCreatures { .. }
+            | DamageTargetQuery::OrderedTargets { .. }
+            | DamageTargetQuery::DivideThree
+            | DamageTargetQuery::FromGrantingPermanent
+            | DamageTargetQuery::BoundTargets(_) => {}
+        }
+        if let DamageAmountSpec::Expr(v)
+        | DamageAmountSpec::HalfUnits(v)
+        | DamageAmountSpec::PiUnits(v) = &mut self.amount
+        {
+            v.materialize_instance_tags(instance_id);
+        }
+    }
+
     #[must_use]
     pub const fn new(
         source: DamageSourceQuery,

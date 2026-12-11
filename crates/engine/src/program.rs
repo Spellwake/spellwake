@@ -3691,6 +3691,148 @@ impl Instruction {
         }
     }
 
+    /// Materialize all symbolic [`crate::toolbox::TagKey::ResolvingInstance`] keys inside this
+    /// instruction into concrete [`crate::toolbox::TagKey::InstanceLabeled`] keys bound to
+    /// `instance_id`. Exhaustive over every `Instruction` variant.
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::ScheduleDelayedEventTrigger {
+                trigger,
+                extra_triggers,
+                body,
+                bind_objects,
+                bind_env_objects,
+                ..
+            } => {
+                if let Some(cond) = &mut trigger.intervening_if {
+                    cond.materialize_instance_tags(instance_id);
+                }
+                for extra in extra_triggers {
+                    if let Some(cond) = &mut extra.intervening_if {
+                        cond.materialize_instance_tags(instance_id);
+                    }
+                }
+                body.materialize_instance_tags(instance_id);
+                if let Some(q) = bind_objects {
+                    q.materialize_instance_tags(instance_id);
+                }
+                for (_, q) in bind_env_objects {
+                    q.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::RepeatLoop(spec) => {
+                spec.body.materialize_instance_tags(instance_id);
+                if let Some(v) = &mut spec.count {
+                    v.materialize_instance_tags(instance_id);
+                }
+                if let Some(c) = &mut spec.continue_if {
+                    c.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.optional_repeat_by {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::ScheduleDelayedStepTrigger { body, .. }
+            | Self::EmitReflexiveTrigger { body }
+            | Self::FixedTargetClause(body) => {
+                body.materialize_instance_tags(instance_id);
+            }
+            Self::ZoneOp(spec) => {
+                spec.source.materialize_instance_tags(instance_id);
+                if let Some((key, _)) = &mut spec.tag_moved {
+                    key.materialize_for_instance(instance_id);
+                }
+                if let Some(p) = &mut spec.shuffle_library {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.attacking_defender {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(q) = &mut spec.blocking_attacker {
+                    q.materialize_instance_tags(instance_id);
+                }
+                for (_, _, v) in &mut spec.conditional_entering_counters {
+                    v.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.actor {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::DrawCards(spec) => {
+                spec.players.materialize_instance_tags(instance_id);
+                spec.amount.materialize_instance_tags(instance_id);
+                if let Some(p) = &mut spec.library_owner {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::MutateObject(spec) => {
+                spec.source.materialize_instance_tags(instance_id);
+            }
+            Self::AdjustLife(spec) => {
+                spec.players.materialize_instance_tags(instance_id);
+            }
+            Self::DealDamage(spec) => {
+                spec.materialize_instance_tags(instance_id);
+            }
+            Self::MutatePlayer(spec) => {
+                spec.players.materialize_instance_tags(instance_id);
+            }
+            Self::ApplyContinuous(spec) => {
+                if let Some(q) = &mut spec.selector {
+                    q.materialize_instance_tags(instance_id);
+                }
+                if let Some(c) = &mut spec.condition {
+                    c.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.as_emblem {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(p) = &mut spec.record_chosen_player {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::PromptChoice(spec) => {
+                spec.chooser.materialize_instance_tags(instance_id);
+                if let Some(key) = &mut spec.tag_partition {
+                    key.materialize_for_instance(instance_id);
+                }
+                for branch in &mut spec.option_branches {
+                    branch.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::BranchCondition { condition, .. } => {
+                condition.materialize_instance_tags(instance_id);
+            }
+            Self::ForEach { query, body, .. } => {
+                query.materialize_instance_tags(instance_id);
+                body.materialize_instance_tags(instance_id);
+            }
+            Self::ForEachPlayerQuery { selector, body, .. } => {
+                selector.materialize_instance_tags(instance_id);
+                body.materialize_instance_tags(instance_id);
+            }
+            Self::SetObjectTag { query, key, .. } => {
+                query.materialize_instance_tags(instance_id);
+                key.materialize_for_instance(instance_id);
+            }
+            Self::UpdateStateTrack { key, op } => {
+                key.materialize_instance_tags(instance_id);
+                op.materialize_instance_tags(instance_id);
+            }
+            Self::SideDeckOp(spec) => {
+                if let Some(p) = &mut spec.owner {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::SearchLibrary { .. }
+            | Self::Jump { .. }
+            | Self::OptionalSequence { .. }
+            | Self::CreateTokens { .. }
+            | Self::BindEnv { .. }
+            | Self::StackOp(_) => {}
+        }
+    }
+
     /// Relocate absolute instruction jump destinations `>= min_dest` by `delta`.
     /// Exhaustive over every `Instruction` variant so new jump-carrying operations
     /// cannot silently be missed when prepending or splicing instructions.
@@ -5600,6 +5742,14 @@ impl BodyTarget {
 }
 
 impl ExecutableBody {
+    /// Materialize all symbolic [`crate::toolbox::TagKey::ResolvingInstance`] keys inside this
+    /// body into concrete [`crate::toolbox::TagKey::InstanceLabeled`] keys bound to `instance_id`.
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        for ins in &mut self.instructions {
+            ins.materialize_instance_tags(instance_id);
+        }
+    }
+
     /// Returns `true` when this body is a Ward triggered ability body (`Counter { ward_source: true }`).
     #[must_use]
     pub fn is_ward_trigger(&self) -> bool {

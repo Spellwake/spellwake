@@ -2722,8 +2722,14 @@ impl EffectWindow {
         let before_controllers: Vec<SeatId> = snapshots.iter().map(|s| s.controller).collect();
 
         if let Some((tag_key, tag_val)) = &spec.tag_moved {
-            for &id in &moved_ids {
-                self.object_tags.set(id, tag_key.clone(), tag_val.clone());
+            let source_id = self.entry_source_object(Some(entry));
+            if let Some(resolved_key) =
+                tag_key.resolve_for_context(source_id, Some(entry.id().raw()))
+            {
+                for &id in &moved_ids {
+                    self.object_tags
+                        .set(id, resolved_key.clone(), tag_val.clone());
+                }
             }
         }
 

@@ -1607,6 +1607,40 @@ pub enum ValueExpr {
 }
 
 impl ValueExpr {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
+                expr.materialize_instance_tags(instance_id);
+            }
+            Self::Add(a, b) | Self::Mul(a, b) | Self::Sub(a, b) => {
+                a.materialize_instance_tags(instance_id);
+                b.materialize_instance_tags(instance_id);
+            }
+            Self::Conditional {
+                left,
+                right,
+                then_value,
+                else_value,
+                ..
+            } => {
+                left.materialize_instance_tags(instance_id);
+                right.materialize_instance_tags(instance_id);
+                then_value.materialize_instance_tags(instance_id);
+                else_value.materialize_instance_tags(instance_id);
+            }
+            Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
+                q.materialize_instance_tags(instance_id);
+            }
+            Self::StateTrackInt(key) => key.materialize_instance_tags(instance_id),
+            Self::ChoiceHistoryCount {
+                chooser: Some(p), ..
+            } => {
+                p.materialize_instance_tags(instance_id);
+            }
+            _ => {}
+        }
+    }
+
     /// Exact integer literal.
     #[must_use]
     pub fn literal(value: impl Into<RulesInteger>) -> Self {

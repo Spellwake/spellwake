@@ -2505,7 +2505,8 @@ impl EffectWindow {
                 zone,
                 filter,
             } => {
-                let mut tagged = match key.resolve_for_source(source_id) {
+                let instance_id = entry.map(|e| e.id().raw());
+                let mut tagged = match key.resolve_for_context(source_id, instance_id) {
                     Some(resolved_key) => self
                         .object_tags
                         .objects_with_tag(&resolved_key, value.as_ref()),
@@ -2910,9 +2911,13 @@ impl EffectWindow {
             }
             ConditionExpr::HasTag { query, key, value } => {
                 let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
+                let instance_id = entry.map(|e| e.id().raw());
+                let Some(resolved_key) = key.resolve_for_context(source_id, instance_id) else {
+                    return Ok(false);
+                };
                 Ok(ids
                     .into_iter()
-                    .any(|id| self.object_tags.has(id, key, value.as_ref())))
+                    .any(|id| self.object_tags.has(id, &resolved_key, value.as_ref())))
             }
             ConditionExpr::And(cs) => {
                 for c in cs {

@@ -30,6 +30,12 @@ impl EffectWindow {
         &self.object_tags
     }
 
+    pub(crate) fn alloc_inline_tag_instance_id(&mut self) -> u64 {
+        let id = self.next_inline_tag_instance_id;
+        self.next_inline_tag_instance_id = self.next_inline_tag_instance_id.wrapping_add(1);
+        id
+    }
+
     /// Read-only access to the generic state-track store.
     #[must_use]
     pub fn state_tracks(&self) -> &crate::toolbox::StateTrackStore {
@@ -1695,7 +1701,8 @@ impl EffectWindow {
                     self.resolution_cursor(),
                 )?;
                 let source_id = self.entry_source_object(Some(entry));
-                if let Some(resolved_key) = key.resolve_for_source(source_id) {
+                let instance_id = Some(entry.id().raw());
+                if let Some(resolved_key) = key.resolve_for_context(source_id, instance_id) {
                     for id in ids {
                         match &value {
                             Some(v) => self.object_tags.set(id, resolved_key.clone(), v.clone()),

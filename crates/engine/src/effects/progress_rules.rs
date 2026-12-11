@@ -2234,6 +2234,17 @@ impl EffectWindow {
                 }
                 let mut bound_trigger = (*trigger).clone();
                 let mut bound_extra = extra_triggers.clone();
+                let mut materialized_body = (*body).clone();
+                let instance_id = entry.id().raw();
+                if let Some(cond) = &mut bound_trigger.intervening_if {
+                    cond.materialize_instance_tags(instance_id);
+                }
+                for extra in &mut bound_extra {
+                    if let Some(cond) = &mut extra.intervening_if {
+                        cond.materialize_instance_tags(instance_id);
+                    }
+                }
+                materialized_body.materialize_instance_tags(instance_id);
                 if let Some(seat) = bound_player {
                     bound_trigger.event.bind_specific_player_scope(seat);
                     for extra in &mut bound_extra {
@@ -2274,7 +2285,7 @@ impl EffectWindow {
                         entry.controller(),
                         bound_trigger.clone(),
                         bound_extra.clone(),
-                        (*body).clone(),
+                        materialized_body.clone(),
                         per_target_expires,
                         once,
                         bound_target,
@@ -2512,6 +2523,7 @@ impl EffectWindow {
             let min_turn = skip_current_turn.then(|| self.current_turn_number.saturating_add(1));
             let max_turn = expires_end_of_turn.then_some(self.current_turn_number);
             let mut materialized_body = body;
+            materialized_body.materialize_instance_tags(entry.id().raw());
             if let Some(created) = self
                 .resolution_cursor()
                 .map(|c| c.last_created_tokens.clone())
@@ -2603,6 +2615,8 @@ impl EffectWindow {
                             cursor.results.parent_trigger_objects.clone()
                         },
                     });
+            let mut materialized_body = body;
+            materialized_body.materialize_instance_tags(entry.id().raw());
             self.emit_from(
                 crate::occurrence::EventCause::Instruction {
                     entry: entry.id(),
@@ -2615,7 +2629,7 @@ impl EffectWindow {
                     Ok(vec![crate::occurrence::RulesOccurrence::ReflexiveTrigger {
                         source: Box::new(appearance.clone()),
                         controller: entry.controller(),
-                        body: body.clone(),
+                        body: materialized_body.clone(),
                         chosen_x: entry.chosen_x().cloned(),
                         subject: None,
                     }])

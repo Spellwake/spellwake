@@ -518,6 +518,7 @@ struct InlineReplacementEnv {
     last_die_rolls: Vec<(u16, u16)>,
     text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
     entry_redirect: Option<crate::program::PublicZoneDestination>,
+    tag_instance_id: Option<u64>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -7070,7 +7071,11 @@ impl EffectWindow {
                                 .and_then(|subj| snapshot.view().appearance(subj))
                         });
                     if let Some(appearance) = appearance {
+                        let instance_id = *inline_env
+                            .tag_instance_id
+                            .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
                         let mut refl_body = body.clone();
+                        refl_body.materialize_instance_tags(instance_id);
                         if let Some(subj) = inline_env.subject {
                             disambiguate_inline_delayed_tags_in_body(&mut refl_body, subj);
                         }
@@ -7136,6 +7141,21 @@ impl EffectWindow {
                         .source
                         .and_then(|src| snapshot.view().appearance(src))
                         .ok_or(EffectError::InconsistentProgram)?;
+                    let instance_id = *inline_env
+                        .tag_instance_id
+                        .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
+                    let mut scoped_trigger = (*trigger).clone();
+                    if let Some(cond) = &mut scoped_trigger.intervening_if {
+                        cond.materialize_instance_tags(instance_id);
+                    }
+                    let mut scoped_extra = extra_triggers.clone();
+                    for extra in &mut scoped_extra {
+                        if let Some(cond) = &mut extra.intervening_if {
+                            cond.materialize_instance_tags(instance_id);
+                        }
+                    }
+                    let mut scoped_body = (*body).clone();
+                    scoped_body.materialize_instance_tags(instance_id);
                     for bound_target in bound_targets {
                         let per_target_expires = match &expires {
                             crate::characteristics::ResolvedDuration::WhileObjectInZone {
@@ -7152,9 +7172,9 @@ impl EffectWindow {
                         self.triggers.delay_event_trigger(
                             appearance.clone(),
                             rep.controller,
-                            (*trigger).clone(),
-                            extra_triggers.clone(),
-                            (*body).clone(),
+                            scoped_trigger.clone(),
+                            scoped_extra.clone(),
+                            scoped_body.clone(),
                             per_target_expires,
                             once,
                             bound_target,
@@ -7708,8 +7728,15 @@ impl EffectWindow {
                         _ => Vec::new(),
                     };
                     if let Some((key, val)) = &spec.tag_moved {
-                        for &id in &result_ids {
-                            self.object_tags.set(id, key.clone(), val.clone());
+                        let instance_id = *inline_env
+                            .tag_instance_id
+                            .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
+                        if let Some(resolved_key) =
+                            key.resolve_for_context(rep.source, Some(instance_id))
+                        {
+                            for &id in &result_ids {
+                                self.object_tags.set(id, resolved_key.clone(), val.clone());
+                            }
                         }
                     }
                     inline_env.last_moved = result_ids.clone();
@@ -7786,7 +7813,12 @@ impl EffectWindow {
                 Instruction::SetObjectTag { query, key, value } => {
                     let ids =
                         self.eval_inline_object_query(&query, rep, event_amount, inline_env)?;
-                    if let Some(resolved_key) = key.resolve_for_source(rep.source) {
+                    let instance_id = *inline_env
+                        .tag_instance_id
+                        .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
+                    if let Some(resolved_key) =
+                        key.resolve_for_context(rep.source, Some(instance_id))
+                    {
                         let scoped_key =
                             disambiguate_inline_delayed_tag(&resolved_key, inline_env.subject);
                         for id in ids {
@@ -7831,7 +7863,11 @@ impl EffectWindow {
                     let min_turn =
                         skip_current_turn.then(|| self.current_turn_number.saturating_add(1));
                     let max_turn = expires_end_of_turn.then_some(self.current_turn_number);
+                    let instance_id = *inline_env
+                        .tag_instance_id
+                        .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
                     let mut scoped_body = *body;
+                    scoped_body.materialize_instance_tags(instance_id);
                     if let Some(subj) = inline_env.subject {
                         disambiguate_inline_delayed_tags_in_body(&mut scoped_body, subj);
                     }

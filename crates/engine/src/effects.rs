@@ -1671,6 +1671,9 @@ pub struct EffectWindow {
     state_based_losses: BTreeSet<SeatId>,
     pub(crate) won_by_effect: Option<(SeatId, ObjectId)>,
     object_tags: crate::toolbox::ObjectTagStore,
+    /// Monotonic id generator for non-stack inline executions (starting at `1 << 63` so it never
+    /// collides with `StackEntryId::raw()`).
+    next_inline_tag_instance_id: u64,
     state_tracks: crate::toolbox::StateTrackStore,
     side_decks: crate::toolbox::SideDeckStore,
     /// Sprocket number (`1..=3`) assigned to each Contraption permanent on the battlefield (CR 701.39).
@@ -3574,6 +3577,7 @@ impl EffectWindow {
             state_based_losses: BTreeSet::new(),
             won_by_effect: None,
             object_tags: crate::toolbox::ObjectTagStore::default(),
+            next_inline_tag_instance_id: 1u64 << 63,
             state_tracks: crate::toolbox::StateTrackStore::default(),
             side_decks: crate::toolbox::SideDeckStore::default(),
             contraption_sprockets: BTreeMap::new(),

@@ -26163,7 +26163,7 @@ fn lower_reflexive_trigger(
     };
     let sub_body = if let Some((outer_query, outer_zone)) = tagged_antecedent {
         let tag_slot = ctx.alloc_binding()?;
-        let tag_key = TagKey::Label(format!("v2:reflexive:{}", tag_slot.0));
+        let tag_key = TagKey::ResolvingInstance(format!("v2:reflexive:{}", tag_slot.0));
         acc.push(Instruction::SetObjectTag {
             query: Box::new(outer_query),
             key: tag_key.clone(),
@@ -31222,7 +31222,8 @@ fn lower_delayed_trigger(
                 let pw_tag_slot = ctx.alloc_binding()?;
                 let payer_label = format!("v2:delayed-pop-payer:{}", payer_slot.0);
                 let dmg_player_label = format!("v2:delayed-pop-player:{}", dmg_player_slot.0);
-                let pw_tag = TagKey::Label(format!("v2:delayed-pop-pw:{}", pw_tag_slot.0));
+                let pw_tag =
+                    TagKey::ResolvingInstance(format!("v2:delayed-pop-pw:{}", pw_tag_slot.0));
 
                 let (target_obj_query, target_payer_sel, is_player_cond) =
                     if let Some(slot_id) = bound_slot_opt {
@@ -31462,7 +31463,7 @@ fn lower_delayed_trigger(
                 })
             } else if let Some((outer_query, outer_zone)) = tagged_antecedent {
                 let tag_slot = ctx.alloc_binding()?;
-                let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
+                let tag_key = TagKey::ResolvingInstance(format!("v2:delayed:{}", tag_slot.0));
                 acc.push(Instruction::SetObjectTag {
                     query: Box::new(outer_query),
                     key: tag_key.clone(),
@@ -31509,12 +31510,12 @@ fn lower_delayed_trigger(
                     }
                     inner.instructions.push(Instruction::SetObjectTag {
                         query: Box::new(ObjectQuery::Tagged {
-                            key: tag_key,
+                            key: tag_key.clone(),
                             value: Some(TagValue::Unit),
                             zone: None,
                             filter: None,
                         }),
-                        key: TagKey::Label(format!("v2:delayed:{}", tag_slot.0)),
+                        key: tag_key,
                         value: None,
                     });
                     inner
@@ -32136,7 +32137,7 @@ fn lower_delayed_event_trigger(
     let mut delayed_subject_tag_guard: Option<TagKey> = None;
     if let Some((outer_query, outer_zone)) = tagged_antecedent {
         let tag_slot = ctx.alloc_binding()?;
-        let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
+        let tag_key = TagKey::ResolvingInstance(format!("v2:delayed:{}", tag_slot.0));
         let secondary_exile_binding = acc.instructions.iter().rev().find_map(|ins| {
             let Instruction::ForEach { body, .. } = ins else {
                 return None;
@@ -32172,7 +32173,7 @@ fn lower_delayed_event_trigger(
             value: Some(TagValue::Unit),
         });
         if let Some(other_slot) = secondary_exile_binding {
-            let other_key = TagKey::Label(format!("v2:delayed_other:{}", tag_slot.0));
+            let other_key = TagKey::ResolvingInstance(format!("v2:delayed_other:{}", tag_slot.0));
             acc.push(Instruction::SetObjectTag {
                 query: Box::new(ObjectQuery::Tagged {
                     key: other_key.clone(),
@@ -34786,7 +34787,7 @@ fn lower_delayed_end_of_combat_zone_op(
     }
 
     let tag_slot = ctx.alloc_binding()?;
-    let tag_key = TagKey::Label(format!("v2:eoc:{}", tag_slot.0));
+    let tag_key = TagKey::ResolvingInstance(format!("v2:eoc:{}", tag_slot.0));
     acc.push(Instruction::SetObjectTag {
         query: Box::new(outer_query),
         key: tag_key.clone(),
