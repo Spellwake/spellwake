@@ -1585,6 +1585,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         snapshot={snapshot}
         seatNames={seatNames}
         seatBadges={seatBadges}
+        title={source.formatName}
+        subtitle={
+          source.isSingleGame === false && source.series
+            ? `Game ${source.series.gameNumber} · Preparing table`
+            : "Preparing table"
+        }
       />
       <ImmersiveFrame
         playersLabel="Players"

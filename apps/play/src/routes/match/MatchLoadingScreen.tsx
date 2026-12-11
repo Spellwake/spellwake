@@ -1,10 +1,12 @@
 import { useMemo, type ReactElement } from "react";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
-import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import type { Portrait as AccountPortrait } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
-import { SeatPortrait } from "./SeatPortrait";
 import * as s from "./match-loading.css";
 
 export interface MatchSeatBadge {
@@ -14,9 +16,10 @@ export interface MatchSeatBadge {
 
 /**
  * Full-screen Concept A obsidian match loading screen shown until the 3D
- * tabletop and initial card art are ready. Features the Spellwake morph loader,
- * serif format/table header, and a 2-column grid of smoked-obsidian seat cards
- * with 3D metallic portrait seals, live commander names, and brushed-gold load bars.
+ * tabletop and initial card art are ready. Features the animated Spellwake
+ * morph loader, serif format/table header, and a 2-column grid of smoked-obsidian
+ * seat cards with 3D metallic portrait seals, live commander names, and animated
+ * brushed-gold load bars.
  */
 export function MatchLoadingScreen({
   ready,
@@ -39,7 +42,7 @@ export function MatchLoadingScreen({
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   /** Format or table title shown in the serif lockup (e.g. "Commander"). */
   title?: string | undefined;
-  /** Quiet metadata subtitle beneath the title (e.g. "Game 1 · Preparing table"). */
+  /** Quiet metadata subtitle beneath the title (e.g. "Preparing table"). */
   subtitle?: string | undefined;
   /** When true, no seat is highlighted or suffixed with "(You)". */
   spectating?: boolean | undefined;
@@ -61,8 +64,7 @@ export function MatchLoadingScreen({
 
   const isCommanderGame = commandersBySeat.size > 0;
   const heading = title?.trim() || (isCommanderGame ? "Commander" : "Match");
-  const subheading =
-    subtitle?.trim() || (spectating ? "Spectating · Preparing table" : "Preparing table");
+  const subheading = subtitle?.trim() || "Preparing table";
 
   const progressFor = (seatId: string): number | null => {
     if (ready) return 1;
@@ -110,21 +112,18 @@ export function MatchLoadingScreen({
               <div
                 key={seatId}
                 className={s.seatCard}
+                style={{ animationDelay: `${seatIndex * 70}ms` }}
                 data-viewer={isViewer ? "true" : undefined}
                 data-seat-ready={isReady ? "true" : undefined}
                 data-connecting={isConnecting ? "true" : undefined}
               >
                 <div className={s.seatTop}>
                   <div className={s.avatarWrap}>
-                    {badge ? (
-                      <Portrait
-                        portrait={badge.portrait}
-                        sealId={badge.sealId}
-                        diameter={68}
-                      />
-                    ) : (
-                      <SeatPortrait name={name} index={seatIndex} />
-                    )}
+                    <Portrait
+                      portrait={badge?.portrait ?? null}
+                      sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
+                      diameter={76}
+                    />
                   </div>
                   <div className={s.identity}>
                     <p className={s.seatName}>
@@ -153,7 +152,7 @@ export function MatchLoadingScreen({
                   >
                     {pct !== null ? (
                       <span
-                        className={s.barFill}
+                        className={`${s.barFill} ${s.barFillAnimated}`}
                         style={{ width: `${pct}%` }}
                       />
                     ) : (
@@ -161,7 +160,7 @@ export function MatchLoadingScreen({
                     )}
                   </div>
                   <span className={s.statusLabel}>
-                    {isConnecting ? "Connecting" : isReady ? "Ready" : `${pct}%`}
+                    {isConnecting ? "Loading" : isReady ? "Ready" : `${pct}%`}
                   </span>
                 </div>
               </div>

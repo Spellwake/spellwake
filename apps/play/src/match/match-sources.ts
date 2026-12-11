@@ -96,6 +96,10 @@ export type MatchSource =
       status: "ready";
       matchId: string | null;
       gameId: string;
+      /** Display format name (e.g. "Commander", "Modern") when resolved. */
+      formatName?: string;
+      /** True for single-game matches (BO1 / Commander), false for multi-game series (BO3/BO5). */
+      isSingleGame?: boolean;
       snapshot: PlayerSnapshot;
       seatNames: ReadonlyMap<string, string>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */

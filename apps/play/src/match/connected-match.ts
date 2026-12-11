@@ -20,6 +20,7 @@ import { botPortraitForTier } from "../routes/events/TableAvatar";
 import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
+import { useDeckFormats } from "../data/deck-commands";
 import { friendlyFailMessage } from "../lib/friendly-errors";
 import {
   acquireCustomArtUrl,
@@ -494,6 +495,8 @@ export function useConnectedMatch(
       abort.abort();
     };
   }, [owner, services, target, finished]);
+
+  const formats = useDeckFormats();
 
   // Read match metadata once to determine competitive vs casual badge policy.
   const matchMetaQuery = useQuery({
@@ -1154,10 +1157,24 @@ export function useConnectedMatch(
   }
   if (!snapshot) return { status: "loading" };
 
+  const formatName = useMemo(() => {
+    const formatId = matchMetaQuery.data?.formatId;
+    if (!formatId) return undefined;
+    return (formats.data?.pages ?? [])
+      .flatMap((page) => page.items)
+      .find((item) => item.id === formatId)?.name;
+  }, [formats.data?.pages, matchMetaQuery.data?.formatId]);
+
+  const isSingleGame = matchMetaQuery.data
+    ? matchMetaQuery.data.structure === "bo1"
+    : undefined;
+
   return {
     status: "ready",
     matchId: target.matchId,
     gameId: target.gameId,
+    ...(formatName ? { formatName } : {}),
+    ...(isSingleGame !== undefined ? { isSingleGame } : {}),
     snapshot,
     seatNames,
     ...(seatBadges.size > 0 ? { seatBadges } : {}),

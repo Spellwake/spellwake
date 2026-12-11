@@ -68,7 +68,16 @@ function ReadySpectator({
   const snapshot = source.snapshot;
   const [showHands, setShowHands] = useState(false);
   const [tableReady, setTableReady] = useState(false);
-  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadProgress, setLoadProgress] = useState(0.14);
+  const handleLoadProgress = (fraction: number): void => {
+    setLoadProgress((curr) =>
+      Math.max(curr, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
+    );
+  };
+  const handleTableReady = (): void => {
+    setLoadProgress(1);
+    setTableReady(true);
+  };
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
     seatId: string;
@@ -199,14 +208,15 @@ function ReadySpectator({
             }}
             view={shownView}
             seatNames={source.seatNames}
+            seatBadges={source.seatBadges}
             faceOf={source.faceOf}
             clearBottom={dock.clearBottom}
             graphicsQuality={preferences.graphicsQuality}
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
-            onTableReady={() => setTableReady(true)}
-            onLoadProgress={setLoadProgress}
+            onTableReady={handleTableReady}
+            onLoadProgress={handleLoadProgress}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
             onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
@@ -221,8 +231,13 @@ function ReadySpectator({
           viewerLoadProgress={loadProgress}
           snapshot={snapshot}
           seatNames={source.seatNames}
+          seatBadges={source.seatBadges}
           title={source.title}
-          subtitle={`Game ${source.gameIndex + 1} · Preparing table`}
+          subtitle={
+            source.isSingleGame === false || source.gameIndex > 0
+              ? `Game ${source.gameIndex + 1} · Preparing table`
+              : "Preparing table"
+          }
           spectating
         />
       )}
