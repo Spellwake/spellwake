@@ -4717,18 +4717,7 @@ pub(crate) fn lower_effects_into(
             } else {
                 prev_len
             };
-            for ins in &mut acc.instructions[check_start..] {
-                if let Instruction::StackOp(spec) = ins
-                    && let StackOpKind::Copy {
-                        may_choose_new_targets,
-                        interactive_retarget,
-                        ..
-                    } = &mut spec.op
-                {
-                    *may_choose_new_targets = true;
-                    *interactive_retarget = true;
-                }
-            }
+            enable_interactive_retarget_on_stack_copies(&mut acc.instructions[check_start..]);
             if is_copy_retarget_followup_matching(
                 &effects[i + 1],
                 &effects[i],
@@ -5310,6 +5299,7 @@ pub(crate) fn lower_effects_into(
                         &acc.instructions[prev_len..],
                     )
                 }) {
+                    enable_interactive_retarget_on_stack_copies(&mut acc.instructions[prev_len..]);
                     next_i += 1;
                 }
                 i = next_i;
@@ -8290,6 +8280,41 @@ fn try_fuse_counter_spell_destination(
         });
     }
     Some((out, i + 2))
+}
+
+fn enable_interactive_retarget_on_stack_copies(instructions: &mut [Instruction]) {
+    for ins in instructions {
+        match ins {
+            Instruction::StackOp(spec) => {
+                if let StackOpKind::Copy {
+                    may_choose_new_targets,
+                    interactive_retarget,
+                    ..
+                } = &mut spec.op
+                {
+                    *may_choose_new_targets = true;
+                    *interactive_retarget = true;
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                enable_interactive_retarget_on_stack_copies(&mut spec.body.instructions);
+            }
+            Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::ScheduleDelayedEventTrigger { body, .. }
+            | Instruction::ScheduleDelayedStepTrigger { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body) => {
+                enable_interactive_retarget_on_stack_copies(&mut body.instructions);
+            }
+            Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    enable_interactive_retarget_on_stack_copies(&mut branch.instructions);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bool {
@@ -21046,6 +21071,10 @@ fn lower_optional_core(
     if raw_count >= 2
         && let Instruction::ZoneOp(spec) = &acc.instructions[opt_idx + 1]
         && let Some(ok_slot) = spec.bind_succeeded
+        && !matches!(
+            spec.selection,
+            spellwake_engine::toolbox::ZoneSelection::All
+        )
         && matches!(
             &spec.source,
             ObjectQuery::ZoneScan {
@@ -26083,6 +26112,7 @@ fn lower_reflexive_trigger(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let ok_binding = ctx.last_succeeded_binding;
     let tagged_antecedent = if ctx.last_moved_binding.is_none()
         && ctx.delayed_tag_key.is_none()
         && body_uses_object_anaphora(body)
@@ -26105,6 +26135,7 @@ fn lower_reflexive_trigger(
         let res = lower_effect_body(body, ctx);
         ctx.delayed_tag_key = prev_tag;
         ctx.has_object_target = prev_has_obj;
+        ctx.last_succeeded_binding = ok_binding;
         let mut inner = res?;
         inner.instructions.push(Instruction::SetObjectTag {
             query: Box::new(ObjectQuery::Tagged {
@@ -26118,9 +26149,11 @@ fn lower_reflexive_trigger(
         });
         inner
     } else {
-        lower_effect_body(body, ctx)?
+        let res = lower_effect_body(body, ctx);
+        ctx.last_succeeded_binding = ok_binding;
+        res?
     };
-    if let Some(ok_binding) = ctx.last_succeeded_binding {
+    if let Some(ok_binding) = ok_binding {
         let after_emit = acc.instructions.len() + 2;
         acc.push(Instruction::BranchCondition {
             condition: Box::new(EngineConditionExpr::BoundBool(ok_binding)),
@@ -27660,6 +27693,7 @@ fn try_lower_copy_exiled_and_cast_up_to(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple: false,
                 },
             )))],
         )),
@@ -46897,6 +46931,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple: false,
                 },
             ))));
             ctx.cast_spell_in_body = true;
@@ -46995,6 +47030,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                 bind_cast_as_spell: None,
                 face_down_creature: false,
                 bonus_max_modes: 0,
+                allow_multiple: false,
             },
         ))));
         ctx.cast_spell_in_body = true;

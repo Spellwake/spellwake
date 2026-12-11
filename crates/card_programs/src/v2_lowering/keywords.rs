@@ -529,7 +529,7 @@ fn lower_recover_trigger(
 
     let condition = TriggerSpec {
         event: TriggerEvent::Dies {
-            subject: ObjectFilter::creature().controlled(),
+            subject: ObjectFilter::creature().owned(),
             mode: DiesTriggerMode::Creature,
         },
         zone: TriggerZone::Graveyard,

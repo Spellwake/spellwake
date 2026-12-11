@@ -152,13 +152,16 @@ impl EffectWindow {
                 .map(crate::characteristics::PrintedPowerToughness::baseline);
             let power_ok = match c.power {
                 crate::program::PowerFilter::Any => true,
-                crate::program::PowerFilter::AtLeast(min) => pt
+                crate::program::PowerFilter::AtLeast(min)
+                | crate::program::PowerFilter::BaseAtLeast(min) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.power >= i64::from(min).into()),
-                crate::program::PowerFilter::AtMost(max) => pt
+                crate::program::PowerFilter::AtMost(max)
+                | crate::program::PowerFilter::BaseAtMost(max) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.power <= i64::from(max).into()),
-                crate::program::PowerFilter::Equal(exact) => pt
+                crate::program::PowerFilter::Equal(exact)
+                | crate::program::PowerFilter::BaseEqual(exact) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.power == i64::from(exact).into()),
                 crate::program::PowerFilter::PowerOrToughnessAtMost(max) => {
@@ -183,13 +186,18 @@ impl EffectWindow {
             }
             let toughness_ok = match c.toughness {
                 crate::program::ToughnessFilter::Any => true,
-                crate::program::ToughnessFilter::AtLeast(min) => pt
+                crate::program::ToughnessFilter::AtLeast(min)
+                | crate::program::ToughnessFilter::BaseAtLeast(min) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.toughness >= i64::from(min).into()),
                 crate::program::ToughnessFilter::AtMost(max) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.toughness <= i64::from(max).into()),
-                crate::program::ToughnessFilter::Equal(exact) => pt
+                crate::program::ToughnessFilter::BaseAtMost(max) => pt
+                    .as_ref()
+                    .is_some_and(|stats| stats.toughness <= i64::from(max).into()),
+                crate::program::ToughnessFilter::Equal(exact)
+                | crate::program::ToughnessFilter::BaseEqual(exact) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.toughness == i64::from(exact).into()),
                 crate::program::ToughnessFilter::AtMostX

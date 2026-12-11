@@ -1448,7 +1448,12 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(lcp);
         if ts.eat_phrase(&["a", "creature", "died", "this", "turn"]) {
-            return Ok(ConditionExpr::Flag(ConditionFlag::PermanentDiedThisTurn));
+            return Ok(ConditionExpr::PlayerTurnEvent {
+                player: PlayerRef::AnyPlayer,
+                event: TurnEventKind::CreatureDied,
+                filter: None,
+                min_count: 1,
+            });
         }
         ts.restore(lcp);
     }
@@ -2645,7 +2650,12 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         });
     }
     if ts.eat_phrase(&["a", "creature", "died", "this", "turn"]) {
-        return Ok(ConditionExpr::Flag(ConditionFlag::PermanentDiedThisTurn));
+        return Ok(ConditionExpr::PlayerTurnEvent {
+            player: PlayerRef::AnyPlayer,
+            event: TurnEventKind::CreatureDied,
+            filter: None,
+            min_count: 1,
+        });
     }
     // `<flt> [not named (<Name> | ~)] died this turn` (e.g. `another creature died this turn`, `a creature not named Ebondeath, Dracolich died this turn`)
     {

@@ -17124,6 +17124,7 @@ fn lower_bind_variable_into_program(
                 op: spellwake_oracle_compiler::ast::CompareOp::Le,
                 value: Box::new(expr.clone()),
                 total: false,
+                base: false,
             }],
             any_card: true,
             ..Default::default()

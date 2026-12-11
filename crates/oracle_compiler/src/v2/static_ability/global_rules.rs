@@ -494,6 +494,7 @@ fn parse_companion_deck_predicate(
                     op,
                     value: Box::new(ValueExpr::Const(n)),
                     total: false,
+                    base: false,
                 }],
                 ..Default::default()
             }),
@@ -3129,6 +3130,7 @@ fn try_parse_extended_keyword_line(
                         op,
                         value: Box::new(ValueExpr::Const(n)),
                         total: false,
+                        base: false,
                     }],
                     ..Default::default()
                 }))),

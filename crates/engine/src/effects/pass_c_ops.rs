@@ -4817,6 +4817,7 @@ impl EffectWindow {
                                             bind_cast_as_spell: None,
                                             face_down_creature: false,
                                             bonus_max_modes: 0,
+                                            allow_multiple: false,
                                         },
                                     ),
                                 ))

@@ -614,7 +614,7 @@ impl EffectWindow {
             }
             match c.power {
                 PowerFilter::Any => {}
-                PowerFilter::AtLeast(min) => {
+                PowerFilter::AtLeast(min) | PowerFilter::BaseAtLeast(min) => {
                     if !snap
                         .power
                         .as_ref()
@@ -623,7 +623,7 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                PowerFilter::AtMost(max) => {
+                PowerFilter::AtMost(max) | PowerFilter::BaseAtMost(max) => {
                     if !snap
                         .power
                         .as_ref()
@@ -632,7 +632,7 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                PowerFilter::Equal(eq) => {
+                PowerFilter::Equal(eq) | PowerFilter::BaseEqual(eq) => {
                     if !snap
                         .power
                         .as_ref()
@@ -662,7 +662,7 @@ impl EffectWindow {
             }
             match c.toughness {
                 ToughnessFilter::Any => {}
-                ToughnessFilter::AtLeast(min) => {
+                ToughnessFilter::AtLeast(min) | ToughnessFilter::BaseAtLeast(min) => {
                     if !snap
                         .toughness
                         .as_ref()
@@ -680,7 +680,16 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                ToughnessFilter::Equal(eq)
+                ToughnessFilter::BaseAtMost(max) => {
+                    if !snap
+                        .toughness
+                        .as_ref()
+                        .is_some_and(|t| *t <= RulesInteger::from(i64::from(max)))
+                    {
+                        return false;
+                    }
+                }
+                ToughnessFilter::Equal(eq) | ToughnessFilter::BaseEqual(eq)
                     if !snap
                         .toughness
                         .as_ref()

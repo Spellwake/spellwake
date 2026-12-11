@@ -4288,6 +4288,7 @@ fn parse_static_core_inner(
                             op,
                             value: Box::new(val),
                             total: false,
+                            base: false,
                         });
                         return Ok(StaticAbility::CantCastSpellsMatching {
                             player,

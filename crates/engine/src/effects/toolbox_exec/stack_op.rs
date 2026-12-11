@@ -1748,14 +1748,18 @@ impl EffectWindow {
         }
         if eligible.is_empty() {
             if let Some(cursor) = self.resolution_cursor_mut() {
-                cursor.results.last_action_succeeded = false;
-                cursor.results.last_action_count = Some(0.into());
+                cursor.results.pending_immediate_cast_queue.clear();
+                let prior_casts = std::mem::take(&mut cursor.results.pending_immediate_cast_count);
+                cursor.results.last_action_succeeded = prior_casts > 0;
+                cursor.results.last_action_count = Some(RulesInteger::from_usize(prior_casts));
                 if let Some(slot) = spec.bind_succeeded {
                     cursor
                         .env
-                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        .bind(slot, crate::toolbox::ExecValue::Bool(prior_casts > 0));
                 }
-                if let Some(slot) = spec.bind_cast_as_spell {
+                if prior_casts == 0
+                    && let Some(slot) = spec.bind_cast_as_spell
+                {
                     cursor
                         .env
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
@@ -1766,6 +1770,14 @@ impl EffectWindow {
         }
 
         let mut chosen_mode_indices: Option<Vec<u8>> = None;
+        let queued_card = self.resolution_cursor_mut().and_then(|c| {
+            while let Some(next_id) = c.results.pending_immediate_cast_queue.pop_front() {
+                if eligible.contains(&next_id) {
+                    return Some(next_id);
+                }
+            }
+            None
+        });
         let chosen_id: Option<ObjectId> = if let Some(saved_card) = self
             .resolution_cursor_mut()
             .and_then(|c| c.results.pending_immediate_cast_card.take())
@@ -1779,6 +1791,8 @@ impl EffectWindow {
             };
             chosen_mode_indices = Some(idxs);
             Some(saved_card)
+        } else if let Some(next_queued) = queued_card {
+            Some(next_queued)
         } else if let Some(reply) = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_prompt_reply.take())
@@ -1786,9 +1800,26 @@ impl EffectWindow {
             let crate::toolbox::PromptChoiceReply::Objects(ids) = reply else {
                 return Err(EffectError::WrongDecisionKind);
             };
-            ids.into_iter().next()
+            let mut iter = ids.into_iter().filter(|id| eligible.contains(id));
+            let first = iter.next();
+            if spec.allow_multiple
+                && let Some(cursor) = self.resolution_cursor_mut()
+            {
+                cursor.results.pending_immediate_cast_queue.extend(iter);
+            }
+            first
+        } else if self
+            .resolution_cursor()
+            .is_some_and(|c| c.results.pending_immediate_cast_count > 0)
+        {
+            None
         } else if spec.optional || eligible.len() > 1 {
             let min = usize::from(!spec.optional);
+            let max = if spec.allow_multiple {
+                eligible.len()
+            } else {
+                1
+            };
             let frame = crate::toolbox::PromptChoiceFrame {
                 revision: self.revision,
                 entry: entry.id(),
@@ -1798,7 +1829,7 @@ impl EffectWindow {
                 domain: crate::toolbox::ResolvedPromptDomain::Objects {
                     candidates: eligible,
                     min,
-                    max: 1,
+                    max,
                     hidden: false,
                 },
             };
@@ -1812,14 +1843,18 @@ impl EffectWindow {
 
         let Some(card_id) = chosen_id else {
             if let Some(cursor) = self.resolution_cursor_mut() {
-                cursor.results.last_action_succeeded = false;
-                cursor.results.last_action_count = Some(0.into());
+                cursor.results.pending_immediate_cast_queue.clear();
+                let prior_casts = std::mem::take(&mut cursor.results.pending_immediate_cast_count);
+                cursor.results.last_action_succeeded = prior_casts > 0;
+                cursor.results.last_action_count = Some(RulesInteger::from_usize(prior_casts));
                 if let Some(slot) = spec.bind_succeeded {
                     cursor
                         .env
-                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        .bind(slot, crate::toolbox::ExecValue::Bool(prior_casts > 0));
                 }
-                if let Some(slot) = spec.bind_cast_as_spell {
+                if prior_casts == 0
+                    && let Some(slot) = spec.bind_cast_as_spell
+                {
                     cursor
                         .env
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
@@ -1876,9 +1911,16 @@ impl EffectWindow {
                     )?])
                 },
             )?;
+            let mut has_more = false;
             if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.pending_immediate_cast_count += 1;
+                let total = cursor.results.pending_immediate_cast_count;
+                has_more = !cursor.results.pending_immediate_cast_queue.is_empty();
+                if !has_more {
+                    cursor.results.pending_immediate_cast_count = 0;
+                }
                 cursor.results.last_action_succeeded = true;
-                cursor.results.last_action_count = Some(1.into());
+                cursor.results.last_action_count = Some(RulesInteger::from_usize(total));
                 if let Some(slot) = spec.bind_succeeded {
                     cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
                 }
@@ -1888,7 +1930,9 @@ impl EffectWindow {
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
                 }
             }
-            self.advance_instruction()?;
+            if !has_more {
+                self.advance_instruction()?;
+            }
             return Ok(StepOutcome::Continue);
         }
 
@@ -2217,9 +2261,16 @@ impl EffectWindow {
         let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
         *self = cast_state;
         ctx.append.append(journal);
+        let mut has_more = false;
         if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.results.pending_immediate_cast_count += 1;
+            let total = cursor.results.pending_immediate_cast_count;
+            has_more = !cursor.results.pending_immediate_cast_queue.is_empty();
+            if !has_more {
+                cursor.results.pending_immediate_cast_count = 0;
+            }
             cursor.results.last_action_succeeded = true;
-            cursor.results.last_action_count = Some(1.into());
+            cursor.results.last_action_count = Some(RulesInteger::from_usize(total));
             if let Some(cast_entry_id) = cast_entry_id {
                 cursor
                     .results
@@ -2233,7 +2284,9 @@ impl EffectWindow {
                 cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
             }
         }
-        self.advance_instruction()?;
+        if !has_more {
+            self.advance_instruction()?;
+        }
         Ok(StepOutcome::Continue)
     }
 

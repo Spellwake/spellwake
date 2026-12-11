@@ -1026,6 +1026,12 @@ pub enum PowerFilter {
     AtMost(i16),
     /// Power equals `exact`.
     Equal(i16),
+    /// Base power (Layer 7b, CR 208.4 / 613.4b) is at least `minimum`.
+    BaseAtLeast(i16),
+    /// Base power (Layer 7b, CR 208.4 / 613.4b) is at most `maximum`.
+    BaseAtMost(i16),
+    /// Base power (Layer 7b, CR 208.4 / 613.4b) equals `exact`.
+    BaseEqual(i16),
     /// Power is at most the announced X (bound at activation time).
     AtMostX,
     /// Power equals the announced X (bound at cast/activation time).
@@ -1056,6 +1062,12 @@ pub enum ToughnessFilter {
     AtMost(u16),
     /// Toughness equals `exact`.
     Equal(i16),
+    /// Base toughness (Layer 7b, CR 208.4 / 613.4b) is at least `minimum`.
+    BaseAtLeast(i16),
+    /// Base toughness (Layer 7b, CR 208.4 / 613.4b) is at most `maximum`.
+    BaseAtMost(i16),
+    /// Base toughness (Layer 7b, CR 208.4 / 613.4b) equals `exact`.
+    BaseEqual(i16),
     /// Toughness is at most the announced X.
     AtMostX,
     /// Toughness equals the announced X.
@@ -4312,6 +4324,18 @@ impl ObjectClause {
                 .power_toughness
                 .as_ref()
                 .is_some_and(|pt| pt.derived.power == i64::from(exact).into()),
+            PowerFilter::BaseAtLeast(min) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.power >= i64::from(min).into()),
+            PowerFilter::BaseAtMost(max) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.power <= i64::from(max).into()),
+            PowerFilter::BaseEqual(exact) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.power == i64::from(exact).into()),
             PowerFilter::PowerOrToughnessAtMost(max) => {
                 p.power_toughness.as_ref().is_some_and(|pt| {
                     pt.derived.power <= i64::from(max).into()
@@ -4341,6 +4365,18 @@ impl ObjectClause {
                 .power_toughness
                 .as_ref()
                 .is_some_and(|pt| pt.derived.toughness == i64::from(exact).into()),
+            ToughnessFilter::BaseAtLeast(min) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.toughness >= i64::from(min).into()),
+            ToughnessFilter::BaseAtMost(max) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.toughness <= i64::from(max).into()),
+            ToughnessFilter::BaseEqual(exact) => p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.base.toughness == i64::from(exact).into()),
             ToughnessFilter::AtMostX | ToughnessFilter::EqualX | ToughnessFilter::AtLeastX => false,
             ToughnessFilter::CompareAnchor { .. } => true,
         };
@@ -6452,15 +6488,15 @@ impl ObjectFilter {
             }
             let power_ok = match c.power {
                 PowerFilter::Any => true,
-                PowerFilter::AtLeast(min) => object
+                PowerFilter::AtLeast(min) | PowerFilter::BaseAtLeast(min) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.power >= i64::from(min).into()),
-                PowerFilter::AtMost(max) => object
+                PowerFilter::AtMost(max) | PowerFilter::BaseAtMost(max) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.power <= i64::from(max).into()),
-                PowerFilter::Equal(exact) => object
+                PowerFilter::Equal(exact) | PowerFilter::BaseEqual(exact) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.power == i64::from(exact).into()),
@@ -6484,7 +6520,7 @@ impl ObjectFilter {
             }
             let toughness_ok = match c.toughness {
                 ToughnessFilter::Any => true,
-                ToughnessFilter::AtLeast(min) => object
+                ToughnessFilter::AtLeast(min) | ToughnessFilter::BaseAtLeast(min) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.toughness >= i64::from(min).into()),
@@ -6492,7 +6528,11 @@ impl ObjectFilter {
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.toughness <= i64::from(max).into()),
-                ToughnessFilter::Equal(exact) => object
+                ToughnessFilter::BaseAtMost(max) => object
+                    .current_power_toughness
+                    .as_ref()
+                    .is_some_and(|pt| pt.toughness <= i64::from(max).into()),
+                ToughnessFilter::Equal(exact) | ToughnessFilter::BaseEqual(exact) => object
                     .current_power_toughness
                     .as_ref()
                     .is_some_and(|pt| pt.toughness == i64::from(exact).into()),

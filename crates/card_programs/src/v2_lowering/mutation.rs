@@ -6445,6 +6445,7 @@ pub(crate) fn lower_grant_play_permission(
                 bind_cast_as_spell: None,
                 face_down_creature: false,
                 bonus_max_modes: 0,
+                allow_multiple: false,
             },
         ))));
         return Ok(());
@@ -6534,6 +6535,7 @@ pub(crate) fn lower_grant_play_permission(
                 bind_cast_as_spell: None,
                 face_down_creature: false,
                 bonus_max_modes: 0,
+                allow_multiple: false,
             })));
         acc.push(Instruction::ForEach {
             query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6567,6 +6569,7 @@ pub(crate) fn lower_grant_play_permission(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple: false,
                 },
             ))));
         } else {
@@ -6610,6 +6613,7 @@ pub(crate) fn lower_grant_play_permission(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple: false,
                 })));
             acc.push(Instruction::ForEach {
                 query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6686,6 +6690,10 @@ pub(crate) fn lower_grant_play_permission(
             ObjectQuery::Union(parts) if parts.len() >= 2 && !copy_card => parts,
             other => vec![other],
         };
+        let allow_multiple = matches!(
+            subject,
+            v2::SubjectRef::Counted { count, .. } if count.any_number
+        ) || matches!(subject, v2::SubjectRef::All(_));
         for q in cast_queries {
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
                 ImmediateCastSpec {
@@ -6705,6 +6713,7 @@ pub(crate) fn lower_grant_play_permission(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple,
                 },
             ))));
         }

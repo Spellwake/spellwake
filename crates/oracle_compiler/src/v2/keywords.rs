@@ -1134,6 +1134,7 @@ fn mana_value_filter_param(op: CompareOp, value: ValueExpr) -> KeywordParam {
             op,
             value: Box::new(value),
             total: false,
+            base: false,
         }],
         ..Default::default()
     }))

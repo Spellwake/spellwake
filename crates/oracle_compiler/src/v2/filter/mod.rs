@@ -61,6 +61,23 @@ pub(super) fn push_stat_bound(
         op,
         value: Box::new(value),
         total: false,
+        base: false,
+    });
+}
+
+pub(super) fn push_stat_bound_with_base(
+    flt: &mut ObjectFilter,
+    stat: StatKind,
+    op: CompareOp,
+    value: ValueExpr,
+    base: bool,
+) {
+    flt.stat_bounds.push(StatBound {
+        stat,
+        op,
+        value: Box::new(value),
+        total: false,
+        base,
     });
 }
 

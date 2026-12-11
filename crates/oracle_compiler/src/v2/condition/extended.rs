@@ -784,9 +784,12 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
     {
         let dcp = ts.checkpoint();
         if ts.eat_phrase(&["no", "creatures", "died", "this", "turn"]) {
-            return Ok(not_cond(ConditionExpr::Flag(
-                ConditionFlag::PermanentDiedThisTurn,
-            )));
+            return Ok(not_cond(ConditionExpr::PlayerTurnEvent {
+                player: PlayerRef::AnyPlayer,
+                event: TurnEventKind::CreatureDied,
+                filter: None,
+                min_count: 1,
+            }));
         }
         if let Some(n) = ts.next_number(false)
             && ts.eat_phrase(&[
