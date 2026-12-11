@@ -946,21 +946,32 @@ fn lower_move(
             hidden: false,
         };
     }
-    let eff_dest_ir;
-    let dest_ref = if dest_ir.zone == v2::ZoneKind::Battlefield
+    let mut destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    // CR 110.2a: If an effect instructs a player to put an object onto the battlefield,
+    // that object enters the battlefield under that player's control unless the effect
+    // states otherwise.
+    if dest_ir.zone == v2::ZoneKind::Battlefield
         && dest_ir.under_control.is_none()
         && dest_ir.owner == v2::ZoneOwner::Default
-        && actor == v2::PlayerRef::ThatPlayer
+        && actor != v2::PlayerRef::You
+        && let EngineZoneDest::Battlefield {
+            ref mut controller, ..
+        } = destination
     {
-        eff_dest_ir = v2::ZoneDest {
-            under_control: Some(v2::ZoneOwner::ThatPlayer),
-            ..*dest_ir
-        };
-        &eff_dest_ir
-    } else {
-        dest_ir
-    };
-    let destination = atoms::lower_zone_dest(dest_ref, mods_ref, acc, ctx)?;
+        if actor == v2::PlayerRef::ThatPlayer {
+            *controller = ZoneController::Player(Box::new(atoms::lower_player_ref(
+                v2::PlayerRef::ThatPlayer,
+                acc,
+                ctx,
+            )?));
+        } else if matches!(actor, v2::PlayerRef::Targeted { .. })
+            && let ZoneSelection::Prompt { ref chooser, .. } = built.selection
+        {
+            *controller = ZoneController::Player(Box::new(chooser.clone()));
+        } else if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
+            *controller = ZoneController::Player(Box::new(PlayerSelector::Resolving(rp)));
+        }
+    }
     emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
     if let Some(player) = player_attach {
         let moved_q = ctx

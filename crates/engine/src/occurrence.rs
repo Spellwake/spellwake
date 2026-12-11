@@ -924,6 +924,7 @@ pub enum RulesOccurrence {
         body: Box<ExecutableBody>,
         chosen_x: Option<RulesInteger>,
         subject: Option<ObjectId>,
+        related_player: Option<SeatId>,
     },
     CommanderTypeManaSpent {
         source: Box<SupportedAppearance>,
@@ -4248,14 +4249,16 @@ impl TriggerState {
                 body,
                 chosen_x,
                 subject,
+                related_player,
             } = &occurrence.value
             {
+                let effective_related_player = related_player.or(Some(*controller));
                 let causes = TriggerCauseSet::new(
                     id,
                     TriggerCauseKey::Occurrence(occurrence.id),
                     vec![TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*controller),
+                        related_player: effective_related_player,
                         related: TriggerRelated::ReflexiveTrigger {
                             chosen_x: chosen_x.clone(),
                             subject: *subject,
@@ -4264,6 +4267,26 @@ impl TriggerState {
                 )?;
                 let mut instance_body = body.as_ref().clone();
                 instance_body.target = instance_body.target.with_ability_source(source.object.id());
+                if let Some(player) = effective_related_player {
+                    match &mut instance_body.target {
+                        crate::program::BodyTarget::Object { filter, .. }
+                            if filter.has_related_player() =>
+                        {
+                            *filter = filter.bind_related_player(player);
+                        }
+                        crate::program::BodyTarget::MultiTarget(spec) => {
+                            for slot in &mut spec.slots {
+                                if let crate::program::SingleTargetKind::Object { filter, .. } =
+                                    &mut slot.kind
+                                    && filter.has_related_player()
+                                {
+                                    *filter = filter.bind_related_player(player);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 let instance = WaitingInstance {
                     id: TriggerInstanceId(self.next_instance),
                     definition: TriggeredAbilityId(0),

@@ -7089,6 +7089,7 @@ impl EffectWindow {
                                     .map(RulesInteger::from_usize)
                                     .or_else(|| event_amount.cloned()),
                                 subject: inline_env.subject,
+                                related_player: Some(rep.affected_player),
                             }])
                         })?;
                     }

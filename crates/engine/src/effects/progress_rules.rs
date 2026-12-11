@@ -2582,6 +2582,22 @@ impl EffectWindow {
                 })
                 .ok_or(EffectError::InconsistentProgram)?;
             let before_waiting: BTreeSet<_> = self.triggers.waiting().keys().copied().collect();
+            let parent_related_player: Option<SeatId> = self
+                .execution_bindings(entry.id())
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| {
+                    let mut players = t
+                        .causes
+                        .members()
+                        .iter()
+                        .filter_map(|member| member.related_player);
+                    let first = players.next()?;
+                    if players.all(|p| p == first) {
+                        Some(first)
+                    } else {
+                        None
+                    }
+                });
             let parent_trigger_objects: Vec<ObjectId> = self
                 .execution_bindings(entry.id())
                 .and_then(|b| b.trigger.as_ref())
@@ -2632,6 +2648,7 @@ impl EffectWindow {
                         body: materialized_body.clone(),
                         chosen_x: entry.chosen_x().cloned(),
                         subject: None,
+                        related_player: parent_related_player,
                     }])
                 },
             )?;

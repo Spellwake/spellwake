@@ -4641,6 +4641,7 @@ impl EffectWindow {
                                         body: Box::new(body.clone()),
                                         chosen_x: None,
                                         subject: None,
+                                        related_player: None,
                                     }])
                                 },
                             )?;
