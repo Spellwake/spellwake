@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
@@ -15,12 +15,105 @@ export interface MatchSeatBadge {
   sealId: PortraitSealId;
 }
 
+function LoadingSeatCard({
+  seatIndex,
+  name,
+  isViewer,
+  badge,
+  commanderText,
+  pct,
+  isReady,
+  isConnecting,
+  render3D,
+}: {
+  seatIndex: number;
+  name: string;
+  isViewer: boolean;
+  badge: MatchSeatBadge | undefined;
+  commanderText: string | null;
+  pct: number | null;
+  isReady: boolean;
+  isConnecting: boolean;
+  render3D: boolean;
+}): ReactElement {
+  const [hoverTilt, setHoverTilt] = useState<{
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+
+  return (
+    <div
+      className={s.seatCard}
+      style={{ animationDelay: `${seatIndex * 70}ms` }}
+      data-viewer={isViewer ? "true" : undefined}
+      data-seat-ready={isReady ? "true" : undefined}
+      data-connecting={isConnecting ? "true" : undefined}
+      onPointerMove={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+        setHoverTilt({ x, y });
+      }}
+      onPointerLeave={() => {
+        if (hoverTilt !== null) setHoverTilt(null);
+      }}
+    >
+      <div className={s.seatTop}>
+        <div className={s.avatarWrap}>
+          <Portrait
+            portrait={badge?.portrait ?? null}
+            sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
+            diameter={76}
+            interactive3D={render3D ? "preview" : false}
+            hoverTilt={hoverTilt}
+          />
+        </div>
+        <div className={s.identity}>
+          <p className={s.seatName}>{isViewer ? `${name} (You)` : name}</p>
+          {commanderText && (
+            <p className={s.commanderLine} title={commanderText}>
+              {commanderText}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className={s.progressRow}>
+        <div
+          className={s.barTrack}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct ?? undefined}
+          aria-label={
+            isReady
+              ? `${name} ready`
+              : pct !== null
+                ? `${name} loading ${pct}%`
+                : `${name} connecting`
+          }
+        >
+          {pct !== null ? (
+            <span
+              className={`${s.barFill} ${s.barFillAnimated}`}
+              style={{ width: `${pct}%` }}
+            />
+          ) : (
+            <span className={s.barIndeterminate} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Full-screen Concept A obsidian match loading screen shown until the 3D
  * tabletop and initial card art are ready. Features the animated Spellwake
- * morph loader, serif format/table header, and a 2-column grid of smoked-obsidian
- * seat cards with 3D metallic portrait seals, live commander names, and animated
- * brushed-gold load bars.
+ * morph loader, nocturnal firefly swarm, serif table header, and a 2-column
+ * grid of smoked-obsidian seat cards with live 3D metallic portrait seals,
+ * live commander names, and animated gold-to-green load bars.
  */
 export function MatchLoadingScreen({
   ready,
@@ -41,7 +134,7 @@ export function MatchLoadingScreen({
   snapshot: PlayerSnapshot;
   seatNames: ReadonlyMap<string, string>;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
-  /** Format or table title shown in the serif lockup (e.g. "Commander"). */
+  /** Table or format title shown in the serif lockup (e.g. "Friday Night Commander"). */
   title?: string | undefined;
   /** Quiet metadata subtitle beneath the title (e.g. "Preparing table"). */
   subtitle?: string | undefined;
@@ -111,60 +204,18 @@ export function MatchLoadingScreen({
             const isConnecting = pct === null;
 
             return (
-              <div
+              <LoadingSeatCard
                 key={seatId}
-                className={s.seatCard}
-                style={{ animationDelay: `${seatIndex * 70}ms` }}
-                data-viewer={isViewer ? "true" : undefined}
-                data-seat-ready={isReady ? "true" : undefined}
-                data-connecting={isConnecting ? "true" : undefined}
-              >
-                <div className={s.seatTop}>
-                  <div className={s.avatarWrap}>
-                    <Portrait
-                      portrait={badge?.portrait ?? null}
-                      sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
-                      diameter={76}
-                    />
-                  </div>
-                  <div className={s.identity}>
-                    <p className={s.seatName}>
-                      {isViewer ? `${name} (You)` : name}
-                    </p>
-                    {commanderText && (
-                      <p className={s.commanderLine} title={commanderText}>
-                        {commanderText}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className={s.progressRow}>
-                  <div
-                    className={s.barTrack}
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={pct ?? undefined}
-                    aria-label={
-                      isReady
-                        ? `${name} ready`
-                        : pct !== null
-                          ? `${name} loading ${pct}%`
-                          : `${name} connecting`
-                    }
-                  >
-                    {pct !== null ? (
-                      <span
-                        className={`${s.barFill} ${s.barFillAnimated}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    ) : (
-                      <span className={s.barIndeterminate} />
-                    )}
-                  </div>
-                </div>
-              </div>
+                seatIndex={seatIndex}
+                name={name}
+                isViewer={isViewer}
+                badge={badge}
+                commanderText={commanderText}
+                pct={pct}
+                isReady={isReady}
+                isConnecting={isConnecting}
+                render3D={!ready}
+              />
             );
           })}
         </div>
