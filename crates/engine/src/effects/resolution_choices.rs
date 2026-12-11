@@ -757,7 +757,7 @@ impl EffectWindow {
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 }
@@ -768,7 +768,7 @@ impl EffectWindow {
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     Some(TargetRef::Object(host)) => self
                         .evaluated_characteristics()?

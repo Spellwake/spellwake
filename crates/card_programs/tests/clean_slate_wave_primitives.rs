@@ -24668,6 +24668,8 @@ fn ferris_wheel_phases_out_until_attraction_roll_leq_3_and_blocks_retargeting() 
     );
     let mut base_act = shell_prog.activated[0].clone();
     let mut ferris_with_act = ferris_wheel;
+    // Printed Ferris Wheel lights (2, 6) so rolls 4 and 3 test phase-out release without re-triggering Visit.
+    ferris_with_act.attraction_lights = (1u8 << 2) | (1u8 << 6);
     let visit_ab_id = ActivatedAbilityId(90);
     let roll_ab_id = ActivatedAbilityId(91);
     base_act.id = visit_ab_id;

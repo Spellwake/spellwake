@@ -108,10 +108,6 @@ const COMBAT_PHRASES: &[(&[&str], CombatState)] = &[
         CombatState::BlockedBySelf,
     ),
     (
-        &["that", "attacked", "this", "turn"],
-        CombatState::Attacking,
-    ),
-    (
         &["that", "attacked", "this", "combat"],
         CombatState::Attacking,
     ),

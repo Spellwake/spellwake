@@ -2083,7 +2083,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             if ts.eat_tilde() {
                 return Ok(ConditionExpr::SubjectCheck {
                     subject: Box::new(SubjectRef::SelfObject),
-                    kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
+                    kind: SubjectConditionKind::AttackedThisTurn,
                 });
             }
             if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
@@ -2298,7 +2298,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
                 } else {
                     SubjectRef::Anaphora(AnaphoraRef::It)
                 }),
-                kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
+                kind: SubjectConditionKind::AttackedThisTurn,
             });
         }
         ts.restore(acp);
@@ -3069,7 +3069,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         if ts.eat_tilde() && ts.eat_phrase(&["attacked", "this", "turn"]) {
             return Ok(ConditionExpr::SubjectCheck {
                 subject: Box::new(SubjectRef::SelfObject),
-                kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
+                kind: SubjectConditionKind::AttackedThisTurn,
             });
         }
         ts.restore(lcp);

@@ -13848,22 +13848,19 @@ impl EffectWindow {
             SourceRelation::ChosenBySource => ability_source
                 .is_some_and(|src| self.characteristics.entry_chosen_permanent(src) == Some(id)),
             SourceRelation::AttachedToSelf => ability_source.is_some_and(|src| {
-                self.characteristics
-                    .all_attached_hosts(src)
+                self.attachment_hosts_for_ability(src)
                     .contains(&crate::targets::TargetRef::Object(id))
             }),
             SourceRelation::OtherThanAttachedHost => ability_source.is_none_or(|src| {
                 !self
-                    .characteristics
-                    .all_attached_hosts(src)
+                    .attachment_hosts_for_ability(src)
                     .contains(&crate::targets::TargetRef::Object(id))
             }),
             SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
                 ability_source.is_none_or(|src| {
                     id != src
                         && !self
-                            .characteristics
-                            .all_attached_hosts(src)
+                            .attachment_hosts_for_ability(src)
                             .contains(&crate::targets::TargetRef::Object(id))
                 })
             }
@@ -14946,8 +14943,12 @@ impl EffectWindow {
         }
         if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_HOST)
             && !ability_source
-                .and_then(|src| evaluated.get(src))
-                .and_then(|src| src.attached_to)
+                .and_then(|src| {
+                    evaluated
+                        .get(src)
+                        .and_then(|src| src.attached_to)
+                        .or_else(|| self.attachment_host_for_ability(src))
+                })
                 .is_some_and(|host| p.attached_to == Some(host))
         {
             return false;
@@ -18233,11 +18234,14 @@ impl EffectWindow {
                     Some(total)
                 }
                 DynamicBoundValue::AttachedHostStat(stat) => ability_source
-                    .and_then(|src| evaluated.get(src))
-                    .and_then(|s| match s.attached_to {
-                        Some(TargetRef::Object(host_id)) => {
-                            evaluated.get(host_id).map(|h| (host_id, h))
-                        }
+                    .and_then(|src| {
+                        evaluated
+                            .get(src)
+                            .and_then(|s| s.attached_to)
+                            .or_else(|| self.attachment_host_for_ability(src))
+                    })
+                    .and_then(|host| match host {
+                        TargetRef::Object(host_id) => evaluated.get(host_id).map(|h| (host_id, h)),
                         _ => None,
                     })
                     .and_then(|(hid, host)| eval_object_stat(host, stat, || obj_mv(hid, host))),
@@ -18584,13 +18588,17 @@ impl EffectWindow {
                     }
                 }
                 RelationReference::AttachedHost => {
-                    if let Some(o) =
-                        ability_source
-                            .and_then(|src| evaluated.get(src))
-                            .and_then(|s| match s.attached_to {
-                                Some(TargetRef::Object(host_id)) => evaluated.get(host_id),
-                                _ => None,
-                            })
+                    if let Some(o) = ability_source
+                        .and_then(|src| {
+                            evaluated
+                                .get(src)
+                                .and_then(|s| s.attached_to)
+                                .or_else(|| self.attachment_host_for_ability(src))
+                        })
+                        .and_then(|host| match host {
+                            TargetRef::Object(host_id) => evaluated.get(host_id),
+                            _ => None,
+                        })
                     {
                         refs.push(o);
                     }

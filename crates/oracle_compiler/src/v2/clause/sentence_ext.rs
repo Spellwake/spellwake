@@ -854,9 +854,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 {
                     let atk_cond = ConditionExpr::SubjectCheck {
                         subject: Box::new(subj.clone()),
-                        kind: crate::v2::ir::SubjectConditionKind::AttackedThisCombat {
-                            or_blocked: false,
-                        },
+                        kind: crate::v2::ir::SubjectConditionKind::AttackedThisTurn,
                     };
                     let condition = if or_entered {
                         ConditionExpr::Not(Box::new(ConditionExpr::Or(

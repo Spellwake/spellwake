@@ -2524,7 +2524,9 @@ impl EffectWindow {
                         .map(TargetRef::Object),
                     crate::program::MoveSubjectRef::AttachedHost => match resolving.kind() {
                         StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => self.attached_to(source.id()),
+                        | StackKind::TriggeredAbility { source } => {
+                            self.attachment_host_for_ability(source.id())
+                        }
                         _ => None,
                     },
                     crate::program::MoveSubjectRef::RevealedCard => None,

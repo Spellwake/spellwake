@@ -1365,16 +1365,17 @@ impl EffectWindow {
                 ),
                 DamageRecipientsRef::AttachedHost => Some(match entry.kind() {
                     StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => match self.attached_to(source.id())
-                    {
-                        Some(TargetRef::Object(host)) => current
-                            .get(host)
-                            .and_then(|v| v.damage_recipient())
-                            .into_iter()
-                            .collect(),
-                        Some(TargetRef::Player(p)) => vec![DamageRecipient::Player(p)],
-                        _ => Vec::new(),
-                    },
+                    | StackKind::TriggeredAbility { source } => {
+                        match self.attachment_host_for_ability(source.id()) {
+                            Some(TargetRef::Object(host)) => current
+                                .get(host)
+                                .and_then(|v| v.damage_recipient())
+                                .into_iter()
+                                .collect(),
+                            Some(TargetRef::Player(p)) => vec![DamageRecipient::Player(p)],
+                            _ => Vec::new(),
+                        }
+                    }
                     _ => Vec::new(),
                 }),
                 DamageRecipientsRef::Group(group) => {
