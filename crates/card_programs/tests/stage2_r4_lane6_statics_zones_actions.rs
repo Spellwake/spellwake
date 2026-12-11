@@ -94,6 +94,7 @@ fn make_card(
             mana_cost: mana_cost.map(str::to_owned),
             power: pt.map(|(p, _)| p.to_owned()),
             toughness: pt.map(|(_, t)| t.to_owned()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -1814,6 +1815,7 @@ fn plant_a_sapling_shuffles_into_library_transformed() {
                 mana_cost: Some("{G}".to_owned()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Fully-Grown Treefolk".to_owned(),
@@ -1822,6 +1824,7 @@ fn plant_a_sapling_shuffles_into_library_transformed() {
                 mana_cost: Some("{G}".to_owned()),
                 power: Some("*".to_owned()),
                 toughness: Some("*".to_owned()),
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),

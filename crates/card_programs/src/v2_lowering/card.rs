@@ -5295,7 +5295,8 @@ pub fn compile_v2_with_inventory(
             let indicator = card
                 .oracle_id
                 .as_deref()
-                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)));
+                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)))
+                .or_else(|| card.faces.get(1).and_then(|f| f.color_indicator.as_deref()));
             compile_v2_transforming_inner(
                 card,
                 inventory,
@@ -5308,7 +5309,8 @@ pub fn compile_v2_with_inventory(
             let indicator = card
                 .oracle_id
                 .as_deref()
-                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)));
+                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)))
+                .or_else(|| card.faces.get(1).and_then(|f| f.color_indicator.as_deref()));
             compile_v2_modal_dfc_inner(card, inventory, vocab, indicator, loyalty_source_verified)
         }
         "flip" => compile_v2_flip(card, vocab),
@@ -5646,6 +5648,7 @@ fn faces_have_identical_characteristics(a: &CatalogFace, b: &CatalogFace) -> boo
         && a.mana_cost == b.mana_cost
         && a.power == b.power
         && a.toughness == b.toughness
+        && a.color_indicator == b.color_indicator
 }
 
 /// Whether `ir` explicitly transforms `SelfObject` (e.g. transforming double-faced token `Incubator // Phyrexian`, CR 111.10i / CR 712).
@@ -5760,7 +5763,8 @@ fn compile_v2_double_faced_token(
         let indicator = card
             .oracle_id
             .as_deref()
-            .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)));
+            .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)))
+            .or(back_face.color_indicator.as_deref());
         return compile_v2_transforming_inner(
             card,
             inventory,

@@ -69,6 +69,7 @@ fn compile_card(
             mana_cost: mana_cost.map(str::to_string),
             power: pt.map(|(p, _)| p.to_string()),
             toughness: pt.map(|(_, t)| t.to_string()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),

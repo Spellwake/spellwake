@@ -227,7 +227,11 @@ pub(crate) fn build_base_program(
 
     program.extra_cast_costs.extend(extra_mana_costs);
 
-    if let Some(ind) = opts.color_indicator.as_deref() {
+    let effective_indicator = opts
+        .color_indicator
+        .as_deref()
+        .or(face.color_indicator.as_deref());
+    if let Some(ind) = effective_indicator {
         let colors = parse_color_indicator(ind)?;
         if !colors.is_empty() {
             program.color_indicator = Some(colors);

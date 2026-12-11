@@ -81,6 +81,7 @@ fn make_card(
             mana_cost: (!mana_cost.is_empty()).then(|| mana_cost.to_owned()),
             power: pt.map(|(p, _)| p.to_owned()),
             toughness: pt.map(|(_, t)| t.to_owned()),
+            color_indicator: None,
         }],
         legalities: Default::default(),
         eligible_formats: Vec::new(),

@@ -435,6 +435,7 @@ fn copy_face(face: &CatalogFace) -> CatalogFace {
         mana_cost: face.mana_cost.clone(),
         power: face.power.clone(),
         toughness: face.toughness.clone(),
+        color_indicator: face.color_indicator.clone(),
     }
 }
 

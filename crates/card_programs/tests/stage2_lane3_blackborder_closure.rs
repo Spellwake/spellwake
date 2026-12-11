@@ -86,6 +86,7 @@ fn compile_normal(
             },
             power: pt.map(|(p, _)| p.to_owned()),
             toughness: pt.map(|(_, t)| t.to_owned()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
