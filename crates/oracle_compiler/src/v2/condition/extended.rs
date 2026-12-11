@@ -466,7 +466,15 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
                 flt.predicates
                     .push(FilterPredicate::OwnedAndControlledByYou);
                 return Ok(ConditionExpr::And(
-                    Box::new(ConditionExpr::Flag(ConditionFlag::ControlsSelf)),
+                    Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::SelfObject),
+                        filter: Box::new(ObjectFilter {
+                            controller: Some(ControllerRelation::You),
+                            owner: Some(ControllerRelation::OwnerYou),
+                            predicates: vec![FilterPredicate::OwnedAndControlledByYou],
+                            ..Default::default()
+                        }),
+                    }),
                     Box::new(ConditionExpr::Controls {
                         player: PlayerRef::You,
                         filter: Box::new(flt),

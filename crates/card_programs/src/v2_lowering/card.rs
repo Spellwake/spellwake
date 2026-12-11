@@ -736,54 +736,131 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
     ) -> bool {
         effects.iter().any(|eff| match eff {
-            v2::Effect::MutatePlayer {
-                mutation:
-                    v2::PlayerMutation::AddMana(v2::ManaSpec::ColorFromDomain {
-                        domain: v2::ManaColorDomain::ExiledWithSelf,
-                        ..
-                    })
-                    | v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendPurpose(
-                        v2::ManaSpendPurpose::CastLastExiledWithSelf,
-                    )),
+            v2::Effect::MutatePlayer { mutation, .. } => match mutation {
+                v2::PlayerMutation::AddMana(v2::ManaSpec::ColorFromDomain {
+                    domain: v2::ManaColorDomain::ExiledWithSelf,
+                    ..
+                })
+                | v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendPurpose(
+                    v2::ManaSpendPurpose::CastLastExiledWithSelf,
+                )) => true,
+                v2::PlayerMutation::GrantPlayPermission { subject, .. }
+                | v2::PlayerMutation::RetargetAtRandom { subject }
+                | v2::PlayerMutation::RollDieAndStore {
+                    target: subject, ..
+                }
+                | v2::PlayerMutation::ActivateLoyaltyAsThoughUnactivated(subject) => {
+                    subject_reads_exiled(subject)
+                }
+                v2::PlayerMutation::Retarget {
+                    subject,
+                    new_target,
+                } => {
+                    subject_reads_exiled(subject)
+                        || new_target.as_deref().is_some_and(subject_reads_exiled)
+                }
+                v2::PlayerMutation::AddManaSpendRider {
+                    spell_filter,
+                    rider,
+                } => filter_reads_exiled(spell_filter) || effects_read(rider, value_reads_exiled),
+                v2::PlayerMutation::Behold(flt) => filter_reads_exiled(flt),
+                v2::PlayerMutation::ChooseFilteredCardName { filter: flt }
+                | v2::PlayerMutation::GuessCardNameOnDraft { filter: flt, .. } => {
+                    filter_reads_exiled(flt)
+                }
+                v2::PlayerMutation::GainCounters { count: amount, .. }
+                | v2::PlayerMutation::ScaledAction { amount, .. }
+                | v2::PlayerMutation::Amass { amount, .. }
+                | v2::PlayerMutation::Empower { amount, .. }
+                | v2::PlayerMutation::XMaxBound(amount)
+                | v2::PlayerMutation::OpenAttractions(amount)
+                | v2::PlayerMutation::ReduceSpeed { amount, .. } => value_reads_exiled(amount),
+                _ => false,
+            },
+            v2::Effect::IntroduceCard { subject, .. } => subject_reads_exiled(subject),
+            v2::Effect::ZoneOp {
+                subject,
+                except,
+                count,
                 ..
-            } => true,
-            v2::Effect::IntroduceCard { subject, .. } => matches!(
-                subject.as_ref(),
-                v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject
-                )
-            ),
-            v2::Effect::ZoneOp { subject, count, .. } => {
-                let subj_reads = match subject {
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject,
-                    ) => true,
-                    v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
-                        f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                    }
-                    _ => false,
-                };
-                subj_reads || count.as_ref().is_some_and(|c| value_reads_exiled(&c.count))
+            } => {
+                subject_reads_exiled(subject)
+                    || except.as_deref().is_some_and(subject_reads_exiled)
+                    || count.as_ref().is_some_and(|c| value_reads_exiled(&c.count))
+            }
+            v2::Effect::CopyObject { subject, count, .. } => {
+                subject_reads_exiled(subject) || value_reads_exiled(count)
+            }
+            v2::Effect::ApplyContinuous { effect, .. } => {
+                static_reads_exiled(effect, value_reads_exiled)
+            }
+            v2::Effect::PromptChoice { kind, .. } | v2::Effect::SecretlyChoose { kind, .. } => {
+                choice_kind_reads_exiled(kind, value_reads_exiled)
             }
             v2::Effect::BindVariable { expr, body, .. } => {
                 value_reads_exiled(expr) || effects_read(body, value_reads_exiled)
             }
-            v2::Effect::MutateObject { mutation, .. } => match mutation {
-                v2::ObjectMutation::PutCounters { count, .. }
-                | v2::ObjectMutation::RemoveCounters {
-                    count: Some(count), ..
-                } => value_reads_exiled(count),
-                v2::ObjectMutation::ModifyPT { scale: Some(s), .. } => value_reads_exiled(s),
-                _ => false,
-            },
-            v2::Effect::AdjustLife { amount, .. } | v2::Effect::DealDamage { amount, .. } => {
-                value_reads_exiled(amount)
+            v2::Effect::DefineVariable { expr, .. } => value_reads_exiled(expr),
+            v2::Effect::MutateObject {
+                subject, mutation, ..
+            } => {
+                subject_reads_exiled(subject)
+                    || match mutation {
+                        v2::ObjectMutation::PutCounters { count, .. }
+                        | v2::ObjectMutation::RemoveCounters {
+                            count: Some(count), ..
+                        } => value_reads_exiled(count),
+                        v2::ObjectMutation::ModifyPT { scale: Some(s), .. } => {
+                            value_reads_exiled(s)
+                        }
+                        _ => false,
+                    }
+            }
+            v2::Effect::AdjustLife { amount, .. } => value_reads_exiled(amount),
+            v2::Effect::DealDamage {
+                source,
+                target,
+                amount,
+                ..
+            } => {
+                subject_reads_exiled(source)
+                    || subject_reads_exiled(target)
+                    || value_reads_exiled(amount)
             }
             v2::Effect::CreateToken { count, .. } => value_reads_exiled(count),
             v2::Effect::Optional { body, .. }
-            | v2::Effect::ForEach { body, .. }
             | v2::Effect::ScopedDuration { body, .. }
-            | v2::Effect::Unless { body, .. } => effects_read(body, value_reads_exiled),
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::ReflexiveTrigger(body)
+            | v2::Effect::ReplacePrevious(body)
+            | v2::Effect::DelayedTrigger { body, .. }
+            | v2::Effect::StartingWith { body, .. }
+            | v2::Effect::RepeatAsManyTimesAsYouChoose { body }
+            | v2::Effect::BeforePriorFight(body)
+            | v2::Effect::AsATeam(body)
+            | v2::Effect::IfDidntPay { body, .. } => effects_read(body, value_reads_exiled),
+            v2::Effect::Unless {
+                body, condition, ..
+            } => {
+                effects_read(body, value_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::Effect::UnlessEffect { body, unless } => {
+                effects_read(body, value_reads_exiled) || effects_read(unless, value_reads_exiled)
+            }
+            v2::Effect::ForEach { over, body } => {
+                for_each_domain_reads_exiled(over, value_reads_exiled)
+                    || effects_read(body, value_reads_exiled)
+            }
+            v2::Effect::FriendOrFoe {
+                friend_body,
+                foe_body,
+            } => {
+                effects_read(friend_body, value_reads_exiled)
+                    || effects_read(foe_body, value_reads_exiled)
+            }
             v2::Effect::BranchCondition {
                 condition,
                 then_body,
@@ -794,29 +871,102 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     || effects_read(then_body, value_reads_exiled)
                     || effects_read(else_body, value_reads_exiled)
             }
+            v2::Effect::EntersTappedAndAttacking { subject, .. }
+            | v2::Effect::EntersBlocking { subject, .. }
+            | v2::Effect::EntersFlipped { subject, .. }
+            | v2::Effect::PutCardUnderLibraryTop { subject, .. } => subject_reads_exiled(subject),
             v2::Effect::RestartGame {
                 keep_exiled: Some(f),
-            } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
+            } => filter_reads_exiled(f),
             _ => false,
         })
+    }
+    fn choice_kind_reads_exiled(
+        kind: &v2::ChoiceKind,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
+        match kind {
+            v2::ChoiceKind::ChooseObject(subj)
+            | v2::ChoiceKind::ChooseKeywordAndGrant { subject: subj, .. }
+            | v2::ChoiceKind::ChooseCounterFromList { subject: subj, .. }
+            | v2::ChoiceKind::ChooseCounterOn(subj)
+            | v2::ChoiceKind::ChooseRandomMissingCounter { subject: subj, .. } => {
+                subject_reads_exiled(subj)
+            }
+            v2::ChoiceKind::ChooseColorOfFilter(flt)
+            | v2::ChoiceKind::ChooseObjectsRange { filter: flt, .. } => filter_reads_exiled(flt),
+            v2::ChoiceKind::Modal { modes, .. } => modes
+                .iter()
+                .any(|m| effects_read(&m.body, value_reads_exiled)),
+            v2::ChoiceKind::ModalConditionalUpgrade {
+                condition, modes, ..
+            } => {
+                cond_reads_exiled(condition, value_reads_exiled)
+                    || modes
+                        .iter()
+                        .any(|m| effects_read(&m.body, value_reads_exiled))
+            }
+            v2::ChoiceKind::Spree { modes } => modes
+                .iter()
+                .any(|m| effects_read(&m.body, value_reads_exiled)),
+            v2::ChoiceKind::VillainousChoice { options }
+            | v2::ChoiceKind::ChooseBranch(options) => {
+                options.iter().any(|b| effects_read(b, value_reads_exiled))
+            }
+            _ => false,
+        }
+    }
+    fn for_each_domain_reads_exiled(
+        over: &v2::ForEachDomain,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
+        match over {
+            v2::ForEachDomain::PlayersMatching(subj) | v2::ForEachDomain::ColorsOfSubject(subj) => {
+                subject_reads_exiled(subj)
+            }
+            v2::ForEachDomain::Object(flt)
+            | v2::ForEachDomain::ColorAmong(flt)
+            | v2::ForEachDomain::GraveyardWith(flt)
+            | v2::ForEachDomain::EachPlayerWhoDidntMoveMatching { filter: flt, .. } => {
+                filter_reads_exiled(flt)
+            }
+            v2::ForEachDomain::EachPlayerWhoDidnt { prior_action, .. } => {
+                effects_read(prior_action, value_reads_exiled)
+            }
+            v2::ForEachDomain::Count(val) | v2::ForEachDomain::EachUnitOfValue(val) => {
+                value_reads_exiled(val)
+            }
+            _ => false,
+        }
     }
     fn subject_reads_exiled(subject: &v2::SubjectRef) -> bool {
         match subject {
             v2::SubjectRef::Anaphora(
                 v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
-            ) => true,
-            v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            )
+            | v2::SubjectRef::ExiledCardsUsedToCraft => true,
+            v2::SubjectRef::Group(f)
+            | v2::SubjectRef::All(f)
+            | v2::SubjectRef::Each(f)
+            | v2::SubjectRef::Counted { filter: f, .. }
+            | v2::SubjectRef::TargetObject { filter: f, .. }
+            | v2::SubjectRef::PlayersDealtCombatDamageBy { source: f, .. }
+            | v2::SubjectRef::PlayerWhoControls { filter: f, .. }
+            | v2::SubjectRef::LastDamageSourceController { source: f, .. } => {
                 filter_reads_exiled(f)
             }
             v2::SubjectRef::Compound(parts) => parts.iter().any(subject_reads_exiled),
+            v2::SubjectRef::CompoundChoice { items, .. } => items.iter().any(subject_reads_exiled),
+            v2::SubjectRef::PlayerOtherThanController { of, .. } => subject_reads_exiled(of),
             _ => false,
         }
     }
     fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
         filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
             || filter.predicates.iter().any(|p| match p {
-                v2::FilterPredicate::AffectedByPriorAction(_)
-                | v2::FilterPredicate::AmongPriorCards => true,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay) => {
+                    true
+                }
                 v2::FilterPredicate::SharesPropertyWith { reference, .. } => {
                     subject_reads_exiled(reference)
                 }
@@ -981,9 +1131,20 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                         .as_ref()
                         .is_some_and(|c| cond_reads_exiled(c, &value_reads_exiled))
             }
-            v2::Ability::Activated { body, .. }
-            | v2::Ability::Loyalty { body, .. }
-            | v2::Ability::SagaChapter { body, .. } => effects_read(body, &value_reads_exiled),
+            v2::Ability::Activated {
+                body, restrictions, ..
+            } => {
+                effects_read(body, &value_reads_exiled)
+                    || restrictions.iter().any(|r| match r {
+                        v2::ActivationRestriction::OnlyIf(c) => {
+                            cond_reads_exiled(c, &value_reads_exiled)
+                        }
+                        _ => false,
+                    })
+            }
+            v2::Ability::Loyalty { body, .. } | v2::Ability::SagaChapter { body, .. } => {
+                effects_read(body, &value_reads_exiled)
+            }
             _ => false,
         })
 }
