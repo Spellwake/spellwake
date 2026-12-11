@@ -437,6 +437,9 @@ export function UnifiedEventLobbyRoute({
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [demoBotTiers, setDemoBotTiers] = useState<
+    Record<string, "normal" | "advanced">
+  >({});
 
   const modeParam = searchParams.get("mode");
   const activeMode: EventPlayMode =
@@ -961,7 +964,11 @@ export function UnifiedEventLobbyRoute({
         : null;
 
     const resolvedParticipants: TableParticipantPreview[] = isDemo
-      ? (parsedTable?.participantsPreview ?? [])
+      ? (parsedTable?.participantsPreview ?? []).map((p) =>
+          p.controllerKind === "ai" && demoBotTiers[p.id]
+            ? { ...p, aiTier: demoBotTiers[p.id]! }
+            : p,
+        )
       : participants;
 
     const lentDecks: TableLentDeck[] = isDemo
@@ -1125,6 +1132,12 @@ export function UnifiedEventLobbyRoute({
         }
         onSetBotTier={async (participant, nextTier) => {
           if (!owner || !services || isDemo) {
+            if (isDemo) {
+              setDemoBotTiers((prev) => ({
+                ...prev,
+                [participant.id]: nextTier,
+              }));
+            }
             toast.info(
               nextTier === "advanced"
                 ? "Switched to Advanced Bot."

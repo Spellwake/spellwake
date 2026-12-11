@@ -12,9 +12,11 @@ import {
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
 import {
+  DEFAULT_UNBADGED_SEAL_ID,
   resolvePortraitSealId,
   type RankBadgeInput,
 } from "@spellwake/rank-emblem/spec";
+import { botPortraitForTier } from "../routes/events/TableAvatar";
 import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
@@ -571,7 +573,6 @@ export function useConnectedMatch(
       };
     };
     for (const raw of seatsQuery.data ?? []) {
-      if (raw["controllerKind"] !== "human") continue;
       const seatId =
         typeof raw["seatId"] === "string"
           ? raw["seatId"]
@@ -579,6 +580,15 @@ export function useConnectedMatch(
             ? raw["id"]
             : null;
       if (!seatId) continue;
+      if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
+        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
+        map.set(seatId, {
+          portrait: botPortraitForTier(tier),
+          sealId: DEFAULT_UNBADGED_SEAL_ID,
+        });
+        continue;
+      }
+      if (raw["controllerKind"] !== "human") continue;
       const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
       const artUrl = art.success
         ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)

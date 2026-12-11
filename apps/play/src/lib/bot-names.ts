@@ -149,8 +149,13 @@ function fnv1a32(input: string): number {
   return hash >>> 0;
 }
 
+/** Returns true when an AI tier represents an Advanced Bot. */
+export function isAdvancedBotTier(tier?: string | null): boolean {
+  return tier === "advanced" || tier === "strong";
+}
+
 export function botTierLabel(tier?: string | null): "Basic Bot" | "Advanced Bot" {
-  return tier === "advanced" || tier === "strong" ? "Advanced Bot" : "Basic Bot";
+  return isAdvancedBotTier(tier) ? "Advanced Bot" : "Basic Bot";
 }
 
 /** Deterministic two-word construct name (e.g. "Brass Automaton"). */
@@ -163,9 +168,13 @@ export function botBaseName(seed: string): string {
   return `${adj} ${noun}`;
 }
 
-/** Full bot label with tier in parentheses (e.g. "Brass Automaton (Basic Bot)"). */
-export function formatBotName(seed: string, tier?: string | null): string {
-  return `${botBaseName(seed)} (${botTierLabel(tier)})`;
+/**
+ * Canonical bot display name (e.g. "Brass Automaton").
+ * Bot tier is conveyed visually via the portrait and advanced-bot star icon
+ * rather than parenthetical text.
+ */
+export function formatBotName(seed: string, _tier?: string | null): string {
+  return botBaseName(seed);
 }
 
 /** Returns true when a server displayName is absent or a generic placeholder. */

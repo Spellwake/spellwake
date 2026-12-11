@@ -31,7 +31,11 @@ import type { EventTournamentStructure } from "@spellwake/application-contracts"
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
-import { botBaseName, formatBotName } from "../../lib/bot-names";
+import {
+  botBaseName,
+  formatBotName,
+  isAdvancedBotTier,
+} from "../../lib/bot-names";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import {
   BuilderListPane,
@@ -60,7 +64,7 @@ import {
   type HubStandingRow,
 } from "./event-demo-data";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
-import { TableSeatAvatar } from "./TableAvatar";
+import { AdvancedBotPip, TableSeatAvatar } from "./TableAvatar";
 import {
   computeCoinPayoutRows,
   effectivePrizePoolSeats,
@@ -92,7 +96,12 @@ type ChatItem = {
 type PairingRow = {
   id: string;
   round: number;
-  players: readonly { name: string; isSelf?: boolean; isBot?: boolean }[];
+  players: readonly {
+    name: string;
+    isSelf?: boolean;
+    isBot?: boolean;
+    aiTier?: "normal" | "advanced" | null;
+  }[];
   status: string;
   /** Index into `players` for finished matches so the winner is unmistakable. */
   winnerIndex?: number;
@@ -214,7 +223,10 @@ const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
   {
     id: "r2-m2",
     round: 2,
-    players: [{ name: DEMO_BOT_1_FULL, isBot: true }, { name: "Riley" }],
+    players: [
+      { name: DEMO_BOT_1_FULL, isBot: true, aiTier: "advanced" },
+      { name: "Riley" },
+    ],
     status: "Playing",
   },
   {
@@ -227,7 +239,10 @@ const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
   {
     id: "r2-m4",
     round: 2,
-    players: [{ name: "Jordan" }, { name: DEMO_BOT_2_FULL, isBot: true }],
+    players: [
+      { name: "Jordan" },
+      { name: DEMO_BOT_2_FULL, isBot: true, aiTier: "normal" },
+    ],
     status: "Jordan 2–0",
     winnerIndex: 0,
   },
@@ -260,8 +275,8 @@ const DEMO_PAIRINGS_1V1: readonly PairingRow[] = [
     id: "r1-m4",
     round: 1,
     players: [
-      { name: DEMO_BOT_1_FULL, isBot: true },
-      { name: DEMO_BOT_2_FULL, isBot: true },
+      { name: DEMO_BOT_1_FULL, isBot: true, aiTier: "advanced" },
+      { name: DEMO_BOT_2_FULL, isBot: true, aiTier: "normal" },
     ],
     status: "2–1",
     winnerIndex: 0,
@@ -276,7 +291,7 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
       { name: "Aaron", isSelf: true },
       { name: "Morgan" },
       { name: "Riley" },
-      { name: DEMO_BOT_1_FULL, isBot: true },
+      { name: DEMO_BOT_1_FULL, isBot: true, aiTier: "advanced" },
     ],
     status: "Checking in",
     isSelf: true,
@@ -288,7 +303,7 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
       { name: "Sam" },
       { name: "Alex" },
       { name: "Jordan" },
-      { name: DEMO_BOT_2_FULL, isBot: true },
+      { name: DEMO_BOT_2_FULL, isBot: true, aiTier: "normal" },
     ],
     status: "Playing",
   },
@@ -299,7 +314,7 @@ const DEMO_PAIRINGS_PODS: readonly PairingRow[] = [
       { name: "Aaron", isSelf: true },
       { name: "Sam" },
       { name: "Alex" },
-      { name: DEMO_BOT_1_FULL, isBot: true },
+      { name: DEMO_BOT_1_FULL, isBot: true, aiTier: "advanced" },
     ],
     status: "Aaron won",
     isSelf: true,
@@ -311,6 +326,7 @@ type BracketSlotData = {
   score: string;
   isSelf?: boolean;
   isBot?: boolean;
+  aiTier?: "normal" | "advanced" | null;
   isTbd?: boolean;
   accountId?: string | null;
 };
@@ -405,12 +421,24 @@ function buildDemoBracketRounds(
         score: "2",
         isSelf: aIsSelf,
         isBot: aName === DEMO_BOT_1_SHORT || aName === DEMO_BOT_2_SHORT,
+        aiTier:
+          aName === DEMO_BOT_1_SHORT
+            ? "advanced"
+            : aName === DEMO_BOT_2_SHORT
+              ? "normal"
+              : null,
         accountId: aIsSelf ? selfAccountId : null,
       },
       b: {
         name: bName,
         score: bScore,
         isBot: bName === DEMO_BOT_1_SHORT || bName === DEMO_BOT_2_SHORT,
+        aiTier:
+          bName === DEMO_BOT_1_SHORT
+            ? "advanced"
+            : bName === DEMO_BOT_2_SHORT
+              ? "normal"
+              : null,
       },
       winner: "a",
       isSelf: aIsSelf,
@@ -492,6 +520,7 @@ function buildLiveBracketRounds(
             score: "—",
             isSelf: Boolean(pA.isSelf),
             isBot: Boolean(pA.isBot),
+            aiTier: pA.aiTier ?? null,
             accountId: pA.isSelf ? selfAccountId : null,
           }
         : { name: "Bye", score: "—", isTbd: true },
@@ -501,6 +530,7 @@ function buildLiveBracketRounds(
             score: "—",
             isSelf: Boolean(pB.isSelf),
             isBot: Boolean(pB.isBot),
+            aiTier: pB.aiTier ?? null,
             accountId: pB.isSelf ? selfAccountId : null,
           }
         : { name: "Bye", score: "—", isTbd: true },
@@ -832,7 +862,12 @@ export function TournamentHubPage(): ReactElement {
       );
       const participantSeed =
         typeof p.id === "string" && p.id.length > 0 ? p.id : `seat-${idx + 1}`;
-      const aiTier = typeof p.aiTier === "string" ? p.aiTier : null;
+      const aiTier =
+        p.aiTier === "advanced"
+          ? ("advanced" as const)
+          : p.aiTier === "normal"
+            ? ("normal" as const)
+            : undefined;
       return {
         rank: idx + 1,
         playerName:
@@ -843,6 +878,7 @@ export function TournamentHubPage(): ReactElement {
               : `Seat ${idx + 1}`,
         isSelf,
         isBot: p.controllerKind === "ai",
+        ...(aiTier ? { aiTier } : {}),
         wins: typeof p.wins === "number" ? p.wins : 0,
         losses: typeof p.losses === "number" ? p.losses : 0,
         draws: typeof p.draws === "number" ? p.draws : 0,
@@ -1312,7 +1348,12 @@ export function TournamentHubPage(): ReactElement {
                             { name: "Aaron", self: true, checked: checkedIn },
                             { name: "Morgan", checked: true },
                             { name: "Riley", checked: true },
-                            { name: DEMO_BOT_1_FULL, bot: true, checked: true },
+                            {
+                              name: DEMO_BOT_1_FULL,
+                              bot: true,
+                              aiTier: "advanced" as const,
+                              checked: true,
+                            },
                           ].map((p, idx) => (
                             <div
                               key={`${p.name}-${idx}`}
@@ -1322,10 +1363,18 @@ export function TournamentHubPage(): ReactElement {
                               <TableSeatAvatar
                                 accountId={p.self ? (session?.accountId ?? null) : null}
                                 isBot={Boolean(p.bot)}
+                                aiTier={"aiTier" in p ? p.aiTier : null}
                                 diameter={40}
                               />
                               <div className={s.seatMeta}>
-                                <span className={s.seatName}>{p.name}</span>
+                                <span className={s.seatName}>
+                                  {p.name}
+                                  {p.bot &&
+                                    "aiTier" in p &&
+                                    isAdvancedBotTier(p.aiTier) && (
+                                      <AdvancedBotPip size={11} />
+                                    )}
+                                </span>
                                 <span className={s.seatSub}>
                                   <span
                                     className={s.checkDot}
@@ -1475,9 +1524,15 @@ export function TournamentHubPage(): ReactElement {
                               <TableSeatAvatar
                                 accountId={isSelf ? (session?.accountId ?? null) : null}
                                 isBot={Boolean(row.isBot)}
+                                aiTier={row.aiTier ?? null}
                                 diameter={44}
                               />
-                              <span className={s.playerName}>{row.playerName}</span>
+                              <span className={s.playerName}>
+                                {row.playerName}
+                                {row.isBot && isAdvancedBotTier(row.aiTier) && (
+                                  <AdvancedBotPip size={12} />
+                                )}
+                              </span>
                               {isSelf && (
                                 <span className={s.quietTag} data-tone="self">
                                   You
@@ -1615,10 +1670,17 @@ export function TournamentHubPage(): ReactElement {
                                                 <TableSeatAvatar
                                                   accountId={slot.accountId ?? null}
                                                   isBot={Boolean(slot.isBot)}
+                                                  aiTier={slot.aiTier ?? null}
                                                   diameter={24}
                                                 />
                                               )}
-                                              <span>{slot.name}</span>
+                                              <span>
+                                                {slot.name}
+                                                {slot.isBot &&
+                                                  isAdvancedBotTier(slot.aiTier) && (
+                                                    <AdvancedBotPip size={10} />
+                                                  )}
+                                              </span>
                                             </span>
                                             <span className={s.bracketScore}>
                                               {slot.score}
@@ -1747,9 +1809,15 @@ export function TournamentHubPage(): ReactElement {
                                       pl.isSelf ? (session?.accountId ?? null) : null
                                     }
                                     isBot={Boolean(pl.isBot)}
+                                    aiTier={pl.aiTier ?? null}
                                     diameter={38}
                                   />
-                                  <span className={s.playerName}>{pl.name}</span>
+                                  <span className={s.playerName}>
+                                    {pl.name}
+                                    {pl.isBot && isAdvancedBotTier(pl.aiTier) && (
+                                      <AdvancedBotPip size={11} />
+                                    )}
+                                  </span>
                                 </div>
                               ))}
                             </div>
@@ -1775,6 +1843,10 @@ export function TournamentHubPage(): ReactElement {
                                   data-loser={p.winnerIndex === 1 ? "true" : undefined}
                                 >
                                   {playerA.name}
+                                  {playerA.isBot &&
+                                    isAdvancedBotTier(playerA.aiTier) && (
+                                      <AdvancedBotPip size={12} />
+                                    )}
                                 </span>
                                 <TableSeatAvatar
                                   accountId={
@@ -1783,6 +1855,7 @@ export function TournamentHubPage(): ReactElement {
                                       : null
                                   }
                                   isBot={Boolean(playerA.isBot)}
+                                  aiTier={playerA.aiTier ?? null}
                                   diameter={46}
                                 />
                               </>
@@ -1799,6 +1872,7 @@ export function TournamentHubPage(): ReactElement {
                                       : null
                                   }
                                   isBot={Boolean(playerB.isBot)}
+                                  aiTier={playerB.aiTier ?? null}
                                   diameter={46}
                                 />
                                 <span
@@ -1807,6 +1881,10 @@ export function TournamentHubPage(): ReactElement {
                                   data-loser={p.winnerIndex === 0 ? "true" : undefined}
                                 >
                                   {playerB.name}
+                                  {playerB.isBot &&
+                                    isAdvancedBotTier(playerB.aiTier) && (
+                                      <AdvancedBotPip size={12} />
+                                    )}
                                 </span>
                               </>
                             )}

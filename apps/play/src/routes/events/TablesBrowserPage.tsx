@@ -21,7 +21,8 @@ import { StageEmpty } from "../../components/StageEmpty";
 import { InspectorStage, stageStyles } from "../../components/stage";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useShellLayout } from "../../lib/display-scale";
-import { TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
+import { isAdvancedBotTier } from "../../lib/bot-names";
+import { AdvancedBotPip, TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
 import { PrizeSummaryInline } from "./PrizeBreakdown";
 import { useTableBackdropArt } from "./table-backdrop";
 import {
@@ -360,6 +361,7 @@ function TableInspectorContent({
                   <TableSeatAvatar
                     accountId={slot.accountId}
                     isBot={slot.controllerKind === "ai"}
+                    aiTier={slot.aiTier}
                     diameter={34}
                   />
                   <span
@@ -367,6 +369,10 @@ function TableInspectorContent({
                     data-self={slot.isSelf ? "true" : undefined}
                   >
                     {slot.isSelf ? "You" : slot.username}
+                    {slot.controllerKind === "ai" &&
+                      isAdvancedBotTier(slot.aiTier) && (
+                        <AdvancedBotPip size={11} />
+                      )}
                   </span>
                 </>
               ) : (

@@ -55,7 +55,7 @@ import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
-import { formatBotName } from "../../lib/bot-names";
+import { formatBotName, isAdvancedBotTier } from "../../lib/bot-names";
 import {
   CardZoomOverlay,
   computeCardZoomOrigin,
@@ -74,7 +74,7 @@ import {
   medalForRank,
 } from "./PrizeBreakdown";
 import * as prizeCss from "./prize-breakdown.css";
-import { TableSeatAvatar } from "./TableAvatar";
+import { AdvancedBotPip, TableSeatAvatar } from "./TableAvatar";
 import {
   cardSourceLabel,
   computeCoinPayoutRows,
@@ -774,6 +774,8 @@ export function TableLobbyView({
 
     const showLentCorner = canLend && !isSelf && lentCount > 0;
     const canViewProfile = Boolean(p.accountId && p.controllerKind === "human");
+    const isAdvancedBot =
+      p.controllerKind === "ai" && isAdvancedBotTier(p.aiTier);
     const displayName = isSelf
       ? "You"
       : p.controllerKind === "ai"
@@ -851,6 +853,7 @@ export function TableLobbyView({
           <TableSeatAvatar
             accountId={p.accountId}
             isBot={p.controllerKind === "ai"}
+            aiTier={p.aiTier}
             diameter={seatAvatarDiameter}
             interactive3D="preview"
           />
@@ -867,7 +870,10 @@ export function TableLobbyView({
             {displayName}
           </button>
         ) : (
-          <span className={s.seatMedallionName}>{displayName}</span>
+          <span className={s.seatMedallionName}>
+            {displayName}
+            {isAdvancedBot && <AdvancedBotPip size={12} />}
+          </span>
         )}
 
         <div className={s.seatMedallionBadges}>
