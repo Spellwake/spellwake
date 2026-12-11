@@ -821,6 +821,7 @@ fn parse_trigger_event_list_with_cond(
                 to: Some(ZoneKind::Graveyard),
                 subject: SubjectRef::Anaphora(AnaphoraRef::OneOfEnchantedObjects),
                 by_controller_spell_or_ability: false,
+                entered_tapped: None,
             }],
             None,
         ));
@@ -1752,6 +1753,7 @@ fn parse_trigger_event_list_with_cond(
                                 to: Some(z.zone),
                                 subject,
                                 by_controller_spell_or_ability: false,
+                                entered_tapped: None,
                             }],
                             Some(source_cond),
                         ));
@@ -1969,6 +1971,7 @@ fn parse_trigger_event_list_with_cond(
                     to: Some(ZoneKind::Exile),
                     subject,
                     by_controller_spell_or_ability: true,
+                    entered_tapped: None,
                 }],
                 None,
             ));
@@ -2028,6 +2031,7 @@ fn parse_trigger_event_list_with_cond(
                             to: Some(ZoneKind::Exile),
                             subject,
                             by_controller_spell_or_ability: true,
+                            entered_tapped: None,
                         }],
                         None,
                     ));
@@ -4720,6 +4724,7 @@ fn try_parse_player_trigger_event(
                     to: Some(ZoneKind::Battlefield),
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 }]));
             }
         }
@@ -4743,6 +4748,7 @@ fn try_parse_player_trigger_event(
                     to: Some(ZoneKind::Exile),
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 }]));
             }
         }

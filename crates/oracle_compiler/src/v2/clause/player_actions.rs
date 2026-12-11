@@ -2624,6 +2624,7 @@ fn try_parse_next_time_event(
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                     ));
                 }

@@ -5198,6 +5198,8 @@ pub enum TriggerEvent {
         subject: SubjectRef,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         by_controller_spell_or_ability: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entered_tapped: Option<bool>,
     },
     Dies {
         subject: SubjectRef,
@@ -5431,6 +5433,8 @@ pub enum TriggerEvent {
         from: Option<ZoneKind>,
         exclude_from: Vec<ZoneKind>,
         to: Option<ZoneKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entered_tapped: Option<bool>,
     },
     MultiAttackTargetRelation {
         filter: ObjectFilter,

@@ -4901,6 +4901,11 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn untapped(self) -> Self {
+        map_const_clauses!(self, untapped)
+    }
+
+    #[must_use]
     pub const fn attacking(self) -> Self {
         map_const_clauses!(self, combat, CombatFilter::Attacking)
     }

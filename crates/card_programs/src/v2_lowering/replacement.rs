@@ -1752,6 +1752,7 @@ fn lower_replacement_with_condition(
                             to: Some(v2::ZoneKind::Battlefield),
                             subject: v2::SubjectRef::SelfObject,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         }],
                         intervening_if: Some(cond.clone()),
                     };
@@ -9434,6 +9435,7 @@ fn lower_event_instead_into_program(
                 to: None,
                 subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
                 by_controller_spell_or_ability: false,
+                ..
             }
         )
         && let [

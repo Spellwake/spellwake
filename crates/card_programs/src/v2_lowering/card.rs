@@ -1714,6 +1714,7 @@ fn build_exile_replacement_effect(
             to: None,
             subject,
             by_controller_spell_or_ability: false,
+            entered_tapped: None,
         },
     };
     let exile_op = v2::Effect::ZoneOp {

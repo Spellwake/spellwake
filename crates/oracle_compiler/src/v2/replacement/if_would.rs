@@ -3406,6 +3406,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             to: Some(ZoneKind::Graveyard),
                             subject: SubjectRef::Group(Box::new(flt)),
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                         instead,
                     });
@@ -3568,6 +3569,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                         instead,
                     };
@@ -3604,6 +3606,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 to: Some(ZoneKind::Battlefield),
                                 subject: subj,
                                 by_controller_spell_or_ability: false,
+                                entered_tapped: None,
                             },
                             instead: vec![crate::v2::ir::Effect::ZoneOp {
                                 actor,
@@ -3637,6 +3640,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                     to: Some(crate::v2::ir::ZoneKind::Battlefield),
                     subject: subj,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 },
                 instead,
             };
@@ -3682,6 +3686,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             to: Some(ZoneKind::Graveyard),
                             subject: subj2,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                         instead,
                     },
@@ -3714,6 +3719,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 to: None,
                 subject: subj,
                 by_controller_spell_or_ability: false,
+                entered_tapped: None,
             },
             instead,
         });
@@ -3755,6 +3761,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                         to: Some(z.zone),
                         subject: subj.clone(),
                         by_controller_spell_or_ability: false,
+                        entered_tapped: None,
                     },
                     instead: instead.clone(),
                 };
@@ -3768,6 +3775,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 to: Some(ZoneKind::Exile),
                                 subject: subj,
                                 by_controller_spell_or_ability: false,
+                                entered_tapped: None,
                             },
                             instead,
                         },

@@ -534,6 +534,7 @@ fn lower_triggered_ability_with_engine_guards(
             to: Some(v2::ZoneKind::Exile),
             subject: v2::SubjectRef::SelfObject,
             by_controller_spell_or_ability: false,
+            ..
         }]
     ) && matches!(
         effective_spec.intervening_if.as_ref(),
@@ -1517,6 +1518,7 @@ fn lower_trigger_events_inner(
                 to: Some(v2::ZoneKind::CommandZone),
                 subject: cmd_subj,
                 by_controller_spell_or_ability: false,
+                ..
             }),
         ) = (&spec.events[idx], spec.events.get(idx + 1))
             && dies_subj == cmd_subj
@@ -3723,12 +3725,14 @@ fn lower_single_trigger_event(
             to,
             subject,
             by_controller_spell_or_ability,
+            entered_tapped,
         } => lower_zone_change_trigger(
             *from,
             *exclude_from,
             *to,
             subject,
             *by_controller_spell_or_ability,
+            *entered_tapped,
             extracted,
             ctx,
         ),
@@ -4719,6 +4723,7 @@ fn lower_single_trigger_event(
             from,
             exclude_from,
             to,
+            entered_tapped,
         } => {
             if exclude_from.as_slice() == [v2::ZoneKind::Battlefield] {
                 lower_zone_change_trigger(
@@ -4727,6 +4732,7 @@ fn lower_single_trigger_event(
                     *to,
                     subject,
                     false,
+                    *entered_tapped,
                     extracted,
                     ctx,
                 )
@@ -4741,6 +4747,11 @@ fn lower_single_trigger_event(
                 let specs = filters
                     .into_iter()
                     .map(|f| {
+                        let f = match *entered_tapped {
+                            Some(true) => f.tapped(),
+                            Some(false) => f.untapped(),
+                            None => f,
+                        };
                         EngineTriggerSpec::new(EngineTriggerEvent::Enters {
                             subject: f,
                             from_zone:
@@ -5172,7 +5183,16 @@ fn lower_single_trigger_event(
             "v2:stage4c:trigger-object-put-into-zone-this-way",
         )),
         v2::TriggerEvent::SubjectPutIntoZoneThisTurn { subject, dest } => {
-            lower_zone_change_trigger(None, None, Some(*dest), subject, false, extracted, ctx)
+            lower_zone_change_trigger(
+                None,
+                None,
+                Some(*dest),
+                subject,
+                false,
+                None,
+                extracted,
+                ctx,
+            )
         }
         v2::TriggerEvent::DieRolledValue { value, sides } => {
             if *value == 0 || sides.is_some_and(|s| s == 0) {
@@ -5484,12 +5504,14 @@ fn lower_single_trigger_event(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_zone_change_trigger(
     from: Option<v2::ZoneKind>,
     exclude_from: Option<v2::ZoneKind>,
     to: Option<v2::ZoneKind>,
     subject: &v2::SubjectRef,
     by_controller_spell_or_ability: bool,
+    entered_tapped: Option<bool>,
     extracted: &ExtractedTriggerHeaderConds,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
@@ -5590,6 +5612,11 @@ fn lower_zone_change_trigger(
             let specs = filters
                 .into_iter()
                 .map(|f| {
+                    let f = match entered_tapped {
+                        Some(true) => f.tapped(),
+                        Some(false) => f.untapped(),
+                        None => f,
+                    };
                     EngineTriggerSpec::new(EngineTriggerEvent::Enters {
                         subject: f,
                         from_zone,
