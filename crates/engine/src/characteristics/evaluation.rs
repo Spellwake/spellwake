@@ -557,7 +557,20 @@ pub(crate) fn evaluate(
                     .map(StaticContinuousAbility::id)
                     .collect(),
             },
-            printed_text: PrintedText::from_program(program),
+            printed_text: {
+                let mut text = PrintedText::from_program(program);
+                if text.graveyard_self_cast.is_none()
+                    && let Some(rows) = world.state.ability_stickers.get(&physical.id())
+                {
+                    for (_, row) in rows.iter().rev() {
+                        if let Some(perm) = &row.graveyard_self_cast {
+                            text.graveyard_self_cast = Some(perm.clone());
+                            break;
+                        }
+                    }
+                }
+                text
+            },
             keywords: program.printed_keywords.clone(),
             toxic_value: program.printed_toxic.clone(),
             granted_exalted: BTreeMap::new(),

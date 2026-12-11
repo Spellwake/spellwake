@@ -1092,6 +1092,14 @@ fn effects_reference_self_in_graveyard(effects: &[v2::Effect]) -> bool {
             matches!(subject, v2::SubjectRef::SelfObject)
                 && from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
         }
+        v2::Effect::ApplyContinuous { effect, .. } => matches!(
+            effect.as_ref(),
+            v2::StaticAbility::ZoneCastPermission {
+                subject: Some(v2::SubjectRef::SelfObject),
+                zone: Some(z),
+                ..
+            } if z.zone == v2::ZoneKind::Graveyard
+        ),
         v2::Effect::Optional { body, .. }
         | v2::Effect::IfPrevious { body, .. }
         | v2::Effect::ReflexiveTrigger(body)

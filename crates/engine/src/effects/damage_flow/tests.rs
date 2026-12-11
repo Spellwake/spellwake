@@ -545,6 +545,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         results: ResolutionResults::default(),
         chosen_effect_color: None,
         chosen_option_index: None,
+        pending_sticker_kind: None,
         chosen_distinct_colors: Vec::new(),
         chosen_mana_split: None,
         tempting_token_offer: None,

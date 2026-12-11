@@ -3348,12 +3348,7 @@ fn lower_face_v2_inner(
                 actor: v2::PlayerRef::You,
                 body,
             } = eff
-                && let [
-                    v2::Effect::ApplyContinuous {
-                        effect,
-                        duration: v2::Duration::ForAsLongAs(condition),
-                    },
-                ] = body.as_slice()
+                && let [v2::Effect::ApplyContinuous { effect, duration }] = body.as_slice()
                 && let v2::StaticAbility::ZoneCastPermission {
                     player,
                     filter,
@@ -3363,12 +3358,17 @@ fn lower_face_v2_inner(
                     condition: inner_cond,
                 } = effect.as_ref()
                 && zr.zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    duration,
+                    v2::Duration::Instant | v2::Duration::Permanent | v2::Duration::ForAsLongAs(_)
+                )
             {
-                let merged_cond = match inner_cond {
-                    Some(ic) => {
-                        v2::ConditionExpr::And(condition.clone(), Box::new(ic.clone()))
-                    }
-                    None => (**condition).clone(),
+                let merged_cond = match (duration, inner_cond) {
+                    (v2::Duration::ForAsLongAs(dur_cond), Some(ic)) => Some(
+                        v2::ConditionExpr::And(dur_cond.clone(), Box::new(ic.clone())),
+                    ),
+                    (v2::Duration::ForAsLongAs(dur_cond), None) => Some((**dur_cond).clone()),
+                    (_, ic) => ic.clone(),
                 };
                 let lifted = v2::StaticAbility::ZoneCastPermission {
                     player: *player,
@@ -3376,7 +3376,7 @@ fn lower_face_v2_inner(
                     subject: Some(v2::SubjectRef::SelfObject),
                     zone: Some(*zr),
                     mode: mode.clone(),
-                    condition: Some(merged_cond),
+                    condition: merged_cond,
                 };
                 lower_static_into_program(&lifted, &mut program, &mut ctx)?;
             } else if let v2::Effect::BranchCondition {

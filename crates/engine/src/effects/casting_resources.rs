@@ -1623,8 +1623,16 @@ impl EffectWindow {
                         | crate::program::ConditionalCastCost::Harmonize(_)
                 )
             );
+        let evaluated_for_static = self.evaluated_characteristics()?;
+        let spell_view_for_static = self
+            .window
+            .spell_object(&stack_entry)
+            .and_then(|obj| evaluated_for_static.get(obj));
+        let effective_gy_self_cast = spell_view_for_static
+            .and_then(|v| v.printed_text.graveyard_self_cast.as_ref())
+            .or(program.graveyard_self_cast.as_ref());
         let gy_alt_exiles_self = matches!(
-            &program.graveyard_self_cast,
+            effective_gy_self_cast,
             Some(
                 crate::program::GraveyardSelfCast::WithAlternativeCost {
                     exile_if_graveyard: true,
@@ -1656,16 +1664,11 @@ impl EffectWindow {
                 crate::program::GraveyardSelfCast::WithExtraCost(extra)
                 | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. }
                 | crate::program::GraveyardSelfCast::ConditionalAlternative { extra, .. },
-            ) = &program.graveyard_self_cast
+            ) = effective_gy_self_cast
         {
             supplementary.extend(extra.iter().cloned());
         }
-        let evaluated_for_static = self.evaluated_characteristics()?;
-        if let Some(spell_view) = self
-            .window
-            .spell_object(&stack_entry)
-            .and_then(|obj| evaluated_for_static.get(obj))
-        {
+        if let Some(spell_view) = spell_view_for_static {
             let target_count = i64::try_from(stack_entry.targets().targets().len()).unwrap_or(0);
             supplementary.extend(self.collect_static_spell_extra_costs(
                 &evaluated_for_static,

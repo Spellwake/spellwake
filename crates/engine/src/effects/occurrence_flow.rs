@@ -3047,10 +3047,32 @@ impl EffectWindow {
                     &evaluated,
                 )?);
             }
-            if let RulesOccurrence::ZoneChange(change) = occurrence
-                && change.before.object.zone() == ObjectZone::Stack
-            {
-                self.forget_departed_commander_mana(change.before.object.id());
+            if let RulesOccurrence::ZoneChange(change) = occurrence {
+                if change.before.object.zone() == ObjectZone::Stack {
+                    self.forget_departed_commander_mana(change.before.object.id());
+                }
+                // CR 123.3d: Stickers remain on an object moving between public zones
+                // (battlefield, graveyard, stack, exile, command) and fall off when moving
+                // to a hidden zone (hand, library).
+                let is_public = |z: ObjectZone| {
+                    matches!(
+                        z,
+                        ObjectZone::Battlefield
+                            | ObjectZone::Graveyard(_)
+                            | ObjectZone::Stack
+                            | ObjectZone::Exile
+                            | ObjectZone::Command
+                    )
+                };
+                if is_public(change.before.object.zone()) && is_public(change.after.object.zone()) {
+                    self.characteristics
+                        .transfer_stickers(change.before.object.id(), change.after.object.id());
+                    self.object_tags
+                        .transfer_sticker_tags(change.before.object.id(), change.after.object.id());
+                } else if !is_public(change.after.object.zone()) {
+                    self.characteristics
+                        .clear_stickers(change.before.object.id());
+                }
             }
         }
         values.extend(cast_spend_events);
