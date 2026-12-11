@@ -67,6 +67,7 @@ fn value_expr_uses_damage_pairs(expr: &crate::program::ValueExpr) -> bool {
         ValueExpr::Count { filter, .. }
         | ValueExpr::OpponentMaxCount { filter, .. }
         | ValueExpr::OpponentMinCount { filter, .. }
+        | ValueExpr::AnyPlayerMaxCount { filter, .. }
         | ValueExpr::DistinctColors { filter }
         | ValueExpr::Aggregate { filter, .. }
         | ValueExpr::StickerStatTotal { filter, .. }

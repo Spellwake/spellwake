@@ -5236,6 +5236,7 @@ fn lower_player_mutation_inner(
                         condition: None,
                         one_shot: false,
                         players: Some(players),
+                        choose_damage_source: false,
                     },
                     dur,
                 ),

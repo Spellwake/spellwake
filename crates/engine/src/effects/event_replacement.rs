@@ -2765,6 +2765,7 @@ impl EffectWindow {
                     consumed: false,
                     spell_cast_baselines: BTreeMap::new(),
                     chosen_card_name: None,
+                    chosen_damage_sources: None,
                 });
             }
         }
@@ -6574,10 +6575,12 @@ impl EffectWindow {
                                         consumed: false,
                                         spell_cast_baselines: BTreeMap::new(),
                                         chosen_card_name: None,
+                                        chosen_damage_sources: None,
                                     });
                                 }
                                 crate::program::TemporaryRuleKind::TemporaryStatic {
                                     players,
+                                    choose_damage_source: false,
                                     ..
                                 } => {
                                     let resolved_players: BTreeSet<SeatId> = match players {
@@ -6641,6 +6644,7 @@ impl EffectWindow {
                                         consumed: false,
                                         spell_cast_baselines: BTreeMap::new(),
                                         chosen_card_name: None,
+                                        chosen_damage_sources: None,
                                     });
                                 }
                                 _ => {}

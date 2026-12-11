@@ -1313,6 +1313,9 @@ pub(crate) struct ActiveTemporaryRule {
     pub(crate) spell_cast_baselines: BTreeMap<SeatId, u16>,
     /// Card name chosen during resolution of the spell/ability that installed this temporary rule (CR 400.7).
     pub(crate) chosen_card_name: Option<String>,
+    /// Damage source(s) chosen on resolution under CR 609.7a (propagated across stack->battlefield
+    /// under CR 400.7c). When `Some`, damage rules apply only to these exact sources.
+    pub(crate) chosen_damage_sources: Option<BTreeSet<crate::damage::DamageSourceId>>,
 }
 
 /// Resolution facts captured when `Instruction::EmitReflexiveTrigger` fires so the resulting
@@ -6385,6 +6388,7 @@ impl EffectWindow {
                         condition: None,
                         one_shot: false,
                         players: None,
+                        choose_damage_source: false,
                     } if matches!(
                         ability.as_ref(),
                         crate::characteristics::StaticContinuousAbility::DrawRule {
@@ -6442,6 +6446,7 @@ impl EffectWindow {
                         condition: None,
                         one_shot: false,
                         players: None,
+                        choose_damage_source: false,
                     } = &active.rule
                     {
                         match ability.as_ref() {
@@ -6551,6 +6556,7 @@ impl EffectWindow {
                 condition: None,
                 one_shot: false,
                 players: None,
+                choose_damage_source: false,
             } = &active.rule
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
                     rule: crate::characteristics::StaticModifierRule::AdditionalTrigger(mult),
@@ -11973,6 +11979,16 @@ impl EffectWindow {
                 movement.before.id(),
                 movement.after.id(),
             );
+            let before_obj = crate::damage::DamageSourceId::Object(movement.before.id());
+            let before_copy = crate::damage::DamageSourceId::SpellCopy(entry.id());
+            let after_obj = crate::damage::DamageSourceId::Object(movement.after.id());
+            for active in &mut self.temporary_rules {
+                if let Some(sources) = &mut active.chosen_damage_sources
+                    && (sources.contains(&before_obj) || sources.contains(&before_copy))
+                {
+                    sources.insert(after_obj);
+                }
+            }
             self.characteristics
                 .transfer_stickers(movement.before.id(), movement.after.id());
             self.characteristics

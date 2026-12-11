@@ -5321,6 +5321,16 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .unwrap_or(0);
             RulesInteger::from_usize(max_count)
         }
+        ValueExpr::AnyPlayerMaxCount { zone, filter } => {
+            let max_count = ctx
+                .participants
+                .iter()
+                .copied()
+                .map(|seat| count_zone_for_seat(ctx, *zone, **filter, seat))
+                .max()
+                .unwrap_or(0);
+            RulesInteger::from_usize(max_count)
+        }
         ValueExpr::OpponentMinCount { zone, filter } => {
             let min_count = opponents()
                 .map(|opp| count_zone_for_seat(ctx, *zone, **filter, opp))
@@ -8802,6 +8812,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
         } => controller_scope.is_none_or(player_ok) && !filter_uses_unavailable_prune_state(filter),
         ValueExpr::OpponentMaxCount { filter, .. }
         | ValueExpr::OpponentMinCount { filter, .. }
+        | ValueExpr::AnyPlayerMaxCount { filter, .. }
         | ValueExpr::DistinctColors { filter }
         | ValueExpr::StickerStatTotal { filter, .. }
         | ValueExpr::ObjectMatches { filter, .. } => !filter_uses_unavailable_prune_state(filter),

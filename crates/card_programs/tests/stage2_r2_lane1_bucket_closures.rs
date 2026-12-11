@@ -264,7 +264,10 @@ fn reversible_card_omen_resolves_canonical_spell_text_and_fails_closed_without_i
     // Without canonical adventure printing in inventory, clobbered Omen face must fail closed.
     let err = compile_v2_with_reason(&reversible, &vocab)
         .expect_err("clobbered reversible_card Omen without canonical printing must fail closed");
-    assert_eq!(err.reason_code(), "v2:spell:empty-effects");
+    assert_eq!(
+        err.reason_code(),
+        "v2:meta:reversible-adventure-missing-canonical"
+    );
 
     // With canonical adventure printing in inventory, compiles cleanly with true Omen spell effects.
     let inv = test_inventory(vec![canonical, reversible.clone()]);

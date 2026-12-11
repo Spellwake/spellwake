@@ -2350,6 +2350,13 @@ fn match_single_trigger_event(
                 DamageTriggerRecipient::TargetOfSource => {
                     damage_recipient_is_target_of_source(damage, after)
                 }
+                DamageTriggerRecipient::AttachedPermanent => matches!(
+                    damage.target,
+                    DamageRecipient::Creature(id)
+                        | DamageRecipient::Planeswalker(id)
+                        | DamageRecipient::Battle(id)
+                        if source.attached_to == Some(crate::targets::TargetRef::Object(id))
+                ),
                 DamageTriggerRecipient::AnyPlayer
                 | DamageTriggerRecipient::Opponent
                 | DamageTriggerRecipient::Controller
@@ -2362,18 +2369,39 @@ fn match_single_trigger_event(
                 | DamageRecipient::Planeswalker(id)
                 | DamageRecipient::Battle(id) = damage.target
             {
+                let (related_player, related) =
+                    if *recipient == DamageTriggerRecipient::AttachedPermanent {
+                        let src_ctrl = damage.source.controller();
+                        match damage.source.id() {
+                            crate::damage::DamageSourceId::Object(dealer) => (
+                                Some(src_ctrl),
+                                TriggerRelated::CombatDamageToPlayer {
+                                    source: dealer,
+                                    amount: damage.amount.clone(),
+                                    player: src_ctrl,
+                                    attempt: damage.attempt,
+                                },
+                            ),
+                            other => (Some(src_ctrl), TriggerRelated::DamageSource(other)),
+                        }
+                    } else {
+                        (
+                            after
+                                .evaluated
+                                .get(id)
+                                .and_then(|p| p.controller)
+                                .or(Some(controller)),
+                            TriggerRelated::DamageDealtToPermanent {
+                                recipient: id,
+                                attempt: damage.attempt,
+                                amount: damage.amount.clone(),
+                            },
+                        )
+                    };
                 members.push(TriggerCauseMember {
                     occurrence: occurrence.id,
-                    related_player: after
-                        .evaluated
-                        .get(id)
-                        .and_then(|p| p.controller)
-                        .or(Some(controller)),
-                    related: TriggerRelated::DamageDealtToPermanent {
-                        recipient: id,
-                        attempt: damage.attempt,
-                        amount: damage.amount.clone(),
-                    },
+                    related_player,
+                    related,
                 });
             }
         }
@@ -5348,6 +5376,31 @@ fn match_single_trigger_event(
                         });
                     }
                 }
+                DamageTriggerRecipient::AttachedPermanent => {
+                    if let DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) = damage.target
+                        && source.attached_to == Some(crate::targets::TargetRef::Object(id))
+                    {
+                        let src_ctrl = damage.source.controller();
+                        let related = match damage.source.id() {
+                            crate::damage::DamageSourceId::Object(src_obj) => {
+                                TriggerRelated::CombatDamageToPlayer {
+                                    source: src_obj,
+                                    amount: damage.amount.clone(),
+                                    player: src_ctrl,
+                                    attempt: damage.attempt,
+                                }
+                            }
+                            other => TriggerRelated::DamageSource(other),
+                        };
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(src_ctrl),
+                            related,
+                        });
+                    }
+                }
                 DamageTriggerRecipient::ChallengeDeck => {
                     if let DamageRecipient::Player(player) = damage.target
                         && after.characteristics.challenge_deck_seat == Some(player)
@@ -5953,6 +6006,13 @@ fn match_single_trigger_event(
                     DamageRecipient::Player(p)
                         if source.attached_to == Some(crate::targets::TargetRef::Player(p))
                 ),
+                DamageTriggerRecipient::AttachedPermanent => matches!(
+                    damage.target,
+                    DamageRecipient::Creature(id)
+                        | DamageRecipient::Planeswalker(id)
+                        | DamageRecipient::Battle(id)
+                        if source.attached_to == Some(crate::targets::TargetRef::Object(id))
+                ),
                 DamageTriggerRecipient::ChallengeDeck => matches!(
                     damage.target,
                     DamageRecipient::Player(p)
@@ -6053,27 +6113,44 @@ fn match_single_trigger_event(
                 }
             };
             if rec_ok {
-                let (related_player, related) = match damage.target {
-                    DamageRecipient::Player(p) => (
-                        Some(p),
-                        TriggerRelated::CombatDamageToPlayer {
-                            source: dealer,
-                            amount: damage.amount.clone(),
-                            player: p,
-                            attempt: damage.attempt,
-                        },
-                    ),
-                    DamageRecipient::Creature(id)
-                    | DamageRecipient::Planeswalker(id)
-                    | DamageRecipient::Battle(id) => (
-                        after.evaluated.get(id).and_then(|p| p.controller),
-                        TriggerRelated::DamageDealtToPermanent {
-                            recipient: id,
-                            attempt: damage.attempt,
-                            amount: damage.amount.clone(),
-                        },
-                    ),
-                };
+                let (related_player, related) =
+                    if *recipient == DamageTriggerRecipient::AttachedPermanent {
+                        let src_ctrl = damage.source.controller();
+                        match damage.source.id() {
+                            crate::damage::DamageSourceId::Object(src_obj) => (
+                                Some(src_ctrl),
+                                TriggerRelated::CombatDamageToPlayer {
+                                    source: src_obj,
+                                    amount: damage.amount.clone(),
+                                    player: src_ctrl,
+                                    attempt: damage.attempt,
+                                },
+                            ),
+                            other => (Some(src_ctrl), TriggerRelated::DamageSource(other)),
+                        }
+                    } else {
+                        match damage.target {
+                            DamageRecipient::Player(p) => (
+                                Some(p),
+                                TriggerRelated::CombatDamageToPlayer {
+                                    source: dealer,
+                                    amount: damage.amount.clone(),
+                                    player: p,
+                                    attempt: damage.attempt,
+                                },
+                            ),
+                            DamageRecipient::Creature(id)
+                            | DamageRecipient::Planeswalker(id)
+                            | DamageRecipient::Battle(id) => (
+                                after.evaluated.get(id).and_then(|p| p.controller),
+                                TriggerRelated::DamageDealtToPermanent {
+                                    recipient: id,
+                                    attempt: damage.attempt,
+                                    amount: damage.amount.clone(),
+                                },
+                            ),
+                        }
+                    };
                 members.push(TriggerCauseMember {
                     occurrence: occurrence.id,
                     related_player,
@@ -8529,6 +8606,13 @@ fn match_single_trigger_event(
                     DamageRecipient::Player(p)
                         if source.attached_to == Some(crate::targets::TargetRef::Player(p))
                 ),
+                DamageTriggerRecipient::AttachedPermanent => matches!(
+                    damage.target,
+                    DamageRecipient::Creature(id)
+                        | DamageRecipient::Planeswalker(id)
+                        | DamageRecipient::Battle(id)
+                        if source.attached_to == Some(crate::targets::TargetRef::Object(id))
+                ),
                 DamageTriggerRecipient::ChallengeDeck => matches!(
                     damage.target,
                     DamageRecipient::Player(p)
@@ -8639,34 +8723,51 @@ fn match_single_trigger_event(
                         });
                     }
                 } else {
-                    let (related_player, related) = match damage.target {
-                        DamageRecipient::Player(p) => match damage.source.id() {
-                            crate::damage::DamageSourceId::Object(dealer) => (
-                                Some(p),
-                                TriggerRelated::CombatDamageToPlayer {
-                                    source: dealer,
-                                    amount: damage.amount.clone(),
-                                    player: p,
-                                    attempt: damage.attempt,
+                    let (related_player, related) =
+                        if *recipient == DamageTriggerRecipient::AttachedPermanent {
+                            let src_ctrl = damage.source.controller();
+                            match damage.source.id() {
+                                crate::damage::DamageSourceId::Object(dealer) => (
+                                    Some(src_ctrl),
+                                    TriggerRelated::CombatDamageToPlayer {
+                                        source: dealer,
+                                        amount: damage.amount.clone(),
+                                        player: src_ctrl,
+                                        attempt: damage.attempt,
+                                    },
+                                ),
+                                other => (Some(src_ctrl), TriggerRelated::DamageSource(other)),
+                            }
+                        } else {
+                            match damage.target {
+                                DamageRecipient::Player(p) => match damage.source.id() {
+                                    crate::damage::DamageSourceId::Object(dealer) => (
+                                        Some(p),
+                                        TriggerRelated::CombatDamageToPlayer {
+                                            source: dealer,
+                                            amount: damage.amount.clone(),
+                                            player: p,
+                                            attempt: damage.attempt,
+                                        },
+                                    ),
+                                    other => (Some(p), TriggerRelated::DamageSource(other)),
                                 },
-                            ),
-                            other => (Some(p), TriggerRelated::DamageSource(other)),
-                        },
-                        DamageRecipient::Creature(id)
-                        | DamageRecipient::Planeswalker(id)
-                        | DamageRecipient::Battle(id) => (
-                            after
-                                .evaluated
-                                .get(id)
-                                .and_then(|p| p.controller)
-                                .or(Some(controller)),
-                            TriggerRelated::DamageDealtToPermanent {
-                                recipient: id,
-                                attempt: damage.attempt,
-                                amount: damage.amount.clone(),
-                            },
-                        ),
-                    };
+                                DamageRecipient::Creature(id)
+                                | DamageRecipient::Planeswalker(id)
+                                | DamageRecipient::Battle(id) => (
+                                    after
+                                        .evaluated
+                                        .get(id)
+                                        .and_then(|p| p.controller)
+                                        .or(Some(controller)),
+                                    TriggerRelated::DamageDealtToPermanent {
+                                        recipient: id,
+                                        attempt: damage.attempt,
+                                        amount: damage.amount.clone(),
+                                    },
+                                ),
+                            }
+                        };
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
                         related_player,

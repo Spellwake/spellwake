@@ -2168,12 +2168,14 @@ pub enum TemporaryRuleKind {
         exile_if_would_go_to_graveyard: bool,
     },
     /// Duration-scoped non-layer static ability installed by a resolving spell or ability (CR 611.2a),
-    /// optionally gated by `condition` or consumed on first application when `one_shot` is true.
+    /// optionally gated by `condition`, consumed on first application when `one_shot` is true, or
+    /// bound to a damage source chosen on resolution (CR 609.7a) when `choose_damage_source` is true.
     TemporaryStatic {
         ability: Box<crate::characteristics::StaticContinuousAbility>,
         condition: Option<Box<crate::toolbox::ConditionExpr>>,
         one_shot: bool,
         players: Option<AffectedPlayers>,
+        choose_damage_source: bool,
     },
     /// Duration-scoped damage prevention shield (all combat damage, finite or dynamic next-N
     /// prevention, or one-shot next-time prevention per CR 615.4).
@@ -2237,6 +2239,7 @@ impl TemporaryRuleKind {
             condition: None,
             one_shot: false,
             players: None,
+            choose_damage_source: false,
         }
     }
 
@@ -2251,6 +2254,7 @@ impl TemporaryRuleKind {
             condition: None,
             one_shot: false,
             players: Some(players),
+            choose_damage_source: false,
         }
     }
 
@@ -2264,6 +2268,22 @@ impl TemporaryRuleKind {
             condition: None,
             one_shot: true,
             players: None,
+            choose_damage_source: false,
+        }
+    }
+
+    /// Construct a one-shot duration-scoped damage replacement ability that prompts the
+    /// controller to choose a legal public damage source on resolution (CR 609.7a).
+    #[must_use]
+    pub fn one_shot_chosen_damage_source_replacement(
+        ability: crate::characteristics::StaticContinuousAbility,
+    ) -> Self {
+        Self::TemporaryStatic {
+            ability: Box::new(ability),
+            condition: None,
+            one_shot: true,
+            players: None,
+            choose_damage_source: true,
         }
     }
 
@@ -2278,6 +2298,7 @@ impl TemporaryRuleKind {
             condition: Some(Box::new(condition)),
             one_shot: false,
             players: None,
+            choose_damage_source: false,
         }
     }
 
@@ -11498,12 +11519,26 @@ impl ExecutableBody {
                 condition,
                 one_shot,
                 players,
+                choose_damage_source,
             } => {
                 let players_fam = if let Some(p) = players {
                     p.validate(context, &self.target, facts.definitely_exiled_target)?
                 } else {
                     None
                 };
+                if *choose_damage_source
+                    && !matches!(
+                        ability.as_ref(),
+                        crate::characteristics::StaticContinuousAbility::DamageRule {
+                            rule: crate::characteristics::StaticDamageRule::ModifyDamage { .. }
+                                | crate::characteristics::StaticDamageRule::ConditionalModifyDamage { .. }
+                                | crate::characteristics::StaticDamageRule::RedirectDamage { .. },
+                            ..
+                        }
+                    )
+                {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
                 if *one_shot
                     && !matches!(
                         ability.as_ref(),

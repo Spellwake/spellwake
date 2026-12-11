@@ -972,6 +972,35 @@ impl ActiveDamageBatch {
         self.stage = stage;
         Ok(allocations)
     }
+    /// Record a non-preventing damage replacement effect (such as `DamagePreventMode::NoneReflect`)
+    /// as applied to this damage batch (CR 614.5) while leaving all remaining damage unchanged.
+    pub(crate) fn consume_non_preventing_application(
+        &mut self,
+        application: DamageApplication,
+        eligible: &[DamageAttemptId],
+    ) -> Result<(), DamageError> {
+        if self.phase != DamageBatchPhase::Selecting
+            || eligible.is_empty()
+            || self.consumed_shields.contains(&application)
+        {
+            return Err(DamageError::InapplicableEffect);
+        }
+        for id in eligible {
+            let component = self
+                .components
+                .get(id)
+                .filter(|c| c.remaining.is_positive())
+                .ok_or(DamageError::InapplicableEffect)?;
+            let _ = component;
+        }
+        let stage = self
+            .stage
+            .checked_add(1)
+            .ok_or(DamageError::StageExhausted)?;
+        self.consumed_shields.insert(application);
+        self.stage = stage;
+        Ok(())
+    }
     pub(crate) fn set_recipient_controllers(
         &mut self,
         controllers: &BTreeMap<DamageRecipient, SeatId>,
