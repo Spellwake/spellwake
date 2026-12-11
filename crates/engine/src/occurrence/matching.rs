@@ -7679,6 +7679,7 @@ fn match_single_trigger_event(
                         let matched = match filter {
                             None => true,
                             Some(crate::program::DieRollTriggerFilter::Exact(n)) => *n == *result,
+                            Some(crate::program::DieRollTriggerFilter::AtLeast(n)) => *result >= *n,
                             Some(crate::program::DieRollTriggerFilter::ExactWithSides {
                                 value,
                                 sides: req_sides,

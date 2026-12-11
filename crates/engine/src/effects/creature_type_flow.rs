@@ -2037,8 +2037,59 @@ impl EffectWindow {
                         .current_characteristics(source_id)?
                         .and_then(|v| self.read_live_object_stat(source_id, &v, *stat));
                     let lki = if live.is_none() {
-                        self.resolving_source_lki(source_id)
+                        if let Some(val) = self
+                            .resolving_source_lki(source_id)
                             .and_then(|v| self.read_live_object_stat(source_id, v, *stat))
+                        {
+                            Some(val)
+                        } else {
+                            // CR 608.2h / 113.7a: when a triggered ability's source has left the
+                            // battlefield (e.g., dies triggers referencing its power/toughness),
+                            // use its last-known battlefield appearance.
+                            let appearance_lki = self
+                                .departed_reflexive_sources
+                                .get(&source_id)
+                                .map(|app| (app, None))
+                                .or_else(|| {
+                                    self.growth_last_known
+                                        .get(&source_id)
+                                        .map(|app| (app, None))
+                                })
+                                .or_else(|| {
+                                    let trigger = cursor
+                                        .and_then(|c| self.execution_bindings(c.entry))
+                                        .or_else(|| {
+                                            self.window
+                                                .resolving()
+                                                .or_else(|| self.window.checking_targets())
+                                                .and_then(|e| self.execution_bindings(e.id()))
+                                        })
+                                        .and_then(|b| b.trigger.as_ref())?;
+                                    trigger
+                                        .causes
+                                        .members()
+                                        .iter()
+                                        .find_map(|member| match &member.related {
+                                            crate::occurrence::TriggerRelated::ZoneChange {
+                                                before,
+                                                after,
+                                            } if before.object.id() == source_id => {
+                                                Some((before, Some(after.object.id())))
+                                            }
+                                            _ => None,
+                                        })
+                                        .or_else(|| {
+                                            (trigger.source.object.id() == source_id)
+                                                .then_some((&trigger.source, None))
+                                        })
+                                });
+                            if let Some((app, fallback_id)) = appearance_lki {
+                                let evaluated = self.evaluated_characteristics()?;
+                                self.read_appearance_stat(app, fallback_id, None, *stat, &evaluated)
+                            } else {
+                                None
+                            }
+                        }
                     } else {
                         None
                     };

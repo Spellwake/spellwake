@@ -4401,11 +4401,17 @@ fn lower_single_trigger_event(
                 TriggerGrouping::OneOrMoreByPlayer,
             ))
         }
-        v2::TriggerEvent::RolledDie { player, value } => {
+        v2::TriggerEvent::RolledDie {
+            player,
+            value,
+            at_least,
+        } => {
             let scope = lower_trigger_player_scope(*player, is_attachment)?;
-            let filter = (*value > 0).then_some(
-                spellwake_engine::program::DieRollTriggerFilter::Exact(u16::from(*value)),
-            );
+            let filter = (*value > 0).then_some(if *at_least {
+                spellwake_engine::program::DieRollTriggerFilter::AtLeast(u16::from(*value))
+            } else {
+                spellwake_engine::program::DieRollTriggerFilter::Exact(u16::from(*value))
+            });
             Ok((
                 vec![player_action_spec(
                     scope,

@@ -5321,6 +5321,8 @@ pub enum TriggerEvent {
     RolledDie {
         player: PlayerRef,
         value: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        at_least: bool,
     },
     ClassBecomesLevel {
         level: u8,

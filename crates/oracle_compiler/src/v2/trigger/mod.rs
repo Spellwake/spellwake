@@ -2632,22 +2632,17 @@ fn try_parse_player_trigger_event_with_cond(
             && ts.eat_word("a")
             && let Some(v) = ts.next_number(false).and_then(|n| u8::try_from(n).ok())
         {
-            let or_higher = ts.eat_phrase(&["or", "higher"]);
+            let or_higher =
+                ts.eat_any_phrase(&[&["or", "higher"], &["or", "more"], &["or", "greater"]]);
             let on_die = ts.eat_phrase(&["on", "a", "die"]);
             if or_higher || on_die {
                 return Ok(Some((
-                    vec![TriggerEvent::RolledDie { player, value: v }],
-                    Some(ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::PriorActionCount(
-                            crate::v2::ir::PriorActionKind::DieRollResult,
-                        )),
-                        op: if or_higher {
-                            CompareOp::Ge
-                        } else {
-                            CompareOp::Eq
-                        },
-                        rhs: Box::new(ValueExpr::Const(i32::from(v))),
-                    }),
+                    vec![TriggerEvent::RolledDie {
+                        player,
+                        value: v,
+                        at_least: or_higher,
+                    }],
+                    None,
                 )));
             }
         }
@@ -3565,17 +3560,29 @@ fn try_parse_player_trigger_event(
         }
         ts.restore(rcp);
         if (ts.eat_word("roll") || ts.eat_word("rolls")) && ts.eat_phrase(&["a", "die"]) {
-            return Ok(Some(vec![TriggerEvent::RolledDie { player, value: 0 }]));
+            return Ok(Some(vec![TriggerEvent::RolledDie {
+                player,
+                value: 0,
+                at_least: false,
+            }]));
         }
         ts.restore(rcp);
         if (ts.eat_word("roll") || ts.eat_word("rolls"))
             && ts.eat_word("a")
             && let Some(v) = ts.next_number(false).and_then(|n| u8::try_from(n).ok())
         {
-            let mut evs = vec![TriggerEvent::RolledDie { player, value: v }];
+            let mut evs = vec![TriggerEvent::RolledDie {
+                player,
+                value: v,
+                at_least: false,
+            }];
             while ts.eat_word("or") {
                 if let Some(v2) = ts.next_number(false).and_then(|n| u8::try_from(n).ok()) {
-                    evs.push(TriggerEvent::RolledDie { player, value: v2 });
+                    evs.push(TriggerEvent::RolledDie {
+                        player,
+                        value: v2,
+                        at_least: false,
+                    });
                 } else {
                     break;
                 }

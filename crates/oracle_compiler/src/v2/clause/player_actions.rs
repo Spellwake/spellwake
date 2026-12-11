@@ -2597,6 +2597,7 @@ fn try_parse_next_time_event(
                     TriggerEvent::RolledDie {
                         player: p,
                         value: 0,
+                        at_least: false,
                     },
                 ));
             }

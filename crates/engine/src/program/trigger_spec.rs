@@ -310,6 +310,8 @@ pub enum StateThresholdKind {
 pub enum DieRollTriggerFilter {
     /// Die roll equals this exact result (e.g., natural 20 for Critical Hit).
     Exact(u16),
+    /// Die roll is at least this result (`result >= n`, e.g., "roll a 5 or higher on a die").
+    AtLeast(u16),
     /// Die roll equals `value` on a die with exactly `sides` sides (e.g., 6 on a d6 for Chicken à la King).
     ExactWithSides { value: u16, sides: u16 },
     /// Die roll equals the die's highest natural result (`result == sides`, e.g., Netherese Puzzle-Ward).
