@@ -121,7 +121,7 @@ const workspace = resolve(named ?? resolve(import.meta.dir, "../../.."));
 const assetRoot = resolve(workspace, "assets");
 const applicationAssets = [
   ...siteBrandAssets.map((to) => ({ from: resolve(localCacheRoot, to), to })),
-  { from: resolve(assetRoot, "ui-study/coin.svg"), to: "coin.svg" },
+  { from: resolve(localCacheRoot, "coin.svg"), to: "coin.svg" },
   {
     from: resolve(assetRoot, "deck-box/models/deck-box-leather.glb"),
     to: "models/deck-box-leather.glb",
