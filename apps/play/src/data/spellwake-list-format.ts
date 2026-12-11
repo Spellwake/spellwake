@@ -18,6 +18,7 @@ export const exportAppearanceMetadataSchema = z.object({
   sleeveId: optionalCosmeticIdSchema,
   diceId: optionalCosmeticIdSchema,
   playmatId: optionalCosmeticIdSchema,
+  petId: optionalCosmeticIdSchema,
 });
 export type ExportAppearanceMetadata = z.infer<typeof exportAppearanceMetadataSchema>;
 
@@ -69,6 +70,7 @@ export function appearanceMetadataFromSelection(
     sleeveId: selection.sleeve ?? null,
     diceId: selection.dice ?? null,
     playmatId: selection.playmat ?? null,
+    petId: selection.pet ?? null,
   };
 }
 
@@ -76,7 +78,7 @@ export function appearanceMetadataFromSelection(
  * Resolve imported cosmetic IDs against the importing player's owned items and
  * account defaults:
  * - Owned imported items are kept.
- * - Explicit `null` on optional slots (`sleeveId`, `playmatId`) is respected.
+ * - Explicit `null` on optional slots (`sleeveId`, `playmatId`, `petId`) is respected.
  * - Unowned imported items fall back to the player's own account default.
  */
 export function resolveImportedAppearance(
@@ -115,6 +117,7 @@ export function resolveImportedAppearance(
     sleeveId: pickOptional(imported.sleeveId, accountDefaults?.sleeve),
     diceId,
     playmatId: pickOptional(imported.playmatId, accountDefaults?.playmat),
+    petId: pickOptional(imported.petId, accountDefaults?.pet),
   };
   const resolved = resolveDefaultSelection(merged, ownedItems);
   if (!resolved.back || !resolved.dice) return null;
@@ -123,6 +126,7 @@ export function resolveImportedAppearance(
     sleeveId: resolved.sleeve,
     diceId: resolved.dice,
     playmatId: resolved.playmat,
+    petId: resolved.pet,
   };
 }
 

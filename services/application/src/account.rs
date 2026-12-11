@@ -64,6 +64,7 @@ fn valid_appearance(selection: &AppearanceSelection) -> bool {
     !selection.back_id.is_nil()
         && selection.sleeve_id.is_none_or(|id| !id.is_nil())
         && !selection.dice_id.is_nil()
+        && selection.pet_id.is_none_or(|id| !id.is_nil())
         && selection.playmat_id.is_none_or(|id| !id.is_nil())
 }
 impl AccountSummary {

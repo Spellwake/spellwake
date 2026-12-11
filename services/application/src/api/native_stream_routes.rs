@@ -146,6 +146,7 @@ fn free(config: &ApiConfig) -> AppearanceSelection {
         sleeve_id: Some(config.defaults[1]),
         dice_id: config.defaults[2],
         playmat_id: None,
+        pet_id: None,
     }
 }
 fn fresh_actor(auth: &ActorClient, token: &str, previous: &RequestActor) -> Outcome<RequestActor> {

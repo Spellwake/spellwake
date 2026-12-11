@@ -1,3 +1,4 @@
+import { seatPets } from "./seat-pets";
 /**
  * Live Three.js 3D match tabletop & baked room renderer connected to accepted PlayerSnapshot layouts.
  *
@@ -213,6 +214,7 @@ export type LiveMatchSceneState = {
   playmats?: readonly LiveScenePlaymat[] | undefined;
   /** Physical 3D portrait seals resting on the tabletop for each player seat. */
   seatSeals?: readonly LiveSceneSeatSeal[] | undefined;
+  seatPets?: ReadonlyMap<string, string> | undefined;
   /** The seat whose physical playmat the camera pans/zooms onto (null in whole-table overview). */
   focusedSeatId?: string | null | undefined;
   /** Currently grabbed hand card tracking the pointer in real time. */
@@ -1173,6 +1175,13 @@ export function mountLiveMatchScene(
     onUpdate: () => scheduleRender(),
   });
   boardGroup.add(tabletopProps.group);
+  const companions = seatPets(
+    scene,
+    canvas,
+    camera,
+    activePlaymatAssetBaseUrl ?? "/",
+    scheduleRender,
+  );
 
   // Real 3D portrait seals resting directly on the walnut tabletop (zero pedestals/auras).
   const seatSealsRig = options.sealGlbBaseUrl
@@ -2435,6 +2444,7 @@ export function mountLiveMatchScene(
         viewerMatBounds = { cx, cz, halfW: mw / 2, halfH: mh / 2 };
       }
     }
+    companions.sync(seatPlaymatWorldPoses, state.seatPets);
     if (seatSealsRig) {
       seatSealsRig.sync(
         seatPlaymatWorldPoses,
@@ -3116,6 +3126,7 @@ export function mountLiveMatchScene(
       if (vfx.hasActive) animating = true;
     }
 
+    companions.update(now * 0.001, reducedMotion);
     if (tabletopProps.hasActive) {
       tabletopProps.step(dt);
       if (tabletopProps.hasActive) animating = true;
@@ -3401,6 +3412,7 @@ export function mountLiveMatchScene(
     loadedRoom?.dispose();
     loadedRoom = null;
     vfx.dispose();
+    companions.dispose();
     tabletopProps.dispose();
     seatSealsRig?.dispose();
     orbitControls.dispose();

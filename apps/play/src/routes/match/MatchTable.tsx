@@ -136,6 +136,7 @@ export function MatchTable({
   view,
   seatNames,
   seatBadges,
+  seatPets,
   faceOf,
   isPlayable,
   isOffered,
@@ -178,6 +179,7 @@ export function MatchTable({
   seatNames: ReadonlyMap<string, string>;
   /** Optional 27-seal portrait badges shown on each seat plate in whole-table Overview. */
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
+  seatPets?: ReadonlyMap<string, string> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
   /** A card in hand the viewer may play now. */
   isPlayable?: (object: PlayerObject) => boolean;
@@ -696,6 +698,7 @@ export function MatchTable({
       cards: sceneCards,
       playmats: layout.playmats,
       seatSeals,
+      seatPets,
       focusedSeatId: layout.focusedSeatId,
       draggedCard,
       targetingFocus,
@@ -716,6 +719,7 @@ export function MatchTable({
     layout.tilted,
     layout.playmats,
     seatSeals,
+    seatPets,
     layout.focusedSeatId,
     sceneCards,
     draggedCard,

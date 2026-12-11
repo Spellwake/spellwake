@@ -157,3 +157,5 @@ export {
   type Dice3DEmblemKind,
   type MountCosmeticDice3DOptions,
 } from "./cosmetic-dice-3d";
+
+export { WICK_ID, wickSubject } from "./wick";

@@ -781,3 +781,48 @@ async fn presentation_keeps_original_match_across_authenticated_mode_format_and_
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn cosmetics_wick_tracks_the_seat_owner_without_mutating_gameplay() -> TestResult {
+    use spellwake_application::player_wire::PlayerPresentation;
+
+    let c = connection().await?;
+    let f = native(&c, "bo1").await?;
+    let free = free_selection(&c, &f).await?;
+    let (owner, _) = owner_deck(&c, &f).await?;
+    let before = native_counts(&c, &f).await?;
+    let wick = c
+        .query_one(
+            "SELECT id FROM app.cosmetic WHERE asset_ref='store-pet-wick'",
+            &[],
+        )
+        .await?
+        .get::<_, Uuid>(0);
+    let payment = cosmetics::purchase(&c, owner, wick).await?;
+    c.execute(
+        "UPDATE app.profile SET default_pet_id=$1 WHERE account_id=$2",
+        &[&wick, &owner],
+    )
+    .await?;
+    let seats = |value: Value| -> PlayerPresentation {
+        serde_json::from_value(value["data"]["presentation"].clone()).unwrap()
+    };
+    let live = seats(read(&c, &f, &free).await?);
+    assert_eq!(live.seats.len(), 2);
+    for seat in live.seats {
+        assert_eq!(
+            seat.appearance.pet_id,
+            (seat.seat_id == f.seat).then_some(wick)
+        );
+    }
+    c.execute(
+        "UPDATE app.purchase SET state='refunded' WHERE id=$1",
+        &[&payment],
+    )
+    .await?;
+    let after = seats(read(&c, &f, &free).await?);
+    assert!(after.seats.iter().all(|s| s.appearance.pet_id.is_none()));
+    assert_eq!(native_counts(&c, &f).await?, before);
+    Ok(())
+}

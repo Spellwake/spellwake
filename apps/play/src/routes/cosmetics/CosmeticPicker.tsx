@@ -14,7 +14,6 @@ import {
 import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { motion } from "motion/react";
 import {
-  Ban,
   CardsBlank,
   Check,
   DiceD20,
@@ -33,6 +32,8 @@ import {
   SplitStageBackdrop,
 } from "@spellwake/ui";
 import {
+  WICK_ID,
+  wickSubject,
   createCosmeticDiceTileSubject,
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
@@ -75,6 +76,7 @@ import { CosmeticDice3D } from "./CosmeticDice3D";
 import { CosmeticEffect3D } from "./CosmeticEffect3D";
 import { CosmeticSleeve3D } from "./CosmeticSleeve3D";
 import * as s from "./cosmetics.css";
+import * as pets from "./pets.css";
 
 const KIND_ICON: Readonly<Record<CosmeticKind, IconComponent>> = {
   sleeve: CardsBlank,
@@ -684,6 +686,59 @@ function Dice3DLookCanvas({
   );
 }
 
+function WickLook({ preview }: { preview: boolean }): ReactElement {
+  const flare = useRef(0);
+  const press = useRef<[number, number] | null>(null);
+  const factory = useMemo(
+    () => () => wickSubject(import.meta.env.BASE_URL, flare, preview),
+    [preview],
+  );
+  const model = (
+    <Model3D
+      style={{ position: "absolute", inset: 0 }}
+      createSubject={factory}
+      subjectKey={preview ? "wick-preview" : "wick-tile"}
+      orbit={preview}
+      hoverTilt={false}
+      stillWidth={220}
+      stillHeight={220}
+      className={s.sleeveTileCanvas}
+    />
+  );
+  if (!preview)
+    return (
+      <span
+        aria-hidden="true"
+        className={s.diceTileFrame}
+        style={{ position: "relative" }}
+      >
+        {model}
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      aria-label="Stoke Wick"
+      className={pets.preview}
+      onPointerDown={(event) => {
+        press.current = [event.clientX, event.clientY];
+      }}
+      onClick={(event) => {
+        const start = press.current;
+        if (
+          event.detail === 0 ||
+          (start &&
+            Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 6)
+        )
+          flare.current++;
+        press.current = null;
+      }}
+    >
+      {model}
+    </button>
+  );
+}
+
 const paintOf = (item: CosmeticItem): string | null =>
   !item.look ||
   "sleeve3d" in item.look ||
@@ -716,6 +771,9 @@ export function ItemLook({
   const activeBackStyle = previewCtx.backId
     ? resolveCardBack3DStyle(previewCtx.backId)
     : equippedBackStyle;
+  if (kind === "pet" && item?.id === WICK_ID) {
+    return <WickLook preview={size === "preview"} />;
+  }
   if (item?.look && "sleeve3d" in item.look) {
     const spec = resolveSleeve3DSpec(item.look.sleeve3d.id);
     if (spec && size === "preview") {
@@ -797,10 +855,12 @@ export function ItemLook({
   }
   const painted = item ? paintOf(item) : null;
   if (!item || !painted) {
-    const Icon = item ? KIND_ICON[kind] : Ban;
+    if (!item && kind === "pet") {
+      return <PawPrint aria-hidden="true" className={pets.insetPaw} />;
+    }
+    const Icon = KIND_ICON[kind];
     return (
       <span className={s.blank} data-kind={kind} aria-hidden="true">
-        {/* None is an empty frame. A known item without artwork shows its kind. */}
         {item && <Icon />}
       </span>
     );
@@ -837,6 +897,9 @@ export function ItemPreview({
   kind: CosmeticKind;
   showBackdrop?: boolean;
 }): ReactElement {
+  if (kind === "pet" && item?.id === WICK_ID) {
+    return <WickLook preview />;
+  }
   let shown: ReactNode = null;
   if (
     item?.look &&

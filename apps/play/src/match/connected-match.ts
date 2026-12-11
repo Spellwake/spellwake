@@ -190,6 +190,7 @@ export function useConnectedMatch(
   const target =
     followed && followed.matchId === arrived?.matchId ? followed : arrived;
 
+  const [seatPets, setSeatPets] = useState<ReadonlyMap<string, string>>(new Map());
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
@@ -295,6 +296,7 @@ export function useConnectedMatch(
     if (!started || !matchId) return;
     cursorRef.current = null;
     setSnapshot(null);
+    setSeatPets(new Map());
     setConnectionState("connecting");
     setFollowed({
       matchId,
@@ -451,6 +453,12 @@ export function useConnectedMatch(
             cursorRef.current,
             (frame) => {
               if (frame.kind === "snapshot") {
+                if (stopped || abort.signal.aborted) return;
+                const pets = new Map<string, string>();
+                for (const { seatId, appearance } of frame.presentation.seats) {
+                  if (appearance.petId) pets.set(seatId, appearance.petId);
+                }
+                setSeatPets(pets);
                 setSnapshot(frame.snapshot);
                 cursorRef.current = frame.cursor;
                 setConnectionState("live");
@@ -1139,6 +1147,7 @@ export function useConnectedMatch(
     gameId: target.gameId,
     snapshot,
     seatNames,
+    seatPets,
     ...(seatBadges.size > 0 ? { seatBadges } : {}),
     artByPrintingId: artQueries,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),

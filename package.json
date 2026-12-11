@@ -9,6 +9,8 @@
   ],
   "scripts": {
     "dev": "bun run app:dev",
+    "local:dev": "bun scripts/dev-local.ts",
+    "local:check": "bun scripts/dev-local.ts --check",
     "build": "bun run app:build",
     "tauri": "tauri",
     "app:dev": "bun apps/play/scripts/tauri.ts dev",

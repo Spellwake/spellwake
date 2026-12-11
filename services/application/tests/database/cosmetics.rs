@@ -423,3 +423,97 @@ async fn deletion_blocks_new_associations_but_preserves_inflight_reconciliation(
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn wick_requires_a_paid_grant_and_refunds_clear_profile_and_deck() -> TestResult {
+    let client = connection().await?;
+    let (actor, subject, deck, _, _) = library(&client).await?;
+    let wick: Uuid = client
+        .query_one(
+            "SELECT id FROM app.cosmetic WHERE kind='pet' AND asset_ref='store-pet-wick'
+             AND state='active' AND NOT is_free AND price_cents=499",
+            &[],
+        )
+        .await?
+        .get(0);
+    let profile = "SELECT app.change_profile_defaults_command(
+        $1, (test_fixture.claims_for_subject($1)->>'session_id')::uuid,
+        $2, a, a || jsonb_build_object('petId',$3::uuid))
+        FROM (SELECT jsonb_build_object(
+            'backId',default_back_id,'sleeveId',default_sleeve_id,'diceId',default_dice_id,
+            'playmatId',default_playmat_id,'petId',default_pet_id
+        ) a FROM app.profile WHERE account_id=$4) p";
+    let settings = "SELECT app.change_deck_settings_command(
+        $1, (test_fixture.claims_for_subject($1)->>'session_id')::uuid,
+        $2, $3, a, jsonb_set(a,'{appearance,petId}',coalesce(to_jsonb($4::uuid),'null')))
+        FROM (SELECT jsonb_build_object(
+            'name',name,'mode',mode,'formatId',format_id,
+            'appearance',jsonb_build_object(
+                'backId',back_id,'sleeveId',sleeve_id,'diceId',dice_id,
+                'playmatId',playmat_id,'petId',app.deck_pet(d)
+            )
+        ) a FROM app.deck d WHERE id=$3) t";
+    for result in [
+        client
+            .query_one(profile, &[&subject, &Uuid::new_v4(), &wick, &actor])
+            .await?,
+        client
+            .query_one(settings, &[&subject, &Uuid::new_v4(), &deck, &wick])
+            .await?,
+    ] {
+        assert_eq!(
+            result.get::<_, Value>(0)["data"]["cosmetics"],
+            "cosmetic selection unavailable"
+        );
+    }
+    let payment = purchase(&client, actor, wick).await?;
+    success(
+        client
+            .query_one(settings, &[&subject, &Uuid::new_v4(), &deck, &wick])
+            .await?
+            .get(0),
+    );
+    success(
+        client
+            .query_one(profile, &[&subject, &Uuid::new_v4(), &wick, &actor])
+            .await?
+            .get(0),
+    );
+    let read = "SELECT p.default_pet_id,d.pet_id,app.deck_pet(d) FROM app.deck d JOIN app.profile p USING(account_id) WHERE d.id=$1";
+    let row = client.query_one(read, &[&deck]).await?;
+    for slot in 0..3 {
+        assert_eq!(row.get::<_, Uuid>(slot), wick);
+    }
+    client
+        .execute(
+            "UPDATE app.purchase SET state='refunded' WHERE id=$1",
+            &[&payment],
+        )
+        .await?;
+    let row = client.query_one(read, &[&deck]).await?;
+    for slot in 0..3 {
+        assert_eq!(row.get::<_, Option<Uuid>>(slot), None);
+    }
+    purchase(&client, actor, wick).await?;
+    success(
+        client
+            .query_one(profile, &[&subject, &Uuid::new_v4(), &wick, &actor])
+            .await?
+            .get(0),
+    );
+    assert_eq!(
+        client.query_one(read, &[&deck]).await?.get::<_, Uuid>(2),
+        wick
+    );
+    success(
+        client
+            .query_one(settings, &[&subject, &Uuid::new_v4(), &deck, &None::<Uuid>])
+            .await?
+            .get(0),
+    );
+    let off = client.query_one(read, &[&deck]).await?;
+    assert_eq!(off.get::<_, Uuid>(0), wick);
+    assert_eq!(off.get::<_, Option<Uuid>>(2), None);
+    Ok(())
+}

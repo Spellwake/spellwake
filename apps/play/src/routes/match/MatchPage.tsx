@@ -1946,6 +1946,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           view={tableView}
           seatNames={shownNames}
           seatBadges={seatBadges}
+          seatPets={source.seatPets}
           faceOf={artFor}
           marks={declaring?.marks ?? reading.marks}
           isPlayable={(object) =>

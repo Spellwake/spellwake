@@ -137,13 +137,14 @@ impl StripeConfig {
         cancel_url: String,
         base: &str,
     ) -> Result<Self, ClientError> {
-        let live = secret.starts_with("sk_live_");
+        let live = secret.starts_with("sk_live_") || secret.starts_with("rk_live_");
+        let test = secret.starts_with("sk_test_") || secret.starts_with("rk_test_");
         let url = reqwest::Url::parse(base).map_err(|_| ClientError::Configuration)?;
         let fixture = matches!(url.host_str(), Some("127.0.0.1" | "::1" | "[::1]"))
             && url.scheme() == "http"
             && !live;
         if !(base == "https://api.stripe.com/" || fixture)
-            || !(secret.starts_with("sk_test_") || live)
+            || !(test || live)
             || !(16..=512).contains(&secret.len())
             || !secret
                 .bytes()
@@ -590,11 +591,15 @@ impl StripeClient {
             return Err(ClientError::Contract);
         }
         let product_name: String = trimmed.chars().take(120).collect();
-        let idempotency_key = format!("spellwake-price-{cosmetic}-usd-{price_cents}");
+        let idempotency_key = format!("spellwake-price-{cosmetic}-usd-{price_cents}-v3");
         let form = vec![
             ("currency", "usd".to_owned()),
             ("unit_amount", price_cents.to_string()),
+            // Reconciliation requires the final total to equal the quoted catalogue price.
+            ("tax_behavior", "inclusive".to_owned()),
             ("product_data[name]", product_name),
+            // Managed Payments requires a tax code. Cosmetics are permanent game downloads.
+            ("product_data[tax_code]", "txcd_10201000".to_owned()),
             (
                 "product_data[metadata][spellwake_cosmetic_id]",
                 cosmetic.to_string(),
