@@ -1844,6 +1844,7 @@ pub(super) fn match_trigger_event(
 ) -> Result<(), TriggerError> {
     let value = &occurrence.value;
     if let TriggerEvent::AnyOf(sub_events) = event {
+        let start_len = members.len();
         for sub in sub_events {
             match_trigger_event(
                 sub,
@@ -1860,6 +1861,9 @@ pub(super) fn match_trigger_event(
                 after,
                 members,
             )?;
+            if members.len() > start_len {
+                break;
+            }
         }
         return Ok(());
     }

@@ -575,6 +575,12 @@ impl EffectWindow {
             window,
             ..self.clone()
         };
+        if moved.after.zone() == ObjectZone::Battlefield
+            && moved.before.zone() != ObjectZone::Battlefield
+        {
+            next.characteristics
+                .register_battlefield_entry(moved.after.id())?;
+        }
         let mut append = RulesJournal::default();
         next.emit_from(
             cause,
@@ -582,13 +588,16 @@ impl EffectWindow {
             Some(turn),
             &mut append,
             |old, new, controllers| {
-                Ok(vec![zone_occurrence_at(
-                    old,
-                    new,
-                    &moved,
-                    crate::occurrence::ZoneReason::Discard { player: actor },
-                    controllers,
-                )?])
+                Ok(vec![occurrence_flow::madness_replaced(
+                    zone_occurrence_at(
+                        old,
+                        new,
+                        &moved,
+                        crate::occurrence::ZoneReason::Discard { player: actor },
+                        controllers,
+                    )?,
+                    batch.used_madness(source),
+                )])
             },
         )?;
         Ok(RulesTransition::new(next, (), append))

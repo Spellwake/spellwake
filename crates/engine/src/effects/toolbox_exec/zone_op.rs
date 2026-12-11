@@ -1196,6 +1196,18 @@ impl EffectWindow {
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let movements = self.move_zone_op_batch(&to_move)?;
+                    let newly_entered_battlefield: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|m| {
+                            m.after.zone() == ObjectZone::Battlefield
+                                && m.before.zone() != ObjectZone::Battlefield
+                        })
+                        .map(|m| m.after.id())
+                        .collect();
+                    if !newly_entered_battlefield.is_empty() {
+                        self.characteristics
+                            .register_battlefield_entries(&newly_entered_battlefield)?;
+                    }
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
                     if let Some(cur) = self.resolution_cursor_mut() {
@@ -1256,10 +1268,13 @@ impl EffectWindow {
                                             player: mv.before.owner(),
                                         },
                                     };
+                                    let madness = replacement_batch
+                                        .as_ref()
+                                        .is_some_and(|b| b.used_madness(mv.before.id()));
                                     occs.push(RulesOccurrence::ZoneChange(Box::new(
                                         ZoneOccurrence {
                                             additional_arrivals: Vec::new(),
-                                            madness: false,
+                                            madness,
                                             before: b,
                                             after: a,
                                             reason,
