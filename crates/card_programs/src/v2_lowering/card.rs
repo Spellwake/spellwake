@@ -4345,7 +4345,10 @@ fn lower_face_v2_inner(
         lower_replacement_into_program(rep, &mut program, &mut ctx)?;
     }
 
-    // 4. Lower static abilities (including lossless Leveler band structures).
+    // 4. Lower static abilities (including lossless Leveler band structures and Class level gates).
+    let is_class = program
+        .enchantment_subtypes
+        .contains(&EnchantmentSubtype::Class);
     let has_leveler_structure = compiled.statics.iter().any(|st| {
         matches!(
             st,
@@ -4358,15 +4361,45 @@ fn lower_face_v2_inner(
         lower_leveler_statics(compiled, &mut program, &mut ctx)?;
     } else {
         let mut st_idx = 0usize;
+        let mut current_static_class_level: Option<u8> = None;
         let mut last_battlefield_static_ids: Vec<
             spellwake_engine::characteristics::StaticAbilityId,
         > = Vec::new();
         while st_idx < compiled.statics.len() {
+            let prev_ids_before_slice: BTreeSet<
+                spellwake_engine::characteristics::StaticAbilityId,
+            > = program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .map(StaticContinuousAbility::id)
+                .collect();
             if let Some(consumed) = super::static_ability::try_lower_keyword_cost_formula_slice(
                 &compiled.statics[st_idx..],
                 &mut program,
                 &mut ctx,
             )? {
+                if is_class && let Some(lvl) = current_static_class_level {
+                    let gate =
+                        spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl);
+                    let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> =
+                        program
+                            .continuous
+                            .iter()
+                            .chain(&program.additional_battlefield_abilities)
+                            .map(StaticContinuousAbility::id)
+                            .filter(|id| !prev_ids_before_slice.contains(id))
+                            .collect();
+                    for id in added_ids {
+                        let combined = match program.static_conditions.remove(&id) {
+                            Some(prev) => {
+                                spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                            }
+                            None => gate.clone(),
+                        };
+                        program.static_conditions.insert(id, combined);
+                    }
+                }
                 last_battlefield_static_ids.clear();
                 st_idx += consumed;
                 continue;
@@ -4374,6 +4407,14 @@ fn lower_face_v2_inner(
             let st_cur_idx = st_idx;
             let st = &compiled.statics[st_idx];
             st_idx += 1;
+            if is_class
+                && let v2::StaticAbility::LevelStructure(v2::LevelMarker::ClassLevel(lvl)) = st
+                && *lvl >= 2
+            {
+                current_static_class_level = Some(*lvl);
+                last_battlefield_static_ids.clear();
+                continue;
+            }
             if is_spell
                 && matches!(
                     st,
@@ -4438,19 +4479,33 @@ fn lower_face_v2_inner(
                 .collect();
             let normalized = normalize_static_ability_v2(st);
             lower_static_into_program(&normalized, &mut program, &mut ctx)?;
-            let added: Vec<&StaticContinuousAbility> = program
+            let added: Vec<(spellwake_engine::characteristics::StaticAbilityId, bool)> = program
                 .continuous
                 .iter()
                 .chain(&program.additional_battlefield_abilities)
                 .filter(|ability| !prev_ids.contains(&ability.id()))
+                .map(|ability| {
+                    (
+                        ability.id(),
+                        matches!(ability, StaticContinuousAbility::Battlefield { .. }),
+                    )
+                })
                 .collect();
-            if !added.is_empty()
-                && added
-                    .iter()
-                    .all(|ability| matches!(ability, StaticContinuousAbility::Battlefield { .. }))
-            {
-                last_battlefield_static_ids =
-                    added.into_iter().map(StaticContinuousAbility::id).collect();
+            if is_class && let Some(lvl) = current_static_class_level {
+                let gate =
+                    spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl);
+                for &(id, _) in &added {
+                    let combined = match program.static_conditions.remove(&id) {
+                        Some(prev) => {
+                            spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                        }
+                        None => gate.clone(),
+                    };
+                    program.static_conditions.insert(id, combined);
+                }
+            }
+            if !added.is_empty() && added.iter().all(|&(_, is_bf)| is_bf) {
+                last_battlefield_static_ids = added.into_iter().map(|(id, _)| id).collect();
             } else {
                 last_battlefield_static_ids.clear();
             }
@@ -4458,9 +4513,6 @@ fn lower_face_v2_inner(
     }
 
     // 5. Lower abilities (activated, triggered, loyalty, saga chapters, class levels, table rows).
-    let is_class = program
-        .enchantment_subtypes
-        .contains(&EnchantmentSubtype::Class);
     let mut current_class_level: Option<u8> = None;
     let mut table_rows: Vec<(u16, Option<u16>, bool, &v2::TableRowPayload)> = Vec::new();
     let mut die_table_rows_consumed = false;

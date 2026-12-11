@@ -3246,6 +3246,8 @@ pub enum ActivationAbilityCategory {
     Encore,
     Loyalty,
     Exhaust,
+    /// CR 702.180: Non-mana exhaust ability (`an exhaust ability that isn't a mana ability`).
+    ExhaustNonMana,
     PowerUp,
     // --- Stage 4B Pillar 5 ---
     Outlast,

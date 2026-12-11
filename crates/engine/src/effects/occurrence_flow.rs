@@ -3214,7 +3214,11 @@ impl EffectWindow {
                         .find(|item| item.id() == *entry)
                         .map(crate::stack_window::StackEntry::controller)
                         .unwrap_or_else(|| source.controller().unwrap_or_else(|| source.owner()));
-                    if exhaust_grew {
+                    let is_exhaust = exhaust_grew
+                        || self.payloads.get(entry).is_some_and(
+                            |p| matches!(p, StackPayload::Instructions(v) if v.is_exhaust_ability),
+                        );
+                    if is_exhaust {
                         derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
                             player: actor,
                             action: crate::program::PlayerTriggerAction::Exhausted,

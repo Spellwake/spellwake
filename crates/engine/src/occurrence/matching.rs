@@ -391,6 +391,20 @@ fn activated_ability_matches_kind(
                 .get(&ability)
                 .is_some_and(crate::activated::ActivationRestriction::has_power_up)
         }),
+        ActivatedAbilityKindFilter::Exhaust => {
+            tables.is_some_and(|t| {
+                t.restrictions
+                    .get(&ability)
+                    .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword)
+            }) || eval_view.is_some_and(|v| {
+                v.inherited_activation_terms.iter().any(|(k, terms)| {
+                    v.granted_activated.get(k).is_some_and(|a| a.id == ability)
+                        && terms.restriction.as_ref().is_some_and(
+                            crate::activated::ActivationRestriction::is_exhaust_keyword,
+                        )
+                })
+            })
+        }
         ActivatedAbilityKindFilter::Ninjutsu => activated_ab.is_some_and(|ab| {
             matches!(
                 ab.source_cost,
@@ -6092,6 +6106,7 @@ pub(super) fn match_trigger_event(
                     let related = if matches!(
                         *kind,
                         ActivatedAbilityKindFilter::Loyalty
+                            | ActivatedAbilityKindFilter::Exhaust
                             | ActivatedAbilityKindFilter::HasXInCost
                             | ActivatedAbilityKindFilter::HasXManaInCost
                             | ActivatedAbilityKindFilter::WithTapCost { .. }

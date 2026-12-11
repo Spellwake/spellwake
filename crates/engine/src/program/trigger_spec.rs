@@ -579,6 +579,8 @@ pub enum ActivatedAbilityKindFilter {
     Ninjutsu,
     /// A power-up activated ability (CR 702.193).
     PowerUp,
+    /// A non-mana exhaust activated ability (CR 702.180).
+    Exhaust,
     /// An eternalize or embalm activated ability (CR 702.128 / 702.129).
     EternalizeOrEmbalm,
     /// An equip activated ability (CR 702.6).

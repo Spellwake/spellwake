@@ -25156,7 +25156,8 @@ fn lower_activation_cost_modifier_into_program(
                 v2::ActivationAbilityCategory::Unearth => ActivatedCostScope::Unearth,
                 v2::ActivationAbilityCategory::Encore => ActivatedCostScope::Encore,
                 v2::ActivationAbilityCategory::Loyalty => ActivatedCostScope::Loyalty,
-                v2::ActivationAbilityCategory::Exhaust => ActivatedCostScope::Exhaust,
+                v2::ActivationAbilityCategory::Exhaust
+                | v2::ActivationAbilityCategory::ExhaustNonMana => ActivatedCostScope::Exhaust,
                 v2::ActivationAbilityCategory::PowerUp => ActivatedCostScope::PowerUp,
                 v2::ActivationAbilityCategory::Outlast
                 | v2::ActivationAbilityCategory::Eternalize

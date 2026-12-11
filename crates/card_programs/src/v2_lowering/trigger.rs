@@ -4672,6 +4672,10 @@ fn lower_single_trigger_event(
                 v2::ActivationAbilityCategory::Boast => ActivatedAbilityKindFilter::Boast,
                 v2::ActivationAbilityCategory::Ninjutsu => ActivatedAbilityKindFilter::Ninjutsu,
                 v2::ActivationAbilityCategory::PowerUp => ActivatedAbilityKindFilter::PowerUp,
+                v2::ActivationAbilityCategory::Exhaust
+                | v2::ActivationAbilityCategory::ExhaustNonMana => {
+                    ActivatedAbilityKindFilter::Exhaust
+                }
                 v2::ActivationAbilityCategory::Eternalize
                 | v2::ActivationAbilityCategory::Embalm => {
                     ActivatedAbilityKindFilter::EternalizeOrEmbalm

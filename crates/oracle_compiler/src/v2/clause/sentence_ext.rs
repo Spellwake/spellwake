@@ -246,16 +246,24 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     && !body.is_empty()
                 {
                     let event = if is_exhaust {
-                        match of_subj {
-                            Some(src) => TriggerEvent::ActivateKeywordAbility {
+                        if non_mana_only {
+                            TriggerEvent::ActivateKeywordAbility {
                                 player: PlayerRef::You,
-                                category: crate::v2::ir::ActivationAbilityCategory::Exhaust,
-                                source: Some(src),
-                            },
-                            None => TriggerEvent::PlayerAction {
-                                player: PlayerRef::You,
-                                action: crate::v2::ir::PlayerTriggerKind::ActivateExhaust,
-                            },
+                                category: crate::v2::ir::ActivationAbilityCategory::ExhaustNonMana,
+                                source: of_subj,
+                            }
+                        } else {
+                            match of_subj {
+                                Some(src) => TriggerEvent::ActivateKeywordAbility {
+                                    player: PlayerRef::You,
+                                    category: crate::v2::ir::ActivationAbilityCategory::Exhaust,
+                                    source: Some(src),
+                                },
+                                None => TriggerEvent::PlayerAction {
+                                    player: PlayerRef::You,
+                                    action: crate::v2::ir::PlayerTriggerKind::ActivateExhaust,
+                                },
+                            }
                         }
                     } else if is_loyalty {
                         match of_subj {

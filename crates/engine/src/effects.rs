@@ -1977,6 +1977,8 @@ struct InstructionPayload {
     source_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     /// True when this stack entry is an activated cycling ability (CR 702.29).
     is_cycling_ability: bool,
+    /// True when this stack entry is an activated exhaust ability (CR 702.180).
+    is_exhaust_ability: bool,
     /// True once a `ReplaceableEvent::CyclingDraw` replacement has replaced this cycling draw (CR 614.5).
     cycling_draw_replaced: bool,
     /// True when this entry is an activated mana ability resolving immediately without the stack (CR 605.1a / 605.3b).
@@ -2113,6 +2115,7 @@ impl StackPayload {
             sacrificed_lki: None,
             source_lki: None,
             is_cycling_ability: false,
+            is_exhaust_ability: false,
             cycling_draw_replaced: false,
             is_activated_mana_ability: false,
             tapped_source_for_mana: false,
@@ -5379,6 +5382,7 @@ impl EffectWindow {
                     sacrificed_lki: None,
                     source_lki: None,
                     is_cycling_ability: false,
+                    is_exhaust_ability: false,
                     cycling_draw_replaced: false,
                     is_activated_mana_ability: false,
                     tapped_source_for_mana: false,

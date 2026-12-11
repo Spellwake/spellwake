@@ -648,6 +648,9 @@ impl EffectWindow {
                 ActivatedAbilityKindFilter::PowerUp => restriction
                     .as_ref()
                     .is_some_and(crate::activated::ActivationRestriction::has_power_up),
+                ActivatedAbilityKindFilter::Exhaust => restriction
+                    .as_ref()
+                    .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword),
                 ActivatedAbilityKindFilter::Ninjutsu => selected.source_cost.is_ninjutsu(),
                 ActivatedAbilityKindFilter::Unearth => {
                     matches!(
@@ -3601,6 +3604,9 @@ impl EffectWindow {
                 selected.source_cost,
                 SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
             );
+            value.is_exhaust_ability = restriction
+                .as_ref()
+                .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword);
         }
         if let StackPayload::Instructions(value) = &mut payload
             && matches!(
@@ -4798,13 +4804,23 @@ impl EffectWindow {
             &mut append,
             |_, _, _| {
                 let mut events = if is_mana_ability_body {
-                    vec![crate::occurrence::RulesOccurrence::ManaAbility {
+                    let mut evs = vec![crate::occurrence::RulesOccurrence::ManaAbility {
                         source: activation.source.clone(),
                         ability: crate::mana::ManaAbilityRef::Printed(crate::mana::ManaAbilityId(
                             ability.0,
                         )),
                         controller: actor,
-                    }]
+                    }];
+                    if restriction
+                        .as_ref()
+                        .is_some_and(crate::activated::ActivationRestriction::is_exhaust_keyword)
+                    {
+                        evs.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                            player: actor,
+                            action: crate::program::PlayerTriggerAction::Exhausted,
+                        });
+                    }
+                    evs
                 } else {
                     vec![crate::occurrence::RulesOccurrence::ActivatedAbility {
                         entry,

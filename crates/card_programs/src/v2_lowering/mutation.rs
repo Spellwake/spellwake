@@ -9497,7 +9497,7 @@ fn lower_object_keyword_action(
             let branch_counters = ExecutableBody::new(
                 BodyTarget::None,
                 vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
-                    query,
+                    query.clone(),
                     EngineObjectMutation::Counters(CounterOp::Add {
                         kind: EngineCounterKind::PlusOne,
                         amount: amt,
@@ -9507,10 +9507,26 @@ fn lower_object_keyword_action(
             let branch_token = ExecutableBody::new(
                 BodyTarget::None,
                 vec![Instruction::CreateTokens {
-                    creations: vec![creation],
+                    creations: vec![creation.clone()],
                 }],
             );
             let bind_to = ctx.alloc_binding()?;
+            // CR 701.63a: If the enduring permanent is no longer on the battlefield when
+            // Endure resolves, its controller must create the N/N white Spirit token without
+            // choosing counters.
+            let on_battlefield = EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::Intersect(
+                Box::new(query),
+                Box::new(ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+                    slice: QuerySlice::All,
+                }),
+            )));
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(on_battlefield),
+                destination: 0,
+            });
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: PlayerSelector::Resolving(chooser_rp),
                 domain: PromptDomain::Options {
@@ -9532,6 +9548,21 @@ fn lower_object_keyword_action(
                 auto_resolve_trivial: false,
                 option_branches: vec![branch_counters, branch_token],
             })));
+            let jump_idx = acc.instructions.len();
+            acc.push(Instruction::Jump { destination: 0 });
+            let off_bf_start = acc.instructions.len();
+            acc.push(Instruction::CreateTokens {
+                creations: vec![creation],
+            });
+            let after_all = acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                acc.instructions.get_mut(branch_idx)
+            {
+                *destination = off_bf_start;
+            }
+            if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
+                *destination = after_all;
+            }
             Ok(())
         }
     }
