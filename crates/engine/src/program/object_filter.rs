@@ -6048,6 +6048,28 @@ impl ObjectFilter {
             if !c.color.matches(&spell.colors) {
                 return false;
             }
+            let mana_value_ok = match c.mana_value {
+                ManaValueFilter::Any => true,
+                ManaValueFilter::AtMost(max) => spell.mana_value <= i64::from(max).into(),
+                ManaValueFilter::AtLeast(min) => spell.mana_value >= i64::from(min).into(),
+                ManaValueFilter::Equal(exact) => spell.mana_value == i64::from(exact).into(),
+                ManaValueFilter::Even => {
+                    spell.mana_value.nonnegative_half_rounded_up()
+                        == spell.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::Odd => {
+                    spell.mana_value.nonnegative_half_rounded_up()
+                        != spell.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::AtMostX
+                | ManaValueFilter::EqualX
+                | ManaValueFilter::AtLeastX
+                | ManaValueFilter::CompareAnchor { .. }
+                | ManaValueFilter::ExactGenericOnly { .. } => false,
+            };
+            if !mana_value_ok {
+                return false;
+            }
             let is_aura = spell
                 .enchantment_subtypes
                 .contains(&EnchantmentSubtype::Aura);
@@ -6460,7 +6482,7 @@ impl ObjectFilter {
             if !power_ok {
                 return false;
             }
-            match c.toughness {
+            let toughness_ok = match c.toughness {
                 ToughnessFilter::Any => true,
                 ToughnessFilter::AtLeast(min) => object
                     .current_power_toughness
@@ -6478,6 +6500,28 @@ impl ObjectFilter {
                 | ToughnessFilter::EqualX
                 | ToughnessFilter::AtLeastX
                 | ToughnessFilter::CompareAnchor { .. } => false,
+            };
+            if !toughness_ok {
+                return false;
+            }
+            match c.mana_value {
+                ManaValueFilter::Any => true,
+                ManaValueFilter::AtMost(max) => object.mana_value <= i64::from(max).into(),
+                ManaValueFilter::AtLeast(min) => object.mana_value >= i64::from(min).into(),
+                ManaValueFilter::Equal(exact) => object.mana_value == i64::from(exact).into(),
+                ManaValueFilter::Even => {
+                    object.mana_value.nonnegative_half_rounded_up()
+                        == object.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::Odd => {
+                    object.mana_value.nonnegative_half_rounded_up()
+                        != object.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::AtMostX
+                | ManaValueFilter::EqualX
+                | ManaValueFilter::AtLeastX
+                | ManaValueFilter::CompareAnchor { .. }
+                | ManaValueFilter::ExactGenericOnly { .. } => false,
             }
         }
         self.any_clause(|&clause| clause_ok(clause, source, controller, object))

@@ -183,6 +183,8 @@ pub struct SupportedAppearance {
     pub battlefield_marked_damage: Option<RulesInteger>,
     /// Current numeric values in this appearance's exact zone (CR 208.3).
     pub current_power_toughness: Option<PowerToughness>,
+    /// Current mana value of this object in its zone (including chosen X on the stack; CR 202.3).
+    pub mana_value: RulesInteger,
 }
 /// Owned before/after values from the same complete operation boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,6 +260,7 @@ impl SupportedAppearance {
             battlefield_total_counters: None,
             battlefield_marked_damage: None,
             current_power_toughness: None,
+            mana_value: 0.into(),
         }
     }
     /// CR 702.30a checks acquisition since the start of the controller's previous upkeep.
@@ -2163,7 +2166,8 @@ impl RulesView<'_> {
             .evaluated
             .get(*object)
             .ok_or(TriggerError::InvalidWorld)?;
-        let spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
+        let mut spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
+        spell.mana_value = mana_value.clone();
         if spell.object.zone() != ObjectZone::Stack
             || spell.object.controller() != Some(controller)
             || spell.object.card_id().is_none()
@@ -2343,6 +2347,7 @@ impl RulesView<'_> {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.clone()),
+            mana_value: current.defined.mana_value.clone(),
         })
     }
 }
