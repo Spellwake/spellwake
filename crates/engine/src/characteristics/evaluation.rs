@@ -5212,11 +5212,23 @@ fn generate(
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::GrantProtectionChosenPlayer => {
-                            let kw = world.state.chosen_entry_players.get(&sentinel).map(|pair| {
-                                KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
-                                    pair[0],
-                                ))
-                            });
+                            let kw = world
+                                .state
+                                .entry_player_choices
+                                .get(&sentinel)
+                                .copied()
+                                .or_else(|| {
+                                    world
+                                        .state
+                                        .chosen_entry_players
+                                        .get(&sentinel)
+                                        .map(|pair| pair[0])
+                                })
+                                .map(|seat| {
+                                    KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
+                                        seat,
+                                    ))
+                                });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::RetainSourceAttachmentOnProtection => {
@@ -6358,11 +6370,23 @@ fn generate(
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::GrantProtectionChosenPlayer => {
-                            let kw = world.state.chosen_entry_players.get(&source).map(|pair| {
-                                KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
-                                    pair[0],
-                                ))
-                            });
+                            let kw = world
+                                .state
+                                .entry_player_choices
+                                .get(&source)
+                                .copied()
+                                .or_else(|| {
+                                    world
+                                        .state
+                                        .chosen_entry_players
+                                        .get(&source)
+                                        .map(|pair| pair[0])
+                                })
+                                .map(|seat| {
+                                    KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
+                                        seat,
+                                    ))
+                                });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::RetainSourceAttachmentOnProtection => {

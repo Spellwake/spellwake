@@ -3680,11 +3680,11 @@ pub(crate) fn apply_face_keyword(
                 ),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
-                    BodyTarget::filtered_permanent(ObjectFilter::creature().opposing()),
+                    BodyTarget::filtered_permanent(ObjectFilter::creature().of_related_player()),
                     vec![
                         Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
-                            instructions: 1,
+                            instructions: 2,
                         },
                         Instruction::MutateObject(Box::new(MutateObjectSpec::all(
                             ObjectQuery::Targets,

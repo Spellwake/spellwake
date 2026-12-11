@@ -4444,7 +4444,6 @@ impl CharacteristicState {
             .unwrap_or(0)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn record_counters_put_on_object(
         &mut self,
         object: ObjectId,

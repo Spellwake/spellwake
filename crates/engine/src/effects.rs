@@ -8916,6 +8916,8 @@ impl EffectWindow {
             let src = spell_obj.ok_or(EffectError::InvalidCastResource)?;
             self.entry_creature_type_choices.insert(src, ct);
         }
+        let reserved_unrestricted =
+            Self::reserved_unrestricted_from_spend(&spend, &payment.restricted_mana);
         let spell_extra_costs: Vec<_> = spell_obj
             .and_then(|id| self.copiable_program(id))
             .map(|p| p.extra_cast_costs.clone())
@@ -8945,10 +8947,17 @@ impl EffectWindow {
                 &extra_objects,
                 chosen_x.as_ref(),
                 turn,
+                &reserved_unrestricted,
                 &mut append,
             )?;
         }
-        let remaining = self.pay_cast_resources(&payment.objects, entry, turn, &mut append)?;
+        let remaining = self.pay_cast_resources(
+            &payment.objects,
+            entry,
+            turn,
+            &reserved_unrestricted,
+            &mut append,
+        )?;
         let receipt = ManaPaymentRecord {
             from_lots: payment
                 .mana
@@ -12727,8 +12736,17 @@ impl EffectWindow {
             ));
         }
         if let Some(mut cast) = self.deferred_cast.take() {
-            cast.resources =
-                self.pay_cast_resources(&cast.resources, cast.entry, turn, &mut append)?;
+            let reserved_unrestricted = Self::reserved_unrestricted_from_spend(
+                &cast.receipt.spend,
+                &cast.receipt.restricted_mana,
+            );
+            cast.resources = self.pay_cast_resources(
+                &cast.resources,
+                cast.entry,
+                turn,
+                &reserved_unrestricted,
+                &mut append,
+            )?;
             if self.has_pending_cost_or_linked() {
                 self.deferred_cast = Some(cast);
                 let frame = if let Some(frame) = self.pending_cast_cost_decision() {
@@ -13560,8 +13578,16 @@ impl EffectWindow {
                 BodyTarget::Object { filter, .. } => {
                     filter.has_mana_value_at_most_x() || filter.has_power_at_most_x()
                 }
-                BodyTarget::SpellOrPermanent { permanent, .. } => {
-                    permanent.has_mana_value_at_most_x() || permanent.has_power_at_most_x()
+                BodyTarget::Spell { filter, .. } => {
+                    filter.object.has_mana_value_at_most_x() || filter.object.has_power_at_most_x()
+                }
+                BodyTarget::SpellOrPermanent {
+                    spell, permanent, ..
+                } => {
+                    spell.object.has_mana_value_at_most_x()
+                        || spell.object.has_power_at_most_x()
+                        || permanent.has_mana_value_at_most_x()
+                        || permanent.has_power_at_most_x()
                 }
                 _ => false,
             };
@@ -13586,24 +13612,7 @@ impl EffectWindow {
                 };
                 let x_val = crate::characteristics::eval_world_value_expr(&ctx, x_expr);
                 let x_u32 = u32::try_from(x_val.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
-                let x_u16 = u16::try_from(x_u32).unwrap_or(u16::MAX);
-                let bound_target = match &body.target {
-                    BodyTarget::Object { zone, filter } => BodyTarget::Object {
-                        zone: *zone,
-                        filter: filter
-                            .bind_mana_value_at_most_x(x_u32)
-                            .bind_power_at_most_x(x_u16),
-                    },
-                    BodyTarget::SpellOrPermanent { spell, permanent } => {
-                        BodyTarget::SpellOrPermanent {
-                            spell: *spell,
-                            permanent: permanent
-                                .bind_mana_value_at_most_x(x_u32)
-                                .bind_power_at_most_x(x_u16),
-                        }
-                    }
-                    other => other.clone(),
-                };
+                let bound_target = body.target.clone().with_chosen_x(x_u32);
                 return self.legal_target_kind_with_source(
                     &bound_target,
                     target,
@@ -19507,6 +19516,13 @@ impl EffectWindow {
                 .flags
                 .contains(crate::program::ObjectFilterFlags::NOT_PUT_INTO_GY_THIS_COMBAT)
                 && self.characteristics.was_put_into_gy_this_combat(p.object)
+            {
+                return false;
+            }
+            if clause
+                .flags
+                .contains(crate::program::ObjectFilterFlags::DIED_THIS_TURN)
+                && !self.characteristics.died_this_turn.contains(&p.object)
             {
                 return false;
             }

@@ -3768,20 +3768,7 @@ impl EffectWindow {
                 }
                 _ => &[],
             };
-            let mut reserved_unrestricted: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
-            for unit in &spend {
-                if unit.amount.is_positive() {
-                    let slot = reserved_unrestricted
-                        .entry(unit.mana_type)
-                        .or_insert_with(|| 0.into());
-                    *slot = slot.plus(&unit.amount);
-                }
-            }
-            for item in restricted {
-                if let Some(slot) = reserved_unrestricted.get_mut(&item.mana_type) {
-                    *slot = slot.minus(&item.amount).max(0.into());
-                }
-            }
+            let reserved_unrestricted = Self::reserved_unrestricted_from_spend(&spend, restricted);
             let granting_object = match granting_effect {
                 Some(crate::characteristics::EffectInstanceKey::Static {
                     source: grantor, ..

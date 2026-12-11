@@ -5730,12 +5730,34 @@ impl BodyTarget {
                     .bind_mana_value_at_most_x(x)
                     .bind_power_at_most_x(x_u16),
             },
-            Self::SpellOrPermanent { spell, permanent } => Self::SpellOrPermanent {
-                spell,
-                permanent: permanent
+            Self::Spell {
+                mut filter,
+                include_abilities,
+            } => {
+                filter.object = filter
+                    .object
                     .bind_mana_value_at_most_x(x)
-                    .bind_power_at_most_x(x_u16),
-            },
+                    .bind_power_at_most_x(x_u16);
+                Self::Spell {
+                    filter,
+                    include_abilities,
+                }
+            }
+            Self::SpellOrPermanent {
+                mut spell,
+                permanent,
+            } => {
+                spell.object = spell
+                    .object
+                    .bind_mana_value_at_most_x(x)
+                    .bind_power_at_most_x(x_u16);
+                Self::SpellOrPermanent {
+                    spell,
+                    permanent: permanent
+                        .bind_mana_value_at_most_x(x)
+                        .bind_power_at_most_x(x_u16),
+                }
+            }
             other => other,
         }
     }
