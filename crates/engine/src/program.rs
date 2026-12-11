@@ -14396,6 +14396,9 @@ impl Program {
         restriction: crate::attachment::EnchantRestriction,
     ) -> Self {
         let mut program = Self::enchantment(casting_cost);
+        program
+            .enchantment_subtypes
+            .insert(EnchantmentSubtype::Aura);
         if let ProgramKind::Permanent(permanent) = &mut program.kind {
             permanent.attachment = Some(crate::attachment::AttachmentKind::Aura(restriction));
         }

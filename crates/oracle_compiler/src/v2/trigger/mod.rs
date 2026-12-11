@@ -3710,14 +3710,17 @@ fn try_parse_player_trigger_event(
             if ts.eat_word("damage") {
                 let by_cp = ts.checkpoint();
                 if ts.eat_word("by") {
-                    let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    let is_one_or_more_1 = ts.eat_phrase(&["one", "or", "more"]);
                     if let Ok(src1) = try_parse(ts, parse_subject_ref) {
-                        let mut source = src1;
+                        let mut source = apply_trigger_subject_grouping(src1, is_one_or_more_1);
                         let ocp = ts.checkpoint();
                         if ts.eat_phrase(&["or", "by"]) {
-                            let _ = ts.eat_phrase(&["one", "or", "more"]);
+                            let is_one_or_more_2 = ts.eat_phrase(&["one", "or", "more"]);
                             if let Ok(src2) = try_parse(ts, parse_subject_ref) {
-                                source = SubjectRef::Compound(vec![source, src2]);
+                                source = SubjectRef::Compound(vec![
+                                    source,
+                                    apply_trigger_subject_grouping(src2, is_one_or_more_2),
+                                ]);
                             } else {
                                 ts.restore(ocp);
                             }
