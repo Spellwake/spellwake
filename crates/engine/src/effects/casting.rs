@@ -7938,6 +7938,87 @@ impl EffectWindow {
             {
                 return false;
             }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE)
+                && !source_object.is_some_and(|src| {
+                    [
+                        self.characteristics.linked_exiles.get(&src),
+                        self.characteristics.imprinted_cards.get(&src),
+                        self.characteristics.ability_donors_in_exile.get(&src),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|&eid| evaluated.get(eid))
+                    .any(|ex| {
+                        ex.zone == ObjectZone::Exile
+                            && self
+                                .name_rules
+                                .shares_name(&spell.current_names, &ex.current_names)
+                    })
+                })
+            {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_OWN_GRAVEYARD_CARD)
+                && !evaluated.objects.values().any(|other| {
+                    other.zone == ObjectZone::Graveyard(rule_controller)
+                        && self
+                            .name_rules
+                            .shares_name(&spell.current_names, &other.current_names)
+                })
+            {
+                return false;
+            }
+            if c.flags.contains(
+                crate::program::ObjectFilterFlags::SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD,
+            ) && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Graveyard(actor)
+                    && self
+                        .name_rules
+                        .shares_name(&spell.current_names, &other.current_names)
+            }) {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_ANY_NONTOKEN_PERMANENT)
+                && !evaluated.objects.values().any(|other| {
+                    other.zone == ObjectZone::Battlefield
+                        && !other.is_token
+                        && self
+                            .name_rules
+                            .shares_name(&spell.current_names, &other.current_names)
+                })
+            {
+                return false;
+            }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_PERMANENT)
+                && !evaluated.objects.values().any(|other| {
+                    other.zone == ObjectZone::Battlefield
+                        && other.controller == Some(rule_controller)
+                        && self
+                            .name_rules
+                            .shares_name(&spell.current_names, &other.current_names)
+                })
+            {
+                return false;
+            }
+            if c.flags.contains(
+                crate::program::ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT,
+            ) && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(rule_controller)
+                    && other
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Legendary)
+                    && self
+                        .name_rules
+                        .shares_name(&spell.current_names, &other.current_names)
+            }) {
+                return false;
+            }
             if let Some(rel_pred) = c.relation_predicate {
                 use crate::program::RelationReference;
                 let mut refs: Vec<&crate::characteristics::ObjectCharacteristics> = Vec::new();

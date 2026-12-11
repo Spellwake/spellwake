@@ -7439,6 +7439,25 @@ fn apply_shares_property(
             apply_shares_property_with_trigger(clause, property, negated)
         }
         v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
+        ) if ctx.link_exiles_to_source && ctx.last_moved_binding.is_none() => {
+            if property == v2::SharedProperty::Name && !negated {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE);
+                Ok(())
+            } else {
+                apply_relation_predicate(
+                    clause,
+                    property,
+                    spellwake_engine::program::RelationReference::ExiledWithSource,
+                    negated,
+                    false,
+                    "v2:filter:pred:shares-property-linked-exile",
+                )
+            }
+        }
+        v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::SacrificedObject
             | v2::AnaphoraRef::ExiledObject
             | v2::AnaphoraRef::TheExiledCard

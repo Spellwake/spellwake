@@ -800,28 +800,34 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             _ => false,
         })
     }
-    let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
-        fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
-            filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                || filter.predicates.iter().any(|p| {
-                    matches!(
-                        p,
-                        v2::FilterPredicate::AffectedByPriorAction(_)
-                            | v2::FilterPredicate::AmongPriorCards
-                    )
-                })
+    fn subject_reads_exiled(subject: &v2::SubjectRef) -> bool {
+        match subject {
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
+            ) => true,
+            v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+                filter_reads_exiled(f)
+            }
+            v2::SubjectRef::Compound(parts) => parts.iter().any(subject_reads_exiled),
+            _ => false,
         }
+    }
+    fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
+        filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            || filter.predicates.iter().any(|p| match p {
+                v2::FilterPredicate::AffectedByPriorAction(_)
+                | v2::FilterPredicate::AmongPriorCards => true,
+                v2::FilterPredicate::SharesPropertyWith { reference, .. } => {
+                    subject_reads_exiled(reference)
+                }
+                v2::FilterPredicate::AnyOf(filters) => filters.iter().any(filter_reads_exiled),
+                _ => false,
+            })
+    }
+    let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
         fn rec(e: &v2::ValueExpr) -> bool {
             match e {
-                v2::ValueExpr::ObjectStat { subject, .. } => match subject.as_ref() {
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
-                    ) => true,
-                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
-                        filter_reads_exiled(f)
-                    }
-                    _ => false,
-                },
+                v2::ValueExpr::ObjectStat { subject, .. } => subject_reads_exiled(subject),
                 v2::ValueExpr::AggregateStat { filter, .. } | v2::ValueExpr::Count(filter) => {
                     filter_reads_exiled(filter)
                 }
@@ -898,6 +904,15 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             v2::StaticAbility::ContinuousModifyPT { scale: Some(s), .. } => value_reads_exiled(s),
             v2::StaticAbility::BindVariable { expr, inner, .. } => {
                 value_reads_exiled(expr) || static_reads_exiled(inner, value_reads_exiled)
+            }
+            v2::StaticAbility::CantCastSpellsMatching {
+                filter, condition, ..
+            } => filter_reads_exiled(filter) || condition.as_ref().is_some_and(cond_reads_exiled),
+            v2::StaticAbility::RuleRestriction {
+                subject, condition, ..
+            } => {
+                subject.as_ref().is_some_and(subject_reads_exiled)
+                    || condition.as_ref().is_some_and(cond_reads_exiled)
             }
             v2::StaticAbility::Compound(list) => list
                 .iter()
