@@ -31,7 +31,7 @@ pub(crate) struct CommanderRelease {
     pub(crate) release_id: Uuid,
     pub(crate) legality_revision_id: Uuid,
     pub(crate) format_id: Uuid,
-    profile_id: Uuid,
+    pub(crate) profile_id: Uuid,
     profile_qualification: EvidenceHash,
     cards: BTreeMap<Uuid, CardApproval>,
     #[serde(skip)]
@@ -123,7 +123,15 @@ impl CommanderRelease {
         let mut commanders = Vec::new();
         let mut count = 0;
         for entry in entries {
-            let Ok(oracle) = OracleId::try_from(entry.oracle_ref.as_str().to_owned()) else {
+            if matches!(entry.section.as_str(), "considering" | "sideboard") {
+                continue;
+            }
+            let oracle_raw = entry
+                .oracle_ref
+                .as_str()
+                .strip_prefix("scryfall:oracle:")
+                .unwrap_or(entry.oracle_ref.as_str());
+            let Ok(oracle) = OracleId::try_from(oracle_raw.to_owned()) else {
                 return false;
             };
             if !Uuid::parse_str(oracle.as_str())
@@ -131,10 +139,7 @@ impl CommanderRelease {
                 .and_then(|id| self.cards.get(&id))
                 .is_some_and(|card| {
                     card.definition_revision_id == entry.definition_revision_id
-                        && entry
-                            .printing
-                            .as_ref()
-                            .is_some_and(|printing| printing.id == card.printing_id)
+                        && entry.printing.is_some()
                         && card.program.as_str() == entry.program_ref.as_str()
                         && source.registry.resolve(&oracle).is_some()
                 })
@@ -160,14 +165,24 @@ impl CommanderRelease {
             }
         }
         if custom_entries.is_empty() {
-            return prepare_deck(
+            match prepare_deck(
                 inventory,
                 &source.names,
                 &commanders,
                 &main,
                 &BTreeMap::new(),
-            )
-            .is_ok();
+            ) {
+                Ok(_) => return true,
+                Err(err) => {
+                    tracing::warn!(
+                        ?err,
+                        commanders_len = commanders.len(),
+                        main_len = main.len(),
+                        "validate_deck_with_custom prepare_deck rejected"
+                    );
+                    return false;
+                }
+            }
         }
         let mut seen_names = std::collections::BTreeSet::<String>::new();
         let mut commander_ci = std::collections::BTreeSet::<String>::new();
@@ -270,6 +285,95 @@ impl CommanderRelease {
             return false;
         }
         true
+    }
+
+    /// Prepare start inputs for a unified `single_match` event backed by a room.
+    /// Does not require the host/caller to occupy a seated slot (supports `host_is_spectator`).
+    pub(in crate::native_game) fn prepare_event_start(
+        &self,
+        source: &NativeProgramSource,
+        observation: &NativeRoomSource,
+    ) -> Option<(String, Value)> {
+        let terms = observation.terms();
+        let room = &terms.room;
+        let team_based =
+            spellwake_engine::variants::TableVariant::from_profile_key(&terms.profile.key)
+                .is_team_based();
+        let distinct_teams: BTreeSet<&str> = terms
+            .slots
+            .iter()
+            .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
+            .collect();
+        if !self.binds(
+            source,
+            &terms.release,
+            room.format_id,
+            &terms.profile,
+            terms.legality_revision_id,
+        ) {
+            tracing::warn!(
+                release_id = %terms.release.id,
+                expected_release_id = %self.release_id,
+                profile_id = %terms.profile.id,
+                expected_profile_id = %self.profile_id,
+                "prepare_event_start binds() failed"
+            );
+            return None;
+        }
+        if room.mode != PlayMode::Open
+            || room.competitive
+            || room.structure != MatchStructure::Bo1
+            || (team_based && distinct_teams.len() < 2)
+            || terms.slots.len() < 2
+            || terms.slots.iter().any(|slot| {
+                (!team_based && slot.team_ref.is_some())
+                    || (team_based && slot.team_ref.is_none())
+                    || slot.controller_kind != ControllerKind::Human
+            })
+        {
+            tracing::warn!(
+                slots = terms.slots.len(),
+                competitive = room.competitive,
+                "prepare_event_start room/slot policy check failed"
+            );
+            return None;
+        }
+        let allow_custom =
+            room.allow_custom_cards && room.mode == PlayMode::Open && !room.competitive;
+        let mut inputs = Vec::with_capacity(terms.slots.len());
+        for slot in &terms.slots {
+            let revision_id = slot.selected_revision_id?;
+            let Some(entries) = slot.entries.as_ref() else {
+                tracing::warn!(slot_id = %slot.slot_id, %revision_id, "prepare_event_start slot has no entries");
+                return None;
+            };
+            if !self.validate_deck_with_custom(
+                source,
+                entries,
+                slot.custom_entries.as_deref().unwrap_or(&[]),
+                allow_custom,
+            ) {
+                tracing::warn!(slot_id = %slot.slot_id, %revision_id, "prepare_event_start validate_deck_with_custom failed");
+                return None;
+            }
+            let snap_digest = digest(
+                format!(
+                    "spellwake-event-deck-snapshot-v1/{}/{}/{}",
+                    observation.source_hash(),
+                    slot.slot_id,
+                    revision_id
+                )
+                .as_bytes(),
+            );
+            inputs.push(json!({
+                "slotId": slot.slot_id,
+                "revisionId": revision_id,
+                "snapshotRef": snap_digest.as_str(),
+            }));
+        }
+        let stamp = digest(observation.source_hash().as_bytes());
+        let qualification_ref = format!("{COUNTDOWN_PROOF}{}", stamp.as_str());
+        Some((qualification_ref, Value::Array(inputs)))
     }
 
     pub(in crate::native_game) fn prepare_room(

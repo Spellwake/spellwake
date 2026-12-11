@@ -13,7 +13,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import * as frame from "../../components/shell/frames.css";
-import { useConnectedReplay } from "../../match/connected-replay";
+import { useConnectedSpectator } from "../../match/connected-spectator";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
   buildBroadcastOverlayModel,
@@ -236,12 +236,11 @@ function AuthorizedConnectedSpectator({
   serverPolicy: SpectatorWindowPolicy;
 }): ReactElement {
   const navigate = useNavigate();
-  const [gameIndex, setGameIndex] = useState(0);
-  const source = useConnectedReplay(matchId, gameIndex, setGameIndex);
+  const source = useConnectedSpectator(matchId, serverPolicy);
   if (source.status === "loading") {
     return (
       <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Connecting to delayed spectator stream…">
+        <LoadingState label="Connecting to live spectator stream…">
           <LoadingShape width={260} height={36} />
         </LoadingState>
       </section>
@@ -258,7 +257,7 @@ function AuthorizedConnectedSpectator({
     <ReadySpectator
       source={source}
       serverPolicy={serverPolicy}
-      onBack={() => void navigate("/league/standings")}
+      onBack={() => void navigate("/open-play/tables")}
     />
   );
 }

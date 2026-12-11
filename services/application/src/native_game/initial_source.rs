@@ -459,6 +459,50 @@ impl NativeProgramSource {
         }))
     }
 
+    /// Emit full DynamicCatalog Commander source metadata for every card compiled in this pool.
+    pub fn commander_dynamic_catalog_source(
+        &self,
+    ) -> Result<serde_json::Value, NativeInitialError> {
+        let inventory = self
+            .commander_inventory
+            .as_ref()
+            .ok_or(NativeInitialError::ForeignSource)?;
+        let manifest_id = self.identity();
+        let mut cards = Vec::new();
+        for card in &inventory.cards {
+            let Some(oracle_raw) = card.oracle_id.as_ref() else {
+                continue;
+            };
+            let Ok(oracle) = OracleId::try_from(oracle_raw.clone()) else {
+                continue;
+            };
+            if self.registry.resolve(&oracle).is_none() {
+                continue;
+            }
+            let proof = digest(
+                format!(
+                    "spellwake-commander-release-program-v1/{}/{}",
+                    manifest_id.as_str(),
+                    oracle.as_str()
+                )
+                .as_bytes(),
+            );
+            cards.push(serde_json::json!({
+                "name": card.name,
+                "oracleId": oracle.as_str(),
+                "program": proof,
+            }));
+        }
+        Ok(serde_json::json!({
+            "scope": "commander-dynamic-catalog-v1",
+            "kernelRef": format!("sha256:{}", native_runtime_identity()),
+            "rulesRef": hash_text(self.vocabulary.rules_sha256()),
+            "programManifestRef": manifest_id,
+            "catalogueSha256": inventory.compressed_sha256,
+            "cards": cards
+        }))
+    }
+
     /// chosen printing or an internal application definition/printing row.
     pub fn source_card(&self, oracle: &OracleId) -> Option<&spellwake_content::InventoryCard> {
         self.catalogue.get(oracle)

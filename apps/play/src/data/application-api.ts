@@ -2060,6 +2060,25 @@ export class ApplicationApi {
       : result;
   }
 
+  async spectatorGameView(
+    bearer: string,
+    gameId: string,
+    contextId: string,
+    everyHand = false,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<PlayerSnapshot>> {
+    const result = await this.request(
+      `/v1/games/${encodeURIComponent(gameId)}/spectator-view`,
+      bearer,
+      playerViewSchema,
+      { gameId, contextId, everyHand },
+      signal,
+    );
+    return result.status === "success"
+      ? { status: "success", data: result.data.snapshot }
+      : result;
+  }
+
   gameCommand(
     bearer: string,
     gameId: string,

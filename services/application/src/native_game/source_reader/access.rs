@@ -389,6 +389,47 @@ impl NativeSourceRepository {
         game: Uuid,
         context: Uuid,
     ) -> Result<NativeHumanAccessOutcome, NativeSourceError> {
+        self.access_rpc(
+            "read_native_human_access",
+            subject,
+            session,
+            account,
+            game,
+            context,
+        )
+    }
+
+    pub fn spectator_access(
+        &self,
+        actor: &RequestActor,
+        game: Uuid,
+        context: Uuid,
+    ) -> Result<NativeHumanAccessOutcome, NativeSourceError> {
+        if game.is_nil() || context.is_nil() {
+            return Err(invalid());
+        }
+        let Some(account) = actor.account() else {
+            return Ok(NativeHumanAccessOutcome::Unavailable);
+        };
+        self.access_rpc(
+            "read_native_spectator_access",
+            actor.subject(),
+            actor.session(),
+            account,
+            game,
+            context,
+        )
+    }
+
+    fn access_rpc(
+        &self,
+        rpc_name: &str,
+        subject: Uuid,
+        session: Uuid,
+        account: Uuid,
+        game: Uuid,
+        context: Uuid,
+    ) -> Result<NativeHumanAccessOutcome, NativeSourceError> {
         if [subject, session, account, game, context]
             .iter()
             .any(Uuid::is_nil)
@@ -398,7 +439,7 @@ impl NativeSourceRepository {
         let response: ObjectResponse<Record> = self
             .backend
             .rpc(
-                "read_native_human_access",
+                rpc_name,
                 &json!({"p_subject":subject,"p_session":session,"p_game":game,"p_context":context}),
             )
             .map_err(|error| NativeSourceError(Failure::Backend(error)))?;

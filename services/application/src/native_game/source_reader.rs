@@ -55,6 +55,7 @@ mod view_runtime;
 pub use lifecycle::RecoveredNativeGame;
 pub use opening::{NativeOpeningArtifacts, NativeOpeningSource};
 pub use view::{IssuedNativeHumanView, IssuedNativePlayerView};
+pub(crate) use view_runtime::open_commander_game_with_runtime;
 pub use view_runtime::{
     CommanderWorker, NativeControllerSnapshot, NativeControllerViewOutcome, NativeGameRuntime,
     NativeProbeOutcome, NativeViewOutcome, ReleaseOpeningWorker, open_commander_game_from_env,

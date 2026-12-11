@@ -82,6 +82,88 @@ pub fn open_commander_game_from_env(game: Uuid) -> Result<bool, Box<dyn Error>> 
     CommanderWorker::from_env()?.open(game)
 }
 
+/// Open an already admitted Commander reservation using the caller's live
+/// `NativeGameRuntime` and `CommanderRelease` without reloading the catalog.
+pub(crate) fn open_commander_game_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    manifest: &CommanderRelease,
+    game: Uuid,
+) -> Result<bool, Box<dyn Error>> {
+    let preparation = NativePreparationRepository::new(backend.clone());
+    let repository = NativeSourceRepository::new(backend.clone());
+    let owner = NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?;
+    let Some(reservation) = preparation.reserved_game(game)? else {
+        return Ok(false);
+    };
+    let meta = reservation.metadata();
+    let bytes = backend.select_bytes_bounded(
+        "format",
+        &[
+            ("select", "id,key,name".to_owned()),
+            ("id", format!("eq.{}", meta.format_id)),
+        ],
+        4096,
+    )?;
+    let [format]: [FormatSummary; 1] = serde_json::from_slice(&bytes)?;
+    if format.id != meta.format_id || format.key != "commander" {
+        return Err(invalid().into());
+    }
+    let allow_custom =
+        meta.allow_custom_cards && meta.mode == crate::decks::PlayMode::Open && !meta.competitive;
+    if !manifest.binds(
+        &runtime.programs,
+        &meta.release,
+        meta.format_id,
+        &meta.profile,
+        meta.legality_revision_id,
+    ) || !meta.seats.iter().all(|seat| {
+        manifest.validate_deck_with_custom(
+            &runtime.programs,
+            &seat.entries,
+            &seat.custom_entries,
+            allow_custom,
+        )
+    }) {
+        return Err(invalid().into());
+    }
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game":game}),
+        None,
+    )?;
+    if !material.ready {
+        return Ok(false);
+    }
+    let context = material
+        .context_id
+        .filter(|id| !id.is_nil())
+        .ok_or_else(invalid)?;
+    let first = material.first_seat_id.ok_or_else(invalid)?;
+    let seeds = [
+        material.seed_a.ok_or_else(invalid)?,
+        material.seed_b.ok_or_else(invalid)?,
+    ];
+    let entropy = opening_entropy(game, context, seeds, meta.seats.len())?;
+    let root = prepare_reserved_commander_opening(
+        context,
+        &runtime.programs,
+        &reservation,
+        &format,
+        first,
+        entropy,
+    )?;
+    runtime.accept_prepared_opening(
+        &repository,
+        &reservation,
+        &owner,
+        context,
+        root,
+        "native-commander-opening-v1",
+    )?;
+    Ok(true)
+}
+
 enum WorkerRelease {
     Commander(CommanderRelease),
     Qualified(AdmissionManifest),

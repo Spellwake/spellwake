@@ -13,7 +13,14 @@ fn main() -> Result<(), &'static str> {
         .compact()
         .init();
 
-    let config = ApiConfig::from_env().map_err(|_| "application API configuration is invalid")?;
+    let config = std::thread::Builder::new()
+        .name("application-api-config".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(ApiConfig::from_env)
+        .map_err(|_| "application API config thread failed")?
+        .join()
+        .map_err(|_| "application API config panicked")?
+        .map_err(|_| "application API configuration is invalid")?;
     let ai_runtime = config
         .build_ai_runtime()
         .map_err(|_| "application AI runtime configuration is invalid")?;

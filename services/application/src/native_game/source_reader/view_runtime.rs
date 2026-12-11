@@ -7,6 +7,7 @@ use crate::{
 };
 mod commander_opening;
 mod commands;
+pub(crate) use commander_opening::open_commander_game_with_runtime;
 pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commander_game_from_env};
 mod config;
 mod controller;
@@ -126,6 +127,14 @@ impl NativeGameRuntime {
         countdown: bool,
     ) -> Option<serde_json::Value> {
         manifest.prepare_room(&self.programs, observation, actor, countdown)
+    }
+
+    pub(crate) fn prepare_commander_event_start(
+        &self,
+        manifest: &crate::native_game::CommanderRelease,
+        observation: &crate::native_game::preparation_source::NativeRoomSource,
+    ) -> Option<(String, serde_json::Value)> {
+        manifest.prepare_event_start(&self.programs, observation)
     }
 
     /// Install already validated immutable inputs and an unused recovery limit template.
@@ -265,6 +274,73 @@ impl NativeGameRuntime {
         }
     }
     /// Compose only within the actual recovered/SQL-issued View scope. The result
+    /// Project a live read-only spectator snapshot for an authorized non-participant
+    /// (e.g. an event Spectator Host or policy-authorized viewer).
+    pub(crate) fn with_spectator_view<T>(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        request: &PlayerViewRequest,
+        every_hand: bool,
+        compose: impl FnOnce(crate::player_wire::PlayerSnapshot) -> Result<T, NativeSourceError>,
+    ) -> Result<NativeReadOutcome<T>, NativeSourceError> {
+        request.validate().map_err(|_| invalid())?;
+        let access =
+            match repository.spectator_access(actor, request.game_id, request.context_id)? {
+                NativeHumanAccessOutcome::Granted(access) => access,
+                NativeHumanAccessOutcome::Unauthorized => {
+                    return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unauthorized));
+                }
+                NativeHumanAccessOutcome::Unavailable => {
+                    return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
+                }
+            };
+        let recovered = match repository.recover_cached(
+            request.game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        ) {
+            Ok(Some(recovered)) => recovered,
+            Ok(None) => return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable)),
+            Err(error) => return Err(error),
+        };
+        if !access.matches_source(&recovered) {
+            return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale));
+        }
+        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
+        let metadata = NativeProjectionMetadata {
+            through_event_sequence: recovered.source().last_event_sequence().clone(),
+            deadline_at: None,
+            disclosure: NativeDisclosure::LiveParticipant,
+        };
+        let _ = every_hand;
+        let issued =
+            repository.issue_human_view(&self.store, &access, &recovered, &metadata, &display)?;
+        let mut snapshot = issued.into_snapshot();
+        // Spectators never receive interactive action prompts.
+        snapshot.decisions.clear();
+        let value = compose(snapshot)?;
+        // Recheck spectator authorization before releasing the snapshot.
+        match repository.spectator_access(actor, request.game_id, request.context_id)? {
+            NativeHumanAccessOutcome::Granted(fresh) if fresh.matches_source(&recovered) => {
+                Ok(NativeReadOutcome::Ready(value))
+            }
+            NativeHumanAccessOutcome::Granted(_) => {
+                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale))
+            }
+            NativeHumanAccessOutcome::Unauthorized => {
+                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unauthorized))
+            }
+            NativeHumanAccessOutcome::Unavailable => {
+                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable))
+            }
+        }
+    }
+
     /// is owned; borrowed native state/registry cannot escape this callback.
     /// Refresh complete access after composition, including on composition errors.
     pub(crate) fn with_human_view<T>(
