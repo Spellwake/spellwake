@@ -21925,6 +21925,41 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
+        v2::SubjectStaticRule::PowerBonusForAction {
+            crew,
+            saddle,
+            station,
+            station_spacecraft_only,
+            bonus,
+        } => {
+            let station_bit = if *station {
+                if *station_spacecraft_only { 8u8 } else { 4u8 }
+            } else {
+                0u8
+            };
+            let abilities = (u8::from(*crew)) | (u8::from(*saddle) << 1) | station_bit;
+            if abilities == 0 || *bonus == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-power-bonus-for-action",
+                ));
+            }
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CrewAndSaddlePowerBonus {
+                        selector: Box::new(sel),
+                        abilities,
+                        contribution:
+                            spellwake_engine::characteristics::PowerAbilityContribution::Bonus(
+                                *bonus,
+                            ),
+                    },
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::CanBlockAsThoughUntapped => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
             push_static_ability(

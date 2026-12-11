@@ -17680,12 +17680,24 @@ impl EffectWindow {
                     .and_then(|e| self.execution_bindings(e.id()))
                     .and_then(|b| b.trigger.as_ref())
                     .and_then(|t| t.causes.members().first())
-                    .and_then(|c| c.subject_object_id())
-                    .and_then(|tid| evaluated.get(tid))
-                    .and_then(|o| {
-                        o.power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.power.clone())
+                    .and_then(|c| match &c.related {
+                        crate::occurrence::TriggerRelated::ZoneChange { before, after }
+                            if before.object.zone() == ObjectZone::Battlefield
+                                && after.object.zone() != ObjectZone::Battlefield =>
+                        {
+                            before
+                                .current_power_toughness
+                                .as_ref()
+                                .map(|pt| pt.power.clone())
+                        }
+                        _ => c
+                            .subject_object_id()
+                            .and_then(|tid| evaluated.get(tid))
+                            .and_then(|o| {
+                                o.power_toughness
+                                    .as_ref()
+                                    .map(|pt| pt.derived.power.clone())
+                            }),
                     }),
                 A::TriggerSubjectManaValue => self
                     .window
@@ -17745,12 +17757,24 @@ impl EffectWindow {
                     .and_then(|e| self.execution_bindings(e.id()))
                     .and_then(|b| b.trigger.as_ref())
                     .and_then(|t| t.causes.members().first())
-                    .and_then(|c| c.subject_object_id())
-                    .and_then(|tid| evaluated.get(tid))
-                    .and_then(|o| {
-                        o.power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.toughness.clone())
+                    .and_then(|c| match &c.related {
+                        crate::occurrence::TriggerRelated::ZoneChange { before, after }
+                            if before.object.zone() == ObjectZone::Battlefield
+                                && after.object.zone() != ObjectZone::Battlefield =>
+                        {
+                            before
+                                .current_power_toughness
+                                .as_ref()
+                                .map(|pt| pt.toughness.clone())
+                        }
+                        _ => c
+                            .subject_object_id()
+                            .and_then(|tid| evaluated.get(tid))
+                            .and_then(|o| {
+                                o.power_toughness
+                                    .as_ref()
+                                    .map(|pt| pt.derived.toughness.clone())
+                            }),
                     }),
                 A::LastSacrificedPower => self
                     .resolution_cursor()
@@ -18257,11 +18281,42 @@ impl EffectWindow {
                     .and_then(|e| self.execution_bindings(e.id()))
                     .and_then(|b| b.trigger.as_ref())
                     .and_then(|t| t.causes.members().first())
-                    .and_then(|c| c.subject_object_id())
-                    .and_then(|tid| {
-                        evaluated
-                            .get(tid)
-                            .and_then(|to| eval_object_stat(to, stat, || obj_mv(tid, to)))
+                    .and_then(|c| {
+                        if let crate::occurrence::TriggerRelated::ZoneChange { before, after } =
+                            &c.related
+                            && before.object.zone() == ObjectZone::Battlefield
+                            && after.object.zone() != ObjectZone::Battlefield
+                        {
+                            match stat {
+                                crate::program::FilterStatKind::Power => {
+                                    return before
+                                        .current_power_toughness
+                                        .as_ref()
+                                        .map(|pt| pt.power.clone());
+                                }
+                                crate::program::FilterStatKind::Toughness => {
+                                    return before
+                                        .current_power_toughness
+                                        .as_ref()
+                                        .map(|pt| pt.toughness.clone());
+                                }
+                                crate::program::FilterStatKind::TotalPowerAndToughness => {
+                                    return before
+                                        .current_power_toughness
+                                        .as_ref()
+                                        .map(|pt| pt.power.plus(&pt.toughness));
+                                }
+                                crate::program::FilterStatKind::ColorCount => {
+                                    return Some(RulesInteger::from_usize(before.colors.len()));
+                                }
+                                _ => {}
+                            }
+                        }
+                        c.subject_object_id().and_then(|tid| {
+                            evaluated
+                                .get(tid)
+                                .and_then(|to| eval_object_stat(to, stat, || obj_mv(tid, to)))
+                        })
                     }),
                 DynamicBoundValue::CandidateColorManaSymbols(colors) => self
                     .copiable_program(id)

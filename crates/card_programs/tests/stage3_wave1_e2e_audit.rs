@@ -418,21 +418,14 @@ fn e2e_cluster01_vivid_creek_mana_abilities_bypass_stack() {
         "Vivid Creek enters tapped with two charge counters on it.\n{T}: Add {U}.\n{T}, Remove a charge counter from Vivid Creek: Add one mana of any color.",
         None,
     );
-    assert!(
-        !vivid.activated.is_empty(),
-        "Vivid Creek should have an activated ability for the charge counter mana ability"
+    assert_eq!(
+        vivid.mana.len(),
+        2,
+        "Vivid Creek should lower both mana abilities into Program.mana: mana={:?}, activated={:?}",
+        vivid.mana,
+        vivid.activated
     );
-    let any_color_ab = vivid
-        .activated
-        .iter()
-        .find(|ab| ab.is_mana_ability(false))
-        .unwrap_or_else(|| {
-            panic!(
-                "Vivid Creek's charge-counter ability must be a mana ability: {:?}",
-                vivid.activated
-            )
-        })
-        .id;
+    let any_color_ab = spellwake_engine::mana::ManaAbilityRef::Printed(vivid.mana[1].id);
 
     let mut cards = vec![seed(1, ALICE, ObjectDestination::Hand, vivid)];
     cards.extend(filler_libraries(100));
@@ -450,10 +443,9 @@ fn e2e_cluster01_vivid_creek_mana_abilities_bypass_stack() {
     game = submit(
         &game,
         ALICE,
-        GameCommand::ActivateUntargetedAbility {
+        GameCommand::ActivateMana {
             source: obj(&game, 1),
             ability: any_color_ab,
-            payment: None,
         },
     );
     assert!(

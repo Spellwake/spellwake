@@ -1556,6 +1556,11 @@ pub enum ManaSacrificeCost {
         card_type: crate::program::CardType,
         tap: bool,
     },
+    /// Sacrifice a controlled permanent with the given land subtype (e.g. a Swamp), optionally also tapping the source.
+    ControlledLandType {
+        land_type: crate::land::LandType,
+        tap: bool,
+    },
 }
 
 /// Scope of spending restriction bound to the source permanent's entry-chosen creature type.
@@ -2074,7 +2079,8 @@ impl ManaOutput {
                             }
                             ManaSacrificeCost::Source { .. }
                             | ManaSacrificeCost::ControlledCreature { .. }
-                            | ManaSacrificeCost::ControlledCardType { .. } => true,
+                            | ManaSacrificeCost::ControlledCardType { .. }
+                            | ManaSacrificeCost::ControlledLandType { .. } => true,
                         };
                         subtype_ok && output.valid_for_sacrifice_inner()
                     }

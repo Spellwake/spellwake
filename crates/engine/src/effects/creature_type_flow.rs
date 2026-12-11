@@ -2293,6 +2293,18 @@ impl EffectWindow {
                             .count();
                         return Ok(RulesInteger::from_usize(shared));
                     }
+                    if let crate::occurrence::TriggerRelated::ZoneChange { before, after } =
+                        &member.related
+                        && before.object.zone() == ObjectZone::Battlefield
+                        && after.object.zone() != ObjectZone::Battlefield
+                    {
+                        let shared = before
+                            .colors
+                            .iter()
+                            .filter(|c| chosen_mask.contains(**c))
+                            .count();
+                        return Ok(RulesInteger::from_usize(shared));
+                    }
                     if let Some(id) = member.subject_object_id()
                         && let Some(v) = self.current_characteristics(id)?
                     {
@@ -2313,6 +2325,35 @@ impl EffectWindow {
                     let Some(member) = binding.causes.members().first() else {
                         return Ok(0.into());
                     };
+                    // CR 603.10a / CR 608.2h: when a leaves-the-battlefield / dies trigger
+                    // inspects the triggering object's characteristics, use its last-known
+                    // battlefield information (`before`) rather than the new object in its
+                    // destination zone (e.g. graveyard printed power/toughness).
+                    if let crate::occurrence::TriggerRelated::ZoneChange { before, after } =
+                        &member.related
+                        && before.object.zone() == ObjectZone::Battlefield
+                        && after.object.zone() != ObjectZone::Battlefield
+                    {
+                        let evaluated = self.evaluated_characteristics()?;
+                        if let Some(val) = self.read_appearance_stat(
+                            before,
+                            Some(after.object.id()),
+                            None,
+                            *stat,
+                            &evaluated,
+                        ) {
+                            return Ok(val);
+                        }
+                        if matches!(
+                            stat,
+                            ObjectStatKind::Power
+                                | ObjectStatKind::BasePower
+                                | ObjectStatKind::Toughness
+                                | ObjectStatKind::BaseToughness
+                        ) {
+                            return Ok(0.into());
+                        }
+                    }
                     let Some(id) = member.subject_object_id() else {
                         return Ok(0.into());
                     };

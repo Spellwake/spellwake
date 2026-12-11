@@ -3404,6 +3404,13 @@ pub enum SubjectStaticRule {
         station_spacecraft_only: bool,
         factor: u8,
     },
+    PowerBonusForAction {
+        crew: bool,
+        saddle: bool,
+        station: bool,
+        station_spacecraft_only: bool,
+        bonus: u8,
+    },
     CanBlockAsThoughUntapped,
     BoastTwicePerTurn,
     AssignDamageAsPositivePower,
