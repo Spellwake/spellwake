@@ -2525,6 +2525,26 @@ fn is_spell_delayed_event(ev: &v2::TriggerEvent) -> bool {
     }
 }
 
+fn body_moves_self_from_hand(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp { subject, from, .. } => {
+            matches!(subject, v2::SubjectRef::SelfObject)
+                && from.iter().any(|z| z.zone == v2::ZoneKind::Hand)
+        }
+        v2::Effect::ExchangeFromHandWithPermanentOrSpell { .. } => true,
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_moves_self_from_hand(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => body_moves_self_from_hand(then_body) || body_moves_self_from_hand(else_body),
+        _ => false,
+    })
+}
+
 fn body_moves_self_from_exile(body: &[v2::Effect]) -> bool {
     body.iter().any(|eff| match eff {
         v2::Effect::ZoneOp { subject, from, .. } => {
@@ -4510,6 +4530,19 @@ fn lower_face_v2_inner(
                             added.id,
                             combine_restrictions(existing, ActivationRestriction::OnlyFromExile),
                         );
+                    }
+                } else if body_moves_self_from_hand(&fused_body)
+                    && !body_moves_self_from_graveyard(&fused_body)
+                {
+                    for added in &program.activated[prev_act_len..] {
+                        if !added.source_cost.discards_source() && !added.source_cost.is_ninjutsu()
+                        {
+                            let existing = program.activation_tables.restrictions.remove(&added.id);
+                            program.activation_tables.restrictions.insert(
+                                added.id,
+                                combine_restrictions(existing, ActivationRestriction::OnlyFromHand),
+                            );
+                        }
                     }
                 }
                 if is_class && let Some(lvl) = current_class_level {

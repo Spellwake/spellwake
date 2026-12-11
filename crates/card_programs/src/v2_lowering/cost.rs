@@ -6323,12 +6323,22 @@ fn lower_condition_restriction(
         } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
             Ok(EngineActivationRestriction::OnlyFromExile)
         }
+        v2::ConditionExpr::InZone {
+            subject,
+            zone:
+                v2::ZoneRef {
+                    zone: v2::ZoneKind::Hand,
+                    ..
+                },
+        } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
+            Ok(EngineActivationRestriction::OnlyFromHand)
+        }
         v2::ConditionExpr::SubjectMatches { subject, filter }
             if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
                 && matches!(
                     filter.zones.as_slice(),
                     [v2::ZoneRef {
-                        zone: v2::ZoneKind::Exile,
+                        zone: v2::ZoneKind::Exile | v2::ZoneKind::Hand,
                         ..
                     }]
                 )
@@ -6353,7 +6363,11 @@ fn lower_condition_restriction(
                 && filter.flags.is_empty()
                 && filter.predicates.is_empty() =>
         {
-            Ok(EngineActivationRestriction::OnlyFromExile)
+            if filter.zones[0].zone == v2::ZoneKind::Hand {
+                Ok(EngineActivationRestriction::OnlyFromHand)
+            } else {
+                Ok(EngineActivationRestriction::OnlyFromExile)
+            }
         }
         v2::ConditionExpr::SubjectState {
             subject,

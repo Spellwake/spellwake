@@ -16161,9 +16161,7 @@ impl Program {
                             .activation_tables
                             .restrictions
                             .get(&ability.id)
-                            .is_some_and(
-                                crate::activated::ActivationRestriction::is_only_from_stack,
-                            )
+                            .is_some_and(|r| r.is_only_from_stack() || r.is_only_from_hand())
                         && !self
                             .activation_tables
                             .extra_costs
@@ -16973,7 +16971,7 @@ impl Program {
                         .activation_tables
                         .restrictions
                         .get(&ability.id)
-                        .is_some_and(crate::activated::ActivationRestriction::is_only_from_stack)
+                        .is_some_and(|r| r.is_only_from_stack() || r.is_only_from_hand())
                     || self
                         .activation_tables
                         .extra_costs

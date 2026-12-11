@@ -1212,14 +1212,69 @@ impl EffectWindow {
             match (&origin, &selected.body.target) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
                 (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
+                (ActivationOrigin::SelectedCost { target, objects }, body_target)
+                    if !extra_activation_costs.is_empty() =>
+                {
+                    let optional_single = selected.body.is_up_to_one_target()
+                        || selected.body.permanent_target_bounds() == Some((0, 1));
+                    if (*body_target == BodyTarget::None && target.is_some())
+                        || (*body_target != BodyTarget::None
+                            && target.is_none()
+                            && !optional_single)
+                    {
+                        return Err(if target.is_some() {
+                            EffectError::UnexpectedTarget
+                        } else {
+                            EffectError::TargetRequired
+                        });
+                    }
+                    let unique = objects.iter().copied().collect::<BTreeSet<_>>();
+                    if unique.len() != objects.len() {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
+                (
+                    ActivationOrigin::SelectedCostWithTargets { .. }
+                    | ActivationOrigin::SlotTargets { .. },
+                    _,
+                ) if !extra_activation_costs.is_empty() => {}
                 _ => return Err(EffectError::InvalidCastResource),
             }
         } else if let SourceCost::GraveyardSelf { unearth } = selected.source_cost {
             if card.zone() != ObjectZone::Graveyard(actor) {
                 return Err(EffectError::NotAbilitySource);
             }
-            if !matches!(origin, ActivationOrigin::Untargeted) {
-                return Err(EffectError::UnexpectedTarget);
+            match (&origin, &selected.body.target) {
+                (ActivationOrigin::Untargeted, BodyTarget::None) => {}
+                (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
+                (ActivationOrigin::SelectedCost { target, objects }, body_target)
+                    if !extra_activation_costs.is_empty() =>
+                {
+                    let optional_single = selected.body.is_up_to_one_target()
+                        || selected.body.permanent_target_bounds() == Some((0, 1));
+                    if (*body_target == BodyTarget::None && target.is_some())
+                        || (*body_target != BodyTarget::None
+                            && target.is_none()
+                            && !optional_single)
+                    {
+                        return Err(if target.is_some() {
+                            EffectError::UnexpectedTarget
+                        } else {
+                            EffectError::TargetRequired
+                        });
+                    }
+                    let unique = objects.iter().copied().collect::<BTreeSet<_>>();
+                    if unique.len() != objects.len() {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
+                (
+                    ActivationOrigin::SelectedCostWithTargets { .. }
+                    | ActivationOrigin::SlotTargets { .. },
+                    _,
+                ) if !extra_activation_costs.is_empty() => {}
+                (ActivationOrigin::Untargeted, _) => return Err(EffectError::TargetRequired),
+                _ => return Err(EffectError::UnexpectedTarget),
             }
             if unearth {
                 validate_main_phase(&self.window, turn, actor)?;
@@ -1319,7 +1374,8 @@ impl EffectWindow {
                 if card.zone() != ObjectZone::Graveyard(actor) {
                     return Err(EffectError::NotAbilitySource);
                 }
-            } else if extra_from_hand {
+            } else if restriction.as_ref().is_some_and(|r| r.is_only_from_hand()) || extra_from_hand
+            {
                 if card.zone() != ObjectZone::Hand(actor) {
                     return Err(EffectError::NotOwnHand);
                 }
@@ -5125,6 +5181,7 @@ impl EffectWindow {
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::OnlyFromExile
+            | ActivationRestriction::OnlyFromHand
             | ActivationRestriction::AnyZone
             | ActivationRestriction::OnlyFromStack
             | ActivationRestriction::AnywhereAnytime

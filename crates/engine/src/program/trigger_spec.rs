@@ -16,6 +16,8 @@ pub enum TriggerZone {
     Graveyard,
     Stack,
     CommandZone,
+    /// Functions while the source is on the battlefield or in the command zone (e.g. Eminence).
+    BattlefieldOrCommand,
     /// Functions while the source card is in exile (for example, Haunt CR 702.55c).
     Exile,
     /// Functions from any zone (for example, self-cycled triggers after discard).
@@ -31,6 +33,9 @@ impl TriggerZone {
             Self::Graveyard => matches!(zone, ObjectZone::Graveyard(_)),
             Self::Stack => matches!(zone, ObjectZone::Stack),
             Self::CommandZone => matches!(zone, ObjectZone::Command),
+            Self::BattlefieldOrCommand => {
+                matches!(zone, ObjectZone::Battlefield | ObjectZone::Command)
+            }
             Self::Exile => matches!(zone, ObjectZone::Exile),
             Self::Any => true,
         }

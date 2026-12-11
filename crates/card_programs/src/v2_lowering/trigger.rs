@@ -979,6 +979,22 @@ fn lower_triggered_ability_with_engine_guards(
                 None => gate,
             });
         }
+        if cond_spec.zone == TriggerZone::Battlefield
+            && let Some(ref cond) = cond_spec.intervening_if
+            && engine_cond_mentions_source_zone(
+                cond,
+                spellwake_engine::program::SourceZoneKind::Command,
+            )
+        {
+            cond_spec.zone = if engine_cond_mentions_source_zone(
+                cond,
+                spellwake_engine::program::SourceZoneKind::Battlefield,
+            ) {
+                TriggerZone::BattlefieldOrCommand
+            } else {
+                TriggerZone::CommandZone
+            };
+        }
         out.push(TriggeredAbility {
             id: ctx.alloc_triggered_id(),
             condition: cond_spec,
@@ -2178,6 +2194,50 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
         | v2::ConditionExpr::ArtCracksCompletelyCovered { .. }
         | v2::ConditionExpr::PlayerSees { .. }
         | v2::ConditionExpr::SubjectHasNoBodyPart { .. } => CondAntecedent::None,
+    }
+}
+
+fn value_expr_mentions_source_zone(
+    v: &EngineValueExpr,
+    zone: spellwake_engine::program::SourceZoneKind,
+) -> bool {
+    match v {
+        EngineValueExpr::SourceState(spellwake_engine::program::SourceStateExpr::InZone(z)) => {
+            *z == zone
+        }
+        EngineValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            value_expr_mentions_source_zone(left, zone)
+                || value_expr_mentions_source_zone(right, zone)
+                || value_expr_mentions_source_zone(then_value, zone)
+                || value_expr_mentions_source_zone(else_value, zone)
+        }
+        _ => false,
+    }
+}
+
+fn engine_cond_mentions_source_zone(
+    cond: &EngineConditionExpr,
+    zone: spellwake_engine::program::SourceZoneKind,
+) -> bool {
+    match cond {
+        EngineConditionExpr::Compare { left, right, .. } => {
+            value_expr_mentions_source_zone(left, zone)
+                || value_expr_mentions_source_zone(right, zone)
+        }
+        EngineConditionExpr::Resolution(res) => {
+            value_expr_mentions_source_zone(&res.left, zone)
+                || value_expr_mentions_source_zone(&res.right, zone)
+        }
+        EngineConditionExpr::And(parts) | EngineConditionExpr::Or(parts) => parts
+            .iter()
+            .any(|p| engine_cond_mentions_source_zone(p, zone)),
+        _ => false,
     }
 }
 

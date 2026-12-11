@@ -6208,8 +6208,19 @@ pub(super) fn match_trigger_event(
             }
         }
         TriggerEvent::DayNightChanged => {
+            // CR 730.2a: "Whenever day becomes night or night becomes day" does not
+            // trigger on Neither -> Day or Neither -> Night transitions.
             if let RulesOccurrence::DayNightChanged { before, after: nxt } = value
-                && before != nxt
+                && matches!(
+                    (before, nxt),
+                    (
+                        crate::day_night::DayNight::Day,
+                        crate::day_night::DayNight::Night
+                    ) | (
+                        crate::day_night::DayNight::Night,
+                        crate::day_night::DayNight::Day
+                    )
+                )
             {
                 members.push(TriggerCauseMember {
                     occurrence: occurrence.id,
