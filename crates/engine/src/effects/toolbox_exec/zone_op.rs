@@ -940,7 +940,13 @@ impl EffectWindow {
                         if self.try_replace_destroy_permanent(id)? {
                             continue;
                         }
+                        let cant_regenerate = evaluated.get(id).is_some_and(|c| {
+                            c.blocking_restrictions.contains(
+                                &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
+                            )
+                        });
                         if *allow_regenerate
+                            && !cant_regenerate
                             && let Some(shields) = self.regeneration_shields.get_mut(&id)
                             && let Some(first) = shields.iter().next().copied()
                         {
@@ -1080,6 +1086,14 @@ impl EffectWindow {
                             },
                             None,
                         )?;
+                        if matches!(
+                            semantics,
+                            GraveyardSemantics::Destroy {
+                                allow_regenerate: false
+                            }
+                        ) {
+                            batch.set_prohibit_regenerate(true);
+                        }
                         let mut answers = self
                             .resolution_cursor_mut()
                             .map(|c| std::mem::take(&mut c.pending_zone_op_replacement_answers))
