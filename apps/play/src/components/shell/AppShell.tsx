@@ -79,7 +79,8 @@ export function AppShell(): ReactElement {
   const accountButton = useRef<HTMLButtonElement>(null);
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
-  const updates = useUpdates();
+  const isMessagesOpen = Boolean(messages);
+  const updates = useUpdates(isMessagesOpen);
   const newUpdates = useMessagingUnreadCount(updates);
   const shellNotifications = useShellNotifications(
     location.pathname,
@@ -100,17 +101,35 @@ export function AppShell(): ReactElement {
         : pageTitleFor(location.pathname);
   }, [location.pathname, isEntering]);
 
-  // Warm the shared 3D deck box and cube box models + leather PBR maps immediately
-  // so opening or switching back to Decks/Cubes feels instantaneous.
+  // Warm the shared 3D deck box and cube box models + leather PBR maps during
+  // idle time once signed in so Decks/Cubes open fast without competing with
+  // initial route render or entry screens.
   useEffect(() => {
-    const base = import.meta.env.BASE_URL;
-    void preloadDeckBoxAssets(`${base}models/deck-box-leather.glb?bend=1`, base).catch(
-      () => undefined,
-    );
-    void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
-      () => undefined,
-    );
-  }, []);
+    if (isEntering || isRestricted) return;
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      const base = import.meta.env.BASE_URL;
+      void preloadDeckBoxAssets(`${base}models/deck-box-leather.glb?bend=1`, base).catch(
+        () => undefined,
+      );
+      void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
+        () => undefined,
+      );
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(warm, { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(idleId);
+      };
+    }
+    const timer = window.setTimeout(warm, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isEntering, isRestricted]);
   const isCompact = useShellLayout() === "compact";
   // On a phone every dialog rises from the bottom edge as a drawer.
   const overlays = useDeviceClass() === "phone" ? "drawer" : "dialog";

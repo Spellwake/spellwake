@@ -5690,9 +5690,37 @@ export function mountCosmeticDice3D(
 
   applyFrame(phase);
 
+  let activeUntilMs = performance.now() + 600;
+  let orbitDragging = false;
+  const bumpActive = (ms = 550): void => {
+    activeUntilMs = Math.max(activeUntilMs, performance.now() + ms);
+    sharedWebGLStudio.wake();
+  };
+  const onControlsStart = (): void => {
+    orbitDragging = true;
+    bumpActive(600);
+  };
+  const onControlsEnd = (): void => {
+    orbitDragging = false;
+    bumpActive(600);
+  };
+  const onControlsChange = (): void => bumpActive(450);
+  controls.addEventListener("start", onControlsStart);
+  controls.addEventListener("end", onControlsEnd);
+  controls.addEventListener("change", onControlsChange);
+  const onCanvasInteract = (): void => bumpActive(600);
+  displayCanvas.addEventListener("pointerdown", onCanvasInteract);
+  displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `dice-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed,
+    isActive: () => {
+      if (disposed) return false;
+      if (typeof document !== "undefined" && document.hidden) return false;
+      if (orbitDragging || autoRotate) return true;
+      if (Math.abs(coinFlipProgress - coinTargetSide) > 0.0005) return true;
+      return performance.now() < activeUntilMs;
+    },
     render: (_renderer, _nowMs, dtSec) => {
       if (disposed) return;
       const dt = Math.min(dtSec, 0.05);
@@ -5728,7 +5756,7 @@ export function mountCosmeticDice3D(
     curHeight = Math.max(160, container.clientHeight || height);
     camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
-    sharedWebGLStudio.wake();
+    bumpActive(250);
   };
   const ro = new ResizeObserver(onResize);
   ro.observe(container);
@@ -5736,18 +5764,26 @@ export function mountCosmeticDice3D(
   return {
     setAutoRotate(enabled: boolean) {
       autoRotate = enabled;
+      bumpActive(300);
     },
     setCoinSide(side: "heads" | "tails") {
       coinTargetSide = side === "tails" ? 1 : 0;
+      bumpActive(700);
     },
     flipCoin() {
       coinTargetSide = coinTargetSide > 0.5 ? 0 : 1;
+      bumpActive(700);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       unregisterLive();
       ro.disconnect();
+      controls.removeEventListener("start", onControlsStart);
+      controls.removeEventListener("end", onControlsEnd);
+      controls.removeEventListener("change", onControlsChange);
+      displayCanvas.removeEventListener("pointerdown", onCanvasInteract);
+      displayCanvas.removeEventListener("wheel", onCanvasInteract);
       controls.dispose();
       built.dispose();
       sceneTrack.disposeAll();
@@ -5886,56 +5922,57 @@ export function renderCosmeticDiceTile3D(
       coinRadius: 0.38,
       includeLights: true,
     });
+    try {
+      const d20Pivot = new THREE.Group();
+      d20Pivot.position.set(0, 0.28, -0.16);
+      d20Pivot.quaternion.copy(built.heroD20Quat);
+      d20Pivot.add(built.d20);
+      scene.add(d20Pivot);
 
-    const d20Pivot = new THREE.Group();
-    d20Pivot.position.set(0, 0.28, -0.16);
-    d20Pivot.quaternion.copy(built.heroD20Quat);
-    d20Pivot.add(built.d20);
-    scene.add(d20Pivot);
+      const d12Pivot = new THREE.Group();
+      d12Pivot.position.set(-1.26, 0.24, -0.36);
+      d12Pivot.rotation.set(0.34, 0.48, -0.14);
+      if (built.d12) d12Pivot.add(built.d12);
+      scene.add(d12Pivot);
 
-    const d12Pivot = new THREE.Group();
-    d12Pivot.position.set(-1.26, 0.24, -0.36);
-    d12Pivot.rotation.set(0.34, 0.48, -0.14);
-    if (built.d12) d12Pivot.add(built.d12);
-    scene.add(d12Pivot);
+      const d10Pivot = new THREE.Group();
+      d10Pivot.position.set(1.24, 0.22, -0.36);
+      d10Pivot.rotation.set(0.28, -0.42, 0.16);
+      if (built.d10) d10Pivot.add(built.d10);
+      scene.add(d10Pivot);
 
-    const d10Pivot = new THREE.Group();
-    d10Pivot.position.set(1.24, 0.22, -0.36);
-    d10Pivot.rotation.set(0.28, -0.42, 0.16);
-    if (built.d10) d10Pivot.add(built.d10);
-    scene.add(d10Pivot);
+      const d8Pivot = new THREE.Group();
+      d8Pivot.position.set(-1.18, -0.44, 0.44);
+      d8Pivot.rotation.set(0.32, 0.62, -0.2);
+      if (built.d8) d8Pivot.add(built.d8);
+      scene.add(d8Pivot);
 
-    const d8Pivot = new THREE.Group();
-    d8Pivot.position.set(-1.18, -0.44, 0.44);
-    d8Pivot.rotation.set(0.32, 0.62, -0.2);
-    if (built.d8) d8Pivot.add(built.d8);
-    scene.add(d8Pivot);
+      const d6Pivot = new THREE.Group();
+      d6Pivot.position.set(1.16, -0.42, 0.44);
+      d6Pivot.rotation.set(0.42, -0.55, 0.18);
+      if (built.d6) d6Pivot.add(built.d6);
+      scene.add(d6Pivot);
 
-    const d6Pivot = new THREE.Group();
-    d6Pivot.position.set(1.16, -0.42, 0.44);
-    d6Pivot.rotation.set(0.42, -0.55, 0.18);
-    if (built.d6) d6Pivot.add(built.d6);
-    scene.add(d6Pivot);
+      const d4Pivot = new THREE.Group();
+      d4Pivot.position.set(-0.44, -0.64, 0.98);
+      d4Pivot.rotation.set(0.22, 0.38, -0.12);
+      if (built.d4) d4Pivot.add(built.d4);
+      scene.add(d4Pivot);
 
-    const d4Pivot = new THREE.Group();
-    d4Pivot.position.set(-0.44, -0.64, 0.98);
-    d4Pivot.rotation.set(0.22, 0.38, -0.12);
-    if (built.d4) d4Pivot.add(built.d4);
-    scene.add(d4Pivot);
+      const coinPivot = new THREE.Group();
+      coinPivot.position.set(0.48, -0.64, 0.94);
+      if (built.coin) {
+        built.coin.rotation.set(1.22, -0.22, 0.05);
+        coinPivot.add(built.coin);
+      }
+      scene.add(coinPivot);
 
-    const coinPivot = new THREE.Group();
-    coinPivot.position.set(0.48, -0.64, 0.94);
-    if (built.coin) {
-      built.coin.rotation.set(1.22, -0.22, 0.05);
-      coinPivot.add(built.coin);
+      built.animate((18 / 90) * Math.PI * 2, d20Pivot.quaternion, d6Pivot.quaternion);
+      renderer.render(scene, camera);
+      return renderer.domElement.toDataURL("image/png");
+    } finally {
+      built.dispose();
     }
-    scene.add(coinPivot);
-
-    built.animate((18 / 90) * Math.PI * 2, d20Pivot.quaternion, d6Pivot.quaternion);
-    renderer.render(scene, camera);
-    const dataUrl = renderer.domElement.toDataURL("image/png");
-    built.dispose();
-    return dataUrl;
   } catch {
     return null;
   }

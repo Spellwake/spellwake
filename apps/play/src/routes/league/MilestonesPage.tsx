@@ -358,13 +358,33 @@ function buildWaveSpline(stepCount: number): WaveSplineGeometry {
 }
 
 interface StardustMote {
-  t: number;
+  baseX: number;
+  baseY: number;
   spreadX: number;
   spreadY: number;
-  radius: number;
+  glowRadius: number;
   phase: number;
   speed: number;
   alpha: number;
+}
+
+let cachedStardustSprite: HTMLCanvasElement | null = null;
+function getStardustGlowSprite(): HTMLCanvasElement | null {
+  if (cachedStardustSprite) return cachedStardustSprite;
+  if (typeof document === "undefined") return null;
+  const sprite = document.createElement("canvas");
+  sprite.width = 64;
+  sprite.height = 64;
+  const sctx = sprite.getContext("2d");
+  if (!sctx) return null;
+  const grad = sctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255, 245, 214, 1)");
+  grad.addColorStop(0.45, "rgba(226, 196, 137, 0.55)");
+  grad.addColorStop(1, "rgba(226, 196, 137, 0)");
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 64, 64);
+  cachedStardustSprite = sprite;
+  return sprite;
 }
 
 function CelestialParticles({
@@ -380,7 +400,8 @@ function CelestialParticles({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const sprite = getStardustGlowSprite();
+    if (!ctx || !sprite) return;
 
     const reducedMotion =
       typeof window !== "undefined" &&
@@ -393,41 +414,58 @@ function CelestialParticles({
       const r1 = seed / 233280;
       const r2 = ((seed * 7 + 131) % 233280) / 233280;
       const r3 = ((seed * 13 + 719) % 233280) / 233280;
+      const pt = spline.sample(r1 * maxT);
       return {
-        t: r1 * maxT,
+        baseX: pt.x,
+        baseY: pt.y,
         spreadX: (r2 - 0.5) * 32,
         spreadY: (r3 - 0.5) * 34,
-        radius: 0.75 + r2 * 1.4,
+        glowRadius: (0.75 + r2 * 1.4) * 3.1,
         phase: r3 * Math.PI * 2,
         speed: 0.0007 + r1 * 0.0011,
         alpha: 0.35 + r2 * 0.55,
       };
     });
 
+    let width = canvas.clientWidth;
+    let height = canvas.clientHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let isVisible = true;
+    let disposed = false;
     let rafId = 0;
     const startTime = performance.now();
 
-    const draw = (now: number) => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = Math.round(rect.width * dpr);
-      const targetH = Math.round(rect.height * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH) {
+    const syncSize = (nextW: number, nextH: number) => {
+      width = nextW;
+      height = nextH;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(width * dpr);
+      const targetH = Math.round(height * dpr);
+      if (
+        targetW > 0 &&
+        targetH > 0 &&
+        (canvas.width !== targetW || canvas.height !== targetH)
+      ) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
+    };
+    syncSize(width, height);
+
+    const draw = (now: number) => {
+      rafId = 0;
+      if (disposed || !isVisible || document.hidden) return;
+      if (width <= 0 || height <= 0) return;
 
       ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, rect.width, rect.height);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
 
       const elapsed = now - startTime;
-      const scaleX = rect.width / spline.viewWidth;
-      const scaleY = rect.height / spline.viewHeight;
+      const scaleX = width / spline.viewWidth;
+      const scaleY = height / spline.viewHeight;
 
       for (const m of motes) {
-        const pt = spline.sample(m.t);
         const driftY = reducedMotion
           ? 0
           : Math.sin(elapsed * m.speed + m.phase) * 4.5;
@@ -438,19 +476,13 @@ function CelestialParticles({
           ? 0.85
           : 0.45 + 0.55 * Math.sin(elapsed * m.speed * 1.6 + m.phase);
 
-        const x = pt.x * scaleX + m.spreadX + driftX;
-        const y = pt.y * scaleY + m.spreadY + driftY;
-        const a = m.alpha * twinkle;
-
-        const grad = ctx.createRadialGradient(x, y, 0, x, y, m.radius * 3.1);
-        grad.addColorStop(0, `rgba(255, 245, 214, ${a})`);
-        grad.addColorStop(0.45, `rgba(226, 196, 137, ${a * 0.55})`);
-        grad.addColorStop(1, "rgba(226, 196, 137, 0)");
-
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(x, y, m.radius * 3.1, 0, Math.PI * 2);
-        ctx.fill();
+        const x = m.baseX * scaleX + m.spreadX + driftX;
+        const y = m.baseY * scaleY + m.spreadY + driftY;
+        const alpha = Math.max(0, Math.min(1, m.alpha * twinkle));
+        if (alpha <= 0.004) continue;
+        const r = m.glowRadius;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
       }
       ctx.restore();
 
@@ -459,9 +491,63 @@ function CelestialParticles({
       }
     };
 
+    const startLoop = () => {
+      if (disposed || !isVisible || document.hidden) return;
+      if (rafId === 0) {
+        rafId = window.requestAnimationFrame(draw);
+      }
+    };
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      syncSize(entry.contentRect.width, entry.contentRect.height);
+      if (reducedMotion) {
+        stopLoop();
+        draw(performance.now());
+      } else {
+        startLoop();
+      }
+    });
+    ro.observe(canvas);
+
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              const latest = entries[entries.length - 1];
+              if (!latest) return;
+              const nextVisible = latest.isIntersecting;
+              if (nextVisible === isVisible) return;
+              isVisible = nextVisible;
+              if (isVisible) startLoop();
+              else stopLoop();
+            },
+            { rootMargin: "100px 0px" },
+          )
+        : null;
+    io?.observe(canvas);
+
+    const onVisibility = () => {
+      if (document.hidden) stopLoop();
+      else startLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     draw(startTime);
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      disposed = true;
+      stopLoop();
+      ro.disconnect();
+      io?.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [spline, pathFraction]);
 
@@ -480,11 +566,9 @@ function CelestialParticles({
 
 function MilestoneTrackCard({
   track,
-  nowMs,
   onRequestAbandon,
 }: {
   track: ActiveTrackView;
-  nowMs: number;
   onRequestAbandon: () => void;
 }): ReactElement {
   const artUrl = useMilestoneArtUrl(track.artQuery);
@@ -643,7 +727,6 @@ function MilestoneTrackCard({
           <CountdownPill
             label="Expires in"
             targetMs={track.expiresAtMs}
-            nowMs={nowMs}
           />
           <button
             type="button"
@@ -978,12 +1061,6 @@ export function MilestonesPage(): ReactElement {
     ? availableCoinsRaw
     : null;
 
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const [startingOfferId, setStartingOfferId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [abandonTarget, setAbandonTarget] = useState<ActiveTrackView | null>(
@@ -1087,7 +1164,6 @@ export function MilestonesPage(): ReactElement {
             >
               <MilestoneTrackCard
                 track={track}
-                nowMs={nowMs}
                 onRequestAbandon={() => setAbandonTarget(track)}
               />
             </BurnUpDissolve>
@@ -1149,7 +1225,6 @@ export function MilestonesPage(): ReactElement {
             <CountdownPill
               label="Refreshes in"
               targetMs={resetsAtMs}
-              nowMs={nowMs}
             />
           </div>
 
@@ -1183,7 +1258,6 @@ export function MilestonesPage(): ReactElement {
                   <CountdownPill
                     label="Available in"
                     targetMs={weeklyCooldownResetsAtMs}
-                    nowMs={nowMs}
                   />
                 </div>
               </div>

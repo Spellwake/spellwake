@@ -985,9 +985,9 @@ export function PredictionsPage({
         </Dialog>
       )}
 
-      {ready && (
+      {ready && isCreating && (
         <CreatePredictionDialog
-          open={isCreating}
+          open
           source={ready}
           returnFocusRef={createButton}
           onClose={() => {

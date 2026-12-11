@@ -1210,36 +1210,38 @@ export function ListingsPage({
 
       {ready && (
         <>
-          <CreateListingDialog
-            open={isCreating || operation?.kind === "create"}
-            assets={ready.assets}
-            buyTargets={buyOrderTargets}
-            balance={ready.balance}
-            topBidByAsset={topBidByAsset}
-            lowestAskByAsset={lowestAskByAsset}
-            operation={operation}
-            canTrade={ready.canTrade}
-            tradeRestricted={tradeRestricted}
-            activeListingCount={activeListingCount}
-            onCreate={ready.create}
-            {...(ready.placeBuyOrder
-              ? {
-                  onPlaceBuyOrder: async (input) => {
-                    const res = await ready.placeBuyOrder!(input);
-                    if (res.ok) {
-                      setOrderNotice(
-                        `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} ¤).`,
-                      );
-                    }
-                    return res;
-                  },
-                }
-              : {})}
-            onCheck={ready.checkStatus}
-            onDismissRejection={ready.dismissOperation}
-            onClose={() => setIsCreating(false)}
-            returnFocusRef={createButton}
-          />
+          {(isCreating || operation?.kind === "create") && (
+            <CreateListingDialog
+              open
+              assets={ready.assets}
+              buyTargets={buyOrderTargets}
+              balance={ready.balance}
+              topBidByAsset={topBidByAsset}
+              lowestAskByAsset={lowestAskByAsset}
+              operation={operation}
+              canTrade={ready.canTrade}
+              tradeRestricted={tradeRestricted}
+              activeListingCount={activeListingCount}
+              onCreate={ready.create}
+              {...(ready.placeBuyOrder
+                ? {
+                    onPlaceBuyOrder: async (input) => {
+                      const res = await ready.placeBuyOrder!(input);
+                      if (res.ok) {
+                        setOrderNotice(
+                          `Bid placed (${input.quantity} × ${input.unitPriceCoins.toLocaleString("en-US")} ¤).`,
+                        );
+                      }
+                      return res;
+                    },
+                  }
+                : {})}
+              onCheck={ready.checkStatus}
+              onDismissRejection={ready.dismissOperation}
+              onClose={() => setIsCreating(false)}
+              returnFocusRef={createButton}
+            />
+          )}
           {ready.placeBuyOrder && (
             <BuyOrderDialog
               open={isPlacingOrder}

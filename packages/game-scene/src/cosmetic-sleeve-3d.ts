@@ -1194,7 +1194,12 @@ export function paintCosmeticSleeve2D(
         drawOuterBorder("rgba(180, 140, 96, 0.45)");
         options?.onReady?.();
       };
+      img.onerror = () => {
+        if (!cancelled) options?.onReady?.();
+      };
       img.src = rawUrl.includes("?") ? `${rawUrl}&cors=1` : `${rawUrl}?cors=1`;
+    } else {
+      options?.onReady?.();
     }
     return () => {
       cancelled = true;
@@ -1247,6 +1252,9 @@ export function paintCosmeticSleeve2D(
       ctx.restore();
       drawOuterBorder("rgba(218, 190, 126, 0.42)");
       options?.onReady?.();
+    };
+    img.onerror = () => {
+      if (!cancelled) options?.onReady?.();
     };
     img.src = thumbUrl;
   } else {
@@ -1437,10 +1445,18 @@ export function mountCosmeticSleeve3D(
     targetHoverY = -nx * 0.42;
     targetHoverX = -ny * 0.28;
   };
+  let activeUntilMs = performance.now() + 900;
+  let orbitDragging = false;
+  const bumpActive = (ms = 650): void => {
+    activeUntilMs = Math.max(activeUntilMs, performance.now() + ms);
+    sharedWebGLStudio.wake();
+  };
+
   const onPointerLeave = (): void => {
     targetHoverX = 0;
     targetHoverY = 0;
     isDragging = false;
+    bumpActive(650);
   };
   if (options.hoverTilt) {
     displayCanvas.addEventListener("pointerdown", onPointerDown);
@@ -1450,12 +1466,11 @@ export function mountCosmeticSleeve3D(
   }
 
   const loadingManager = new THREE.LoadingManager();
-  if (options.onTexturesLoaded) {
-    const notifyLoaded = options.onTexturesLoaded;
-    loadingManager.onLoad = () => {
-      if (!disposed) notifyLoaded();
-    };
-  }
+  loadingManager.onLoad = () => {
+    if (disposed) return;
+    bumpActive(350);
+    options.onTexturesLoaded?.();
+  };
   const loader = new THREE.TextureLoader(loadingManager);
   loader.setCrossOrigin("anonymous");
   const sleeveMaps = loadApprovedSleevePbrMaps(loader, trackTex);
@@ -1529,6 +1544,7 @@ export function mountCosmeticSleeve3D(
     trackTex(tex);
     cardFrontMat.map = tex;
     cardFrontMat.needsUpdate = true;
+    bumpActive(350);
   });
   const cardFrontMesh = new THREE.Mesh(cardFaceGeo, cardFrontMat);
   cardFrontMesh.position.z = 0.0072 * CARD_THICKNESS_SCALE + 0.002;
@@ -1565,6 +1581,7 @@ export function mountCosmeticSleeve3D(
       trackTex(tex);
       cardBackMat.map = tex;
       cardBackMat.needsUpdate = true;
+      bumpActive(350);
     });
   } else if (effectiveBackStyle === "spellwake-gilded-store") {
     applyPremiumPbr(
@@ -1947,9 +1964,44 @@ export function mountCosmeticSleeve3D(
   const worldToViewMat = new THREE.Matrix3();
   const cardWorldMat = new THREE.Matrix3();
 
+  const onControlsStart = (): void => {
+    orbitDragging = true;
+    bumpActive(600);
+  };
+  const onControlsEnd = (): void => {
+    orbitDragging = false;
+    bumpActive(600);
+  };
+  const onControlsChange = (): void => bumpActive(450);
+  controls.addEventListener("start", onControlsStart);
+  controls.addEventListener("end", onControlsEnd);
+  controls.addEventListener("change", onControlsChange);
+  const onCanvasInteract = (): void => bumpActive(650);
+  displayCanvas.addEventListener("pointermove", onCanvasInteract);
+  displayCanvas.addEventListener("pointerdown", onCanvasInteract);
+  displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed,
+    isActive: () => {
+      if (disposed) return false;
+      if (
+        !options.tileFraming &&
+        typeof document !== "undefined" &&
+        document.hidden
+      ) {
+        return false;
+      }
+      if (orbitDragging || autoRotate || cameraGoal !== null) return true;
+      if (
+        options.hoverTilt &&
+        (Math.abs(targetHoverX - root.rotation.x) > 0.001 ||
+          Math.abs(targetHoverY - root.rotation.y) > 0.001)
+      ) {
+        return true;
+      }
+      return performance.now() < activeUntilMs;
+    },
     render: (_renderer, _nowMs, dtSec) => {
       if (disposed) return;
       const dt = Math.min(dtSec, 0.05);
@@ -2029,7 +2081,7 @@ export function mountCosmeticSleeve3D(
       controls.target.copy(nextPose.target);
       controls.update();
     }
-    sharedWebGLStudio.wake();
+    bumpActive(250);
   };
   const ro = options.tileFraming ? null : new ResizeObserver(onResize);
   ro?.observe(container);
@@ -2039,17 +2091,23 @@ export function mountCosmeticSleeve3D(
       if (preset === activePreset && !userInteracted) return;
       activePreset = preset;
       cameraGoal = resolvePresetPose(preset, camera.aspect);
-      sharedWebGLStudio.wake();
+      bumpActive(600);
     },
     setAutoRotate(enabled: boolean) {
       autoRotate = enabled;
-      sharedWebGLStudio.wake();
+      bumpActive(300);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       unregisterLive();
       ro?.disconnect();
+      controls.removeEventListener("start", onControlsStart);
+      controls.removeEventListener("end", onControlsEnd);
+      controls.removeEventListener("change", onControlsChange);
+      displayCanvas.removeEventListener("pointermove", onCanvasInteract);
+      displayCanvas.removeEventListener("pointerdown", onCanvasInteract);
+      displayCanvas.removeEventListener("wheel", onCanvasInteract);
       if (options.hoverTilt) {
         displayCanvas.removeEventListener("pointerdown", onPointerDown);
         window.removeEventListener("pointerup", onPointerUp);
@@ -2067,7 +2125,12 @@ export function mountCosmeticSleeve3D(
 }
 
 const SLEEVE_TILE_3D_CACHE = new Map<string, string>();
-const SLEEVE_TILE_3D_INFLIGHT = new Map<string, Promise<string | null>>();
+type SleeveTileInflightEntry = {
+  promise: Promise<string | null>;
+  activeCallers: number;
+  abortAll: () => void;
+};
+const SLEEVE_TILE_3D_INFLIGHT = new Map<string, SleeveTileInflightEntry>();
 let sleeveTileQueue: Promise<void> = Promise.resolve();
 
 /**
@@ -2083,8 +2146,10 @@ export function renderCosmeticSleeveTile3D(
     cardBackStyle?: CardBack3DStyle;
     width?: number;
     height?: number;
+    signal?: AbortSignal;
   },
 ): Promise<string | null> {
+  if (options.signal?.aborted) return Promise.resolve(null);
   const width = options.width ?? 160;
   const height = options.height ?? 224;
   const cardBackStyle: CardBack3DStyle =
@@ -2092,71 +2157,128 @@ export function renderCosmeticSleeveTile3D(
   const key = `${spec.id}:${cardBackStyle}:${options.magicBackUrl}:${width}x${height}`;
   const cached = SLEEVE_TILE_3D_CACHE.get(key);
   if (cached) return Promise.resolve(cached);
-  const existing = SLEEVE_TILE_3D_INFLIGHT.get(key);
-  if (existing) return existing;
 
-  const task = new Promise<string | null>((resolve) => {
-    sleeveTileQueue = sleeveTileQueue.then(
-      () =>
-        new Promise<void>((done) => {
-          if (typeof document === "undefined" || !sharedWebGLStudio.getRenderer()) {
-            resolve(null);
-            done();
-            return;
-          }
-          const host = document.createElement("div");
-          host.style.width = `${width}px`;
-          host.style.height = `${height}px`;
-          let finished = false;
-          let handle: CosmeticSleeve3DHandle | null = null;
-          let timeoutId: number | null = null;
+  let entry = SLEEVE_TILE_3D_INFLIGHT.get(key);
+  if (!entry) {
+    let abortAllFn = (): void => {};
+    let abortedAll = false;
 
-          const capture = (): void => {
-            if (finished) return;
-            finished = true;
-            if (timeoutId !== null) window.clearTimeout(timeoutId);
-            sharedWebGLStudio.wake();
-            window.requestAnimationFrame(() => {
+    const promise = new Promise<string | null>((resolve) => {
+      sleeveTileQueue = sleeveTileQueue.then(
+        () =>
+          new Promise<void>((done) => {
+            if (
+              abortedAll ||
+              typeof document === "undefined" ||
+              !sharedWebGLStudio.getRenderer()
+            ) {
+              resolve(null);
+              done();
+              return;
+            }
+            const host = document.createElement("div");
+            host.style.width = `${width}px`;
+            host.style.height = `${height}px`;
+            let finished = false;
+            let handle: CosmeticSleeve3DHandle | null = null;
+            let timeoutId: number | null = null;
+
+            const abortEarly = (): void => {
+              abortedAll = true;
+              if (finished) return;
+              finished = true;
+              if (timeoutId !== null) window.clearTimeout(timeoutId);
+              handle?.dispose();
+              resolve(null);
+              done();
+            };
+            abortAllFn = abortEarly;
+
+            const capture = (): void => {
+              if (finished) return;
+              finished = true;
+              if (timeoutId !== null) window.clearTimeout(timeoutId);
+              sharedWebGLStudio.wake();
               window.requestAnimationFrame(() => {
-                let dataUrl: string | null = null;
-                try {
-                  const canvas = host.querySelector("canvas");
-                  if (canvas && canvas.width > 0 && canvas.height > 0) {
-                    dataUrl = canvas.toDataURL("image/png");
-                    SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
+                window.requestAnimationFrame(() => {
+                  let dataUrl: string | null = null;
+                  try {
+                    const canvas = host.querySelector("canvas");
+                    if (canvas && canvas.width > 0 && canvas.height > 0) {
+                      dataUrl = canvas.toDataURL("image/png");
+                      SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
+                    }
+                  } catch {
+                    dataUrl = null;
                   }
-                } catch {
-                  dataUrl = null;
-                }
-                handle?.dispose();
-                resolve(dataUrl);
-                done();
+                  handle?.dispose();
+                  resolve(dataUrl);
+                  done();
+                });
               });
+            };
+
+            handle = mountCosmeticSleeve3D({
+              container: host,
+              spec,
+              cardFaceUrl: options.cardFaceUrl,
+              cardBackStyle,
+              magicBackUrl: options.magicBackUrl,
+              cameraPreset: "back",
+              autoRotate: false,
+              showPedestal: false,
+              hoverTilt: false,
+              tileFraming: true,
+              width,
+              height,
+              onTexturesLoaded: capture,
             });
-          };
+            timeoutId = window.setTimeout(capture, 900);
+          }),
+      );
+    }).finally(() => {
+      SLEEVE_TILE_3D_INFLIGHT.delete(key);
+    });
 
-          handle = mountCosmeticSleeve3D({
-            container: host,
-            spec,
-            cardFaceUrl: options.cardFaceUrl,
-            cardBackStyle,
-            magicBackUrl: options.magicBackUrl,
-            cameraPreset: "back",
-            autoRotate: false,
-            showPedestal: false,
-            hoverTilt: false,
-            tileFraming: true,
-            width,
-            height,
-            onTexturesLoaded: capture,
-          });
-          timeoutId = window.setTimeout(capture, 900);
-        }),
-    );
-  }).finally(() => {
-    SLEEVE_TILE_3D_INFLIGHT.delete(key);
+    entry = {
+      promise,
+      activeCallers: 0,
+      abortAll: () => {
+        abortedAll = true;
+        abortAllFn();
+      },
+    };
+    SLEEVE_TILE_3D_INFLIGHT.set(key, entry);
+  }
+
+  const sharedEntry = entry;
+  sharedEntry.activeCallers += 1;
+  const callerSignal = options.signal;
+  if (!callerSignal) {
+    return sharedEntry.promise;
+  }
+
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const onCallerAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      sharedEntry.activeCallers = Math.max(0, sharedEntry.activeCallers - 1);
+      if (sharedEntry.activeCallers === 0) {
+        sharedEntry.abortAll();
+      }
+      resolve(null);
+    };
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return;
+    }
+    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    void sharedEntry.promise.then((result) => {
+      if (settled) return;
+      settled = true;
+      callerSignal.removeEventListener("abort", onCallerAbort);
+      resolve(result);
+    });
   });
-
-  SLEEVE_TILE_3D_INFLIGHT.set(key, task);
-  return task;
 }

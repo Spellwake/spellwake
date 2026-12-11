@@ -216,7 +216,10 @@ export function CosmeticsDialog({
   const galleryRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(galleryRef, `${filter}|${kind}|${query}`);
 
-  const categories = ready?.categories ?? [];
+  const categories = useMemo(
+    () => ready?.categories ?? [],
+    [ready?.categories],
+  );
   useEffect(() => {
     if (categories.length > 0 && !categories.includes(kind)) {
       setKind(categories[0] ?? "sleeve");

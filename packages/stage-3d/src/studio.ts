@@ -162,9 +162,21 @@ class SharedWebGLStudio {
   private readonly liveEntries = new Map<string, LiveStudioEntry>();
   private rafId: number | null = null;
   private lastFrameMs = 0;
+  private visibilityBound = false;
+
+  private ensureVisibilityWake(): void {
+    if (this.visibilityBound || typeof document === "undefined") return;
+    this.visibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && (this.liveEntries.size > 0 || this.stillQueue.length > 0)) {
+        this.wake();
+      }
+    });
+  }
 
   getRenderer(): THREE.WebGLRenderer | null {
     if (this.contextLost) return null;
+    this.ensureVisibilityWake();
     if (this.renderer) return this.renderer;
     if (typeof document === "undefined") return null;
     try {

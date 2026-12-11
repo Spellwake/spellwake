@@ -1,4 +1,5 @@
 import {
+  memo,
   useLayoutEffect,
   useRef,
   type ReactElement,
@@ -13,27 +14,37 @@ import * as s from "./messages.css";
 export const GROUP_GAP_MS = 5 * 60 * 1000;
 export const STAMP_GAP_MS = 15 * 60 * 1000;
 
-export const exactTimeOf = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const EXACT_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
+export const exactTimeOf = (iso: string): string => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : EXACT_TIME_FORMAT.format(date);
+};
 
 /** iOS-style relative timestamp divider for conversation bursts. */
 export function formatRelativeStamp(iso: string): string {
   const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffMin = Math.floor(diffMs / 60_000);
   if (diffMin < 1) return "Just now";
   if (diffMin < 60) return `${diffMin}m ago`;
 
-  const clock = date.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const clock = CLOCK_FORMAT.format(date);
   const startOfToday = new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -47,10 +58,7 @@ export function formatRelativeStamp(iso: string): string {
   const dayDiff = Math.round((startOfToday - startOfMsgDay) / 86_400_000);
   if (dayDiff === 0) return `Today ${clock}`;
   if (dayDiff === 1) return `Yesterday ${clock}`;
-  const dayLabel = date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
+  const dayLabel = DAY_FORMAT.format(date);
   return `${dayLabel}, ${clock}`;
 }
 
@@ -72,7 +80,7 @@ export function MessageSystemDivider({
  * Canonical Spellwake chat message bubble shared across Messages, Trade Room,
  * Host / Table Lobby, and In-Game Chat.
  */
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   body,
   isMine,
   groupPos = "solo",
@@ -103,7 +111,7 @@ export function MessageBubble({
       </span>
     </motion.div>
   );
-}
+});
 
 export type MessageComposerProps = {
   label: string;
@@ -136,13 +144,18 @@ export function MessageComposer({
   const ready = canSubmit && !disabled && !isSending;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const lastHeightRef = useRef<number | null>(null);
+
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    if (value.length === 0 && lastHeightRef.current === null) return;
     el.style.height = "auto";
-    const nextHeight = Math.min(el.scrollHeight, 120);
+    const scrollH = el.scrollHeight;
+    const nextHeight = Math.min(scrollH, 120);
+    lastHeightRef.current = nextHeight;
     el.style.height = `${nextHeight}px`;
-    el.style.overflowY = el.scrollHeight > 120 ? "auto" : "hidden";
+    el.style.overflowY = scrollH > 120 ? "auto" : "hidden";
   }, [value]);
 
   return (
@@ -205,7 +218,7 @@ export type ConversationMessage = {
  * dividers, burst grouping, 30px incoming avatars, and pill composer shared
  * across Messages, Trade Room, Table Lobby, Tournament Hub, and Table Chat.
  */
-export function MessageConversation({
+export const MessageConversation = memo(function MessageConversation({
   messages,
   scrollRef,
   ariaLabel = "Messages",
@@ -334,4 +347,4 @@ export function MessageConversation({
       {footer}
     </div>
   );
-}
+});

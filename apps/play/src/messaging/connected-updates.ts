@@ -60,7 +60,7 @@ const POLL_MS = 20_000;
  * Opening the Updates thread marks what it shows as read; those stay marked
  * new until the thread is left, so the visit that read them can tell.
  */
-export function useConnectedUpdates(): UpdatesSource {
+export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
   const gap = useInventoryGap();
   const navigate = useNavigate();
   const { state, services } = useAccount();
@@ -70,17 +70,23 @@ export function useConnectedUpdates(): UpdatesSource {
       session?.accountId ? { ...session, accountId: session.accountId } : null,
     [session],
   );
-  const read = useQuery({
-    queryKey: ["updates", owner?.accountId, owner?.sessionId],
+  const maxPages = enrichDetails ? MOST_PAGES : 1;
+  const read = useQuery<{ items: unknown[]; unread: number }>({
+    queryKey: ["updates", owner?.accountId, owner?.sessionId, maxPages],
     enabled: !!owner && !!services,
     refetchInterval: POLL_MS,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === owner?.accountId &&
+      previousQuery?.queryKey[2] === owner?.sessionId
+        ? previousData
+        : undefined,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to see updates.");
       const bearer = await ownerBearer(services, owner);
       const items: unknown[] = [];
       let after: string | null = null;
       let unread = 0;
-      for (let page = 0; page < MOST_PAGES; page += 1) {
+      for (let page = 0; page < maxPages; page += 1) {
         const result = await services.api.notifications(
           bearer,
           after,
@@ -135,13 +141,16 @@ export function useConnectedUpdates(): UpdatesSource {
     [read.data, clearedIds],
   );
   const hosts = useMemo(
-    () => [...new Set(sent.flatMap((update) => update.fromId ?? []))],
-    [sent],
+    () =>
+      enrichDetails
+        ? [...new Set(sent.flatMap((update) => update.fromId ?? []))]
+        : [],
+    [enrichDetails, sent],
   );
   const names = useQueries({
     queries: hosts.map((accountId) => ({
       queryKey: ["player-name", owner?.accountId, accountId],
-      enabled: !!owner && !!services,
+      enabled: enrichDetails && !!owner && !!services,
       staleTime: 60_000,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         if (!owner || !services) throw new Error("Sign in to see updates.");
@@ -159,24 +168,27 @@ export function useConnectedUpdates(): UpdatesSource {
       new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
   });
   const soldListingIds = useMemo(
-    () => [
-      ...new Set(
-        sent
-          .filter(
-            (update) =>
-              update.kind === "sold" &&
-              !HAS_SOLD_DETAILS.test(update.text) &&
-              identifierSchema.safeParse(update.sourceRef).success,
-          )
-          .map((update) => update.sourceRef),
-      ),
-    ],
-    [sent],
+    () =>
+      enrichDetails
+        ? [
+            ...new Set(
+              sent
+                .filter(
+                  (update) =>
+                    update.kind === "sold" &&
+                    !HAS_SOLD_DETAILS.test(update.text) &&
+                    identifierSchema.safeParse(update.sourceRef).success,
+                )
+                .map((update) => update.sourceRef),
+            ),
+          ]
+        : [],
+    [enrichDetails, sent],
   );
   const soldDetails = useQueries({
     queries: soldListingIds.map((listingId) => ({
       queryKey: ["sold-listing-update", owner?.accountId, listingId],
-      enabled: !!owner && !!services,
+      enabled: enrichDetails && !!owner && !!services,
       staleTime: 5 * 60_000,
       retry: 0,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {

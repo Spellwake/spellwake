@@ -95,6 +95,56 @@ import * as s from "./table-lobby.css";
 
 const COUNTDOWN_TOTAL_MS = 5000;
 
+function LobbyStartCountdownLabel({
+  countdownEndMs,
+}: {
+  countdownEndMs: number;
+}): ReactElement {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 200);
+    return () => window.clearInterval(id);
+  }, [countdownEndMs]);
+  const remainingSec = Math.ceil((countdownEndMs - nowMs) / 1000);
+  return (
+    <span
+      className={s.footerSummary}
+      data-counting="true"
+      role="status"
+      aria-live="polite"
+    >
+      {remainingSec > 0 ? `Starting in ${remainingSec}s…` : "Starting…"}
+    </span>
+  );
+}
+
+function LobbyStartCountdownBar({
+  countdownEndMs,
+}: {
+  countdownEndMs: number;
+}): ReactElement {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [countdownEndMs]);
+  const remainingMs = Math.max(0, countdownEndMs - nowMs);
+  const progressPct = Math.max(
+    0,
+    Math.min(
+      100,
+      ((COUNTDOWN_TOTAL_MS - remainingMs) / COUNTDOWN_TOTAL_MS) * 100,
+    ),
+  );
+  return (
+    <div className={s.countdownTrack} aria-hidden="true">
+      <div className={s.countdownFill} style={{ width: `${progressPct}%` }} />
+    </div>
+  );
+}
+
 const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
 const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
 const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
@@ -327,52 +377,40 @@ export function TableLobbyView({
     modelKind: SealedProductModelKind;
     origin: CardZoomOrigin;
   } | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const autoStartedRef = useRef(false);
+  const autoStartedForEndMsRef = useRef<number | null>(null);
+  const onStartRef = useRef(onStart);
+  onStartRef.current = onStart;
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const countdownEndMs = table.countdownEndsAt
     ? Date.parse(table.countdownEndsAt)
     : null;
+  const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
   const isCountingDown =
-    countdownEndMs !== null && Number.isFinite(countdownEndMs);
-  const remainingCountdownMs = isCountingDown
-    ? Math.max(0, countdownEndMs - nowMs)
-    : 0;
-  const remainingCountdownSec = Math.ceil(remainingCountdownMs / 1000);
-  const progressPct = isCountingDown
-    ? Math.max(
-        0,
-        Math.min(
-          100,
-          ((COUNTDOWN_TOTAL_MS - remainingCountdownMs) / COUNTDOWN_TOTAL_MS) *
-            100,
-        ),
-      )
-    : 0;
+    table.state === "lobby" && countdownEndMs !== null && Number.isFinite(countdownEndMs);
+  const launching =
+    busyAction === "start" ||
+    (table.state === "running" && table.tournamentStructure === "single_match") ||
+    (isCountingDown && expiredDeadline === countdownEndMs);
 
+  // Fire start automatically when the 5s server countdown reaches 0 (host triggers once per countdown).
   useEffect(() => {
-    const intervalMs = isCountingDown ? 100 : 1000;
-    const id = window.setInterval(() => setNowMs(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [isCountingDown]);
-
-  // Fire start automatically when the 5s server countdown reaches 0 (host triggers once).
-  useEffect(() => {
-    if (!isCountingDown) {
-      autoStartedRef.current = false;
+    if (!isCountingDown || countdownEndMs === null) {
+      autoStartedForEndMsRef.current = null;
       return;
     }
-    if (
-      isHost &&
-      remainingCountdownMs <= 0 &&
-      !autoStartedRef.current &&
-      table.state === "lobby"
-    ) {
-      autoStartedRef.current = true;
-      onStart();
+    if (autoStartedForEndMsRef.current === countdownEndMs) {
+      return;
     }
-  }, [isCountingDown, isHost, onStart, remainingCountdownMs, table.state]);
+    const delayMs = Math.max(0, countdownEndMs - Date.now());
+    const timer = window.setTimeout(() => {
+      setExpiredDeadline(countdownEndMs);
+      if (!isHost || autoStartedForEndMsRef.current === countdownEndMs) return;
+      autoStartedForEndMsRef.current = countdownEndMs;
+      onStartRef.current();
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [countdownEndMs, isCountingDown, isHost, table.state]);
 
   useEffect(() => {
     if (sideTab === "chat") {
@@ -925,7 +963,7 @@ export function TableLobbyView({
         type="button"
         className={s.seatMedallionOpen}
         data-density={seatDensity}
-        disabled={busyAction === "bot" || isCountingDown}
+        disabled={busyAction === "bot" || isCountingDown || launching}
         onClick={onAddBot}
       >
         <span className={s.seatOpenMedallionIcon} aria-hidden="true">
@@ -1021,13 +1059,11 @@ export function TableLobbyView({
             <CountdownPill
               label="Starts in"
               targetMs={expiresMs ?? startsMs!}
-              nowMs={nowMs}
             />
           ) : expiresMs !== null ? (
             <CountdownPill
               label="Closes in"
               targetMs={expiresMs}
-              nowMs={nowMs}
             />
           ) : null}
 
@@ -1159,7 +1195,7 @@ export function TableLobbyView({
                               treatment="compact-form"
                               disabled={
                                 busyAction === `team:${selfParticipant.id}` ||
-                                isCountingDown
+                                isCountingDown || launching
                               }
                               onClick={() =>
                                 onSwitchTeam(selfParticipant.id, group.key)
@@ -1224,7 +1260,7 @@ export function TableLobbyView({
                       placeholder="Select a deck…"
                       value={selectedDeckRevId}
                       options={deckOptions}
-                      disabled={busyAction === "deck" || isCountingDown}
+                      disabled={busyAction === "deck" || isCountingDown || launching}
                       onValueChange={(revId) => onSelectDeck(revId)}
                     />
                   </div>
@@ -1386,16 +1422,22 @@ export function TableLobbyView({
               )}
 
               <div className={s.footerActions}>
-                {isCountingDown ? (
-                  <>
-                    <span
-                      className={s.footerSummary}
-                      data-counting="true"
-                      role="status"
-                      aria-live="polite"
+                {launching ? (
+                  isHost ? (
+                    <ActionButton
+                      emphasis="primary"
+                      treatment="form"
+                      pending={busyAction === "start"}
+                      onClick={onStart}
                     >
-                      Starting in {Math.max(1, remainingCountdownSec)}s…
-                    </span>
+                      {busyAction === "start" ? "Starting…" : "Retry start"}
+                    </ActionButton>
+                  ) : (
+                    <span className={s.footerSummary} role="status">Waiting for host…</span>
+                  )
+                ) : isCountingDown && countdownEndMs !== null ? (
+                  <>
+                    <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
                     {(isHost || Boolean(selfParticipant)) && (
                       <ActionButton
                         treatment="compact-form"
@@ -1453,13 +1495,8 @@ export function TableLobbyView({
                 )}
               </div>
 
-              {isCountingDown && (
-                <div className={s.countdownTrack} aria-hidden="true">
-                  <div
-                    className={s.countdownFill}
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
+              {!launching && isCountingDown && countdownEndMs !== null && (
+                <LobbyStartCountdownBar countdownEndMs={countdownEndMs} />
               )}
             </div>
           </section>

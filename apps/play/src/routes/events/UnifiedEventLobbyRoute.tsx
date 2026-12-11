@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useAtomValue } from "jotai";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,21 +12,33 @@ import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/accou
 import { filterFormatsByScope } from "../../data/formats";
 import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
-import {
-  HostTableDialog,
-  type FormatOption,
-  type HostPrizeAssetOption,
-  type HostTablePayload,
-  type LimitedCubeOption,
-  type LimitedPackOption,
-  type TableProfileOption,
+import type {
+  FormatOption,
+  HostPrizeAssetOption,
+  HostTablePayload,
+  LimitedCubeOption,
+  LimitedPackOption,
+  TableProfileOption,
 } from "./HostTableDialog";
-import {
-  JoinTableDialog,
-  type JoinTableConfirmPayload,
-} from "./JoinTableDialog";
-import { TableLobbyView, type LobbyDeckOption } from "./TableLobbyView";
+import type { JoinTableConfirmPayload } from "./JoinTableDialog";
+import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
+
+const EMPTY_FORMATS: FormatOption[] = [];
+const EMPTY_PROFILES: TableProfileOption[] = [];
+const EMPTY_PACKS: LimitedPackOption[] = [];
+const EMPTY_HOST_PRIZE_ASSETS: HostPrizeAssetOption[] = [];
+const EMPTY_CUBES: LimitedCubeOption[] = [];
+
+const LazyHostTableDialog = lazy(() =>
+  import("./HostTableDialog").then((m) => ({ default: m.HostTableDialog })),
+);
+const LazyJoinTableDialog = lazy(() =>
+  import("./JoinTableDialog").then((m) => ({ default: m.JoinTableDialog })),
+);
+const LazyTableLobbyView = lazy(() =>
+  import("./TableLobbyView").then((m) => ({ default: m.TableLobbyView })),
+);
 import {
   parseChatMessage,
   parseLentDeck,
@@ -68,6 +80,11 @@ export function UnifiedEventLobbyRoute({
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
+  const launchRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    launchRef.current?.abort();
+    launchRef.current = null;
+  }, [eventId, state.status === "ready" ? state.session.accountId : null]);
 
   const modeParam = searchParams.get("mode");
   const activeMode: EventPlayMode =
@@ -331,12 +348,14 @@ export function UnifiedEventLobbyRoute({
     },
   });
 
-  const formatOptions: FormatOption[] = formatsQuery.data ?? [];
-  const resolvedProfiles: TableProfileOption[] = profilesQuery.data ?? [];
-  const resolvedPacks: LimitedPackOption[] = supplyPacksQuery.data?.packs ?? [];
+  const formatOptions: FormatOption[] = formatsQuery.data ?? EMPTY_FORMATS;
+  const resolvedProfiles: TableProfileOption[] =
+    profilesQuery.data ?? EMPTY_PROFILES;
+  const resolvedPacks: LimitedPackOption[] =
+    supplyPacksQuery.data?.packs ?? EMPTY_PACKS;
   const resolvedHostPrizeAssets: HostPrizeAssetOption[] =
-    supplyPacksQuery.data?.hostAssets ?? [];
-  const resolvedCubes: LimitedCubeOption[] = cubesQuery.data ?? [];
+    supplyPacksQuery.data?.hostAssets ?? EMPTY_HOST_PRIZE_ASSETS;
+  const resolvedCubes: LimitedCubeOption[] = cubesQuery.data ?? EMPTY_CUBES;
 
   const formatNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -532,9 +551,9 @@ export function UnifiedEventLobbyRoute({
     polledStructure,
   ]);
 
-  // Live Table Lobby view (`/events/:eventId`)
-  if (eventId) {
-    const detail = eventDetailQuery.data;
+  const detail = eventDetailQuery.data;
+  const lobbyViewModel = useMemo(() => {
+    if (!eventId) return null;
     const rawEvent = detail?.event as Record<string, unknown> | undefined;
     const resolvedProfileKey =
       rawEvent?.table_profile_key ??
@@ -559,12 +578,19 @@ export function UnifiedEventLobbyRoute({
           is_member: isHostUser || isSeatedMember,
         })
       : null;
-
     const lentDecks: TableLentDeck[] = (detail?.lentDecks ?? []).map(parseLentDeck);
-
     const prizeSlots: TablePrizeSlot[] = (detail?.prizeSlots ?? []).map(parsePrizeSlot);
-
     const messages: TableChatMessage[] = (detail?.messages ?? []).map(parseChatMessage);
+    return { parsedTable, participants, lentDecks, prizeSlots, messages };
+  }, [detail, eventId, owner?.accountId, resolvedProfiles]);
+
+  // Live Table Lobby view (`/events/:eventId`)
+  if (eventId) {
+    const parsedTable = lobbyViewModel?.parsedTable ?? null;
+    const participants = lobbyViewModel?.participants ?? [];
+    const lentDecks = lobbyViewModel?.lentDecks ?? [];
+    const prizeSlots = lobbyViewModel?.prizeSlots ?? [];
+    const messages = lobbyViewModel?.messages ?? [];
 
     if (!parsedTable) {
       return (
@@ -603,8 +629,16 @@ export function UnifiedEventLobbyRoute({
     }
 
     return (
-      <TableLobbyView
-        table={parsedTable}
+      <Suspense
+        fallback={
+          <StageEmpty>
+            <LoadingState label="Loading table…">{null}</LoadingState>
+          </StageEmpty>
+        }
+      >
+        <LazyTableLobbyView
+          key={parsedTable.id}
+          table={parsedTable}
         selfAccountId={owner?.accountId ?? null}
         participants={participants}
         lentDecks={lentDecks}
@@ -671,10 +705,22 @@ export function UnifiedEventLobbyRoute({
             toast.error("Could not start table.");
             return;
           }
+          if (launchRef.current) return;
+          const launch = new AbortController();
+          launchRef.current = launch;
           setBusyAction("start");
           try {
             const token = await ownerBearer(services, owner);
-            const res = await services.api.startEventLobby(token, parsedTable.id);
+            const start = () => services.api.startEventLobby(token, parsedTable.id, launch.signal);
+            let res = await start();
+            // Only the host continues an acknowledged, unfinished launch. A
+            // network error or refusal always requires a deliberate retry.
+            for (let n = 0; n < 12 && res.status === "success" && res.data.preparing === true; n++) {
+              await new Promise((resolve) => window.setTimeout(resolve, 1000));
+              if (launch.signal.aborted) return;
+              res = await start();
+            }
+            if (launch.signal.aborted) return;
             if (res.status === "success") {
               invalidateTables();
               const nextState = String(res.data.state ?? "");
@@ -694,6 +740,8 @@ export function UnifiedEventLobbyRoute({
                       : `/match?match=${encodeURIComponent(startedMatchId)}`,
                     { replace: true },
                   );
+                } else {
+                  toast.error("The match hasn’t opened yet. Retry start.");
                 }
               } else {
                 navigate(`/events/${parsedTable.id}/hub`);
@@ -701,8 +749,13 @@ export function UnifiedEventLobbyRoute({
             } else {
               toast.error(extractFailMessage(res, "Could not start table."));
             }
+          } catch {
+            if (!launch.signal.aborted) toast.error("Couldn’t reach the table. Retry start.");
           } finally {
-            setBusyAction(null);
+            if (launchRef.current === launch) {
+              launchRef.current = null;
+              setBusyAction(null);
+            }
           }
         }}
         onAddBot={() =>
@@ -863,7 +916,8 @@ export function UnifiedEventLobbyRoute({
             setBusyAction(null);
           }
         }}
-      />
+        />
+      </Suspense>
     );
   }
 
@@ -954,43 +1008,53 @@ export function UnifiedEventLobbyRoute({
         onLeaveLobby={handleLeaveFromBrowser}
       />
 
-      <JoinTableDialog
-        table={joinTarget}
-        formatName={
-          joinTarget?.formatId
-            ? (formatNameById.get(joinTarget.formatId) ?? null)
-            : null
-        }
-        packs={resolvedPacks}
-        ownDecks={ownDecks}
-        coinBalance={
-          Number.isSafeInteger(Number(accountSummary?.wallet.available))
-            ? Number(accountSummary?.wallet.available)
-            : null
-        }
-        joining={Boolean(joinTarget && joiningId === joinTarget.id)}
-        onClose={() => setJoinTarget(null)}
-        onOpenDecks={(playMode) =>
-          navigate(
-            playMode === "open" ? "/open-play/decks" : "/collection/decks",
-          )
-        }
-        onConfirm={(table, payload) => void handleConfirmJoin(table, payload)}
-      />
+      {joinTarget && (
+        <Suspense fallback={null}>
+          <LazyJoinTableDialog
+            table={joinTarget}
+            formatName={
+              joinTarget.formatId
+                ? (formatNameById.get(joinTarget.formatId) ?? null)
+                : null
+            }
+            packs={resolvedPacks}
+            ownDecks={ownDecks}
+            coinBalance={
+              Number.isSafeInteger(Number(accountSummary?.wallet.available))
+                ? Number(accountSummary?.wallet.available)
+                : null
+            }
+            joining={joiningId === joinTarget.id}
+            onClose={() => setJoinTarget(null)}
+            onOpenDecks={(playMode) =>
+              navigate(
+                playMode === "open" ? "/open-play/decks" : "/collection/decks",
+              )
+            }
+            onConfirm={(table, payload) =>
+              void handleConfirmJoin(table, payload)
+            }
+          />
+        </Suspense>
+      )}
 
-      <HostTableDialog
-        open={hostDialogOpen}
-        mode={activeMode}
-        profiles={resolvedProfiles}
-        formats={formatOptions}
-        packs={resolvedPacks}
-        cubes={resolvedCubes}
-        hostPrizeAssets={resolvedHostPrizeAssets}
-        tradeRestricted={tradeRestricted}
-        submitting={submittingHost}
-        onClose={() => setHostDialogOpen(false)}
-        onCreate={(payload) => void handleCreateTable(payload)}
-      />
+      {hostDialogOpen && (
+        <Suspense fallback={null}>
+          <LazyHostTableDialog
+            open={hostDialogOpen}
+            mode={activeMode}
+            profiles={resolvedProfiles}
+            formats={formatOptions}
+            packs={resolvedPacks}
+            cubes={resolvedCubes}
+            hostPrizeAssets={resolvedHostPrizeAssets}
+            tradeRestricted={tradeRestricted}
+            submitting={submittingHost}
+            onClose={() => setHostDialogOpen(false)}
+            onCreate={(payload) => void handleCreateTable(payload)}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

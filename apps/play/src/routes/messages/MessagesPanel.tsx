@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -1121,7 +1122,7 @@ function Thread({
   );
 }
 
-function Event({
+const Event = memo(function Event({
   event,
   person,
   groupPos,
@@ -1231,7 +1232,7 @@ function Event({
       )}
     </div>
   );
-}
+});
 
 /** Enter sends; Shift+Enter adds a line; typing in an IME never sends. */
 function Composer({

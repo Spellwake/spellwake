@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import * as s from "./countdown-pill.css";
 
@@ -7,8 +7,11 @@ export interface CountdownPillProps {
   label: string;
   /** Target UTC epoch timestamp in milliseconds. */
   targetMs: number;
-  /** Current UTC epoch timestamp in milliseconds. */
-  nowMs: number;
+  /**
+   * Optional externally supplied current UTC epoch timestamp in milliseconds.
+   * When omitted, the pill ticks internally so parent screens never re-render.
+   */
+  nowMs?: number | undefined;
   className?: string | undefined;
 }
 
@@ -19,11 +22,48 @@ export interface CountdownPillProps {
 export function CountdownPill({
   label,
   targetMs,
-  nowMs,
+  nowMs: externalNowMs,
   className,
 }: CountdownPillProps): ReactElement {
+  const [internalNowMs, setInternalNowMs] = useState(() => Date.now());
+  const isExternal = externalNowMs !== undefined;
+  const nowMs = externalNowMs ?? internalNowMs;
   const remainingSec = Math.max(0, Math.floor((targetMs - nowMs) / 1000));
   const days = Math.floor(remainingSec / 86400);
+
+  useEffect(() => {
+    if (isExternal) return;
+    let timerId: number | null = null;
+    const scheduleNext = () => {
+      const now = Date.now();
+      const remMs = targetMs - now;
+      if (remMs <= 0) {
+        setInternalNowMs(now);
+        return;
+      }
+      const remSec = Math.floor(remMs / 1000);
+      // When >= 1 day remains, seconds are hidden: sleep until the next exact
+      // minute boundary (or the exact <1-day threshold) so transitions are crisp.
+      let delayMs: number;
+      if (remSec >= 86400) {
+        const msUntilNextMinute = (remMs % 60_000) || 60_000;
+        const msUntilUnderOneDay = remMs - 86_399_000;
+        delayMs = Math.max(250, Math.min(msUntilNextMinute, msUntilUnderOneDay));
+      } else {
+        delayMs = Math.max(200, (remMs % 1000) || 1000);
+      }
+      timerId = window.setTimeout(() => {
+        setInternalNowMs(Date.now());
+        scheduleNext();
+      }, delayMs);
+    };
+    setInternalNowMs(Date.now());
+    scheduleNext();
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [isExternal, targetMs]);
+
   const hours = Math.floor((remainingSec % 86400) / 3600);
   const minutes = Math.floor((remainingSec % 3600) / 60);
   const seconds = remainingSec % 60;

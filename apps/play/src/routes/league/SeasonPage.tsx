@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
@@ -257,12 +257,46 @@ function FormatCard({
     readonly x: number;
     readonly y: number;
   } | null>(null);
+  const [wants3D, setWants3D] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const pendingTiltRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const tiltRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+      if (tiltRafRef.current !== null) window.cancelAnimationFrame(tiltRafRef.current);
+    };
+  }, []);
 
   const unplayed = isUnplayed(row);
   const tier = tierOf(row.rating, row.tier);
   const tone = tierToneOf(row, tier);
   const step = divisionStepProgress(row, tier);
   const reward = rewardOf(row.rating, row.record, row.tier);
+
+  const startHoverIntent = () => {
+    if (wants3D || hoverTimerRef.current !== null) return;
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setWants3D(true);
+      if (pendingTiltRef.current) setHoverTilt(pendingTiltRef.current);
+    }, 60);
+  };
+
+  const resetHover = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (tiltRafRef.current !== null) {
+      window.cancelAnimationFrame(tiltRafRef.current);
+      tiltRafRef.current = null;
+    }
+    pendingTiltRef.current = null;
+    setHoverTilt(null);
+    setWants3D(false);
+  };
 
   return (
     <button
@@ -271,16 +305,30 @@ function FormatCard({
       aria-pressed={isSelected}
       data-unranked={unplayed || undefined}
       onClick={onSelect}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "touch") return;
+        startHoverIntent();
+      }}
       onPointerMove={(event) => {
+        if (event.pointerType === "touch") return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-        setHoverTilt({ x, y });
+        pendingTiltRef.current = { x, y };
+        if (!wants3D) {
+          startHoverIntent();
+          return;
+        }
+        if (tiltRafRef.current === null) {
+          tiltRafRef.current = window.requestAnimationFrame(() => {
+            tiltRafRef.current = null;
+            if (pendingTiltRef.current) setHoverTilt(pendingTiltRef.current);
+          });
+        }
       }}
-      onPointerLeave={() => {
-        if (hoverTilt !== null) setHoverTilt(null);
-      }}
+      onPointerLeave={resetHover}
+      onPointerCancel={resetHover}
     >
       <span className={s.formatCardStage} data-tier={tone}>
         <span className={s.formatSealWrap}>
@@ -288,8 +336,8 @@ function FormatCard({
             portrait={portrait}
             sealId={sealForRow(row)}
             diameter={204}
-            interactive3D="preview"
-            hoverTilt={hoverTilt}
+            interactive3D={wants3D ? "preview" : false}
+            hoverTilt={wants3D ? hoverTilt : null}
           />
         </span>
       </span>
