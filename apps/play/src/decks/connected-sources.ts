@@ -811,7 +811,7 @@ export function useConnectedDeckBuilder(
           type:
             ownedCard.type && ownedCard.type !== "Card"
               ? ownedCard.type
-              : (existing?.type ?? ownedCard.type ?? "Card"),
+              : (existing?.type ?? ownedCard.type ?? ""),
           rules: ownedCard.rules || existing?.rules || "",
           artist: existing?.artist ?? null,
           colors:
@@ -878,7 +878,7 @@ export function useConnectedDeckBuilder(
           artUrl: toArtCropUrl(faceUrl) ?? faceUrl,
           cost: ownedCard.cost ?? [],
           manaValue: ownedCard.manaValue ?? 0,
-          type: ownedCard.type ?? "Card",
+          type: ownedCard.type ?? "",
           rules: ownedCard.rules ?? "",
           artist: null,
           colors: ownedCard.colors ?? [],

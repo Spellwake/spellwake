@@ -176,7 +176,7 @@ function useOpeningCards(
             const promoTypes = !isRawNonfoil ? (printing?.promoTypes ?? null) : null;
             ordered.push({
               key: `${pack.packCode}-${packIdx}-${cardIdx}-${slot.printingId}`,
-              name: name ?? "Unknown card",
+              name: name ?? "",
               faceUrl: printing?.externalPrintingRef
                 ? scryfallImage(printing.externalPrintingRef, "normal")
                 : null,
@@ -244,7 +244,7 @@ function useOpeningCards(
           sortCollector,
           card: {
             key: `${card.printingId}-${copy}`,
-            name: name ?? "Unknown card",
+            name: name ?? "",
             faceUrl: printing?.externalPrintingRef
               ? scryfallImage(printing.externalPrintingRef, "normal")
               : null,
@@ -354,7 +354,7 @@ export function useConnectedPacks(): PacksSource {
         skuKey: grant.skuKey,
         title: grant.title,
         setCode: code ?? setMeta?.code ?? null,
-        setName: setMeta?.name ?? code ?? "Sealed product",
+        setName: setMeta?.name ?? code ?? "",
         keyArtUrl: setMeta?.keyArtUrl ?? null,
         productLine: grant.productLine as SealedProductLine,
         modelKind: grant.physicalModelKind as SealedProductModelKind,
@@ -393,7 +393,7 @@ export function useConnectedPacks(): PacksSource {
         if (item.asset.kind === "sealed_product") {
           const code = item.asset.setCode?.toUpperCase() ?? null;
           const setMeta = code ? setByCodeMap.get(code) : undefined;
-          const title = item.asset.title ?? "Sealed product";
+          const title = item.asset.title ?? "";
           const productLine =
             (item.asset.productLine as SealedProductLine | undefined) ??
             classifyMtgjsonProductLine(undefined, undefined, title);
@@ -403,7 +403,7 @@ export function useConnectedPacks(): PacksSource {
           return [
             {
               id: item.id,
-              setName: setMeta?.name ?? code ?? "Sealed product",
+              setName: setMeta?.name ?? code ?? "",
               product: title,
               setCode: code ?? setMeta?.code ?? null,
               keyArtUrl: setMeta?.keyArtUrl ?? null,
@@ -421,7 +421,7 @@ export function useConnectedPacks(): PacksSource {
           ? (setById.get(product.setId) ??
             setByName.get(product.setName.toLowerCase()))
           : undefined;
-        const title = product?.name ?? "Sealed pack";
+        const title = product?.name ?? "";
         const productLine = classifyMtgjsonProductLine(
           undefined,
           undefined,
@@ -430,7 +430,7 @@ export function useConnectedPacks(): PacksSource {
         return [
           {
             id: item.id,
-            setName: product?.setName ?? "Sealed pack",
+            setName: product?.setName ?? "",
             product: title,
             setCode: product?.setCode ?? setMeta?.code ?? null,
             keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,

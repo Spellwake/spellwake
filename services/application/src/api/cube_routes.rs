@@ -520,27 +520,27 @@ pub(super) async fn revision_custom_cards(
 
             // Verify caller is either the cube owner (RLS returns the revision) or a seated
             // participant / host of an event referencing this exact sealed cube_revision_id.
-            let owns_revision = client
-                .authenticated_table_get(
-                    &token,
-                    &format!("/rest/v1/cube_revision?id=eq.{revision_id}&select=id"),
-                )
-                .ok()
-                .and_then(|v| v.as_array().map(|a| !a.is_empty()))
-                .unwrap_or(false);
+            let owns_revision = match client.authenticated_table_get(
+                &token,
+                &format!("/rest/v1/cube_revision?id=eq.{revision_id}&select=id"),
+            ) {
+                Ok(v) => v.as_array().is_some_and(|a| !a.is_empty()),
+                Err(e) => return actor_error(e),
+            };
 
             let in_event_with_revision = if owns_revision {
                 true
             } else if let Some(ev_id) = query.event_id {
-                let event_row = client
-                    .authenticated_table_get(
-                        &token,
-                        &format!(
-                            "/rest/v1/event?id=eq.{ev_id}&cube_revision_id=eq.{revision_id}&select=id,host_account_id"
-                        ),
-                    )
-                    .ok()
-                    .and_then(|v| v.as_array().and_then(|a| a.first()).cloned());
+                let event_rows = match client.authenticated_table_get(
+                    &token,
+                    &format!(
+                        "/rest/v1/event?id=eq.{ev_id}&cube_revision_id=eq.{revision_id}&select=id,host_account_id"
+                    ),
+                ) {
+                    Ok(v) => v,
+                    Err(e) => return actor_error(e),
+                };
+                let event_row = event_rows.as_array().and_then(|a| a.first()).cloned();
                 if let Some(ev) = event_row {
                     let is_host = ev
                         .get("host_account_id")
@@ -550,16 +550,15 @@ pub(super) async fn revision_custom_cards(
                     if is_host {
                         true
                     } else {
-                        client
-                            .authenticated_table_get(
-                                &token,
-                                &format!(
-                                    "/rest/v1/event_participant?event_id=eq.{ev_id}&account_id=eq.{account_id}&select=id"
-                                ),
-                            )
-                            .ok()
-                            .and_then(|v| v.as_array().map(|a| !a.is_empty()))
-                            .unwrap_or(false)
+                        match client.authenticated_table_get(
+                            &token,
+                            &format!(
+                                "/rest/v1/event_participant?event_id=eq.{ev_id}&account_id=eq.{account_id}&select=id"
+                            ),
+                        ) {
+                            Ok(v) => v.as_array().is_some_and(|a| !a.is_empty()),
+                            Err(e) => return actor_error(e),
+                        }
                     }
                 } else {
                     false

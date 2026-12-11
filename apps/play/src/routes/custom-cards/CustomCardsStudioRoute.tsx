@@ -67,8 +67,8 @@ function useCustomCardsSource(): CustomCardsStudioSource {
       apiOrigin: services?.api.origin ?? "",
       bearer,
       cards: vaultQuery.data?.items ?? [],
-      activeCount: vaultQuery.data?.activeCount ?? 0,
-      activeLimit: vaultQuery.data?.activeLimit ?? 250,
+      activeCount: vaultQuery.data?.activeCount ?? null,
+      activeLimit: vaultQuery.data?.activeLimit ?? null,
       isLoading: vaultQuery.isLoading,
       compile: async (input) => {
         if (!services) return null;

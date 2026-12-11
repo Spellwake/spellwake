@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { useSearchParams } from "react-router-dom";
 import {
   ConfirmationDialog,
   Dialog,
@@ -96,12 +95,6 @@ import { CountdownPill } from "../../components/CountdownPill";
 import { AstrolabeMedallion } from "../../components/medallion/AstrolabeMedallion";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { StageEmpty } from "../../components/StageEmpty";
-import {
-  DEMO_MILESTONE_OFFERS,
-  DEMO_WELCOME_MILESTONE,
-  totalMilestoneCoins,
-  type MilestoneDefinition,
-} from "../../league/milestone-catalog";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useConnectedMilestones } from "../../play/connected-milestones";
 import * as s from "./milestones.css";
@@ -209,11 +202,6 @@ const ICON_MAP: Record<string, IconComponent> = {
 
 function resolveMilestoneIcon(iconKey: string): IconComponent {
   return ICON_MAP[iconKey] ?? Sparkles;
-}
-
-function nextUtcMidnightMs(nowMs: number): number {
-  const d = new Date(nowMs);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -970,76 +958,6 @@ function toActiveTrackView(milestone: LeagueActiveMilestone): ActiveTrackView {
   };
 }
 
-function demoDefToActiveMilestone(
-  def: MilestoneDefinition,
-  activeStepIdx: number,
-  activeProgress: number,
-  expiresAtMs: number,
-): LeagueActiveMilestone {
-  return {
-    id: `demo-${def.id}`,
-    definitionKey: def.id,
-    title: def.title,
-    artQuery: def.artQuery,
-    iconKey: def.icon,
-    buyInCoins: def.buyInCoins,
-    status: "active",
-    currentStepIndex: activeStepIdx,
-    currentStepProgress: activeProgress,
-    startedAt: new Date().toISOString(),
-    expiresAt: new Date(expiresAtMs).toISOString(),
-    steps: def.steps.map((st, idx) => ({
-      index: idx,
-      objective: st.objective,
-      factKind: "demo",
-      target: st.target,
-      rewardCoins: st.rewardCoins,
-      iconKey: st.icon,
-      state:
-        idx < activeStepIdx
-          ? "completed"
-          : idx === activeStepIdx
-            ? "active"
-            : "locked",
-      current:
-        idx < activeStepIdx
-          ? st.target
-          : idx === activeStepIdx
-            ? Math.min(st.target, activeProgress)
-            : 0,
-    })),
-  };
-}
-
-function buildInitialDemoState(nowMs: number): {
-  active: LeagueActiveMilestone[];
-  offers: LeagueMilestoneDailyOffer[];
-} {
-  return {
-    active: [
-      demoDefToActiveMilestone(
-        DEMO_WELCOME_MILESTONE,
-        3,
-        4,
-        nowMs + (11 * 86400 + 14 * 3600 + 22 * 60) * 1000,
-      ),
-    ],
-    offers: DEMO_MILESTONE_OFFERS.map((def, idx) => ({
-      offerId: `demo-offer-${def.id}`,
-      slotIndex: idx,
-      definitionKey: def.id,
-      title: def.title,
-      artQuery: def.artQuery,
-      iconKey: def.icon,
-      durationDays: def.durationDays,
-      buyInCoins: def.buyInCoins,
-      stepCount: def.steps.length,
-      totalRewardCoins: totalMilestoneCoins(def),
-      startedToday: false,
-    })),
-  };
-}
-
 /* -------------------------------------------------------------------------- */
 /* Main Page                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -1049,8 +967,6 @@ function buildInitialDemoState(nowMs: number): {
  * questlines and per-player daily 3-option Milestone picker.
  */
 export function MilestonesPage(): ReactElement {
-  const [searchParams] = useSearchParams();
-  const isDemo = searchParams.get("preview") === "demo";
   const summary = useAccountSummary();
   const connected = useConnectedMilestones();
 
@@ -1065,11 +981,6 @@ export function MilestonesPage(): ReactElement {
     return () => window.clearInterval(id);
   }, []);
 
-  // Pure in-memory demo state for `?preview=demo` visual verification only.
-  const [demoState, setDemoState] = useState(() =>
-    buildInitialDemoState(Date.now()),
-  );
-
   const [startingOfferId, setStartingOfferId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [abandonTarget, setAbandonTarget] = useState<ActiveTrackView | null>(
@@ -1078,7 +989,7 @@ export function MilestonesPage(): ReactElement {
   const [burningTrackId, setBurningTrackId] = useState<string | null>(null);
   const animate = useAllowsControlMotion();
 
-  if (!isDemo && (connected.state.status === "idle" || connected.state.status === "loading")) {
+  if (connected.state.status === "idle" || connected.state.status === "loading") {
     return (
       <section className={s.page} aria-label="Milestones" role="region">
         <StageEmpty>
@@ -1088,7 +999,7 @@ export function MilestonesPage(): ReactElement {
     );
   }
 
-  if (!isDemo && connected.state.status !== "ready") {
+  if (connected.state.status !== "ready") {
     return (
       <section className={s.page} aria-label="Milestones" role="region">
         <StageEmpty>
@@ -1098,25 +1009,11 @@ export function MilestonesPage(): ReactElement {
     );
   }
 
-  const rawActive = isDemo
-    ? demoState.active
-    : connected.state.status === "ready"
-      ? connected.state.data.activeMilestones
-      : [];
-  const dailyOffers = isDemo
-    ? demoState.offers
-    : connected.state.status === "ready"
-      ? connected.state.data.dailyOffers
-      : [];
-  const resetsAtMs =
-    !isDemo && connected.state.status === "ready"
-      ? Date.parse(connected.state.data.resetsAt)
-      : nextUtcMidnightMs(nowMs);
+  const rawActive = connected.state.data.activeMilestones;
+  const dailyOffers = connected.state.data.dailyOffers;
+  const resetsAtMs = Date.parse(connected.state.data.resetsAt);
 
-  const weeklyCooldown =
-    !isDemo && connected.state.status === "ready"
-      ? (connected.state.data.weeklyCooldown ?? null)
-      : null;
+  const weeklyCooldown = connected.state.data.weeklyCooldown ?? null;
   const onWeeklyCooldown = weeklyCooldown?.onCooldown ?? false;
   const weeklyCooldownResetsAtMs = weeklyCooldown?.resetsAt
     ? Date.parse(weeklyCooldown.resetsAt)
@@ -1133,32 +1030,6 @@ export function MilestonesPage(): ReactElement {
 
   const handleStartMilestone = async (offer: LeagueMilestoneDailyOffer) => {
     if (onWeeklyCooldown || offer.startedToday || startingOfferId !== null) return;
-    if (isDemo) {
-      const def = DEMO_MILESTONE_OFFERS.find(
-        (d) => d.id === offer.definitionKey,
-      );
-      if (!def) return;
-      const activeIdx = Math.min(2, def.steps.length - 1);
-      const stepTarget = def.steps[activeIdx]?.target ?? 1;
-      const progress = stepTarget > 1 ? Math.max(1, Math.floor(stepTarget * 0.6)) : 0;
-      setDemoState((prev) => ({
-        active: [
-          ...prev.active,
-          demoDefToActiveMilestone(
-            def,
-            activeIdx,
-            progress,
-            Date.now() + def.durationDays * 86400 * 1000,
-          ),
-        ],
-        offers: prev.offers.map((o) =>
-          o.offerId === offer.offerId ? { ...o, startedToday: true } : o,
-        ),
-      }));
-      setPickerOpen(false);
-      toast.success(`Started ${offer.title}`);
-      return;
-    }
 
     if (availableCoins !== null && offer.buyInCoins > availableCoins) {
       toast.error("Insufficient balance.");
@@ -1186,14 +1057,6 @@ export function MilestonesPage(): ReactElement {
   };
 
   const finishAbandon = async (track: ActiveTrackView) => {
-    if (isDemo) {
-      setDemoState((prev) => ({
-        ...prev,
-        active: prev.active.filter((m) => m.id !== track.id),
-      }));
-      setBurningTrackId(null);
-      return;
-    }
     try {
       await connected.abandonMilestone(track.id);
     } catch (err) {
@@ -1297,7 +1160,6 @@ export function MilestonesPage(): ReactElement {
                   key={offer.offerId}
                   offer={offer}
                   insufficientCoins={
-                    !isDemo &&
                     availableCoins !== null &&
                     offer.buyInCoins > availableCoins
                   }

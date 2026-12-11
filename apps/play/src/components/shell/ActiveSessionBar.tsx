@@ -48,14 +48,8 @@ export function ActiveSessionBar(): ReactElement | null {
   const navigate = useNavigate();
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
-  const isDemoPreview =
-    import.meta.env.DEV &&
-    new URLSearchParams(location.search).get("preview") === "demo";
-
   const owner =
-    !isDemoPreview &&
-    accountState.status === "ready" &&
-    accountState.session.accountId
+    accountState.status === "ready" && accountState.session.accountId
       ? { ...accountState.session, accountId: accountState.session.accountId }
       : null;
 

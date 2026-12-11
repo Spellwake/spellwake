@@ -395,7 +395,7 @@ export function useConnectedLobby(
       }
       for (const p of cat.data.printings) {
         out.set(p.id, {
-          name: namesByDef.get(p.definitionId) ?? "Draft card",
+          name: namesByDef.get(p.definitionId) ?? "",
           faceUrl: scryfallImage(p.externalPrintingRef, "normal"),
         });
       }
@@ -744,7 +744,7 @@ export function useConnectedLobby(
   if (!detail.data || !room) return { status: "loading" };
   if (room.state === "closed") return { status: "closed" };
 
-  const roomFormat = formatNames.get(room.formatId) ?? "This format";
+  const roomFormat = formatNames.get(room.formatId) ?? "";
   const profile = profiles.data?.find((p) => p.id === room.profileId) ?? null;
   const seatCount = Number(room.targetSeatCount ?? slots.length);
   const aiTierBySlot = new Map(
@@ -773,7 +773,7 @@ export function useConnectedLobby(
               }
             : "random",
         needsNewDeck: false,
-        difficulty: aiTierBySlot.get(slot.id) ?? "normal",
+        difficulty: aiTierBySlot.get(slot.id) ?? null,
       };
     }
     const isYou = slot.accountId === owner?.accountId;
@@ -812,7 +812,7 @@ export function useConnectedLobby(
     return {
       id: slot.id,
       kind: isYou ? "you" : "person",
-      name: isYou ? "You" : (names.get(slot.accountId ?? "") ?? "Player"),
+      name: isYou ? "You" : (names.get(slot.accountId ?? "") ?? ""),
       portrait: seatPortrait,
       sealId: seatSealId,
       isHost: slot.accountId === room.hostId,
@@ -856,7 +856,7 @@ export function useConnectedLobby(
   const enrichedRoom = enriched.data?.room ?? null;
   const rules: LobbyRules = {
     format: roomFormat,
-    tableRules: profile ? profileName(profile.key) : "Table rules",
+    tableRules: profile ? profileName(profile.key) : "",
     players: seatCount,
     match: MATCH_LABEL[room.structure],
     planechase: enrichedRoom ? enrichedRoom.planechaseEnabled : null,
@@ -879,7 +879,7 @@ export function useConnectedLobby(
           return {
             itemId: item.itemId,
             printingId: item.printingId,
-            name: meta?.name ?? "Draft card",
+            name: meta?.name ?? "",
             faceUrl: meta?.faceUrl ?? null,
           };
         }),

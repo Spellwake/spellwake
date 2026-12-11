@@ -96,8 +96,11 @@ function Controls({ source }: { source: Ready }): ReactElement {
     ? PHASE_MAP[turn.phase]
     : { phase: "beginning" as MatchPhase, label: "Opening" };
   const active = turn?.activeSeatIds[0];
+  const activeName = active ? source.seatNames.get(active) : undefined;
   const turnLabel = turn
-    ? `Turn ${turn.number} · ${source.seatNames.get(active ?? "") ?? "Player"}`
+    ? activeName
+      ? `Turn ${turn.number} · ${activeName}`
+      : `Turn ${turn.number}`
     : "Opening";
   const reading = steps === 0;
   return (
@@ -230,14 +233,28 @@ function Controls({ source }: { source: Ready }): ReactElement {
               {verifyReport.ok ? (
                 <>
                   <p className={s.verifyOk}>
-                    Verified: SHA-256 commitment and contiguous tape [0..
-                    {verifyReport.finalEntropyPosition}] matched (
-                    {verifyReport.openingRollVerified
-                      ? "opening d20 roll verified, "
-                      : ""}
-                    {verifyReport.shufflesVerified} shuffles,{" "}
-                    {verifyReport.randomDrawsVerified} random draws, zero hand
-                    smoothing).
+                    {source.shuffleProof.draws.length > 0 ||
+                    verifyReport.finalEntropyPosition > 0 ? (
+                      <>
+                        Verified: SHA-256 commitment and contiguous tape [0..
+                        {verifyReport.finalEntropyPosition}] matched (
+                        {verifyReport.openingRollVerified
+                          ? "opening d20 roll verified, "
+                          : ""}
+                        {verifyReport.shufflesVerified} shuffles,{" "}
+                        {verifyReport.randomDrawsVerified} random draws, zero
+                        hand smoothing).
+                      </>
+                    ) : (
+                      <>
+                        Verified: Pre-game SHA-256 commitment matched the
+                        revealed master seed
+                        {verifyReport.openingRollVerified
+                          ? " and opening d20 roll"
+                          : ""}
+                        .
+                      </>
+                    )}
                   </p>
                   <p className={s.verifyHash}>
                     Commit: {source.shuffleProof.seedCommitment.slice(0, 24)}...
@@ -290,11 +307,11 @@ function ReadyReplay({
   } | null => {
     if (!browsedPile || !snapshot) return null;
     const board = seatBoard(snapshot, browsedPile.seatId);
-    const seatName = source.seatNames.get(browsedPile.seatId) ?? "Player";
+    const seatName = source.seatNames.get(browsedPile.seatId) ?? "";
     if (browsedPile.zone === "library") {
       const count = board.libraryCount;
       return {
-        title: `${seatName} · Library (${count})`,
+        title: seatName ? `${seatName} · Library (${count})` : `Library (${count})`,
         cards: Array.from({ length: count }, (_, idx) => ({
           id: `lib-${browsedPile.seatId}-${idx}`,
           object: null,
@@ -303,7 +320,9 @@ function ReadyReplay({
       };
     }
     return {
-      title: `${seatName} · Graveyard (${board.graveyard.length})`,
+      title: seatName
+        ? `${seatName} · Graveyard (${board.graveyard.length})`
+        : `Graveyard (${board.graveyard.length})`,
       cards: board.graveyard.map((obj) => ({
         id: obj.handle,
         object: obj,
@@ -329,17 +348,20 @@ function ReadyReplay({
         }
         trailing={<MatchGlobalTrailing iconSize={ICON} onLeaveTable={onBack} />}
         players={snapshot?.players.map((player, index) => {
-          const name = source.seatNames.get(player.seatId) ?? "Player";
+          const name = source.seatNames.get(player.seatId) ?? "";
+          const life = Number(player.life);
           return (
             <PlayerIdentity
               key={player.seatId}
               presentation="seat"
               name={name}
-              {...(player.eliminated ? {} : { life: Number(player.life) || 0 })}
+              {...(!player.eliminated && Number.isFinite(life) ? { life } : {})}
               actionLabel={
                 player.seatId === viewer
                   ? "View your board"
-                  : `View ${name}’s board`
+                  : name
+                    ? `View ${name}’s board`
+                    : "View board"
               }
               onActivate={() => setView({ kind: "seat", seatId: player.seatId })}
               takingTurn={

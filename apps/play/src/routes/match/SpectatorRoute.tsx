@@ -82,11 +82,12 @@ function ReadySpectator({
     if (!snapshot) return null;
     const turn = snapshot.turn;
     const phaseLabel = turn ? PHASE_MAP[turn.phase].label : "Opening";
+    const parsedTurn = turn ? Number(turn.number) : NaN;
     return buildBroadcastOverlayModel({
       eventTitle: source.title,
       roundLabel: `Game ${source.gameIndex + 1}`,
-      formatLabel: "Live Spectate",
-      turnNumber: turn ? Number(turn.number) || 1 : 1,
+      formatLabel: "",
+      turnNumber: Number.isFinite(parsedTurn) ? parsedTurn : 0,
       phaseLabel,
       stackCount: snapshot.stack.length,
       policy,
@@ -101,10 +102,11 @@ function ReadySpectator({
               : "",
           )
           .filter(Boolean);
+        const parsedLife = Number(player.life);
         return {
           seatId: player.seatId,
-          playerName: source.seatNames.get(player.seatId) ?? "Player",
-          life: Number(player.life) || 0,
+          playerName: source.seatNames.get(player.seatId) ?? "",
+          life: Number.isFinite(parsedLife) ? parsedLife : 0,
           handCount: board.handCount,
           libraryCount: board.libraryCount,
           revealedHandNames: handNames,
@@ -128,9 +130,10 @@ function ReadySpectator({
   } | null => {
     if (!browsedPile || !snapshot) return null;
     const board = seatBoard(snapshot, browsedPile.seatId);
-    const seatName = source.seatNames.get(browsedPile.seatId) ?? "Player";
+    const seatName = source.seatNames.get(browsedPile.seatId) ?? "";
+    const zoneLabel = browsedPile.zone === "library" ? "Library" : "Graveyard";
     return {
-      title: `${seatName} · ${browsedPile.zone === "library" ? "Library" : "Graveyard"}`,
+      title: seatName ? `${seatName} · ${zoneLabel}` : zoneLabel,
       cards:
         browsedPile.zone === "library"
           ? Array.from({ length: board.libraryCount }, (_, idx) => ({

@@ -3,7 +3,6 @@ import {
   createBrowserRouter,
   Navigate,
   RouterProvider,
-  type RouteObject,
 } from "react-router-dom";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v7";
 import { Toaster } from "@spellwake/ui";
@@ -56,37 +55,6 @@ const gated = (element: ReactElement): ReactElement => (
 );
 const entry = { frame: "focus" } satisfies FrameHandle;
 const immersive = { frame: "immersive" } satisfies FrameHandle;
-
-/**
- * Development-only 3D tabletop game engine probes. A production build drops them.
- * DEMO_DATA_MUST_DELETE once live match wiring replaces local 3D engine harnesses.
- */
-const probes: RouteObject[] = import.meta.env.DEV
-  ? [
-      {
-        path: "probe/match",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/MatchProbe")).MatchProbe,
-        }),
-      },
-      {
-        path: "probe/table",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/MatchTableProbe")).MatchTableProbe,
-        }),
-      },
-      {
-        path: "probe/scene",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/SceneHarnessProbe"))
-            .SceneHarnessProbe,
-        }),
-      },
-    ]
-  : [];
 
 const router = createBrowserRouter(
   [
@@ -266,7 +234,6 @@ const router = createBrowserRouter(
           path: "account",
           element: <Navigate to="/collection/decks?account=profile" replace />,
         },
-        ...probes,
         { path: "*", element: <Navigate to="/collection/decks" replace /> },
       ],
     },

@@ -743,7 +743,7 @@ function FindPeople({
             <li key={person.id}>
               <PersonRow
                 person={person}
-                line={relationshipLabel(person) || "Player"}
+                line={relationshipLabel(person) || null}
                 onOpen={onOpen}
               />
             </li>

@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,8 +22,6 @@ import {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
   type CameraEventCue,
-  type LiveCameraTuning,
-  type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
   type SceneEffectEvent,
   type SceneHarnessBridge,
@@ -100,16 +96,6 @@ import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
-
-/**
- * DEMO_DATA_MUST_DELETE: DEV-only 3D match director panel. Tree-shaken out of
- * production builds because `import.meta.env.DEV` is statically `false`.
- */
-const MatchDevDirector = import.meta.env.DEV
-  ? lazy(async () => ({
-      default: (await import("./MatchDevDirector")).MatchDevDirector,
-    }))
-  : null;
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
@@ -178,7 +164,7 @@ function targetLabel(
   objects: ReadonlyMap<string, PlayerObject>,
   seatNames: ReadonlyMap<string, string>,
 ): string {
-  if (target.kind === "seat") return seatNames.get(target.seatId) ?? "Player";
+  if (target.kind === "seat") return seatNames.get(target.seatId) ?? "";
   if (target.kind === "object") {
     const obj = objects.get(target.handle);
     return obj ? objectName(obj) : target.handle;
@@ -227,10 +213,10 @@ function DecisionPanel({
         pool={pool}
         nameOf={(handle) => {
           const object = objects.get(handle);
-          return object ? objectName(object) : "Card";
+          return object ? objectName(object) : "";
         }}
         labelOf={(target) => targetLabel(target, objects, seatNames)}
-        seatNameOf={(seatId) => seatNames.get(seatId) ?? "Player"}
+        seatNameOf={(seatId) => seatNames.get(seatId) ?? ""}
         pending={pending}
         onChoose={onChoose}
       />
@@ -671,8 +657,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     [preferences.roomId, roomCatalog, roomAssetBaseUrl],
   );
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
-  const [sceneHandleState, setSceneHandleState] =
-    useState<LiveMatchSceneHandle | null>(null);
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
   const [tableReady, setTableReady] = useState(false);
   const [viewerLoadProgress, setViewerLoadProgress] = useState(0.14);
@@ -687,15 +671,8 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   }, []);
   const handleSceneHandle = useCallback((handle: LiveMatchSceneHandle | null) => {
     sceneHandleRef.current = handle;
-    setSceneHandleState(handle);
   }, []);
 
-  const [devCosmeticsOverride, setDevCosmeticsOverride] =
-    useState<LiveMatchCosmeticsUpdate | null>(null);
-  const [devCameraCueOverride, setDevCameraCueOverride] = useState<
-    CameraEventCue | "auto"
-  >("auto");
-  const [devCameraTuning, setDevCameraTuning] = useState<LiveCameraTuning>({});
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
@@ -862,12 +839,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     () =>
       new Map(
         snapshot.players.map((player) => {
-          const name = seatNames.get(player.seatId) ?? "Player";
+          const name = seatNames.get(player.seatId) ?? "";
+          const outTag =
+            player.seatId === snapshot.viewerSeatId ? "Conceded" : "Out";
           return [
             player.seatId,
-            player.eliminated
-              ? `${name} · ${player.seatId === snapshot.viewerSeatId ? "Conceded" : "Out"}`
-              : name,
+            player.eliminated ? (name ? `${name} · ${outTag}` : outTag) : name,
           ] as const;
         }),
       ),
@@ -893,10 +870,15 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     ? PHASE_MAP[snapshot.turn.phase]
     : { phase: "beginning" as MatchPhase, label: "Opening" };
 
+  const activeSeatName = snapshot.turn
+    ? seatNames.get(snapshot.turn.activeSeatIds[0] ?? "")
+    : undefined;
   const turnLabel = snapshot.turn
     ? isViewerTurn
       ? "Your turn"
-      : `${seatNames.get(snapshot.turn.activeSeatIds[0] ?? "") ?? "Opponent"}’s turn`
+      : activeSeatName
+        ? `${activeSeatName}’s turn`
+        : `Turn ${snapshot.turn.number}`
     : "Preparing game";
 
   const artFor = (obj: PlayerObject): string | undefined =>
@@ -920,7 +902,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   const damage = useDamage(activeDecision ?? null, source, (handle) => {
     const object = objectByHandle.get(handle);
     return {
-      name: object ? objectName(object) : "Card",
+      name: object ? objectName(object) : "",
       face: object ? artFor(object) : undefined,
     };
   });
@@ -950,9 +932,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     },
     (target) =>
       target.kind === "seat"
-        ? (seatNames.get(target.seatId) ?? "Player")
+        ? (seatNames.get(target.seatId) ?? "")
         : target.kind === "object"
-          ? ((object) => (object ? objectName(object) : "Card"))(
+          ? ((object) => (object ? objectName(object) : ""))(
               objectByHandle.get(target.handle),
             )
           : "Spell",
@@ -1002,10 +984,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                 : inspected !== null
                   ? "inspect"
                   : "idle";
-  const effectiveCameraCue: CameraEventCue =
-    devEnabled && devCameraCueOverride !== "auto"
-      ? devCameraCueOverride
-      : derivedCameraCue;
+  const effectiveCameraCue: CameraEventCue = derivedCameraCue;
 
   const activateAbility = (
     obj: PlayerObject,
@@ -1696,8 +1675,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
               )}
             </button>
             {snapshot.players.map((player, seatIndex) => {
-              const name = seatNames.get(player.seatId) ?? "Player";
+              const name = seatNames.get(player.seatId) ?? "";
               const out = player.eliminated;
+              const life = Number(player.life);
               const takingTurn =
                 !result &&
                 (snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false);
@@ -1714,11 +1694,13 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   <PlayerIdentity
                     presentation="seat"
                     name={shownNames.get(player.seatId) ?? name}
-                    {...(out ? {} : { life: Number(player.life) || 0 })}
+                    {...(!out && Number.isFinite(life) ? { life } : {})}
                     actionLabel={
                       player.seatId === snapshot.viewerSeatId
                         ? "View your board"
-                        : `View ${name}’s board`
+                        : name
+                          ? `View ${name}’s board`
+                          : "View board"
                     }
                     onActivate={() => {
                       if (declaring?.onSeat(player.seatId)) return;
@@ -2005,9 +1987,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           graphicsQuality={preferences.graphicsQuality}
           cameraAngle={preferences.cameraAngle}
           cameraCue={effectiveCameraCue}
-          cameraTuning={devEnabled ? devCameraTuning : null}
+          cameraTuning={null}
           fastMode={preferences.spikeFastMode}
-          cosmeticsOverride={devEnabled ? devCosmeticsOverride : null}
+          cosmeticsOverride={null}
           showAnchorDebug={devEnabled && devOptions.showAnchorDebug}
           showEdgeZones={devEnabled && devOptions.showEdgeZones}
           foilAllCards={devEnabled && devOptions.foilAllCards}
@@ -2026,13 +2008,19 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           onCardInspect={handleCardInspect}
           onCancelTargeting={casting.activeSource ? casting.cancel : undefined}
           onPile={(pile, seatId) => {
+            const seatLabel = seatNames.get(seatId);
             const owner =
               seatId === snapshot.viewerSeatId
                 ? "Your"
-                : `${seatNames.get(seatId) ?? "Player"}’s`;
+                : seatLabel
+                  ? `${seatLabel}’s`
+                  : "";
             const board = seatBoard(snapshot, seatId);
             if (pile === "graveyard") {
-              openZoneCards(`${owner} graveyard`, board.graveyard);
+              openZoneCards(
+                owner ? `${owner} graveyard` : "Graveyard",
+                board.graveyard,
+              );
               return;
             }
             // Universal folded-fan stack browser also supports Library (mixed face-down + revealed cards).
@@ -2058,7 +2046,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                 });
               }
             }
-            openStackBrowser(`${owner} library`, cards);
+            openStackBrowser(owner ? `${owner} library` : "Library", cards);
           }}
         />
         {viewingOtherSeat && !result && (
@@ -2073,33 +2061,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
               Return to your board
             </button>
           </div>
-        )}
-        {devEnabled && MatchDevDirector && (
-          <Suspense fallback={null}>
-            <MatchDevDirector
-              devControls={source.devControls}
-              devOptions={devOptions}
-              setDevOptions={setDevOptions}
-              preferences={preferences}
-              onPreferenceChange={(patch) =>
-                storePrefs({ ...preferences, ...patch })
-              }
-              rooms={roomCatalog.rooms}
-              tableView={tableView}
-              onTableViewChange={setView}
-              viewerSeatId={snapshot.viewerSeatId}
-              cosmeticsOverride={devCosmeticsOverride}
-              onCosmeticsOverrideChange={setDevCosmeticsOverride}
-              cameraCueOverride={devCameraCueOverride}
-              onCameraCueOverrideChange={setDevCameraCueOverride}
-              cameraTuning={devCameraTuning}
-              onCameraTuningChange={setDevCameraTuning}
-              sceneHandle={sceneHandleState}
-              sceneMetrics={sceneMetrics}
-              onPassAction={() => void source.sendAction({ kind: "pass" })}
-              onTriggerVfx={triggerTabletopEffect}
-            />
-          </Suspense>
         )}
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
           <div className={s.devOverlayBar} role="region" aria-label="Developer scene status">

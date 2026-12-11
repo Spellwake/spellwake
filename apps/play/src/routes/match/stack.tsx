@@ -449,7 +449,7 @@ function StackPile({
       shown.some((candidate) => candidate.handle === first.handle)
         ? { kind: "item", id: first.handle }
         : undefined;
-    const controllerName = seatNames.get(entry.controllerSeatId) ?? "Player";
+    const controllerName = seatNames.get(entry.controllerSeatId) ?? "";
     const base = {
       id: entry.handle,
       controller: controllerName,

@@ -30,7 +30,6 @@ import { useSocialStatus } from "../data/social";
 import { useSocialSlotCommand } from "../data/social-commands";
 import type { SocialIntent } from "../data/social-journal";
 import { failed, succeeded } from "../decks/deck-sources";
-import { seasonOf } from "../league/league-sources";
 import type {
   AccountSettingsSource,
   BadgeChoice,
@@ -445,12 +444,19 @@ export function useConnectedPublicProfile(
   if (!summary.data || summary.data.person.isDeleted)
     return { status: "unavailable" };
 
-  const ranks: RankRow[] = summary.data.ranks.map((entry) => ({
-    format: formatNames.get(entry.formatId) ?? "Format",
-    tier: rankEmblem(entry.tier, entry.division, entry.rating),
-    rating: Number(entry.rating) || 1000,
-    record: summary.data!.record,
-  }));
+  const ranks: RankRow[] = summary.data.ranks.flatMap((entry) => {
+    const format = formatNames.get(entry.formatId);
+    const parsedRating = Number(entry.rating);
+    if (!format || !Number.isFinite(parsedRating)) return [];
+    return [
+      {
+        format,
+        tier: rankEmblem(entry.tier, entry.division, entry.rating),
+        rating: parsedRating,
+        record: null,
+      },
+    ];
+  });
   const activePatreonTier =
     parsePatreonTier(summary.data.supporterTier) ??
     (summary.data.supporter ? "initiate" : null);
@@ -484,8 +490,9 @@ export function useConnectedPublicProfile(
     portrait: portrait ?? (artProfile ? { artUrl: "", crop: CENTRED } : null),
     badge,
     sealId,
-    season: seasonOf(new Date()).label,
+    season: null,
     ranks,
+    overallRecord: summary.data.record,
     isStale: summary.isError,
     message: canMessage
       ? async () => {

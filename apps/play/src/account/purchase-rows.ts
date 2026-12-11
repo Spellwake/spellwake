@@ -33,7 +33,7 @@ export function purchaseAmount(price: Purchase["price"]): string | null {
 
 /**
  * Purchases as the history lists them, newest last as the server pages them.
- * An item whose name is not in the catalogue read is listed as "Cosmetic".
+ * An item whose name is not in the catalogue read is shown as "—".
  */
 export function purchaseRows(
   purchases: readonly Purchase[],
@@ -41,7 +41,7 @@ export function purchaseRows(
 ): PurchaseRow[] {
   return purchases.map((purchase) => ({
     id: purchase.purchaseId,
-    item: names.get(purchase.cosmeticId) ?? "Cosmetic",
+    item: names.get(purchase.cosmeticId) ?? "—",
     date: purchase.createdAt,
     amount: purchaseAmount(purchase.price) ?? "—",
     status: STATUS[purchase.state],

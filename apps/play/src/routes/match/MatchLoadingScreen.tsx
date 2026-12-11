@@ -48,25 +48,24 @@ export function MatchLoadingScreen({
     .filter((slot) => !slot.top)
     .sort((a, b) => a.colOffset - b.colOffset);
 
-  const progressFor = (seatId: string, seatIndex: number): number => {
+  const progressFor = (seatId: string): number | null => {
     if (ready) return 1;
     const explicit = seatLoadProgress?.get(seatId);
     if (explicit !== undefined) return Math.max(0, Math.min(1, explicit));
     if (seatId === snapshot.viewerSeatId) {
-      return Math.max(0.08, Math.min(1, viewerLoadProgress));
+      return Math.max(0, Math.min(1, viewerLoadProgress));
     }
-    // Deterministic slight stagger for peers in local/demo mode until live peer heartbeats arrive.
-    const boost = ((seatIndex * 17) % 23) / 100;
-    return Math.max(0.18, Math.min(1, viewerLoadProgress * 0.92 + boost));
+    return null;
   };
 
   const renderSeat = (seatId: string): ReactElement => {
     const seatIndex = Math.max(0, seats.indexOf(seatId));
-    const name = seatNames.get(seatId) ?? "Player";
+    const name = seatNames.get(seatId) ?? "";
     const isViewer = seatId === snapshot.viewerSeatId;
     const badge = seatBadges?.get(seatId);
-    const pct = Math.round(progressFor(seatId, seatIndex) * 100);
-    const isReady = pct >= 100;
+    const progress = progressFor(seatId);
+    const pct = progress !== null ? Math.round(progress * 100) : null;
+    const isReady = pct !== null && pct >= 100;
     return (
       <div
         key={seatId}
@@ -86,24 +85,32 @@ export function MatchLoadingScreen({
           )}
         </div>
         <span className={s.loadingSeatName}>
-          {isViewer ? `${name} (You)` : name}
+          {isViewer ? (name ? `${name} (You)` : "You") : name}
         </span>
-        <div
-          className={s.loadingBarTrack}
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-          aria-label={`${name} loading ${pct}%`}
-        >
-          <span
-            className={s.loadingBarFill}
-            style={{ width: `${pct}%` }}
-            data-complete={isReady ? "true" : undefined}
+        {pct !== null ? (
+          <div
+            className={s.loadingBarTrack}
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+            aria-label={name ? `${name} loading ${pct}%` : `Loading ${pct}%`}
+          >
+            <span
+              className={s.loadingBarFill}
+              style={{ width: `${pct}%` }}
+              data-complete={isReady ? "true" : undefined}
+            />
+          </div>
+        ) : (
+          <div
+            className={s.loadingBarTrack}
+            role="progressbar"
+            aria-label={name ? `${name} connecting` : "Connecting"}
           />
-        </div>
+        )}
         <span className={s.loadingSeatStatus}>
-          {isReady ? "Ready" : `${pct}%`}
+          {pct === null ? "Connecting…" : isReady ? "Ready" : `${pct}%`}
         </span>
       </div>
     );

@@ -15,7 +15,6 @@ import {
   ratingText,
   recordLong,
   recordShort,
-  seasonOf,
   standingSealId,
   STARTING_RATING,
   tierLabelOf,
@@ -232,9 +231,7 @@ export function StandingsPage({
   }, [canLoad, loadMore]);
 
   const openProfile = (playerId: string) => void setPlayer(playerId);
-  const seasonEndAt = ready
-    ? (ready.season.endAt ?? seasonOf(new Date()).endAt)
-    : null;
+  const seasonEndAt = ready?.season?.endAt ?? null;
 
   const activeFormatName =
     standings?.format.name ??
@@ -355,7 +352,7 @@ export function StandingsPage({
     <section className={s.page} aria-label="Standings" role="region">
       <header className={seasonCss.seasonHeader}>
         <h1 className={seasonCss.seasonTitle}>
-          {ready ? `Season ${ready.season.label}` : "This Season"}
+          {ready?.season ? `Season ${ready.season.label}` : "This Season"}
         </h1>
         {seasonEndAt && (
           <div className={seasonCss.headerRight}>

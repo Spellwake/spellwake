@@ -421,7 +421,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
-  ) ?? { id: draft.formatId, name: "Unknown format" };
+  ) ?? { id: draft.formatId, name: "" };
 
   const setSearchFormat = source.search.setFormat;
   useEffect(() => {
@@ -539,7 +539,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     if (legality !== "legal") {
       return legality === "unknown"
         ? "Can’t verify format eligibility."
-        : `Not legal in ${format.name}.`;
+        : format.name
+          ? `Not legal in ${format.name}.`
+          : "Not legal in this format.";
     }
     if (targetSection === "considering") return null;
     const copyBlock = copyLimitBlockReason(
@@ -913,8 +915,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
         className={s.invalid}
-        text={`Not legal in ${format.name}.`}
-        aria-label={`${entry.name} is not legal in ${format.name}`}
+        text={
+          format.name
+            ? `Not legal in ${format.name}.`
+            : "Not legal in this format."
+        }
+        aria-label={
+          format.name
+            ? `${entry.name} is not legal in ${format.name}`
+            : `${entry.name} is not legal in this format`
+        }
       >
         !
       </Tooltip>
@@ -988,8 +998,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       <Tooltip
         className={s.inspectorIssueBadge}
         placement="top"
-        text={`Not legal in ${format.name}.`}
-        aria-label={`${previewName} is not legal in ${format.name}`}
+        text={
+          format.name
+            ? `Not legal in ${format.name}.`
+            : "Not legal in this format."
+        }
+        aria-label={
+          format.name
+            ? `${previewName} is not legal in ${format.name}`
+            : `${previewName} is not legal in this format`
+        }
       >
         !
       </Tooltip>

@@ -162,7 +162,9 @@ export function JoinTableDialog({
       : null);
   const resolvedPackName =
     matchedPack?.title ??
-    (table?.setName ? `${table.setName} Play Booster` : "Event Booster");
+    table?.requiredProductTitle ??
+    table?.setName ??
+    "";
   const productLine = classifyMtgjsonProductLine(
     undefined,
     undefined,
@@ -305,18 +307,20 @@ export function JoinTableDialog({
                 </div>
                 <div className={s.packRowCard}>
                   <div className={s.rowLeft}>
-                    <div className={s.packStillWrap}>
-                      <SealedProductStill
-                        eager
-                        fillHeight={modelKind === "booster_pack"}
-                        className={tl.packStillBox}
-                        setCode={resolvedSetCode ?? "MTG"}
-                        setName={matchedPack?.setName ?? resolvedPackName}
-                        title={resolvedPackName}
-                        productLine={productLine}
-                        modelKind={modelKind}
-                      />
-                    </div>
+                    {resolvedSetCode && (
+                      <div className={s.packStillWrap}>
+                        <SealedProductStill
+                          eager
+                          fillHeight={modelKind === "booster_pack"}
+                          className={tl.packStillBox}
+                          setCode={resolvedSetCode}
+                          setName={matchedPack?.setName ?? table.setName ?? resolvedPackName}
+                          title={resolvedPackName}
+                          productLine={productLine}
+                          modelKind={modelKind}
+                        />
+                      </div>
+                    )}
                     <div className={s.packTextGroup}>
                       <div className={s.rowName}>{resolvedPackName}</div>
                       <div className={s.rowMeta}>

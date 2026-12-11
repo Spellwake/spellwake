@@ -145,7 +145,9 @@ function ChatAvatar({
         type="button"
         className={s.chatAvatarBtn}
         aria-haspopup="dialog"
-        aria-label={`View ${senderName}’s profile`}
+        aria-label={
+          senderName ? `View ${senderName}’s profile` : "View profile"
+        }
         onClick={() => onOpenProfile(accountId)}
       >
         <Portrait portrait={portrait} sealId={sealId} diameter={30} />
@@ -214,21 +216,28 @@ export function TableLobbyView({
   const isConstructed = table.cardSource === "constructed";
   const isCube =
     table.cardSource === "cube_draft" || table.cardSource === "cube_sealed";
-  const cubePackCount = table.cubePackCount ?? 3;
-  const cubePackSize = table.cubePackSize ?? (table.isCommanderCube ? 20 : 15);
-  const cubePicksPerPass =
-    table.cubePicksPerPass ?? (table.isCommanderCube ? 2 : 1);
-  const cubeMinDeckSize =
-    table.cubeMinDeckSize ?? (table.isCommanderCube ? 60 : 40);
-  const cubeStartingLife =
-    table.cubeStartingLife ?? (table.isCommanderCube ? 40 : 20);
+  const cubePackCount = table.cubePackCount ?? null;
+  const cubePackSize = table.cubePackSize ?? null;
+  const cubePicksPerPass = table.cubePicksPerPass ?? null;
+  const cubeMinDeckSize = table.cubeMinDeckSize ?? null;
+  const cubeStartingLife = table.cubeStartingLife ?? null;
   const cubeTypeLabel = table.isCommanderCube
     ? "Commander Cube"
     : "Standard Cube";
-  const cubeRulesSummary =
-    table.cardSource === "cube_sealed"
-      ? `${cubePackCount}×${cubePackSize} · ${cubeMinDeckSize}-card · ${cubeStartingLife} life`
-      : `${cubePackCount}×${cubePackSize} · Pick ${cubePicksPerPass} · ${cubeMinDeckSize}-card · ${cubeStartingLife} life`;
+  const cubePackSegment =
+    cubePackCount !== null && cubePackSize !== null
+      ? `${cubePackCount}×${cubePackSize}`
+      : null;
+  const cubeRulesSummary = [
+    cubePackSegment,
+    table.cardSource !== "cube_sealed" && cubePicksPerPass !== null
+      ? `Pick ${cubePicksPerPass}`
+      : null,
+    cubeMinDeckSize !== null ? `${cubeMinDeckSize}-card` : null,
+    cubeStartingLife !== null ? `${cubeStartingLife} life` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const canLend = isHost && table.playMode === "open" && isConstructed;
   const isArchenemy = table.tableProfileKey === "archenemy";
   const isTeamMode =
@@ -598,7 +607,6 @@ export function TableLobbyView({
     table.cardSource === "sealed_deck" ||
     table.cardSource === "prerelease_sealed" ||
     table.cardSource === "cube_sealed";
-  const defaultPacksPerPlayer = isSealedEvent ? 6 : 3;
   const packBreakdown = useMemo(() => {
     type PackVisual = {
       key: string;
@@ -670,7 +678,7 @@ export function TableLobbyView({
           rawEntries.push(item);
         }
       }
-    } else if (table.setCode) {
+    } else if (table.setCode && table.requiredProductQty > 0) {
       const title =
         table.requiredProductTitle ||
         table.setName ||
@@ -680,12 +688,7 @@ export function TableLobbyView({
         table.requiredProductLine ?? null,
         table.requiredProductModelKind ?? null,
       );
-      const perPlayer = Math.max(
-        1,
-        table.requiredProductQty > 0
-          ? table.requiredProductQty
-          : defaultPacksPerPlayer,
-      );
+      const perPlayer = table.requiredProductQty;
       rawEntries.push({
         key: table.requiredSealedProductId ?? table.setCode,
         setCode: table.setCode.toUpperCase(),
@@ -744,7 +747,6 @@ export function TableLobbyView({
       totalPodPacks,
     };
   }, [
-    defaultPacksPerPlayer,
     isConstructed,
     isCube,
     table.cardSource,
@@ -1243,9 +1245,13 @@ export function TableLobbyView({
                           ? `${table.cubeCardCount} cards`
                           : null,
                         cubeTypeLabel,
-                        table.cardSource === "cube_sealed"
-                          ? `${cubePackCount}×${cubePackSize} sealed`
-                          : `${cubePackCount}×${cubePackSize} (pick ${cubePicksPerPass})`,
+                        cubePackSegment
+                          ? table.cardSource === "cube_sealed"
+                            ? `${cubePackSegment} sealed`
+                            : cubePicksPerPass !== null
+                              ? `${cubePackSegment} (pick ${cubePicksPerPass})`
+                              : cubePackSegment
+                          : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -1491,7 +1497,7 @@ export function TableLobbyView({
                   const senderName =
                     (msg.senderAccountId
                       ? senderNameByAccountId.get(msg.senderAccountId)
-                      : null) ?? "Player";
+                      : null) ?? "";
                   return {
                     id: msg.id,
                     kind: msg.kind === "system" ? "system" : "message",
@@ -1516,7 +1522,7 @@ export function TableLobbyView({
                       messages.find((m) => m.id === msg.id)?.senderAccountId ??
                       null
                     }
-                    senderName={msg.senderName ?? "Player"}
+                    senderName={msg.senderName ?? ""}
                     onOpenProfile={openPlayerProfile}
                   />
                 )}
@@ -1586,7 +1592,9 @@ export function TableLobbyView({
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
-                      <span className={s.limitedSub}>{cubeRulesSummary}</span>
+                      {cubeRulesSummary && (
+                        <span className={s.limitedSub}>{cubeRulesSummary}</span>
+                      )}
                     </div>
                   </div>
                 </div>

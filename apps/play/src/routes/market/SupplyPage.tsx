@@ -29,17 +29,14 @@ import {
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { Check, CheckToSlot, LoaderCircle } from "@spellwake/ui/icons";
-import { seasonCodeOf } from "../../league/league-sources";
 import {
   AVAILABILITY_LABELS,
   BALLOT_LIMIT,
   MAX_QUANTITY,
   PRODUCT_CATEGORY_LABELS,
   SUPPLY_SORT_LABELS,
-  ballotDates,
   boughtMessage,
   matchTiles,
-  shortDate,
   sortTiles,
   tileAvailability,
   type Availability,
@@ -574,7 +571,9 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             tone: "success" as const,
             text:
               completed.kind === "bought"
-                ? boughtMessage(completed.setName, completed.quantity)
+                ? completed.setName
+                  ? boughtMessage(completed.setName, completed.quantity)
+                  : `Purchased ${completed.quantity}x ${completed.quantity === 1 ? "pack" : "packs"}.`
                 : "Vote saved.",
             onDismiss: ready.dismissCompleted,
           },
@@ -590,17 +589,8 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     selectedProduct?.setCode ?? null,
     showDesktopInspector,
   );
-  const showBanner = ready !== null;
-  const fallbackDates = useMemo(() => {
-    const dates = ballotDates(new Date());
-    return {
-      closes: shortDate(dates.closes),
-      nextDrop: shortDate(dates.nextDrop),
-      seasonLabel: seasonCodeOf(dates.nextDrop),
-    };
-  }, []);
   const liveBallot = ballot?.status === "ready" ? ballot : null;
-  const isBallotLoading = ballot?.status === "loading";
+  const showBanner = ready !== null && liveBallot !== null;
   const bannerArtUrl = useMemo(() => {
     const withArt = ready?.tiles.find(
       (tile): tile is ProductTile =>
@@ -609,16 +599,18 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     return withArt?.keyArtUrl ?? selectedShowcase.artUrl ?? null;
   }, [ready?.tiles, selectedShowcase.artUrl]);
   const [bannerArtLoaded, setBannerArtLoaded] = useState(false);
-  const bannerNextDrop = liveBallot?.nextDrop ?? fallbackDates.nextDrop;
-  const bannerCloses = liveBallot?.closes ?? fallbackDates.closes;
-  const bannerSeason = liveBallot?.seasonLabel ?? fallbackDates.seasonLabel;
+  const bannerNextDrop = liveBallot?.nextDrop ?? null;
+  const bannerCloses = liveBallot?.closes ?? null;
+  const bannerSeason = liveBallot?.seasonLabel ?? null;
   const bannerBadgeText = liveBallot
     ? liveBallot.isOpen
-      ? `Closes ${bannerCloses}`
+      ? bannerCloses
+        ? `Closes ${bannerCloses}`
+        : null
       : liveBallot.results
         ? "Results published"
         : "Voting closed"
-    : `Closes ${bannerCloses}`;
+    : null;
   const canOpenBallot = Boolean(
     liveBallot &&
       ((liveBallot.isOpen && !hasVote) ||
@@ -637,7 +629,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           Check status
         </button>
       )}
-      {showBanner && (
+      {showBanner && liveBallot && (
         <div ref={bannerRef} className={s.banner}>
           {bannerArtUrl && (
             <img
@@ -662,13 +654,15 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                   ? `${bannerSeason} Supply Drop Vote`
                   : "Supply Drop Vote"}
               </h2>
-              <span className={s.bannerBadge}>{bannerBadgeText}</span>
+              {bannerBadgeText && (
+                <span className={s.bannerBadge}>{bannerBadgeText}</span>
+              )}
             </div>
             <p className={s.bannerDetail}>
-              {hasVote && liveBallot
+              {hasVote
                 ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} sets chosen`
                 : `Vote for ${BALLOT_LIMIT} historical sets`}
-              {" · "}Drops on {bannerNextDrop}
+              {bannerNextDrop ? ` · Drops on ${bannerNextDrop}` : ""}
             </p>
           </div>
           <button
@@ -681,11 +675,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               if (canOpenBallot) setIsVoting(true);
             }}
           >
-            {isBallotLoading ? (
-              "Loading…"
-            ) : !liveBallot ? (
-              "Voting opens soon"
-            ) : hasVote && liveBallot.isOpen ? (
+            {hasVote && liveBallot.isOpen ? (
               <>
                 <Check size={16} strokeWidth={2.5} aria-hidden="true" />
                 <span>Voted</span>

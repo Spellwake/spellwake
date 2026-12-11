@@ -1823,8 +1823,8 @@ export function HostTableDialog({
                     ? hostAssetById.get(slot.itemId)
                     : undefined;
                   const itemName = isSupply
-                    ? (pack?.title ?? "Booster pack")
-                    : (asset?.label ?? "Collection item");
+                    ? (pack?.title ?? "")
+                    : (asset?.label ?? "");
                   const setCode = isSupply ? pack?.setCode : asset?.setCode;
                   const isCard = !isSupply && asset?.assetKind === "card";
                   const rankLabel = ordinalRank(slot.targetRank);
@@ -1920,7 +1920,7 @@ export function HostTableDialog({
                             <span className={s.packTrayMuted}>CARD</span>
                           )}
                         </div>
-                      ) : (
+                      ) : setCode ? (
                         (() => {
                           const pLine = classifyMtgjsonProductLine(
                             undefined,
@@ -1935,7 +1935,7 @@ export function HostTableDialog({
                               aria-label={`Inspect ${itemName}`}
                               onClick={(e) => {
                                 setZoomedSealed({
-                                  setCode: setCode ?? "MTG",
+                                  setCode,
                                   setName: pack?.setName ?? itemName,
                                   title: itemName,
                                   productLine: pLine,
@@ -1949,7 +1949,7 @@ export function HostTableDialog({
                             >
                               <SealedProductStill
                                 className={s.packStillBox}
-                                setCode={setCode ?? "MTG"}
+                                setCode={setCode}
                                 setName={pack?.setName ?? itemName}
                                 title={itemName}
                                 productLine={pLine}
@@ -1958,7 +1958,7 @@ export function HostTableDialog({
                             </button>
                           );
                         })()
-                      )}
+                      ) : null}
 
                       <span className={s.packMiniName} title={itemName}>
                         {isSupply ? (pack?.setName ?? itemName) : itemName}

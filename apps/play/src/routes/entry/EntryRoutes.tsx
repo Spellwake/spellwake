@@ -72,13 +72,6 @@ const browserCallback = (): string =>
 export function useIsEnteringAccount(): boolean {
   const { state } = useAccount();
   const onboarding = useConnectedOnboarding();
-  const location = useLocation();
-  if (
-    import.meta.env.DEV &&
-    new URLSearchParams(location.search).get("preview") === "demo"
-  ) {
-    return false;
-  }
   if (state.status === "unconfigured") return false;
   if (state.status !== "ready" || state.session.accountId === null) {
     return true;
@@ -168,12 +161,6 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
     const invite = takeHeldInvite();
     if (invite) void navigate(inviteLocation(invite), { replace: true });
   }, [isSettled, navigate]);
-  if (
-    import.meta.env.DEV &&
-    new URLSearchParams(location.search).get("preview") === "demo"
-  ) {
-    return children;
-  }
   if (state.status === "unconfigured") return children;
   if (state.status === "signed_out") {
     const next = authDestination(location.pathname);

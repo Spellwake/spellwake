@@ -50,375 +50,6 @@ function extractFailMessage(res: { status: string; data?: unknown }, fallback: s
   return fallback;
 }
 
-function buildDemoTables(mode: EventPlayMode): {
-  tables: TableSummary[];
-  formats: Map<string, string>;
-  activeLobbyId: string | null;
-} {
-  const now = Date.now();
-  const min = 60_000;
-  const formats = new Map<string, string>([
-    ["fmt-standard", "Standard"],
-    ["fmt-commander", "Commander"],
-    ["fmt-pauper", "Pauper"],
-    ["fmt-oathbreaker", "Oathbreaker"],
-    ["fmt-legacy", "Legacy"],
-  ]);
-
-  const tables: TableSummary[] = [
-    {
-      id: "demo-active",
-      origin: "player",
-      hostAccountId: "demo-self",
-      hostIsSpectator: false,
-      hostUsername: "Maren",
-      playMode: mode,
-      visibility: "open",
-      title: mode === "collection" ? "Foundations 8-Player Draft" : "Friday Standard Bo3",
-      flightLabel: null,
-      cardSource: mode === "collection" ? "booster_draft" : "constructed",
-      tournamentStructure: mode === "collection" ? "swiss" : "single_match",
-      tableProfileRevisionId: "prof-duel",
-      tableProfileKey: "duel_1v1",
-      formatId: mode === "collection" ? null : "fmt-standard",
-      commanderBracket: null,
-      targetSeats: mode === "collection" ? 8 : 2,
-      minSeats: 2,
-      totalRounds: mode === "collection" ? 3 : 1,
-      currentRound: 0,
-      allowAiBots: true,
-      allowCustomCards: false,
-      shareHostDecks: false,
-      planechaseEnabled: false,
-      rangeOfInfluence: null,
-      isTwoHeadedGiant: false,
-      isRanked: false,
-      entryProductUnitCoins: mode === "collection" ? 1000 : 0,
-      requiredProductQty: mode === "collection" ? 3 : 0,
-      prizeFeePerPlayerCoins: 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 21 * min).toISOString(),
-      createdAt: new Date(now - 9 * min).toISOString(),
-      filledSeats: mode === "collection" ? 6 : 1,
-      isHost: true,
-      isMember: true,
-      hasFriendInLobby: false,
-      participantsPreview:
-        mode === "collection"
-          ? [
-              { id: "p1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "demo-self", username: "Maren", isSelf: true, deckSubmitted: true },
-              { id: "p2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u2", username: "Dax", isSelf: false, deckSubmitted: true },
-              { id: "p3", seatIndex: 2, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u3", username: "Lin", isSelf: false, deckSubmitted: true },
-              { id: "p4", seatIndex: 3, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u4", username: "Sora", isSelf: false, deckSubmitted: false },
-              { id: "p5", seatIndex: 4, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u5", username: "Bram", isSelf: false, deckSubmitted: false },
-              { id: "p6", seatIndex: 5, controllerKind: "ai", aiTier: "normal", teamRef: null, accountId: null, username: "Bot", isSelf: false, deckSubmitted: true },
-            ]
-          : [
-              { id: "p1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "demo-self", username: "Maren", isSelf: true, deckSubmitted: true },
-            ],
-    },
-    {
-      id: "demo-invited",
-      origin: "player",
-      hostAccountId: "u-kael",
-      hostIsSpectator: false,
-      hostUsername: "Kael",
-      playMode: mode,
-      visibility: "invite_only",
-      title: "Oathbreaker Kingdoms · Planechase",
-      flightLabel: null,
-      cardSource: "constructed",
-      tournamentStructure: "multiplayer_pods",
-      tableProfileRevisionId: "prof-kingdoms",
-      tableProfileKey: "kingdoms",
-      formatId: "fmt-oathbreaker",
-      commanderBracket: null,
-      targetSeats: 5,
-      minSeats: 5,
-      totalRounds: 1,
-      currentRound: 0,
-      allowAiBots: false,
-      allowCustomCards: false,
-      shareHostDecks: true,
-      planechaseEnabled: true,
-      rangeOfInfluence: null,
-      isTwoHeadedGiant: false,
-      isRanked: false,
-      entryProductUnitCoins: 0,
-      requiredProductQty: 0,
-      prizeFeePerPlayerCoins: 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 24 * min).toISOString(),
-      createdAt: new Date(now - 6 * min).toISOString(),
-      filledSeats: 3,
-      isHost: false,
-      isMember: false,
-      hasFriendInLobby: true,
-      participantsPreview: [
-        { id: "i1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-kael", username: "Kael", isSelf: false },
-        { id: "i2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-nora", username: "Nora", isSelf: false },
-        { id: "i3", seatIndex: 2, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-tessa", username: "Tessa", isSelf: false },
-      ],
-    },
-    {
-      id: "demo-friends",
-      origin: "player",
-      hostAccountId: "u-evie",
-      hostIsSpectator: false,
-      hostUsername: "Evie",
-      playMode: mode,
-      visibility: "friends_only",
-      title: "Un-Set Chaos FFA Draft",
-      flightLabel: null,
-      cardSource: "booster_draft",
-      tournamentStructure: "multiplayer_pods",
-      tableProfileRevisionId: "prof-cmdr",
-      tableProfileKey: "commander_ffa",
-      formatId: null,
-      commanderBracket: null,
-      setName: "Un-Set Mix",
-      packMixLabel: "Unfinity · Unglued · Unhinged",
-      conspiracyEnabled: true,
-      limitedOwnership: mode === "collection" ? "keeper" : "open_free",
-      packFundingMode: mode === "collection" ? "host_funded" : "none",
-      targetSeats: 4,
-      minSeats: 4,
-      totalRounds: 1,
-      currentRound: 0,
-      allowAiBots: false,
-      allowCustomCards: false,
-      shareHostDecks: false,
-      planechaseEnabled: true,
-      rangeOfInfluence: null,
-      isTwoHeadedGiant: false,
-      isRanked: false,
-      entryProductUnitCoins: 0,
-      requiredProductQty: 3,
-      prizeFeePerPlayerCoins: 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 19 * min).toISOString(),
-      createdAt: new Date(now - 11 * min).toISOString(),
-      filledSeats: 2,
-      isHost: false,
-      isMember: false,
-      hasFriendInLobby: true,
-      participantsPreview: [
-        { id: "f1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-evie", username: "Evie", isSelf: false },
-        { id: "f2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-milo", username: "Milo", isSelf: false },
-      ],
-    },
-    {
-      id: "demo-scheduled",
-      origin: "system_scheduled",
-      hostAccountId: null,
-      hostIsSpectator: false,
-      hostUsername: "Spellwake",
-      playMode: mode,
-      visibility: "open",
-      title: "cEDH (Bracket 5) · Flight A",
-      flightLabel: "Flight A",
-      cardSource: "constructed",
-      tournamentStructure: "swiss",
-      tableProfileRevisionId: "prof-cmdr",
-      tableProfileKey: "commander_ffa",
-      formatId: "fmt-commander",
-      commanderBracket: 5,
-      targetSeats: 8,
-      minSeats: 4,
-      totalRounds: 3,
-      currentRound: 0,
-      allowAiBots: false,
-      allowCustomCards: false,
-      shareHostDecks: false,
-      planechaseEnabled: false,
-      rangeOfInfluence: null,
-      isTwoHeadedGiant: false,
-      isRanked: true,
-      entryProductUnitCoins: 0,
-      requiredProductQty: 0,
-      prizeFeePerPlayerCoins: 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: mode === "collection" ? 500 : 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 14 * min).toISOString(),
-      createdAt: new Date(now - 16 * min).toISOString(),
-      filledSeats: 5,
-      isHost: false,
-      isMember: false,
-      hasFriendInLobby: false,
-      participantsPreview: [
-        { id: "s1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-s1", username: "Rowan", isSelf: false },
-        { id: "s2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-s2", username: "Juno", isSelf: false },
-        { id: "s3", seatIndex: 2, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-s3", username: "Cyrus", isSelf: false },
-        { id: "s4", seatIndex: 3, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-s4", username: "Iris", isSelf: false },
-        { id: "s5", seatIndex: 4, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-s5", username: "Kip", isSelf: false },
-      ],
-    },
-    {
-      id: "demo-open-1",
-      origin: "player",
-      hostAccountId: "u-theo",
-      hostIsSpectator: false,
-      hostUsername: "Theo",
-      playMode: mode,
-      visibility: "open",
-      title: mode === "collection" ? "Kaladesh Prerelease Sealed" : "Pauper 3-Round Swiss",
-      flightLabel: null,
-      cardSource: mode === "collection" ? "prerelease_sealed" : "constructed",
-      tournamentStructure: "swiss",
-      tableProfileRevisionId: "prof-duel",
-      tableProfileKey: "duel_1v1",
-      formatId: mode === "collection" ? null : "fmt-pauper",
-      commanderBracket: null,
-      setName: mode === "collection" ? "Kaladesh" : null,
-      limitedOwnership: mode === "collection" ? "keeper" : "open_free",
-      packFundingMode: mode === "collection" ? "player_funded" : "none",
-      targetSeats: mode === "collection" ? 8 : 4,
-      minSeats: 2,
-      totalRounds: 3,
-      currentRound: 0,
-      allowAiBots: false,
-      allowCustomCards: false,
-      shareHostDecks: false,
-      planechaseEnabled: false,
-      rangeOfInfluence: null,
-      isTwoHeadedGiant: false,
-      isRanked: false,
-      entryProductUnitCoins: mode === "collection" ? 6500 : 0,
-      requiredProductQty: mode === "collection" ? 1 : 0,
-      prizeFeePerPlayerCoins: mode === "collection" ? 100 : 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 6 * min).toISOString(),
-      createdAt: new Date(now - 24 * min).toISOString(),
-      filledSeats: mode === "collection" ? 5 : 2,
-      isHost: false,
-      isMember: false,
-      hasFriendInLobby: false,
-      participantsPreview:
-        mode === "collection"
-          ? [
-              { id: "o1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-theo", username: "Theo", isSelf: false },
-              { id: "o2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-rina", username: "Rina", isSelf: false },
-              { id: "o3", seatIndex: 2, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-cole", username: "Cole", isSelf: false },
-              { id: "o4", seatIndex: 3, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-hana", username: "Hana", isSelf: false },
-              { id: "o5", seatIndex: 4, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-dev", username: "Dev", isSelf: false },
-            ]
-          : [
-              { id: "o1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-theo", username: "Theo", isSelf: false },
-              { id: "o2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: null, accountId: "u-rina", username: "Rina", isSelf: false },
-            ],
-    },
-    {
-      id: "demo-open-2",
-      origin: "player",
-      hostAccountId: "u-soren",
-      hostIsSpectator: false,
-      hostUsername: "Soren",
-      playMode: mode,
-      visibility: "open",
-      title: "Emperor 3v3 · Legacy",
-      flightLabel: null,
-      cardSource: "constructed",
-      tournamentStructure: "single_match",
-      tableProfileRevisionId: "prof-emperor",
-      tableProfileKey: "emperor",
-      formatId: "fmt-legacy",
-      commanderBracket: null,
-      targetSeats: 6,
-      minSeats: 6,
-      totalRounds: 1,
-      currentRound: 0,
-      allowAiBots: false,
-      allowCustomCards: false,
-      shareHostDecks: false,
-      planechaseEnabled: false,
-      rangeOfInfluence: 1,
-      isTwoHeadedGiant: false,
-      isRanked: false,
-      entryProductUnitCoins: 0,
-      requiredProductQty: 0,
-      prizeFeePerPlayerCoins: 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 27 * min).toISOString(),
-      createdAt: new Date(now - 3 * min).toISOString(),
-      filledSeats: 4,
-      isHost: false,
-      isMember: false,
-      hasFriendInLobby: false,
-      participantsPreview: [
-        { id: "e1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: "team_a", accountId: "u-soren", username: "Soren", isSelf: false },
-        { id: "e2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: "team_a", accountId: "u-vera", username: "Vera", isSelf: false },
-        { id: "e3", seatIndex: 2, controllerKind: "human", aiTier: null, teamRef: "team_b", accountId: "u-orion", username: "Orion", isSelf: false },
-        { id: "e4", seatIndex: 3, controllerKind: "human", aiTier: null, teamRef: "team_b", accountId: "u-lyra", username: "Lyra", isSelf: false },
-      ],
-    },
-    {
-      id: "demo-open-3",
-      origin: "player",
-      hostAccountId: "u-malik",
-      hostIsSpectator: false,
-      hostUsername: "Malik",
-      playMode: mode,
-      visibility: "open",
-      title: "Archenemy 1v3 · Commander",
-      flightLabel: null,
-      cardSource: "constructed",
-      tournamentStructure: "single_match",
-      tableProfileRevisionId: "prof-archenemy",
-      tableProfileKey: "archenemy",
-      formatId: "fmt-commander",
-      commanderBracket: 3,
-      targetSeats: 4,
-      minSeats: 4,
-      totalRounds: 1,
-      currentRound: 0,
-      allowAiBots: true,
-      allowCustomCards: false,
-      shareHostDecks: false,
-      planechaseEnabled: false,
-      rangeOfInfluence: null,
-      isTwoHeadedGiant: false,
-      isRanked: false,
-      entryProductUnitCoins: 0,
-      requiredProductQty: 0,
-      prizeFeePerPlayerCoins: 0,
-      hostExtraFeeCoins: 0,
-      systemEntryCoins: 0,
-      state: "lobby",
-      startsAt: null,
-      lobbyExpiresAt: new Date(now + 17 * min).toISOString(),
-      createdAt: new Date(now - 13 * min).toISOString(),
-      filledSeats: 3,
-      isHost: false,
-      isMember: false,
-      hasFriendInLobby: false,
-      participantsPreview: [
-        { id: "a1", seatIndex: 0, controllerKind: "human", aiTier: null, teamRef: "archenemy", accountId: "u-malik", username: "Malik", isSelf: false },
-        { id: "a2", seatIndex: 1, controllerKind: "human", aiTier: null, teamRef: "allies", accountId: "u-claire", username: "Claire", isSelf: false },
-        { id: "a3", seatIndex: 2, controllerKind: "human", aiTier: null, teamRef: "allies", accountId: "u-zane", username: "Zane", isSelf: false },
-      ],
-    },
-  ];
-
-  return { tables, formats, activeLobbyId: "demo-active" };
-}
-
 export function UnifiedEventLobbyRoute({
   mode,
 }: {
@@ -437,17 +68,13 @@ export function UnifiedEventLobbyRoute({
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
-  const [demoBotTiers, setDemoBotTiers] = useState<
-    Record<string, "normal" | "advanced">
-  >({});
 
   const modeParam = searchParams.get("mode");
   const activeMode: EventPlayMode =
     mode ?? (modeParam === "open" ? "open" : "collection");
-  const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
-  const canQueryLive = Boolean(owner && services && !isDemo);
+  const canQueryLive = Boolean(owner && services);
 
   const formatsQuery = useQuery({
     queryKey: ["table-formats", owner?.accountId ?? "anon"],
@@ -474,12 +101,16 @@ export function UnifiedEventLobbyRoute({
       const token = await ownerBearer(services, owner);
       const res = await services.api.tableProfiles(token, owner.accountId, signal);
       if (res.status !== "success") return [];
-      return res.data.items.map((p): TableProfileOption => ({
-        id: p.id,
-        key: p.key,
-        minSeats: Number(p.minimumSeats) || 2,
-        maxSeats: Number(p.seatCapacity) || 2,
-      }));
+      return res.data.items.map((p): TableProfileOption => {
+        const parsedMin = Number(p.minimumSeats);
+        const parsedMax = Number(p.seatCapacity);
+        return {
+          id: p.id,
+          key: p.key,
+          minSeats: Number.isFinite(parsedMin) ? parsedMin : 0,
+          maxSeats: Number.isFinite(parsedMax) ? parsedMax : 0,
+        };
+      });
     },
   });
 
@@ -514,7 +145,7 @@ export function UnifiedEventLobbyRoute({
             ownedByProductId.set(item.asset.sealedProductId, avail);
             hostAssets.push({
               assetDefinitionId: item.assetId,
-              label: item.asset.title ?? "Sealed product",
+              label: item.asset.title ?? "",
               availableQuantity: avail,
               setCode: item.asset.setCode ?? null,
               assetKind: "sealed_product",
@@ -657,7 +288,7 @@ export function UnifiedEventLobbyRoute({
   const deckLibraryQuery = useDeckLibrary();
   const deckIssuesCache = useAtomValue(deckIssuesCacheAtom);
   const { data: accountSummary } = useAccountSummary();
-  const tradeRestricted = !isDemo && accountSummary?.tradeRestricted === true;
+  const tradeRestricted = accountSummary?.tradeRestricted === true;
 
   const activeSessionQuery = useQuery({
     queryKey: ["my-active-session", owner?.accountId ?? "anon"],
@@ -700,55 +331,12 @@ export function UnifiedEventLobbyRoute({
     },
   });
 
-  const demoData = useMemo(() => buildDemoTables(activeMode), [activeMode]);
-
-  const formatOptions: FormatOption[] = isDemo
-    ? Array.from(demoData.formats.entries()).map(([id, name]) => ({ id, name }))
-    : (formatsQuery.data ?? []);
-
-  const resolvedProfiles: TableProfileOption[] = isDemo
-    ? [
-        { id: "prof-cmdr", key: "commander_ffa", minSeats: 4, maxSeats: 4 },
-        { id: "prof-duel", key: "duel_1v1", minSeats: 2, maxSeats: 2 },
-        { id: "prof-ffa", key: "free_for_all", minSeats: 3, maxSeats: 6 },
-        { id: "prof-2hg", key: "two_headed_giant", minSeats: 4, maxSeats: 4 },
-        { id: "prof-3hg", key: "three_headed_giant", minSeats: 6, maxSeats: 6 },
-        { id: "prof-kingdoms", key: "kingdoms", minSeats: 5, maxSeats: 6 },
-        { id: "prof-emperor", key: "emperor", minSeats: 6, maxSeats: 6 },
-        { id: "prof-archenemy", key: "archenemy", minSeats: 4, maxSeats: 4 },
-      ]
-    : (profilesQuery.data ?? []);
-
-  const resolvedPacks: LimitedPackOption[] = isDemo
-    ? [
-        {
-          id: "demo-pack-fdn",
-          poolId: "demo-pool-fdn",
-          setCode: "FDN",
-          setName: "Foundations",
-          title: "Foundations Play Booster",
-          unitCoins: 400,
-          availableQuantity: 120,
-          ownedQuantity: 3,
-        },
-      ]
-    : (supplyPacksQuery.data?.packs ?? []);
-
-  const resolvedHostPrizeAssets: HostPrizeAssetOption[] = isDemo
-    ? []
-    : (supplyPacksQuery.data?.hostAssets ?? []);
-
-  const resolvedCubes: LimitedCubeOption[] = isDemo
-    ? [
-        {
-          id: "demo-cube-1",
-          revisionId: "demo-cube-rev-1",
-          name: "Vintage Powered Cube",
-          cardCount: 540,
-          isCommanderCube: false,
-        },
-      ]
-    : (cubesQuery.data ?? []);
+  const formatOptions: FormatOption[] = formatsQuery.data ?? [];
+  const resolvedProfiles: TableProfileOption[] = profilesQuery.data ?? [];
+  const resolvedPacks: LimitedPackOption[] = supplyPacksQuery.data?.packs ?? [];
+  const resolvedHostPrizeAssets: HostPrizeAssetOption[] =
+    supplyPacksQuery.data?.hostAssets ?? [];
+  const resolvedCubes: LimitedCubeOption[] = cubesQuery.data ?? [];
 
   const formatNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -767,31 +355,6 @@ export function UnifiedEventLobbyRoute({
   }
 
   const ownDecks: LobbyDeckOption[] = useMemo(() => {
-    if (isDemo) {
-      return [
-        {
-          id: "demo-deck-1",
-          revisionId: "demo-rev-1",
-          name: "Esper Lurrus Control",
-          formatId: "fmt-commander",
-          formatName: "Commander",
-        },
-        {
-          id: "demo-deck-2",
-          revisionId: "demo-rev-2",
-          name: "Yuriko Tempo",
-          formatId: "fmt-commander",
-          formatName: "Commander",
-        },
-        {
-          id: "demo-deck-3",
-          revisionId: "demo-rev-3",
-          name: "Atraxa Superfriends",
-          formatId: "fmt-commander",
-          formatName: "Commander",
-        },
-      ];
-    }
     const pages = deckLibraryQuery.data?.pages ?? [];
     const filterMode = eventId
       ? ((eventDetailQuery.data?.event as Record<string, unknown> | undefined)
@@ -824,12 +387,11 @@ export function UnifiedEventLobbyRoute({
           },
         ),
     );
-  }, [activeMode, deckIssuesCache, deckLibraryQuery.data?.pages, eventDetailQuery.data?.event, eventId, isDemo]);
+  }, [activeMode, deckIssuesCache, deckLibraryQuery.data?.pages, eventDetailQuery.data?.event, eventId]);
 
   async function handleCreateTable(payload: HostTablePayload) {
-    if (!owner || !services || isDemo) {
-      setHostDialogOpen(false);
-      navigate(`/events/demo-active${isDemo ? "?preview=demo" : ""}`);
+    if (!owner || !services) {
+      toast.error("Sign in to create a table.");
       return;
     }
     setSubmittingHost(true);
@@ -921,7 +483,7 @@ export function UnifiedEventLobbyRoute({
     polledEventRaw?.host_is_spectator === true &&
     Boolean(owner?.accountId && polledEventRaw?.host_account_id === owner.accountId);
   useEffect(() => {
-    if (!eventId || isDemo || !polledEventState || polledEventState === "lobby") {
+    if (!eventId || !polledEventState || polledEventState === "lobby") {
       return;
     }
     if (polledEventState === "canceled" || polledEventState === "cancelled") {
@@ -958,7 +520,6 @@ export function UnifiedEventLobbyRoute({
     }
   }, [
     eventId,
-    isDemo,
     navigate,
     polledActiveMatchId,
     polledCardSource,
@@ -977,9 +538,9 @@ export function UnifiedEventLobbyRoute({
       resolvedProfiles.find((p) => p.id === rawEvent?.table_profile_revision_id)
         ?.key ??
       null;
-    const participants: TableParticipantPreview[] = isDemo
-      ? []
-      : (detail?.participants ?? []).map(parseParticipant);
+    const participants: TableParticipantPreview[] = (
+      detail?.participants ?? []
+    ).map(parseParticipant);
     const isHostUser = Boolean(
       owner?.accountId && rawEvent?.host_account_id === owner.accountId,
     );
@@ -987,51 +548,20 @@ export function UnifiedEventLobbyRoute({
       owner?.accountId &&
         participants.some((p) => p.accountId === owner.accountId),
     );
-    const parsedTable: TableSummary | null = isDemo
-      ? (demoData.tables.find((t) => t.id === eventId) ?? demoData.tables[0] ?? null)
-      : rawEvent
-        ? parseTableSummary({
-            ...rawEvent,
-            ...(resolvedProfileKey ? { table_profile_key: resolvedProfileKey } : {}),
-            is_host: isHostUser,
-            is_member: isHostUser || isSeatedMember,
-          })
-        : null;
+    const parsedTable: TableSummary | null = rawEvent
+      ? parseTableSummary({
+          ...rawEvent,
+          ...(resolvedProfileKey ? { table_profile_key: resolvedProfileKey } : {}),
+          is_host: isHostUser,
+          is_member: isHostUser || isSeatedMember,
+        })
+      : null;
 
-    const resolvedParticipants: TableParticipantPreview[] = isDemo
-      ? (parsedTable?.participantsPreview ?? []).map((p) =>
-          p.controllerKind === "ai" && demoBotTiers[p.id]
-            ? { ...p, aiTier: demoBotTiers[p.id]! }
-            : p,
-        )
-      : participants;
+    const lentDecks: TableLentDeck[] = (detail?.lentDecks ?? []).map(parseLentDeck);
 
-    const lentDecks: TableLentDeck[] = isDemo
-      ? []
-      : (detail?.lentDecks ?? []).map(parseLentDeck);
+    const prizeSlots: TablePrizeSlot[] = (detail?.prizeSlots ?? []).map(parsePrizeSlot);
 
-    const prizeSlots: TablePrizeSlot[] = isDemo
-      ? []
-      : (detail?.prizeSlots ?? []).map(parsePrizeSlot);
-
-    const messages: TableChatMessage[] = isDemo
-      ? [
-          {
-            id: "demo-m1",
-            senderAccountId: "u2",
-            kind: "message",
-            body: "Running bracket 3 tonight, good with that?",
-            createdAt: new Date(Date.now() - 120_000).toISOString(),
-          },
-          {
-            id: "demo-m2",
-            senderAccountId: "demo-self",
-            kind: "message",
-            body: "Yep, waiting on one more seat.",
-            createdAt: new Date(Date.now() - 60_000).toISOString(),
-          },
-        ]
-      : (detail?.messages ?? []).map(parseChatMessage);
+    const messages: TableChatMessage[] = (detail?.messages ?? []).map(parseChatMessage);
 
     if (!parsedTable) {
       return (
@@ -1050,8 +580,8 @@ export function UnifiedEventLobbyRoute({
       fallbackError: string,
       successToast?: string,
     ) {
-      if (!owner || !services || isDemo) {
-        if (successToast) toast.info(successToast);
+      if (!owner || !services) {
+        toast.error(fallbackError);
         return;
       }
       setBusyAction(actionKey);
@@ -1072,8 +602,8 @@ export function UnifiedEventLobbyRoute({
     return (
       <TableLobbyView
         table={parsedTable}
-        selfAccountId={isDemo ? "demo-self" : (owner?.accountId ?? null)}
-        participants={resolvedParticipants}
+        selfAccountId={owner?.accountId ?? null}
+        participants={participants}
         lentDecks={lentDecks}
         prizeSlots={prizeSlots}
         messages={messages}
@@ -1134,7 +664,10 @@ export function UnifiedEventLobbyRoute({
           )
         }
         onStart={async () => {
-          if (!owner || !services || isDemo) return;
+          if (!owner || !services) {
+            toast.error("Could not start table.");
+            return;
+          }
           setBusyAction("start");
           try {
             const token = await ownerBearer(services, owner);
@@ -1166,18 +699,8 @@ export function UnifiedEventLobbyRoute({
           )
         }
         onSetBotTier={async (participant, nextTier) => {
-          if (!owner || !services || isDemo) {
-            if (isDemo) {
-              setDemoBotTiers((prev) => ({
-                ...prev,
-                [participant.id]: nextTier,
-              }));
-            }
-            toast.info(
-              nextTier === "advanced"
-                ? "Switched to Advanced Bot."
-                : "Switched to Basic Bot.",
-            );
+          if (!owner || !services) {
+            toast.error("Could not update bot tier.");
             return;
           }
           setBusyAction(`bot-tier:${participant.id}`);
@@ -1261,7 +784,10 @@ export function UnifiedEventLobbyRoute({
           )
         }
         onSendMessage={async (body) => {
-          if (!owner || !services || isDemo) return;
+          if (!owner || !services) {
+            toast.error("Could not send message.");
+            return;
+          }
           setSendingMessage(true);
           try {
             const token = await ownerBearer(services, owner);
@@ -1280,8 +806,8 @@ export function UnifiedEventLobbyRoute({
           }
         }}
         onLeave={async () => {
-          if (!owner || !services || isDemo) {
-            navigate(`${liveReturnPath}${isDemo ? "?preview=demo" : ""}`);
+          if (!owner || !services) {
+            toast.error("Could not leave table.");
             return;
           }
           setBusyAction("leave");
@@ -1300,8 +826,8 @@ export function UnifiedEventLobbyRoute({
           }
         }}
         onCancel={async () => {
-          if (!owner || !services || isDemo) {
-            navigate(`${liveReturnPath}${isDemo ? "?preview=demo" : ""}`);
+          if (!owner || !services) {
+            toast.error("Could not cancel table.");
             return;
           }
           setBusyAction("cancel");
@@ -1324,20 +850,18 @@ export function UnifiedEventLobbyRoute({
   }
 
   // Tables Browser view (`/open-play/tables` or `/collection/tables`)
-  const tables = isDemo ? demoData.tables : (tablesListQuery.data ?? []);
-  const activeLobbyId = isDemo
-    ? demoData.activeLobbyId
-    : (activeSessionQuery.data?.activeSyncEvent?.eventId ??
-      tables.find((t) => t.isMember)?.id ??
-      null);
+  const tables = tablesListQuery.data ?? [];
+  const activeLobbyId =
+    activeSessionQuery.data?.activeSyncEvent?.eventId ??
+    tables.find((t) => t.isMember)?.id ??
+    null;
 
   async function handleConfirmJoin(
     table: TableSummary,
     payload: JoinTableConfirmPayload,
   ) {
-    if (!owner || !services || isDemo) {
-      setJoinTarget(null);
-      navigate(`/events/${table.id}${isDemo ? "?preview=demo" : ""}`);
+    if (!owner || !services) {
+      toast.error("Sign in to join a table.");
       return;
     }
     setJoiningId(table.id);
@@ -1365,7 +889,10 @@ export function UnifiedEventLobbyRoute({
   }
 
   async function handleLeaveFromBrowser(table: TableSummary) {
-    if (!owner || !services || isDemo) return;
+    if (!owner || !services) {
+      toast.error("Could not update table.");
+      return;
+    }
     setLeavingId(table.id);
     try {
       const token = await ownerBearer(services, owner);
@@ -1390,7 +917,7 @@ export function UnifiedEventLobbyRoute({
         tables={tables}
         formatNameById={formatNameById}
         activeLobbyId={activeLobbyId}
-        loading={!isDemo && tablesListQuery.isLoading}
+        loading={tablesListQuery.isLoading}
         joiningId={joiningId}
         leavingId={leavingId}
         onOpenHostDialog={() => setHostDialogOpen(true)}
@@ -1405,9 +932,7 @@ export function UnifiedEventLobbyRoute({
           }
           setJoinTarget(table);
         }}
-        onReturnToLobby={(table) =>
-          navigate(`/events/${table.id}${isDemo ? "?preview=demo" : ""}`)
-        }
+        onReturnToLobby={(table) => navigate(`/events/${table.id}`)}
         onLeaveLobby={handleLeaveFromBrowser}
       />
 
@@ -1421,7 +946,7 @@ export function UnifiedEventLobbyRoute({
         packs={resolvedPacks}
         ownDecks={ownDecks}
         coinBalance={
-          !isDemo && Number.isSafeInteger(Number(accountSummary?.wallet.available))
+          Number.isSafeInteger(Number(accountSummary?.wallet.available))
             ? Number(accountSummary?.wallet.available)
             : null
         }

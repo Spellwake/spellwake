@@ -277,25 +277,25 @@ pub(crate) fn run_daily_ops_digest(backend: &BackendClient) -> Result<Option<Str
 
     let activity_24h: Value = backend
         .rpc("read_platform_activity_report", &json!({ "p_days": 1 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_platform_activity_report(1d) failed: {err}"))?;
     let activity_7d: Value = backend
         .rpc("read_platform_activity_report", &json!({ "p_days": 7 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_platform_activity_report(7d) failed: {err}"))?;
     let attendance_24h: Value = backend
         .rpc("read_event_attendance_report", &json!({ "p_days": 1 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_event_attendance_report(1d) failed: {err}"))?;
     let attendance_7d: Value = backend
         .rpc("read_event_attendance_report", &json!({ "p_days": 7 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_event_attendance_report(7d) failed: {err}"))?;
     let economy_7d: Value = backend
         .rpc("read_economy_telemetry_report", &json!({ "p_days": 7 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_economy_telemetry_report(7d) failed: {err}"))?;
     let log_feed_24h: Value = backend
         .rpc(
             "read_ops_log_feed",
             &json!({ "p_hours": 24, "p_limit": 20 }),
         )
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_ops_log_feed(24h) failed: {err}"))?;
 
     let (alert, html) = build_daily_digest_email(
         &date_utc,

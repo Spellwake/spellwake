@@ -781,20 +781,22 @@ export function MatchTable({
     const height = rect ? rect.height : fallbackH;
 
     const name = cardName(object);
-    const owner = seatNames.get(placement.seatId) ?? "Player";
+    const owner = seatNames.get(placement.seatId) ?? "";
     const mine = placement.seatId === viewerSeat;
+    const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
+    const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
     const label =
       kind === "library"
-        ? `${mine ? "Your" : `${owner}’s`} library, ${placement.count} cards`
+        ? `${ownerPossessive ? `${ownerPossessive} ` : ""}library, ${placement.count} cards`
         : kind === "graveyard"
-          ? `${mine ? "Your" : `${owner}’s`} graveyard, ${placement.count} cards, top card ${name}`
+          ? `${ownerPossessive ? `${ownerPossessive} ` : ""}graveyard, ${placement.count} cards, top card ${name}`
           : zone === "hand"
             ? object
-              ? `${name}, in ${mine ? "your" : `${owner}’s`} hand`
-              : `${owner}’s hand card`
+              ? `${name}, in ${ownerPossessiveLower ? `${ownerPossessiveLower} ` : ""}hand`
+              : `${ownerPossessive ? `${ownerPossessive} ` : ""}hand card`
             : zone === "command"
-              ? `${mine ? "Your" : `${owner}’s`} commander ${name}, in command zone`
-              : `${mine ? "" : `${owner}’s `}${name}${object?.tapped ? ", tapped" : ""}`;
+              ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
+              : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
     const stats = object && kind === "card" ? changedStats(object) : null;
     const counters =
       object && kind === "card"
@@ -1015,7 +1017,9 @@ export function MatchTable({
           ? "Whole table"
           : view.seatId === viewerSeat
             ? "Your board"
-            : `${seatNames.get(view.seatId) ?? "Player"}’s board`
+            : seatNames.get(view.seatId)
+              ? `${seatNames.get(view.seatId)}’s board`
+              : "Board"
       }
     >
       <canvas ref={canvasRef} className={s.canvas} aria-hidden="true" />
@@ -1059,7 +1063,7 @@ export function MatchTable({
             const player = snapshot.players.find(
               (p) => p.seatId === label.seatId,
             );
-            const name = seatNames.get(label.seatId) ?? "Player";
+            const name = seatNames.get(label.seatId) ?? "";
             const canTarget = Boolean(
               targetingActive &&
                 onTargetSeat &&
@@ -1113,7 +1117,7 @@ export function MatchTable({
               ) {
                 return null;
               }
-              const name = seatNames.get(player.seatId) ?? "Player";
+              const name = seatNames.get(player.seatId) ?? "";
               const canTarget = Boolean(
                 targetingActive &&
                   onTargetSeat &&

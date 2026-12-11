@@ -634,12 +634,11 @@ export function useConnectedMatch(
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
     const players = snapshot?.players ?? [];
-    players.forEach((p, idx) => {
-      map.set(
-        p.seatId,
-        p.seatId === snapshot?.viewerSeatId ? "You" : `Player ${idx + 1}`,
-      );
-    });
+    for (const p of players) {
+      if (p.seatId === snapshot?.viewerSeatId) {
+        map.set(p.seatId, "You");
+      }
+    }
     for (const raw of seatsQuery.data ?? []) {
       const seatId =
         typeof raw["seatId"] === "string"
@@ -965,12 +964,9 @@ export function useConnectedMatch(
                 : typeof item["senderUsername"] === "string" &&
                     item["senderUsername"].length > 0
                   ? item["senderUsername"]
-                  : "Player",
+                  : "",
             body: item["body"] as string,
-            sentAt:
-              typeof item["sentAt"] === "string"
-                ? item["sentAt"]
-                : new Date().toISOString(),
+            sentAt: typeof item["sentAt"] === "string" ? item["sentAt"] : "",
             isMine,
           };
         })

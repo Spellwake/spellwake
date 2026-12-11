@@ -270,28 +270,29 @@ export function useConnectedListings(): ListingsSource {
     ): ListingItem | null => {
       if (asset.kind === "coin") return null;
       if (asset.kind === "sealed_product") {
+        if (!asset.title) return null;
         const code = asset.setCode?.toUpperCase() ?? null;
         const setMeta = code ? setLookup.byCode.get(code) : undefined;
         return {
           kind: "pack",
-          product: asset.title ?? "Sealed product",
-          setName: setMeta?.name ?? code ?? "Sealed product",
+          product: asset.title,
+          setName: setMeta?.name ?? code ?? "",
           setCode: code ?? setMeta?.code ?? null,
           keyArtUrl: setMeta?.keyArtUrl ?? null,
         };
       }
       if (asset.kind === "pack") {
         const product = packNames.get(asset.recipeId);
-        const setMeta = product
-          ? (setLookup.byId.get(product.setId) ??
-            setLookup.byName.get(product.setName.toLowerCase()))
-          : undefined;
+        if (!product) return null;
+        const setMeta =
+          setLookup.byId.get(product.setId) ??
+          setLookup.byName.get(product.setName.toLowerCase());
         return {
           kind: "pack",
-          product: product?.name ?? "Sealed pack",
-          setName: product?.setName ?? "Sealed pack",
-          setCode: product?.setCode ?? setMeta?.code ?? null,
-          keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
+          product: product.name,
+          setName: product.setName,
+          setCode: product.setCode ?? setMeta?.code ?? null,
+          keyArtUrl: product.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
         };
       }
       const printing = named.printings.get(asset.printingId);

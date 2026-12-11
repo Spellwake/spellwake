@@ -354,7 +354,11 @@ export type BallotCandidate = {
   artUrl?: string | null;
   cooldownLabel?: string | null;
 };
-export type BallotResult = { name: string; votes: number; packs: number };
+export type BallotResult = {
+  name: string;
+  votes: number | null;
+  packs: number | null;
+};
 export type BallotSave =
   | { kind: "pending" }
   | { kind: "unconfirmed"; isChecking: boolean }

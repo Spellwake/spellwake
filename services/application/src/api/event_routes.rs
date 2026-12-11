@@ -318,11 +318,15 @@ pub(super) async fn detail(
                 Err(e) => return actor_error(e),
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
-            if let Ok(ApiResponse::Success { data: handle_data }) = client.authenticated_rpc(
+            let handle_resp = match client.authenticated_rpc(
                 &token,
                 "read_event_participant_handles",
                 &json!({ "p_event_id": event_id }),
             ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            if let ApiResponse::Success { data: handle_data } = handle_resp {
                 if let (Some(ev_obj), Some(host_name)) = (
                     event_row.as_object_mut(),
                     handle_data.get("hostUsername").cloned(),
@@ -348,7 +352,7 @@ pub(super) async fn detail(
                     }
                 }
             }
-            // Redact other participants' deck_revision_id UUIDs; expose a boolean deckSubmitted flag instead.
+            // Redact other participants' deck_revision_id UUIDs; expose a boolean deck_submitted flag instead.
             let caller_id = actor.account().map(|id| id.to_string());
             if let Some(rows) = participants.as_array_mut() {
                 for row in rows {
@@ -359,6 +363,7 @@ pub(super) async fn detail(
                         let has_deck = obj
                             .get("deck_revision_id")
                             .is_some_and(|v| !v.is_null());
+                        obj.insert("deck_submitted".to_owned(), Value::Bool(has_deck));
                         obj.insert("deckSubmitted".to_owned(), Value::Bool(has_deck));
                         if !is_self {
                             obj.insert("deck_revision_id".to_owned(), Value::Null);
@@ -375,39 +380,43 @@ pub(super) async fn detail(
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let lent_decks = client
-                .authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
-                    ),
-                )
-                .unwrap_or_else(|_| json!([]));
-            let messages = client
-                .authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.asc&limit=100&select=id,sender_account_id,kind,body,created_at"
-                    ),
-                )
-                .unwrap_or_else(|_| json!([]));
-            let active_match_id = client
-                .authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=1&select=id,state"
-                    ),
-                )
-                .ok()
-                .and_then(|rows| {
-                    rows.as_array().and_then(|arr| arr.first()).and_then(|row| {
-                        let st = row.get("state").and_then(Value::as_str).unwrap_or("");
-                        if matches!(st, "completed" | "canceled" | "abandoned" | "voided") {
-                            None
-                        } else {
-                            row.get("id").and_then(Value::as_str).map(str::to_owned)
-                        }
-                    })
+            let lent_decks = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let messages = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.asc&limit=100&select=id,sender_account_id,kind,body,created_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let match_rows = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=1&select=id,state"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let active_match_id = match_rows
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|row| {
+                    let st = row.get("state").and_then(Value::as_str).unwrap_or("");
+                    if matches!(st, "completed" | "canceled" | "abandoned" | "voided") {
+                        None
+                    } else {
+                        row.get("id").and_then(Value::as_str).map(str::to_owned)
+                    }
                 });
             if let Some(ev_obj) = event_row.as_object_mut() {
                 ev_obj.insert(

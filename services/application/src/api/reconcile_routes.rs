@@ -456,7 +456,7 @@ fn execute_leased_sync_domain(backend: &BackendClient, domain: &str) -> Value {
         Err(msg) => (false, None, Some(msg)),
     };
 
-    let consecutive_failures = match backend.rpc::<i32>(
+    let consecutive_failures: Option<u32> = match backend.rpc::<i32>(
         "finish_automation_sync_lease",
         &json!({
             "p_domain": domain,
@@ -467,18 +467,18 @@ fn execute_leased_sync_domain(backend: &BackendClient, domain: &str) -> Value {
             "p_error": err_text,
         }),
     ) {
-        Ok(n) => u32::try_from(n.max(0)).unwrap_or(0),
+        Ok(n) => Some(u32::try_from(n.max(0)).unwrap_or(0)),
         Err(err) => {
             tracing::error!(%domain, %err, "finish_automation_sync_lease RPC failed");
-            if ok { 0 } else { 2 }
+            None
         }
     };
 
-    if !ok && should_alert_on_consecutive_failures(consecutive_failures) {
+    if !ok && consecutive_failures.is_none_or(should_alert_on_consecutive_failures) {
         let utc_day = Utc::now().format("%Y-%m-%d").to_string();
         let alert = build_ops_sync_failure_alert(
             domain,
-            consecutive_failures,
+            consecutive_failures.unwrap_or(1),
             &utc_day,
             err_text.as_deref().unwrap_or("sync_failed"),
         );

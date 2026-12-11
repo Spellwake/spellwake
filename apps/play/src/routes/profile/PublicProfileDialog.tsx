@@ -35,6 +35,7 @@ export function recordText(record: RankRow["record"]): {
   long: string;
   short: string;
 } {
+  if (!record) return { long: "No matches", short: "No matches" };
   const { wins, losses, draws } = record;
   if (wins + losses + draws === 0)
     return { long: "No matches", short: "No matches" };
@@ -72,13 +73,15 @@ function heroSubtitleOf(
 
 function Ranks({
   ranks,
+  overallRecord,
 }: {
   /** "blank" is a profile that could not be read at all: the body stays empty. */
   ranks: readonly RankRow[] | null | "blank";
+  overallRecord?: { wins: number; losses: number; draws: number } | null;
 }): ReactElement {
   const rows = ranks === "blank" || ranks === null ? [] : ranks;
   const peak = peakRankOf(rows);
-  const seasonRecord = peak?.record ?? rows[0]?.record ?? null;
+  const seasonRecord = overallRecord ?? peak?.record ?? rows[0]?.record ?? null;
   const totalGames = seasonRecord
     ? seasonRecord.wins + seasonRecord.losses + seasonRecord.draws
     : 0;
@@ -111,14 +114,16 @@ function Ranks({
           </div>
           <ul className={s.rankList}>
             {rows.map((row) => {
-              const text = recordText(row.record);
+              const text = row.record ? recordText(row.record) : null;
               return (
                 <li className={s.rankRow} key={row.format}>
                   <div className={s.rankFormat}>
                     <span className={s.formatName}>{row.format}</span>
-                    <span className={s.record} aria-label={text.long}>
-                      {text.short}
-                    </span>
+                    {text && (
+                      <span className={s.record} aria-label={text.long}>
+                        {text.short}
+                      </span>
+                    )}
                   </div>
                   <div className={s.rankMeta}>
                     <RankIdentity
@@ -390,7 +395,10 @@ export function PublicProfileDialog({
                 </span>
               )}
             </header>
-            <Ranks ranks={ready ? ready.ranks : "blank"} />
+            <Ranks
+            ranks={ready ? ready.ranks : "blank"}
+            overallRecord={ready?.overallRecord ?? null}
+          />
           </>
         )}
       </div>
