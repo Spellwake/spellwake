@@ -35,6 +35,60 @@ impl BackendConfig {
     }
 }
 
+/// Safe, redacted diagnostic error for trusted background RPC callers.
+/// Never exposes URLs, credentials, headers, or arbitrary row payloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RpcDiagnosticError {
+    Configuration,
+    Transport(&'static str),
+    Http {
+        status: u16,
+        pg_code: Option<String>,
+    },
+    Decode(&'static str),
+}
+
+impl RpcDiagnosticError {
+    pub(crate) fn is_retryable(&self) -> bool {
+        match self {
+            Self::Transport(_) => true,
+            Self::Http { status, pg_code } => {
+                *status == 429 || *status >= 500 || pg_code.as_deref() == Some("57014")
+            }
+            Self::Configuration | Self::Decode(_) => false,
+        }
+    }
+
+    pub(crate) fn safe_tag(&self) -> String {
+        match self {
+            Self::Configuration => "config".to_owned(),
+            Self::Transport(stage) => format!("transport_{stage}"),
+            Self::Decode(stage) => format!("decode_{stage}"),
+            Self::Http {
+                status,
+                pg_code: Some(code),
+            } => format!("http_{status}_pg_{code}"),
+            Self::Http {
+                status,
+                pg_code: None,
+            } => format!("http_{status}"),
+        }
+    }
+}
+
+fn sanitize_pg_error_code(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 16
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 #[derive(Clone)]
 pub struct BackendClient {
     http: HttpTransport,
@@ -60,6 +114,40 @@ impl BackendClient {
     }
     pub fn rpc<T: DeserializeOwned>(&self, name: &str, payload: &Value) -> Result<T, BackendError> {
         read_json_body(self.rpc_response(name, payload)?)
+    }
+
+    /// Invoke a trusted RPC and preserve a safe, redacted diagnostic classification
+    /// (HTTP status code and ASCII Postgres/PostgREST error code) for retry/reporting.
+    pub(crate) fn rpc_diagnostic<T: DeserializeOwned>(
+        &self,
+        name: &str,
+        payload: &Value,
+    ) -> Result<T, RpcDiagnosticError> {
+        let request = self
+            .http
+            .rpc(name)
+            .map_err(|_| RpcDiagnosticError::Configuration)?;
+        let response = request
+            .timeout(Duration::from_secs(60))
+            .json(payload)
+            .send()
+            .map_err(|_| RpcDiagnosticError::Transport("send"))?;
+        let status = response.status();
+        if !status.is_success() {
+            let pg_code = bounded_body(response, 4096)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .and_then(|body| {
+                    body.get("code")
+                        .and_then(Value::as_str)
+                        .and_then(sanitize_pg_error_code)
+                });
+            return Err(RpcDiagnosticError::Http {
+                status: status.as_u16(),
+                pg_code,
+            });
+        }
+        read_json_body(response).map_err(|_| RpcDiagnosticError::Decode("json"))
     }
 
     /// Read a domain's explicitly bounded source response without widening the

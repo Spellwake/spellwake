@@ -442,16 +442,6 @@ def write_domain_badges(report: dict[str, Any], badges_dir: Path) -> dict[str, A
             is_error=domain["localStatus"] == "failing",
             aria_label=lb.get("ariaLabel"),
         )
-        live_b = domain["liveBadge"]
-        endpoints[f"{slug}-live"] = badge_svg.write_badge(
-            badges_dir,
-            f"health-{slug}-live",
-            live_b["label"],
-            live_b["message"],
-            live_b["color"],
-            is_error=False,
-            aria_label=live_b.get("ariaLabel"),
-        )
 
     bench_report = report.get("rulesBenchmarks")
     if isinstance(bench_report, dict):
