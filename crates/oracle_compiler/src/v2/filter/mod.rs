@@ -1138,10 +1138,15 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
             ZoneOwner::Any,
         ),
     ];
-    let owner = eat_phrase_groups(ts, ZONE_OWNERS).unwrap_or(ZoneOwner::Default);
+    let mut owner = eat_phrase_groups(ts, ZONE_OWNERS).unwrap_or(ZoneOwner::Default);
 
     let _ = ts.eat_word("opening");
-    let zone = if ts.eat_any_word(&["graveyard", "graveyards"]) {
+    let zone = if ts.eat_word("graveyard") {
+        ZoneKind::Graveyard
+    } else if ts.eat_word("graveyards") {
+        if owner == ZoneOwner::Default {
+            owner = ZoneOwner::Any;
+        }
         ZoneKind::Graveyard
     } else if ts.eat_any_word(&["hand", "hands"]) {
         ZoneKind::Hand

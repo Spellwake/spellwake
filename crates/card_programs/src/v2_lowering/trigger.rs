@@ -6683,6 +6683,12 @@ fn lower_deals_damage_trigger(
                     )
             )
         );
+    let recipient_is_one_or_more_group = matches!(
+        target,
+        Some(v2::SubjectRef::Player(
+            v2::PlayerRef::EachOpponent | v2::PlayerRef::EachPlayer
+        ))
+    );
     let grouping = if raw_grouping == TriggerGrouping::OneOrMoreTogether
         && is_player_damage_recipient(recipient)
     {
@@ -6692,11 +6698,13 @@ fn lower_deals_damage_trigger(
         && recipient == DamageTriggerRecipient::Any
     {
         TriggerGrouping::EachOccurrence
-    } else if raw_grouping == TriggerGrouping::EachOccurrence && single_source_any_recipient {
+    } else if raw_grouping == TriggerGrouping::EachOccurrence
+        && (single_source_any_recipient || recipient_is_one_or_more_group)
+    {
         // CR 603.2c: "Whenever [this creature / enchanted creature / equipped creature] deals
-        // [combat] damage, ..." with no specific recipient triggers ONCE per simultaneous
-        // damage event (e.g. trample across blocker + player, or double-blocked across two
-        // blockers), and EventValue(CombatDamageToPlayer) sums all simultaneous amounts.
+        // [combat] damage, ..." with no specific recipient, or "Whenever one or more
+        // opponents/players are dealt [noncombat] damage, ...", triggers ONCE per simultaneous
+        // damage event.
         TriggerGrouping::OneOrMoreTogether
     } else {
         raw_grouping
@@ -6736,9 +6744,17 @@ fn lower_deals_excess_damage_trigger(
             return Err(LoweringError::Unsupported("v2:trigger-deals-excess-damage"));
         }
     };
-    let (sources, grouping) = match source {
+    let (sources, raw_grouping) = match source {
         None => (vec![ObjectFilter::any()], TriggerGrouping::EachOccurrence),
         Some(subj) => lower_trigger_subject_list(subj, ctx)?,
+    };
+    let grouping = if raw_grouping == TriggerGrouping::EachOccurrence
+        && source.is_none()
+        && matches!(target, Some(v2::SubjectRef::Group(_)))
+    {
+        TriggerGrouping::OneOrMoreTogether
+    } else {
+        raw_grouping
     };
     let (recipient, recipient_cond) = match target {
         None => (DamageTriggerRecipient::Any, None),

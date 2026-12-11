@@ -2018,46 +2018,141 @@ impl EffectWindow {
                         )?),
                         None => None,
                     };
-                    for from_id in selected {
+                    // CR 122.8: If `spec.source` is `ObjectQuery::Source` and the source was a
+                    // token/copy that already ceased to exist after leaving the battlefield,
+                    // `selected` is empty; still include `source_id` so its LKI counters can be
+                    // placed onto `to_id`.
+                    let effective_selected: Vec<ObjectId> = if selected.is_empty()
+                        && matches!(spec.source, crate::toolbox::ObjectQuery::Source)
+                    {
+                        source_id.into_iter().collect()
+                    } else {
+                        selected
+                    };
+                    for from_id in effective_selected {
                         if from_id == to_id {
                             continue;
                         }
-                        let kinds: Vec<CounterKind> = match kind {
-                            Some(k) => vec![*k],
-                            None => self
-                                .characteristics
-                                .present_permanent_counter_kinds(from_id)
-                                .into_iter()
-                                .collect(),
-                        };
-                        let mut moved_map = std::collections::BTreeMap::new();
-                        for k in kinds {
-                            let removed = self.remove_counters_from_objects(
-                                entry,
-                                index,
-                                &[from_id],
-                                Some(k),
-                                cap.as_ref()
-                                    .map(|c| crate::program::ValueExpr::literal(c.clone()))
-                                    .as_ref(),
-                                ctx.append,
-                            )?;
-                            if removed.is_positive() {
-                                total_moved = total_moved.plus(&removed);
-                                last_moved_pair = Some((to_id, k));
-                                moved_map.insert(k, removed);
+                        let from_on_battlefield = self
+                            .window
+                            .cards()
+                            .get(from_id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield);
+                        if from_on_battlefield {
+                            let kinds: Vec<CounterKind> = match kind {
+                                Some(k) => vec![*k],
+                                None => self
+                                    .characteristics
+                                    .present_permanent_counter_kinds(from_id)
+                                    .into_iter()
+                                    .collect(),
+                            };
+                            let mut moved_map = std::collections::BTreeMap::new();
+                            for k in kinds {
+                                let removed = self.remove_counters_from_objects(
+                                    entry,
+                                    index,
+                                    &[from_id],
+                                    Some(k),
+                                    cap.as_ref()
+                                        .map(|c| crate::program::ValueExpr::literal(c.clone()))
+                                        .as_ref(),
+                                    ctx.append,
+                                )?;
+                                if removed.is_positive() {
+                                    total_moved = total_moved.plus(&removed);
+                                    last_moved_pair = Some((to_id, k));
+                                    moved_map.insert(k, removed);
+                                }
                             }
-                        }
-                        if !moved_map.is_empty() {
-                            self.place_moved_counters(
-                                entry.id(),
-                                index,
-                                to_id,
-                                &moved_map,
-                                ctx.append,
-                            )?;
-                            mutated.push(from_id);
-                            succeeded = true;
+                            if !moved_map.is_empty() {
+                                self.place_moved_counters(
+                                    entry.id(),
+                                    index,
+                                    to_id,
+                                    &moved_map,
+                                    ctx.append,
+                                )?;
+                                mutated.push(from_id);
+                                succeeded = true;
+                            }
+                        } else if self
+                            .window
+                            .cards()
+                            .get(to_id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                            && cap.as_ref().is_none_or(RulesInteger::is_positive)
+                        {
+                            // CR 122.8: When a triggered ability puts an object's counters onto
+                            // another object and that trigger checked that the first object left
+                            // the battlefield (e.g. Star Pupil, Spiteful Squad, Ambitious
+                            // Augmenter), put the same number of each kind of counter from its
+                            // battlefield-departure LKI onto the destination object. Non-LTB
+                            // triggers (CR 122.5) must NOT fall back to trigger-time LKI if the
+                            // source left the battlefield before resolution.
+                            let lki_counters: std::collections::BTreeMap<
+                                CounterKind,
+                                RulesInteger,
+                            > =
+                                self.execution_bindings(entry.id())
+                                    .and_then(|b| b.trigger.as_ref())
+                                    .and_then(|binding| {
+                                        binding.causes.members().iter().find_map(|m| {
+                                            match &m.related {
+                                                crate::occurrence::TriggerRelated::ZoneChange {
+                                                    before,
+                                                    after,
+                                                    ..
+                                                } if before.object.zone()
+                                                    == ObjectZone::Battlefield
+                                                    && after.object.zone()
+                                                        != ObjectZone::Battlefield
+                                                    && (before.object.id() == from_id
+                                                        || after.object.id() == from_id) =>
+                                                {
+                                                    before.battlefield_all_counters.clone()
+                                                }
+                                                crate::occurrence::TriggerRelated::LeftGame(id)
+                                                    if *id == from_id
+                                                        && binding.source.object.id()
+                                                            == from_id =>
+                                                {
+                                                    binding.source.battlefield_all_counters.clone()
+                                                }
+                                                _ => None,
+                                            }
+                                        })
+                                    })
+                                    .unwrap_or_default();
+                            let mut placed_any = false;
+                            for (k, count) in lki_counters {
+                                if kind.is_some_and(|wanted| wanted != k) || !count.is_positive() {
+                                    continue;
+                                }
+                                let qty = match &cap {
+                                    Some(limit) if limit < &count => limit.clone(),
+                                    _ => count,
+                                };
+                                if qty.is_positive() {
+                                    let recorded = self.place_divided_counters_recorded(
+                                        k,
+                                        vec![(to_id, qty)],
+                                        cause.clone(),
+                                        ctx.append,
+                                    )?;
+                                    for (dest_id, placed) in recorded {
+                                        if placed.is_positive() {
+                                            total_moved = total_moved.plus(&placed);
+                                            last_moved_pair = Some((dest_id, k));
+                                            placed_any = true;
+                                        }
+                                    }
+                                }
+                            }
+                            if placed_any {
+                                mutated.push(from_id);
+                                succeeded = true;
+                            }
                         }
                     }
                 }

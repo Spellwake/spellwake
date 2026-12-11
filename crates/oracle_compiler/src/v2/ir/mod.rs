@@ -729,7 +729,8 @@ pub enum ObjectMutation {
         from: Box<SubjectRef>,
         to: Box<SubjectRef>,
         kind: CounterKind,
-        count: ValueExpr,
+        /// Number of counters to move, or `None` to move all matching counters.
+        count: Option<ValueExpr>,
     },
     DistributeCounters {
         kind: CounterKind,
