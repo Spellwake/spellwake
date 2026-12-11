@@ -1758,6 +1758,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -1786,6 +1787,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,

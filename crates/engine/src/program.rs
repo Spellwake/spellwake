@@ -17150,42 +17150,9 @@ impl TriggeredAbility {
         {
             return Err(DefinitionError::InvalidInstruction);
         }
-        if !self.condition.recheck_on_resolution
-            && let Some(cond) = self
-                .condition
-                .intervening_if
-                .as_ref()
-                .and_then(InterveningCondition::from_trigger_condition)
-        {
-            let needs_each_occurrence = matches!(
-                cond,
-                InterveningCondition::OwnCommander
-                    | InterveningCondition::GreatestArtifact
-                    | InterveningCondition::OpponentMoreLands
-            );
-            let is_req = |op: Option<&Instruction>| {
-                matches!(
-                    op,
-                    Some(Instruction::MutatePlayer(spec))
-                        if spec.op == crate::toolbox::PlayerMutation::RequireCondition(cond)
-                )
-            };
-            let has_require = is_req(self.body.instructions.first())
-                || matches!(
-                    self.body.instructions.first(),
-                    Some(Instruction::PromptChoice(spec))
-                        if !spec.option_branches.is_empty()
-                            && spec
-                                .option_branches
-                                .iter()
-                                .all(|branch| is_req(branch.instructions.first()))
-                );
-            if (needs_each_occurrence && self.grouping != TriggerGrouping::EachOccurrence)
-                || !has_require
-            {
-                return Err(DefinitionError::InvalidInstruction);
-            }
-        }
+        // Note: `recheck_on_resolution: false` with a trigger-time `intervening_if` (including
+        // conditions matching `InterveningCondition` shapes such as `while you're the monarch`)
+        // is valid for non-intervening-if trigger-event conditions (CR 603.4).
         if self.body.instructions.iter().any(
             |op| matches!(op, Instruction::SearchLibrary { filter } if filter.is_transfigure()),
         ) {

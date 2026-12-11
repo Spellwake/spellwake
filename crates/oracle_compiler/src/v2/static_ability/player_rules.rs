@@ -3868,6 +3868,7 @@ fn parse_opening_hand_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<crate:
                     caster,
                 )],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         });

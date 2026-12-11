@@ -1343,6 +1343,7 @@ pub(super) fn parse_exotic_leading_sentence(ts: &mut TokenStream<'_>) -> PResult
                         event: crate::v2::ir::SubjectTriggerKind::PhasesIn,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![mutate_obj(subj, ObjectMutation::Tap, Duration::Instant)],
             }]);
@@ -1525,6 +1526,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                     dest: ZoneKind::Battlefield,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1550,6 +1552,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                     entered_tapped: None,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1585,6 +1588,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                         entered_tapped: None,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }],
@@ -1607,6 +1611,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
             trigger: DelayedTriggerKind::Event(TriggerSpec {
                 events: vec![TriggerEvent::EquipmentAttachedThisWay { target }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1636,6 +1641,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                         filter,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }],
@@ -1655,6 +1661,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
             trigger: DelayedTriggerKind::Event(TriggerSpec {
                 events: vec![TriggerEvent::ThatManaIsSpent],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1673,6 +1680,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
             trigger: DelayedTriggerKind::Event(TriggerSpec {
                 events: vec![TriggerEvent::CardDrawnThisWay],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1693,6 +1701,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
             trigger: DelayedTriggerKind::Event(TriggerSpec {
                 events: vec![TriggerEvent::CreatureFoughtThisWayDiesThisTurn],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1717,6 +1726,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                     card: Box::new(card),
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1737,6 +1747,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
             trigger: DelayedTriggerKind::Event(TriggerSpec {
                 events: vec![TriggerEvent::CreatureDealtDamageByDiesThisTurn { source }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1765,6 +1776,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                         subject,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -1786,6 +1798,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
             trigger: DelayedTriggerKind::Event(TriggerSpec {
                 events: vec![TriggerEvent::VisitSubject { player, subject }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -1814,6 +1827,7 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
                         target: Some(SubjectRef::Group(Box::new(tgt_flt))),
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }],
@@ -2335,6 +2349,7 @@ fn try_parse_exotic_if_replacement(ts: &mut TokenStream<'_>) -> Option<Vec<Effec
                         target: Some(SubjectRef::Group(Box::new(tgt))),
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }],
@@ -3880,6 +3895,7 @@ fn try_parse_wave9_exotic_effects(
                         entered_tapped: None,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![simple_zone_op(
                     actor,
@@ -6036,6 +6052,7 @@ pub(super) fn try_apply_trailing_sentence_modifier(
                     negated: true,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         });
@@ -6075,6 +6092,7 @@ pub(super) fn try_parse_trailing_whenever(ts: &mut TokenStream<'_>) -> Option<Ve
                 from_outside_hand: false,
             }],
             intervening_if: None,
+            trigger_time_cond: None,
         }),
         body,
     }])

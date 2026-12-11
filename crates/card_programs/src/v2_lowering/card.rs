@@ -1612,7 +1612,7 @@ fn extract_self_counter_removed_delayed(
     else {
         return None;
     };
-    if trig.intervening_if.is_some() {
+    if !trig.has_no_conditions() {
         return None;
     }
     let [
@@ -2480,7 +2480,7 @@ fn extract_spell_delayed_step(
     bool,
     bool,
 )> {
-    if trigger.intervening_if.is_some() {
+    if !trigger.has_no_conditions() {
         return None;
     }
     let [v2::TriggerEvent::StepBegins { step, owner }] = trigger.events.as_slice() else {
@@ -2638,7 +2638,7 @@ fn body_grants_self_graveyard_cast(body: &[v2::Effect]) -> bool {
 }
 
 fn is_spell_delayed_event_trigger(trigger: &v2::TriggerSpec) -> bool {
-    trigger.intervening_if.is_none()
+    trigger.has_no_conditions()
         && !trigger.events.is_empty()
         && trigger.events.iter().all(is_spell_delayed_event)
 }
@@ -4868,6 +4868,7 @@ fn lower_face_v2_inner(
                             from_outside_hand: false,
                         }],
                         intervening_if: rewritten_if,
+                        trigger_time_cond: trigger.trigger_time_cond.clone(),
                     })
                 } else {
                     None
@@ -9029,7 +9030,7 @@ fn try_lower_triggered_mana_rule(
     trigger: &v2::TriggerSpec,
     body: &[v2::Effect],
 ) -> Option<spellwake_engine::mana::TriggeredManaRule> {
-    if trigger.intervening_if.is_some() || trigger.events.len() != 1 || body.len() != 1 {
+    if !trigger.has_no_conditions() || trigger.events.len() != 1 || body.len() != 1 {
         return None;
     }
     if let v2::TriggerEvent::LandAbilityAddsMana {

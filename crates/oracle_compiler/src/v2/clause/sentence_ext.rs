@@ -66,6 +66,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         negated: true,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -162,6 +163,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             target,
                         }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 }]);
@@ -293,6 +295,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                             events: vec![event],
                             intervening_if: spend_cond,
+                            trigger_time_cond: None,
                         }),
                         body,
                     };
@@ -385,6 +388,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     trigger: DelayedTriggerKind::NextEvent(TriggerSpec {
                         events,
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 };
@@ -435,6 +439,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                             from_outside_hand: false,
                         }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 }]);
@@ -457,6 +462,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -989,6 +995,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     trigger: DelayedTriggerKind::Event(TriggerSpec {
                         events: vec![TriggerEvent::Dies { subject }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 }]);
@@ -2576,6 +2583,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         or_planeswalker: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -2837,6 +2845,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         event: crate::v2::ir::SubjectTriggerKind::DiesOrHauntedDies,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);

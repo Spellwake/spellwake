@@ -2727,6 +2727,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                     event: crate::v2::ir::SubjectTriggerKind::Regenerates,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -2862,6 +2863,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         value: n,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -3326,6 +3328,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                             from_outside_hand: false,
                         }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 };

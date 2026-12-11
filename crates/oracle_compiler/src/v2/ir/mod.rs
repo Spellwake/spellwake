@@ -5635,11 +5635,24 @@ pub enum TriggerCauseKind {
     TurningFaceUp,
 }
 
-/// Trigger specification (one or more events + optional intervening-if).
+/// Trigger specification (one or more events + optional intervening-if + optional trigger-time condition).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TriggerSpec {
     pub events: Vec<TriggerEvent>,
+    /// CR 603.4 intervening-if clause (`, if <cond>`): checked at trigger time AND on resolution.
     pub intervening_if: Option<ConditionExpr>,
+    /// Trigger-time-only condition (e.g., `while saddled`, `while <cond>`): checked ONLY when the
+    /// trigger event occurs, NOT re-checked on resolution (CR 603.4, CR 702.171a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_time_cond: Option<ConditionExpr>,
+}
+
+impl TriggerSpec {
+    /// Returns `true` if this trigger has neither an intervening-if nor a trigger-time-only condition.
+    #[must_use]
+    pub const fn has_no_conditions(&self) -> bool {
+        self.intervening_if.is_none() && self.trigger_time_cond.is_none()
+    }
 }
 
 /// Planeswalker loyalty cost delta (`+1`, `-2`, `0`, `-X`).

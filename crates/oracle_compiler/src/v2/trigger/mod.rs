@@ -25,6 +25,7 @@ use crate::vocab::lookup_card_type;
 /// before the effect body, including compound triggers and optional `, if <cond>` intervening-if).
 pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
     let mut intervening_if: Option<ConditionExpr> = None;
+    let mut trigger_time_cond: Option<ConditionExpr> = None;
     let mut events = if ts.eat_any_phrase(&[
         &["at", "the", "beginning", "of"],
         &["at", "the", "start", "of"],
@@ -118,8 +119,8 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             ts.restore(wcp);
         }
         if ts.eat_phrase(&["while", "saddled"]) {
-            intervening_if = Some(merge_cond(
-                intervening_if,
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
                 ConditionExpr::SubjectState {
                     subject: Box::new(SubjectRef::SelfObject),
                     state: ObjectStateKind::Saddled,
@@ -132,7 +133,7 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             if ts.eat_word("while")
                 && let Ok(c) = try_parse(ts, parse_condition)
             {
-                intervening_if = Some(merge_cond(intervening_if, c));
+                trigger_time_cond = Some(merge_cond(trigger_time_cond, c));
                 continue;
             }
             ts.restore(wcp);
@@ -199,6 +200,7 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
     Ok(TriggerSpec {
         events,
         intervening_if,
+        trigger_time_cond,
     })
 }
 

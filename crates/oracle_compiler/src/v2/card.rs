@@ -662,6 +662,7 @@ fn compile_face_v2_inner(
                     subject: SubjectRef::SelfObject,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             if let Some(hdr) = parse_modal_header(rhs, next_is_bullet, vocab) {
                 i += 1;
@@ -2045,6 +2046,7 @@ fn compile_face_v2_inner(
                                                 event: SubjectTriggerKind::Exerted,
                                             }],
                                             intervening_if: None,
+                                            trigger_time_cond: None,
                                         },
                                         body,
                                     });
@@ -2079,6 +2081,7 @@ fn compile_face_v2_inner(
                                                         event: SubjectTriggerKind::Exerted,
                                                     }],
                                                     intervening_if: None,
+                                                    trigger_time_cond: None,
                                                 },
                                                 body,
                                             });

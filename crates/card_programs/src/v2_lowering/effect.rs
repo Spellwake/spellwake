@@ -5052,7 +5052,7 @@ pub(crate) fn lower_effects_into(
                 trigger: v2::DelayedTriggerKind::Event(trig_spec),
                 body: trig_body,
             }) = effects.get(i + 1)
-            && trig_spec.intervening_if.is_none()
+            && trig_spec.has_no_conditions()
             && let [v2::TriggerEvent::PayOptionalCostTimes { min_times, .. }] =
                 trig_spec.events.as_slice()
         {
@@ -31068,6 +31068,7 @@ fn lower_delayed_trigger(
                         owner: *owner,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 };
                 return lower_delayed_event_trigger(
                     &step_trig,
@@ -31565,6 +31566,7 @@ fn lower_delayed_trigger(
             let trig_spec = v2::TriggerSpec {
                 events: vec![(**event).clone()],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             lower_delayed_event_trigger(
                 &trig_spec,
@@ -31828,7 +31830,7 @@ fn lower_delayed_event_trigger(
     // - `EquipmentAttachedThisWay` (e.g. Thorin, Mountain-king: "When one or more Equipment become
     //   attached to that creature this way, that creature deals damage equal to its power to up to one
     //   target creature.")
-    if trig_spec.intervening_if.is_none()
+    if trig_spec.has_no_conditions()
         && let [v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. }] = trig_spec.events.as_slice()
     {
         let branch_idx = acc.instructions.len();
@@ -31869,7 +31871,7 @@ fn lower_delayed_event_trigger(
         }
         return Ok(());
     }
-    if trig_spec.intervening_if.is_none()
+    if trig_spec.has_no_conditions()
         && let [v2::TriggerEvent::EquipmentAttachedThisWay { .. }] = trig_spec.events.as_slice()
         && ctx.last_moved_binding.is_some()
     {
@@ -32285,6 +32287,7 @@ fn lower_delayed_event_trigger(
                 })
                 .collect(),
             intervening_if: trig_spec.intervening_if.clone(),
+            trigger_time_cond: trig_spec.trigger_time_cond.clone(),
         };
         &rewritten_trig_spec
     } else if bind_target
@@ -32329,6 +32332,7 @@ fn lower_delayed_event_trigger(
                 })
                 .collect(),
             intervening_if: trig_spec.intervening_if.clone(),
+            trigger_time_cond: trig_spec.trigger_time_cond.clone(),
         };
         &rewritten_trig_spec
     } else {

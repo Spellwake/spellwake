@@ -6746,6 +6746,7 @@ pub(crate) fn lower_static_into_program(
             let trig_spec = v2::TriggerSpec {
                 events: vec![condition.as_ref().clone()],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             let (specs, grouping, _intervening) =
                 super::trigger::lower_trigger_events(&trig_spec, ctx)?;

@@ -1755,6 +1755,7 @@ fn lower_replacement_with_condition(
                             entered_tapped: None,
                         }],
                         intervening_if: Some(cond.clone()),
+                        trigger_time_cond: None,
                     };
                     let triggers = crate::v2_lowering::trigger::lower_triggered_ability(
                         &etb_spec,

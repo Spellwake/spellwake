@@ -1967,6 +1967,7 @@ pub(super) fn parse_player_verb_frame(
                                     from_outside_hand: false,
                                 }],
                                 intervening_if: None,
+                                trigger_time_cond: None,
                             },
                         ),
                         body: vec![Effect::CopyObject {
