@@ -1,3 +1,4 @@
+import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
 import {
   cleanCardCornerWedges,
@@ -580,20 +581,6 @@ type DynamicFoilUniforms = {
   uViewB: { value: THREE.Vector3 };
 };
 
-/**
- * Exact canonical Spellwake gold logo (`logo.svg`, viewBox 0 0 60 70).
- */
-const CANONICAL_UPPER_RIGHT_PATH =
-  "M35.7 4.3 C32.5 9.3 30.8 12.5 31.6 17 C31.7 22.1 37.8 25.3 44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C41.2 51.9 43.6 46.7 41.3 41.7 C39.7 38.3 35.8 36.3 29.8 33.2 C23.9 29.7 20.2 26.2 20.3 20.8 C20.2 14.5 25.5 10 35.7 4.3 Z";
-const CANONICAL_UPPER_HIGHLIGHT_A =
-  "M35.7 4.3 C25.5 10 20.2 14.5 20.3 20.8 C20.2 26.2 23.9 29.7 29.8 33.2 L33.7 35.1 C26.1 29.6 21.7 26.4 21.5 21.1 C21.2 15.2 26.9 10.2 35.7 4.3 Z";
-const CANONICAL_UPPER_HIGHLIGHT_B =
-  "M44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C45.6 50.7 50.2 45.9 50.7 40.1 C51.1 34.7 48.7 32.1 44 28.7 Z";
-const CANONICAL_LOWER_LEFT_PATH =
-  "M18.1 16.9 C12.9 21.3 5.8 28.2 6.1 34 C6.1 40.6 13.4 43.4 20.5 46.8 C27.1 50.3 29.4 53.5 22.2 65.1 C29.7 61 36.7 55.8 36.2 48.4 C35.8 42.3 30 39.9 23.4 36 C14.7 30.9 12.4 26.8 18.1 16.9 Z";
-const CANONICAL_LOWER_HIGHLIGHT =
-  "M18.1 16.9 C12.7 23.2 8.5 28.4 7.7 33.5 C6.7 37.8 8.8 40.5 12.6 42.7 C7.4 40.2 5.6 37.4 6.1 34 C5.8 28.2 12.9 21.3 18.1 16.9 Z";
-
 function drawCanonicalSpellwakeLogo(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -607,13 +594,11 @@ function drawCanonicalSpellwakeLogo(
   ctx.scale(scale, scale);
   ctx.translate(-30, -35);
 
-  const upperMain = new Path2D(CANONICAL_UPPER_RIGHT_PATH);
-  const lowerMain = new Path2D(CANONICAL_LOWER_LEFT_PATH);
-
+  const { upper, lower, upperEdge, lowerEdge } = spellwakePaths();
   if (asMask) {
     ctx.fillStyle = maskFill;
-    ctx.fill(upperMain, "evenodd");
-    ctx.fill(lowerMain, "evenodd");
+    ctx.fill(upper, "evenodd");
+    ctx.fill(lower, "evenodd");
     ctx.restore();
     return;
   }
@@ -624,16 +609,7 @@ function drawCanonicalSpellwakeLogo(
   upperGrad.addColorStop(0.75, "#ef9c3c");
   upperGrad.addColorStop(1, "#dc973b");
   ctx.fillStyle = upperGrad;
-  ctx.fill(upperMain, "evenodd");
-
-  const upperHiGrad = ctx.createLinearGradient(24, 8, 34, 35);
-  upperHiGrad.addColorStop(0, "rgba(255, 241, 188, 0.78)");
-  upperHiGrad.addColorStop(1, "rgba(255, 232, 162, 0.2)");
-  ctx.fillStyle = upperHiGrad;
-  ctx.fill(new Path2D(CANONICAL_UPPER_HIGHLIGHT_A));
-
-  ctx.fillStyle = "rgba(255, 212, 127, 0.5)";
-  ctx.fill(new Path2D(CANONICAL_UPPER_HIGHLIGHT_B));
+  ctx.fill(upper, "evenodd");
 
   const lowerGrad = ctx.createLinearGradient(10, 19, 29, 59);
   lowerGrad.addColorStop(0, "#ffd98e");
@@ -641,10 +617,16 @@ function drawCanonicalSpellwakeLogo(
   lowerGrad.addColorStop(0.66, "#ef9c3e");
   lowerGrad.addColorStop(1, "#d8822a");
   ctx.fillStyle = lowerGrad;
-  ctx.fill(lowerMain, "evenodd");
+  ctx.fill(lower, "evenodd");
 
-  ctx.fillStyle = "rgba(255, 233, 171, 0.55)";
-  ctx.fill(new Path2D(CANONICAL_LOWER_HIGHLIGHT));
+  const highlight = ctx.createLinearGradient(30, 5, 30, 65);
+  highlight.addColorStop(0, "#fffdd2");
+  highlight.addColorStop(0.52, "#ffe59f");
+  highlight.addColorStop(1, "#ffc253");
+  ctx.globalAlpha *= 0.55;
+  ctx.fillStyle = highlight;
+  ctx.fill(upperEdge);
+  ctx.fill(lowerEdge);
 
   ctx.restore();
 }

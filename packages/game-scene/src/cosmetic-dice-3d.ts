@@ -1,3 +1,4 @@
+import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -1376,11 +1377,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const CANONICAL_UPPER_RIGHT_PATH =
-  "M35.7 4.3 C32.5 9.3 30.8 12.5 31.6 17 C31.7 22.1 37.8 25.3 44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C41.2 51.9 43.6 46.7 41.3 41.7 C39.7 38.3 35.8 36.3 29.8 33.2 C23.9 29.7 20.2 26.2 20.3 20.8 C20.2 14.5 25.5 10 35.7 4.3 Z";
-const CANONICAL_LOWER_LEFT_PATH =
-  "M18.1 16.9 C12.9 21.3 5.8 28.2 6.1 34 C6.1 40.6 13.4 43.4 20.5 46.8 C27.1 50.3 29.4 53.5 22.2 65.1 C29.7 61 36.7 55.8 36.2 48.4 C35.8 42.3 30 39.9 23.4 36 C14.7 30.9 12.4 26.8 18.1 16.9 Z";
-
 function drawSpellwakeLogoVector(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -1394,8 +1390,7 @@ function drawSpellwakeLogoVector(
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
   ctx.translate(-30, -35);
-  const upper = new Path2D(CANONICAL_UPPER_RIGHT_PATH);
-  const lower = new Path2D(CANONICAL_LOWER_LEFT_PATH);
+  const { upper, lower } = spellwakePaths();
   if (stroke && strokeW > 0) {
     ctx.strokeStyle = stroke;
     ctx.lineWidth = strokeW;

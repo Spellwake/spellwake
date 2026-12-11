@@ -12,6 +12,30 @@ const mainEntry = fileURLToPath(new URL("./index.html", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
 
+const devAppRuntimeDir =
+  process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
+  join(homedir(), ".cache", "sw-app-runtime");
+
+// Texture painters run synchronously. Feed them the two ribbons and their
+// highlights from the same private SVG that ships with this build.
+function emblemPaths(): string[] {
+  const dir =
+    process.env.SPELLWAKE_RELEASE_ASSETS === "true"
+      ? resolve(repoRoot, ".release-assets/app")
+      : devAppRuntimeDir;
+  const svg = readFileSync(join(dir, "logo.svg"), "utf8");
+  const paths = Array.from(
+    svg.matchAll(/<path\s[^>]*?fill-opacity="([^"]+)"[^>]*?\sd="([^"]+)"/g),
+  );
+  if (
+    !svg.includes('viewBox="0 0 60 70"') ||
+    paths.map((p) => p[1]).join() !== "1,0.55,1,0.55"
+  ) {
+    throw new Error("Expected two Spellwake ribbons with highlights in logo.svg");
+  }
+  return paths.map((p) => p[2]!.trim());
+}
+
 function resolveThreeDracoDir(): string {
   const candidates = [
     resolve(repoRoot, "packages/game-scene/node_modules/three/examples/jsm/libs/draco/gltf"),
@@ -58,9 +82,6 @@ function localSceneRoomsDevPlugin(): Plugin {
       const devRefsDir =
         process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
         join(homedir(), ".cache", "sw-ui-refs");
-      const devAppRuntimeDir =
-        process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
-        join(homedir(), ".cache", "sw-app-runtime");
 
       const roomDirs = new Map<string, { name: string; dir: string }>();
       if (envRoomsDir && existsSync(envRoomsDir)) {
@@ -288,7 +309,8 @@ function webSeoStaticPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode, isPreview }) => ({
+  define: isPreview ? {} : { __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()) },
   plugins: [
     react(),
     vanillaExtractPlugin(),

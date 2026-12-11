@@ -2,36 +2,37 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import lottie, { type AnimationItem } from "lottie-web/build/player/lottie_svg";
 import { useAllowsControlMotion } from "@spellwake/ui";
 
-const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
+const asset = (path: string): string =>
+  `${import.meta.env.BASE_URL}${path}?v=sweep`;
 
-let morphDataPromise: Promise<unknown | null> | null = null;
-let cachedMorphData: unknown | null = null;
+const animations = new Map<string, Promise<unknown>>();
 
-function loadMorphData(): Promise<unknown | null> {
-  if (cachedMorphData) return Promise.resolve(cachedMorphData);
-  morphDataPromise ??= fetch(asset("logo-morph.json"))
-    .then((response) => (response.ok ? response.json() : null))
-    .then((data) => {
-      cachedMorphData = data;
-      return data;
+function loadMorphData(stepped: boolean): Promise<unknown> {
+  const url = asset(stepped ? "logo-step.json" : "logo-morph.json");
+  const cached = animations.get(url);
+  if (cached) return cached;
+  const request = fetch(url)
+    .then((response) => {
+      if (!response.ok)
+        throw new Error(`Logo request failed (${response.status})`);
+      return response.json();
     })
-    .catch(() => null);
-  return morphDataPromise;
-}
-
-// Preload the compositor-driven animated WebP immediately at module load so
-// loading screens play the exact morph animation on frame 1 off the main thread.
-if (typeof window !== "undefined") {
-  const preload = new Image();
-  preload.src = asset("logo-morph.webp");
+    .catch((error: unknown) => {
+      animations.delete(url);
+      console.warn("Unable to load the Spellwake animation", error);
+      return null;
+    });
+  animations.set(url, request);
+  return request;
 }
 
 const INTERACTIVE_SPEED = 1.15;
-const LOADER_SPEED = 1.65;
+// Sweep's four-second source matches the 2.4 second WebP at this speed.
+const LOADER_SPEED = 5 / 3;
 
 /**
  * The approved Spellwake gold emblem.
- * - `mode="loader"`: runs the Lottie morph at a brisk loader cadence (`1.65x`),
+ * - `mode="loader"`: runs the continuous Sweep animation,
  *   showing `logo-morph.webp` immediately on frame 1 while the Lottie JSON loads.
  * - `mode="interactive"` (default): uses the Lottie vector morph so hovering
  *   in the nav header plays forward and glides smoothly back to frame 0 on exit.
@@ -82,7 +83,8 @@ export function SpellwakeLogo({
         renderer: "svg",
         loop: !isStepped,
         autoplay: false,
-        animationData,
+        // Lottie mutates precompositions while resolving the two ribbon passes.
+        animationData: structuredClone(animationData),
         rendererSettings: {
           preserveAspectRatio: "xMidYMid meet",
         },
@@ -122,15 +124,12 @@ export function SpellwakeLogo({
       }
     };
 
-    if (cachedMorphData) {
-      mountAnimation(cachedMorphData);
-    } else {
-      void loadMorphData().then(mountAnimation);
-    }
+    void loadMorphData(isStepped).then(mountAnimation);
 
     return () => {
       cancelled = true;
       animRef.current = null;
+      setLottieReady(false);
       item?.destroy();
     };
   }, [animate, playSpeed, isStepped]);
@@ -142,7 +141,7 @@ export function SpellwakeLogo({
     if (lastPlayedStepRef.current === halfCycleStep) return;
     lastPlayedStepRef.current = halfCycleStep;
     const total = fullFramesRef.current;
-    // Play only the active morph windows of logo-morph.json (skipping static hold
+    // Play only the active morph windows of logo-step.json (skipping static hold
     // frames) so the emblem morphs crisply the instant the user changes steps.
     const firstStart = Math.round(total * 0.075);
     const firstEnd = Math.round(total * 0.36);
@@ -182,10 +181,8 @@ export function SpellwakeLogo({
     }
   }, [active, animate, playSpeed, isStepped]);
 
-  // While actively loading before Lottie mounts, show the preloaded animated
-  // WebP so frame 1 is never blank; in interactive mode show static SVG at rest.
-  const showWebpFallback = isLoader && active && animate && !lottieReady;
-  const showStaticFallback = !animate || (!lottieReady && !active);
+  const showFallback = !animate || !lottieReady;
+  const useAnimatedFallback = isLoader && active && animate && !isStepped;
 
   return (
     <span
@@ -198,9 +195,9 @@ export function SpellwakeLogo({
       }}
       aria-hidden="true"
     >
-      {(showWebpFallback || showStaticFallback) && (
+      {showFallback && (
         <img
-          src={asset(showWebpFallback ? "logo-morph.webp" : "logo.svg")}
+          src={asset(useAnimatedFallback ? "logo-morph.webp" : "logo.svg")}
           alt=""
           decoding="async"
           style={{
@@ -219,7 +216,6 @@ export function SpellwakeLogo({
           display: "grid",
           placeItems: "center",
           opacity: lottieReady && animate ? 1 : 0,
-          transition: "opacity 140ms ease",
         }}
       />
     </span>
