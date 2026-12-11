@@ -15655,6 +15655,7 @@ pub(super) fn rewrite_prevent_damage_replace_previous(
         source,
         target,
         duration,
+        one_shot,
         ..
     } = current
         && let [
@@ -15669,6 +15670,7 @@ pub(super) fn rewrite_prevent_damage_replace_previous(
             source: source.clone(),
             target: target.clone(),
             duration: duration.clone(),
+            one_shot: *one_shot,
         };
     }
 }

@@ -1971,6 +1971,7 @@ impl EffectWindow {
         let kind = batch.kind();
         let id = batch.id();
         self.validate_damage_origin_context(origin)?;
+        let attempted_recipients = batch.attempted_recipients();
         let (applied, completions) = self.damage_state.finish_batch(batch)?;
         let exile_if_dies = match origin {
             DamageOrigin::Resolution { entry, instruction } => {
@@ -1981,10 +1982,10 @@ impl EffectWindow {
                     .and_then(|body| body.get(instruction))
                 {
                     Some(Instruction::DealDamage(spec)) => spec.exile_if_dies,
-                    _ => false,
+                    _ => crate::toolbox::ExileIfDiesMode::None,
                 }
             }
-            _ => false,
+            _ => crate::toolbox::ExileIfDiesMode::None,
         };
         let attacks_if_damaged = match origin {
             DamageOrigin::Resolution { entry, instruction } => {
@@ -2303,20 +2304,37 @@ impl EffectWindow {
                 );
             }
         }
-        if exile_if_dies && let DamageOrigin::Resolution { entry, instruction } = origin {
-            for fact in &applied {
-                if !fact.amount.is_positive() {
+        if exile_if_dies.is_active()
+            && let DamageOrigin::Resolution { entry, instruction } = origin
+        {
+            let candidates: Vec<DamageRecipient> = if exile_if_dies.even_if_prevented() {
+                attempted_recipients
+            } else {
+                applied
+                    .iter()
+                    .filter(|fact| fact.amount.is_positive())
+                    .map(|fact| fact.target)
+                    .collect()
+            };
+            for target in candidates {
+                let id = match target {
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => id,
+                    DamageRecipient::Player(_) => continue,
+                };
+                if exile_if_dies.creature_only()
+                    && !previous
+                        .evaluated
+                        .get(id)
+                        .is_some_and(|permanent| permanent.is_creature())
+                {
                     continue;
                 }
-                if let DamageRecipient::Creature(id)
-                | DamageRecipient::Planeswalker(id)
-                | DamageRecipient::Battle(id) = fact.target
-                {
-                    self.damage_exile_until_cleanup
-                        .entry(id)
-                        .or_default()
-                        .insert((entry, instruction));
-                }
+                self.damage_exile_until_cleanup
+                    .entry(id)
+                    .or_default()
+                    .insert((entry, instruction));
             }
         }
         if kind == DamageKind::Combat && !self.commanders.is_empty() {
@@ -2488,9 +2506,9 @@ impl EffectWindow {
                 }
             }
             if let Some(floor) = highest_floor {
-                if *current_life <= floor {
+                if *current_life == floor {
                     *loss = 0.into();
-                } else {
+                } else if *current_life > floor {
                     let max_loss = current_life.minus(&floor);
                     if *loss > max_loss {
                         *loss = max_loss;
@@ -2522,44 +2540,97 @@ impl EffectWindow {
                 max_life_caps.insert(player, cap);
             }
         }
-        let life_changes = if max_life_caps.is_empty() {
+        struct AdjustedLifelinkGain {
+            source: crate::damage::DamageSourceId,
+            player: SeatId,
+            attempts: Vec<crate::damage::DamageAttemptId>,
+            adjusted: Option<crate::life::LifeAdjustment>,
+        }
+        let mut modified_gains: Vec<AdjustedLifelinkGain> = Vec::with_capacity(gains.len());
+        let mut any_gain_modified = false;
+        let spell_or_ability_ctrl = match origin {
+            DamageOrigin::Resolution { entry, .. }
+            | DamageOrigin::PreventionFollowup { creator: entry, .. } => self
+                .window
+                .stack_entry_by_id(entry)
+                .map(crate::stack_window::StackEntry::controller),
+            DamageOrigin::ManaAbility { source, .. } => before
+                .view()
+                .evaluated
+                .get(source)
+                .and_then(|o| o.controller),
+            DamageOrigin::Combat { .. } => None,
+        };
+        for (&(source, player), members) in &gains {
+            let raw = members
+                .iter()
+                .fold(RulesInteger::from(0), |sum, m| sum.plus(&m.amount));
+            let adjusted = self.adjust_lifelink_life_gain(
+                &before.view().evaluated,
+                player,
+                raw.clone(),
+                spell_or_ability_ctrl,
+            )?;
+            if !matches!(&adjusted, Some(crate::life::LifeAdjustment::Gain(a)) if *a == raw) {
+                any_gain_modified = true;
+            }
+            modified_gains.push(AdjustedLifelinkGain {
+                source,
+                player,
+                attempts: members.iter().map(|m| m.attempt).collect(),
+                adjusted,
+            });
+        }
+        let life_changes = if max_life_caps.is_empty() && !any_gain_modified {
             self.life.apply_damage_changes(&losses, id, &gains)
         } else {
             let mut running = BTreeMap::<SeatId, RulesInteger>::new();
             let mut components = Vec::new();
-            for (&(source, player), members) in &gains {
-                let raw = members
-                    .iter()
-                    .fold(RulesInteger::from(0), |sum, m| sum.plus(&m.amount));
-                let effective = if let Some(cap) = max_life_caps.get(&player) {
-                    let cur = running.entry(player).or_insert_with(|| {
-                        let initial = self.life.get(player).cloned().unwrap_or_else(|| 0.into());
-                        let loss = losses.get(&player).cloned().unwrap_or_else(|| 0.into());
-                        initial.minus(&loss)
-                    });
-                    if *cur >= *cap {
-                        RulesInteger::from(0)
-                    } else {
-                        let room = cap.minus(cur);
-                        let gained = if raw > room { room } else { raw };
-                        *cur = cur.plus(&gained);
-                        gained
+            for AdjustedLifelinkGain {
+                source,
+                player,
+                attempts,
+                adjusted,
+            } in modified_gains
+            {
+                match adjusted {
+                    Some(crate::life::LifeAdjustment::Gain(raw)) => {
+                        let effective = if let Some(cap) = max_life_caps.get(&player) {
+                            let cur = running.entry(player).or_insert_with(|| {
+                                let initial =
+                                    self.life.get(player).cloned().unwrap_or_else(|| 0.into());
+                                let loss = losses.get(&player).cloned().unwrap_or_else(|| 0.into());
+                                initial.minus(&loss)
+                            });
+                            if *cur >= *cap {
+                                RulesInteger::from(0)
+                            } else {
+                                let room = cap.minus(cur);
+                                let gained = if raw > room { room } else { raw };
+                                *cur = cur.plus(&gained);
+                                gained
+                            }
+                        } else {
+                            raw
+                        };
+                        if effective.is_positive() {
+                            let origin = crate::life::LifelinkOrigin {
+                                batch: id,
+                                source,
+                                attempts,
+                            };
+                            components.push((
+                                player,
+                                crate::life::LifeChangeKind::Gain,
+                                Some(origin),
+                                effective,
+                            ));
+                        }
                     }
-                } else {
-                    raw
-                };
-                if effective.is_positive() {
-                    let origin = crate::life::LifelinkOrigin {
-                        batch: id,
-                        source,
-                        attempts: members.iter().map(|m| m.attempt).collect(),
-                    };
-                    components.push((
-                        player,
-                        crate::life::LifeChangeKind::Gain,
-                        Some(origin),
-                        effective,
-                    ));
+                    Some(crate::life::LifeAdjustment::Lose(amt)) if amt.is_positive() => {
+                        components.push((player, crate::life::LifeChangeKind::Loss, None, amt));
+                    }
+                    _ => {}
                 }
             }
             for (&player, amount) in &losses {

@@ -3060,6 +3060,7 @@ impl EffectWindow {
                 self.prospective_entry_copies.remove(&frame.object);
                 self.prospective_entry_controllers.remove(&frame.object);
                 self.prospective_devour_counters.remove(&frame.object);
+                self.prospective_amplify_counters.remove(&frame.object);
                 self.prospective_as_enters_counters.remove(&frame.object);
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
@@ -3253,6 +3254,7 @@ impl EffectWindow {
         entry: &crate::stack_window::StackEntry,
         index: usize,
         spec: &crate::damage::TurnPreventionSpec,
+        one_shot: bool,
     ) -> Result<StepOutcome, EffectError> {
         use crate::damage::{
             ActiveTurnPrevention, ActiveTurnPreventionKind, DamageSourceId,
@@ -3428,6 +3430,8 @@ impl EffectWindow {
             (entry.id(), index),
             ActiveTurnPrevention {
                 controller: entry.controller(),
+                one_shot,
+                consumed_in_batch: None,
                 kind: ActiveTurnPreventionKind::Spec {
                     combat_only: spec.combat_only,
                     source: resolved_source,
@@ -3531,6 +3535,8 @@ impl EffectWindow {
                         (entry.id(), index),
                         crate::damage::ActiveTurnPrevention {
                             controller: entry.controller(),
+                            one_shot: false,
+                            consumed_in_batch: None,
                             kind: crate::damage::ActiveTurnPreventionKind::Legacy {
                                 filter: crate::damage::TurnPreventionFilter::Combat,
                                 protected_source: None,

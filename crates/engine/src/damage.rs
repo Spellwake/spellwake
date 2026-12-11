@@ -360,6 +360,11 @@ pub struct TurnPreventionSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTurnPrevention {
     pub controller: SeatId,
+    /// When true ("The next time ... prevent that damage"), consumed after preventing one damage batch.
+    pub one_shot: bool,
+    /// Batch in which a `one_shot` prevention already applied (so simultaneous recipients in the
+    /// same event are still prevented, while later batches this turn are not).
+    pub consumed_in_batch: Option<DamageBatchId>,
     pub kind: ActiveTurnPreventionKind,
 }
 
@@ -523,6 +528,14 @@ pub struct ActiveDamageBatch {
     phase: DamageBatchPhase,
 }
 impl ActiveDamageBatch {
+    pub(crate) fn attempted_recipients(&self) -> Vec<DamageRecipient> {
+        self.components
+            .values()
+            .filter(|component| !component.recipient_unavailable)
+            .map(|component| component.attempt.target)
+            .collect()
+    }
+
     pub(crate) fn disallow_prevention_from(&mut self, sources: &BTreeSet<DamageSourceId>) {
         for component in self.components.values_mut() {
             component.preventable = !sources.contains(&component.attempt.source.id());

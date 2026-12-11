@@ -871,6 +871,7 @@ fn concession_library_partition_replacement_optional_and_final_order_cuts() {
             }
             ZoneReplacementRequest::Devour { .. }
             | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+            | ZoneReplacementRequest::Amplify { .. }
             | ZoneReplacementRequest::EntryCopy { .. }
             | ZoneReplacementRequest::EntryController { .. } => {
                 panic!("fixture has no controller-changing entrants")

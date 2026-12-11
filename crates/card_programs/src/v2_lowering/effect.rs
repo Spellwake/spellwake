@@ -2132,6 +2132,7 @@ pub(crate) fn lower_effects_into(
                     Some(source),
                     shield_target,
                     &v2::Duration::UntilEndOfTurn,
+                    false,
                     acc,
                     ctx,
                 )?;
@@ -9560,28 +9561,32 @@ fn try_fuse_add_mana_with_rule(
     }
 }
 
-fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
+fn dealt_damage_this_way_exile_mode(
+    eff: &v2::Effect,
+) -> Option<spellwake_engine::toolbox::ExileIfDiesMode> {
     let v2::Effect::ApplyReplacement {
         replacement,
         duration,
     } = eff
     else {
-        return false;
+        return None;
     };
     let v2::Replacement::EventInstead {
         event: v2::TriggerEvent::Dies { subject },
         instead,
     } = replacement.as_ref()
     else {
-        return false;
+        return None;
     };
     if !matches!(
         duration,
         v2::Duration::Instant | v2::Duration::UntilEndOfTurn | v2::Duration::Permanent
     ) {
-        return false;
+        return None;
     }
-    let subject_ok = match subject {
+    let creature_or_pw =
+        ast::CardTypeMask(ast::CardTypeMask::CREATURE.0 | ast::CardTypeMask::PLANESWALKER.0);
+    let mode = match subject {
         v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
             let v2::ObjectFilter {
                 all_types,
@@ -9614,10 +9619,17 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
                 is_source: _,
                 is_triggered_ability: _,
             } = f.as_ref();
-            let is_creature_or_any = all_types.is_empty()
-                && (any_types.is_empty() || *any_types == ast::CardTypeMask::CREATURE);
-            is_creature_or_any
-                && forbidden_types.is_empty()
+            let mode = if all_types.is_empty() && *any_types == ast::CardTypeMask::CREATURE
+                || *all_types == ast::CardTypeMask::CREATURE && any_types.is_empty()
+            {
+                spellwake_engine::toolbox::ExileIfDiesMode::CreatureDealtDamage
+            } else if all_types.is_empty() && (any_types.is_empty() || *any_types == creature_or_pw)
+            {
+                spellwake_engine::toolbox::ExileIfDiesMode::AnyDealtDamage
+            } else {
+                return None;
+            };
+            let rest_ok = forbidden_types.is_empty()
                 && required_supertypes.is_empty()
                 && forbidden_supertypes.is_empty()
                 && subtypes.is_empty()
@@ -9643,14 +9655,15 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
                 && predicates.as_slice()
                     == [v2::FilterPredicate::AffectedByPriorAction(
                         v2::PriorActionKind::DealtDamageThisWay,
-                    )]
+                    )];
+            if !rest_ok {
+                return None;
+            }
+            mode
         }
-        _ => false,
+        _ => return None,
     };
-    if !subject_ok {
-        return false;
-    }
-    matches!(
+    let exile_ok = matches!(
         instead.as_slice(),
         [v2::Effect::ZoneOp {
             op: v2::ZoneOpKind::Exile {
@@ -9670,36 +9683,37 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
             count: None,
             ..
         }] if from.is_empty() && is_empty_entry_modifiers(modifiers)
-    )
+    );
+    exile_ok.then_some(mode)
 }
 
-fn is_anaphora_dies_exile_replacement(eff: &v2::Effect) -> bool {
+fn anaphora_dies_exile_mode(
+    eff: &v2::Effect,
+) -> Option<spellwake_engine::toolbox::ExileIfDiesMode> {
     let v2::Effect::ApplyReplacement {
         replacement,
         duration: v2::Duration::UntilEndOfTurn,
     } = eff
     else {
-        return false;
+        return None;
     };
     let v2::Replacement::EventInstead {
         event: v2::TriggerEvent::Dies { subject },
         instead,
     } = replacement.as_ref()
     else {
-        return false;
+        return None;
     };
-    if !matches!(
-        subject,
+    let mode = match subject {
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCreature) => {
+            spellwake_engine::toolbox::ExileIfDiesMode::TargetedCreature
+        }
         v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
-                | v2::AnaphoraRef::ThatCreature
-                | v2::AnaphoraRef::ThatPermanent
-                | v2::AnaphoraRef::ThatObject
-        )
-    ) {
-        return false;
-    }
-    matches!(
+            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatPermanent | v2::AnaphoraRef::ThatObject,
+        ) => spellwake_engine::toolbox::ExileIfDiesMode::TargetedPermanent,
+        _ => return None,
+    };
+    let exile_ok = matches!(
         instead.as_slice(),
         [v2::Effect::ZoneOp {
             op: v2::ZoneOpKind::Exile {
@@ -9719,19 +9733,23 @@ fn is_anaphora_dies_exile_replacement(eff: &v2::Effect) -> bool {
             count: None,
             ..
         }] if from.is_empty() && is_empty_entry_modifiers(modifiers)
-    )
+    );
+    exile_ok.then_some(mode)
 }
 
-fn mark_recent_deal_damage_exile_if_dies(slice: &mut [Instruction]) -> bool {
+fn mark_recent_deal_damage_exile_if_dies(
+    slice: &mut [Instruction],
+    mode: spellwake_engine::toolbox::ExileIfDiesMode,
+) -> bool {
     let mut marked = false;
     for ins in slice {
         if let Instruction::DealDamage(spec) = ins {
-            spec.exile_if_dies = true;
+            spec.exile_if_dies = mode;
             marked = true;
         } else if let Instruction::FixedTargetClause(body) = ins {
             for inner in &mut body.instructions {
                 if let Instruction::DealDamage(spec) = inner {
-                    spec.exile_if_dies = true;
+                    spec.exile_if_dies = mode;
                     marked = true;
                 }
             }
@@ -9773,12 +9791,14 @@ fn try_fuse_deal_damage_exile_if_dies(
     };
 
     // Case A: `[DealDamage, ApplyReplacement(Dies(DealtDamageThisWay | ThatCreature) => Exile)]`.
-    if is_dealt_damage_this_way_dies_exile_replacement(next)
-        || (single_object_or_any_target && is_anaphora_dies_exile_replacement(next))
-    {
+    if let Some(mode) = dealt_damage_this_way_exile_mode(next).or_else(|| {
+        single_object_or_any_target
+            .then(|| anaphora_dies_exile_mode(next))
+            .flatten()
+    }) {
         let prev_len = acc.instructions.len();
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..]);
+        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..], mode);
         return Ok(Some(if marked { i + 2 } else { i + 1 }));
     }
 
@@ -9787,12 +9807,12 @@ fn try_fuse_deal_damage_exile_if_dies(
     if single_object_or_any_target
         && !matches!(next, v2::Effect::DealDamage { .. })
         && let Some(third) = effects.get(i + 2)
-        && (is_dealt_damage_this_way_dies_exile_replacement(third)
-            || is_anaphora_dies_exile_replacement(third))
+        && let Some(mode) =
+            dealt_damage_this_way_exile_mode(third).or_else(|| anaphora_dies_exile_mode(third))
     {
         let prev_len = acc.instructions.len();
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..]);
+        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..], mode);
         if marked {
             lower_step_with_target_dispatch(next, acc, ctx)?;
             return Ok(Some(i + 3));
@@ -9819,17 +9839,22 @@ fn try_fuse_deal_damage_exile_if_dies(
             v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature)
         )
         && is_plain_creature_filter(cond_filter)
-        && then_body.iter().any(is_anaphora_dies_exile_replacement)
+        && then_body
+            .iter()
+            .any(|e| anaphora_dies_exile_mode(e).is_some())
     {
         let prev_len = acc.instructions.len();
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..]);
+        let marked = mark_recent_deal_damage_exile_if_dies(
+            &mut acc.instructions[prev_len..],
+            spellwake_engine::toolbox::ExileIfDiesMode::TargetedCreature,
+        );
         if !marked {
             return Ok(Some(i + 1));
         }
         let remaining_then: Vec<v2::Effect> = then_body
             .iter()
-            .filter(|e| !is_anaphora_dies_exile_replacement(e))
+            .filter(|e| anaphora_dies_exile_mode(e).is_none())
             .cloned()
             .collect();
         if !remaining_then.is_empty() {
@@ -13064,6 +13089,7 @@ fn lower_one_effect(
             source,
             target,
             duration,
+            one_shot,
         } => {
             lower_prevent_damage(
                 amount.as_ref(),
@@ -13071,6 +13097,7 @@ fn lower_one_effect(
                 source.as_ref(),
                 target.as_ref(),
                 duration,
+                *one_shot,
                 acc,
                 ctx,
             )?;
@@ -17524,6 +17551,7 @@ fn try_lower_turn_prevention_spec(
     combat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
+    one_shot: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
@@ -17695,26 +17723,28 @@ fn try_lower_turn_prevention_spec(
     if let Some(choice_filter) = chosen_choice_filter
         && let Some(recipient) = lower_turn_prevention_recipient(target, acc, ctx)?
     {
-        acc.push(Instruction::ApplyContinuous(Box::new(
-            ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                combat_only,
-                source: PreventionSourceSpec::ChosenSource(choice_filter),
-                recipient,
-                both_directions: false,
-            }),
-        )));
+        let mut cont = ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+            combat_only,
+            source: PreventionSourceSpec::ChosenSource(choice_filter),
+            recipient,
+            both_directions: false,
+        });
+        cont.one_shot = one_shot;
+        acc.push(Instruction::ApplyContinuous(Box::new(cont)));
         return Ok(true);
     }
 
     Ok(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_prevent_damage(
     amount: Option<&v2::ValueExpr>,
     combat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     duration: &v2::Duration,
+    one_shot: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -17724,6 +17754,7 @@ fn lower_prevent_damage(
         source,
         target,
         duration,
+        one_shot,
         true,
         acc,
         ctx,
@@ -17737,6 +17768,7 @@ fn lower_prevent_damage_inner(
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     duration: &v2::Duration,
+    one_shot: bool,
     allow_turn_spec: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -17777,12 +17809,18 @@ fn lower_prevent_damage_inner(
         return Ok(());
     }
 
-    if allow_turn_spec
-        && amount.is_none()
-        && dur == ResolvedDuration::UntilEndOfTurn
-        && try_lower_turn_prevention_spec(combat_only, source, target, acc, ctx)?
-    {
-        return Ok(());
+    if allow_turn_spec && amount.is_none() && dur == ResolvedDuration::UntilEndOfTurn {
+        let start_idx = acc.instructions.len();
+        if try_lower_turn_prevention_spec(combat_only, source, target, one_shot, acc, ctx)? {
+            if one_shot {
+                for instr in &mut acc.instructions[start_idx..] {
+                    if let Instruction::ApplyContinuous(spec) = instr {
+                        spec.one_shot = true;
+                    }
+                }
+            }
+            return Ok(());
+        }
     }
 
     if let Some(v2::SubjectRef::Compound(parts)) = source
@@ -17790,7 +17828,16 @@ fn lower_prevent_damage_inner(
         && !parts.is_empty()
     {
         for part in parts {
-            lower_prevent_damage(amount, combat_only, Some(part), target, duration, acc, ctx)?;
+            lower_prevent_damage(
+                amount,
+                combat_only,
+                Some(part),
+                target,
+                duration,
+                one_shot,
+                acc,
+                ctx,
+            )?;
         }
         return Ok(());
     }
@@ -17864,7 +17911,16 @@ fn lower_prevent_damage_inner(
         && !parts.iter().any(atoms::subject_is_targeting)
     {
         for part in parts {
-            lower_prevent_damage(amount, combat_only, source, Some(part), duration, acc, ctx)?;
+            lower_prevent_damage(
+                amount,
+                combat_only,
+                source,
+                Some(part),
+                duration,
+                one_shot,
+                acc,
+                ctx,
+            )?;
         }
         return Ok(());
     }
@@ -17881,6 +17937,7 @@ fn lower_prevent_damage_inner(
             source,
             Some(first),
             duration,
+            one_shot,
             false,
             acc,
             ctx,
@@ -17891,6 +17948,7 @@ fn lower_prevent_damage_inner(
             source,
             Some(second),
             duration,
+            one_shot,
             false,
             acc,
             ctx,
@@ -18140,7 +18198,7 @@ fn lower_prevent_damage_inner(
                         half_round_down: false,
                         recipient: StaticDamageRecipient::BoundTarget(loop_slot),
                         combat_only,
-                        one_shot: source_chosen_object && amount.is_none(),
+                        one_shot: one_shot || (source_chosen_object && amount.is_none()),
                         divided,
                         followup: None,
                     },
@@ -18223,7 +18281,7 @@ fn lower_prevent_damage_inner(
             half_round_down: false,
             recipient,
             combat_only,
-            one_shot: source_chosen_object && amount.is_none(),
+            one_shot: one_shot || (source_chosen_object && amount.is_none()),
             divided,
             followup: None,
         },
@@ -32880,6 +32938,7 @@ fn lower_scoped_duration(
                 source,
                 target,
                 duration: inner_dur,
+                one_shot,
             } => {
                 let effective = merge_scoped_duration(outer_duration, inner_dur)?;
                 lower_prevent_damage(
@@ -32888,6 +32947,7 @@ fn lower_scoped_duration(
                     source.as_ref(),
                     target.as_ref(),
                     effective,
+                    *one_shot,
                     acc,
                     ctx,
                 )?;
@@ -38986,12 +39046,14 @@ fn try_fuse_prevent_damage_shield_followup(
             source,
             target,
             duration,
+            one_shot,
         } => lower_prevent_damage_inner(
             amount.as_ref(),
             *combat_only,
             source.as_ref(),
             target.as_ref(),
             duration,
+            *one_shot,
             false,
             &mut temp_acc,
             ctx,
@@ -39027,6 +39089,7 @@ fn try_fuse_prevent_damage_shield_followup(
                 source.as_ref(),
                 target.as_ref(),
                 duration,
+                true,
                 false,
                 &mut temp_acc,
                 ctx,
@@ -39248,6 +39311,7 @@ fn try_fuse_prevent_damage_static_followup(
         source,
         target,
         duration,
+        one_shot,
     } = &effects[i]
     else {
         return Ok(None);
@@ -39570,8 +39634,18 @@ fn try_fuse_prevent_damage_static_followup(
             },
         },
     };
+    let rule = if *one_shot {
+        TemporaryRuleKind::TemporaryStatic {
+            ability: Box::new(ability),
+            condition: None,
+            one_shot: true,
+            players: None,
+        }
+    } else {
+        TemporaryRuleKind::temporary_static(ability)
+    };
     acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec::temporary_rule(TemporaryRuleKind::temporary_static(ability), dur),
+        ApplyContinuousSpec::temporary_rule(rule, dur),
     )));
     Ok(Some(next_index))
 }
@@ -43166,14 +43240,14 @@ fn lower_next_time_replacement(
                 && let Some(choice_filter) = is_chosen_damage_source_filter(f, ctx)
                 && let Some(recipient) = lower_turn_prevention_recipient(target.as_ref(), acc, ctx)?
             {
-                acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                        combat_only: *combat_only,
-                        source: PreventionSourceSpec::ChosenSource(choice_filter),
-                        recipient,
-                        both_directions: false,
-                    }),
-                )));
+                let mut cont = ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                    combat_only: *combat_only,
+                    source: PreventionSourceSpec::ChosenSource(choice_filter),
+                    recipient,
+                    both_directions: false,
+                });
+                cont.one_shot = true;
+                acc.push(Instruction::ApplyContinuous(Box::new(cont)));
                 return Ok(());
             }
             // Pattern B: One-shot damage doubling or prevention for a trigger/chosen source
@@ -47669,6 +47743,7 @@ fn try_lower_pay_cost_any_time_as_instant(
             source: None,
             target: Some(prev_target),
             duration: prev_dur,
+            ..
         },
     ] = followup_slice
     else {

@@ -518,7 +518,7 @@ fn run_probe(
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -742,7 +742,7 @@ fn fixtures() -> Vec<Probe> {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::literal(1),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 },
             ))],
             spend: vec![ManaType::Blue, ManaType::Red, ManaType::Colourless],
@@ -772,7 +772,7 @@ fn fixtures() -> Vec<Probe> {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::literal(2),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 },
             ))],
             spend: vec![ManaType::Red],

@@ -2464,9 +2464,17 @@ impl NativeScope<'_> {
                         }
                         _ => DrawReplacementChoice::Miracle(flag),
                     },
-                    NativeReference::DrawLandKind(None) => DrawReplacementChoice::Draw,
+                    NativeReference::DrawLandKind(None) => match frame.domain {
+                        DrawReplacementDomain::Dredge(_) => DrawReplacementChoice::Dredge(None),
+                        _ => DrawReplacementChoice::Draw,
+                    },
                     NativeReference::DrawLandKind(Some(true)) => DrawReplacementChoice::Land,
                     NativeReference::DrawLandKind(Some(false)) => DrawReplacementChoice::Nonland,
+                    NativeReference::Object(id)
+                        if matches!(frame.domain, DrawReplacementDomain::Dredge(_)) =>
+                    {
+                        DrawReplacementChoice::Dredge(Some(id))
+                    }
                     _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
@@ -3194,20 +3202,14 @@ impl NativeScope<'_> {
                         PlayerPromptReply::Text { value },
                     ) => PromptChoiceReply::Artist(value.clone()),
                     (
-                        ResolvedPromptDomain::Targets { candidates, .. },
-                        PlayerPromptReply::Options { options },
+                        ResolvedPromptDomain::Targets { .. },
+                        PlayerPromptReply::Targets { targets },
                     ) => {
-                        let mut targets = Vec::with_capacity(options.len());
-                        for opt in options {
-                            let NativeReference::OptionIndex(idx) = self.reference(opt)? else {
-                                return Err(NativeBridgeError::WrongReferenceKind);
-                            };
-                            let target = *candidates
-                                .get(usize::from(idx))
-                                .ok_or(NativeBridgeError::InvalidReference)?;
-                            targets.push(target);
+                        let mut out = Vec::with_capacity(targets.len());
+                        for target in targets {
+                            out.push(self.target(target)?);
                         }
-                        PromptChoiceReply::Targets(targets)
+                        PromptChoiceReply::Targets(out)
                     }
                     _ => return Err(NativeBridgeError::Unsupported),
                 };

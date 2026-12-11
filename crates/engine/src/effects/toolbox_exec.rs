@@ -803,7 +803,13 @@ impl EffectWindow {
                 }
             }
             ContinuousPayload::PreventDamage(prev_spec) => {
-                return self.apply_turn_prevention_spec(ctx, entry, index, prev_spec);
+                return self.apply_turn_prevention_spec(
+                    ctx,
+                    entry,
+                    index,
+                    prev_spec,
+                    spec.one_shot,
+                );
             }
             ContinuousPayload::SkipTurns { player, count } => {
                 let seats = self.eval_player_selector_at(

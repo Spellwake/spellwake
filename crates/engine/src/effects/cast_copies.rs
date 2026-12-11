@@ -66,6 +66,7 @@ pub(super) struct CopyRun {
     choices: Vec<Vec<TargetChoice>>,
     creature_targets: Option<BTreeMap<ObjectId, Vec<TargetChoice>>>,
     other_players: Option<OtherCopyPlayers>,
+    controller_override: Option<SeatId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -962,22 +963,32 @@ impl EffectWindow {
         source: CastCopySource,
         total: usize,
     ) -> Result<(), EffectError> {
+        self.start_copy_run_for_controller(entry, source, total, None)
+    }
+
+    pub(in crate::effects) fn start_copy_run_for_controller(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        total: usize,
+        controller_override: Option<SeatId>,
+    ) -> Result<(), EffectError> {
         *self.run_slot(entry)? = Some(CopyRun {
             source,
             total,
             choices: Vec::new(),
             creature_targets: None,
             other_players: None,
+            controller_override,
         });
         Ok(())
     }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
-        self.copy_run(entry)?
-            .other_players
-            .as_ref()?
-            .remaining
-            .front()
-            .copied()
+        let run = self.copy_run(entry)?;
+        if let Some(players) = run.other_players.as_ref() {
+            return players.remaining.front().copied();
+        }
+        run.controller_override
     }
 
     pub(super) fn accept_copy_offer(
@@ -1163,6 +1174,7 @@ impl EffectWindow {
                 choices: Vec::new(),
                 creature_targets: None,
                 other_players,
+                controller_override: None,
             });
         }
         if let Some(players) = self
@@ -1227,9 +1239,11 @@ impl EffectWindow {
             .run_slot(entry.id())?
             .take()
             .ok_or(EffectError::InconsistentProgram)?;
+        let copy_seat = run
+            .controller_override
+            .unwrap_or_else(|| entry.controller());
         let mut decisions = run.choices.into_iter();
-        let requests =
-            (0..run.total).map(|_| (entry.controller(), decisions.next().unwrap_or_default()));
+        let requests = (0..run.total).map(|_| (copy_seat, decisions.next().unwrap_or_default()));
         self.finish_copies(entry, index, &run.source, requests, append)?;
         Ok(false)
     }

@@ -537,6 +537,29 @@ impl EffectWindow {
                 };
                 let resolved = self.resolve_value_expr(controller, amount_expr)?;
                 if !resolved.is_positive() {
+                    if spec.exile_if_dies.even_if_prevented() {
+                        let assessment = self
+                            .window
+                            .target_assessment()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        let current = self.evaluated_characteristics()?;
+                        for result in assessment.results() {
+                            if result.legality != crate::targets::TargetLegality::Legal {
+                                continue;
+                            }
+                            if let TargetRef::Object(object) = result.choice.target
+                                && let Some(view) = current.get(object)
+                                && view.zone == ObjectZone::Battlefield
+                                && view.damage_recipient().is_some()
+                                && (!spec.exile_if_dies.creature_only() || view.is_creature())
+                            {
+                                self.damage_exile_until_cleanup
+                                    .entry(object)
+                                    .or_default()
+                                    .insert((entry.id(), index));
+                            }
+                        }
+                    }
                     if let Some(cursor) = self.resolution_cursor_mut() {
                         cursor.results.last_action_succeeded = false;
                         cursor.results.last_action_count = Some(0.into());
@@ -593,9 +616,9 @@ impl EffectWindow {
                     self.payloads.get_mut(&entry.id())
                     && let Some(slot) = payload.body.instructions.get_mut(index)
                 {
-                    *slot = crate::program::Instruction::DealDamage(Box::new(
-                        DealDamageSpec::ordered_targets(resolved.clone(), resolved),
-                    ));
+                    let mut rewritten = DealDamageSpec::ordered_targets(resolved.clone(), resolved);
+                    rewritten.exile_if_dies = spec.exile_if_dies;
+                    *slot = crate::program::Instruction::DealDamage(Box::new(rewritten));
                 }
                 let inputs = if let Some((require_trample, excess_rider)) = excess_overflow {
                     let current = self.evaluated_characteristics()?;
@@ -1608,6 +1631,29 @@ impl EffectWindow {
         }
 
         if inputs.is_empty() {
+            if spec.exile_if_dies.even_if_prevented()
+                && let Some(target_list) = &fixed_targets
+            {
+                for recipient in target_list {
+                    let id = match *recipient {
+                        DamageRecipient::Creature(id)
+                        | DamageRecipient::Planeswalker(id)
+                        | DamageRecipient::Battle(id) => id,
+                        DamageRecipient::Player(_) => continue,
+                    };
+                    if spec.exile_if_dies.creature_only()
+                        && !current
+                            .get(id)
+                            .is_some_and(|permanent| permanent.is_creature())
+                    {
+                        continue;
+                    }
+                    self.damage_exile_until_cleanup
+                        .entry(id)
+                        .or_default()
+                        .insert((entry.id(), index));
+                }
+            }
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
             }

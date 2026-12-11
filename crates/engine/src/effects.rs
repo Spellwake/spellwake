@@ -1589,6 +1589,7 @@ pub struct EffectWindow {
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
     prospective_devour_counters: BTreeMap<ObjectId, usize>,
+    prospective_amplify_counters: BTreeMap<ObjectId, usize>,
     prospective_as_enters_counters: BTreeMap<ObjectId, Vec<(CounterKind, RulesInteger)>>,
     prospective_entry_copies: BTreeMap<ObjectId, entry_copy::EntryCopyResult>,
     copy_entry_counters: BTreeMap<ObjectId, usize>,
@@ -1619,6 +1620,7 @@ pub struct EffectWindow {
         Option<crate::activated::AbilityActivationRecord>,
     )>,
     completed_search_shuffle: Option<(EntropyTape, ShuffleRecord)>,
+    cost_entropy: Option<EntropyTape>,
     completed_land_play: Option<LandPlayRecord>,
     // Every zone entry allocates a new identity. This also covers tokens, copied permanents,
     // and unusual entry effects, without mistaking a control change for an entry.
@@ -2775,6 +2777,12 @@ impl EffectWindow {
     pub(crate) fn take_completed_search_shuffle(&mut self) -> Option<(EntropyTape, ShuffleRecord)> {
         self.completed_search_shuffle.take()
     }
+    pub(crate) fn set_cost_entropy(&mut self, entropy: Option<EntropyTape>) {
+        self.cost_entropy = entropy;
+    }
+    pub(crate) fn take_cost_entropy(&mut self) -> Option<EntropyTape> {
+        self.cost_entropy.take()
+    }
     pub(crate) fn take_completed_deferred_receipts(
         &mut self,
     ) -> Option<(
@@ -3382,6 +3390,7 @@ impl EffectWindow {
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
             prospective_devour_counters: BTreeMap::new(),
+            prospective_amplify_counters: BTreeMap::new(),
             prospective_as_enters_counters: BTreeMap::new(),
             prospective_entry_copies: BTreeMap::new(),
             copy_entry_counters: BTreeMap::new(),
@@ -3405,6 +3414,7 @@ impl EffectWindow {
             deferred_mana_cast: None,
             completed_deferred_receipts: None,
             completed_search_shuffle: None,
+            cost_entropy: None,
             completed_land_play: None,
             damage_to_players_this_turn: programs
                 .values()
@@ -8916,6 +8926,8 @@ impl EffectWindow {
             let src = spell_obj.ok_or(EffectError::InvalidCastResource)?;
             self.entry_creature_type_choices.insert(src, ct);
         }
+        let reserved_unrestricted =
+            Self::reserved_unrestricted_from_spend(&spend, &payment.restricted_mana);
         let spell_extra_costs: Vec<_> = spell_obj
             .and_then(|id| self.copiable_program(id))
             .map(|p| p.extra_cast_costs.clone())
@@ -8945,10 +8957,17 @@ impl EffectWindow {
                 &extra_objects,
                 chosen_x.as_ref(),
                 turn,
+                &reserved_unrestricted,
                 &mut append,
             )?;
         }
-        let remaining = self.pay_cast_resources(&payment.objects, entry, turn, &mut append)?;
+        let remaining = self.pay_cast_resources(
+            &payment.objects,
+            entry,
+            turn,
+            &reserved_unrestricted,
+            &mut append,
+        )?;
         let receipt = ManaPaymentRecord {
             from_lots: payment
                 .mana
@@ -12303,6 +12322,9 @@ impl EffectWindow {
         if let Some(count) = self.prospective_devour_counters.remove(&old) {
             self.prospective_devour_counters.insert(new, count);
         }
+        if let Some(count) = self.prospective_amplify_counters.remove(&old) {
+            self.prospective_amplify_counters.insert(new, count);
+        }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&old) {
             self.prospective_as_enters_counters.insert(new, staged);
         }
@@ -12727,8 +12749,17 @@ impl EffectWindow {
             ));
         }
         if let Some(mut cast) = self.deferred_cast.take() {
-            cast.resources =
-                self.pay_cast_resources(&cast.resources, cast.entry, turn, &mut append)?;
+            let reserved_unrestricted = Self::reserved_unrestricted_from_spend(
+                &cast.receipt.spend,
+                &cast.receipt.restricted_mana,
+            );
+            cast.resources = self.pay_cast_resources(
+                &cast.resources,
+                cast.entry,
+                turn,
+                &reserved_unrestricted,
+                &mut append,
+            )?;
             if self.has_pending_cost_or_linked() {
                 self.deferred_cast = Some(cast);
                 let frame = if let Some(frame) = self.pending_cast_cost_decision() {
@@ -13560,8 +13591,16 @@ impl EffectWindow {
                 BodyTarget::Object { filter, .. } => {
                     filter.has_mana_value_at_most_x() || filter.has_power_at_most_x()
                 }
-                BodyTarget::SpellOrPermanent { permanent, .. } => {
-                    permanent.has_mana_value_at_most_x() || permanent.has_power_at_most_x()
+                BodyTarget::Spell { filter, .. } => {
+                    filter.object.has_mana_value_at_most_x() || filter.object.has_power_at_most_x()
+                }
+                BodyTarget::SpellOrPermanent {
+                    spell, permanent, ..
+                } => {
+                    spell.object.has_mana_value_at_most_x()
+                        || spell.object.has_power_at_most_x()
+                        || permanent.has_mana_value_at_most_x()
+                        || permanent.has_power_at_most_x()
                 }
                 _ => false,
             };
@@ -13586,24 +13625,7 @@ impl EffectWindow {
                 };
                 let x_val = crate::characteristics::eval_world_value_expr(&ctx, x_expr);
                 let x_u32 = u32::try_from(x_val.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
-                let x_u16 = u16::try_from(x_u32).unwrap_or(u16::MAX);
-                let bound_target = match &body.target {
-                    BodyTarget::Object { zone, filter } => BodyTarget::Object {
-                        zone: *zone,
-                        filter: filter
-                            .bind_mana_value_at_most_x(x_u32)
-                            .bind_power_at_most_x(x_u16),
-                    },
-                    BodyTarget::SpellOrPermanent { spell, permanent } => {
-                        BodyTarget::SpellOrPermanent {
-                            spell: *spell,
-                            permanent: permanent
-                                .bind_mana_value_at_most_x(x_u32)
-                                .bind_power_at_most_x(x_u16),
-                        }
-                    }
-                    other => other.clone(),
-                };
+                let bound_target = body.target.clone().with_chosen_x(x_u32);
                 return self.legal_target_kind_with_source(
                     &bound_target,
                     target,
@@ -14592,11 +14614,12 @@ impl EffectWindow {
             return false;
         }
         if clause.flags.contains(ObjectFilterFlags::SUSPECTED)
-            && !self
-                .characteristics
-                .suspect_counters
-                .get(&id)
-                .is_some_and(RulesInteger::is_positive)
+            && !(p.suspected
+                || self
+                    .characteristics
+                    .suspect_counters
+                    .get(&id)
+                    .is_some_and(RulesInteger::is_positive))
         {
             return false;
         }
@@ -19510,6 +19533,13 @@ impl EffectWindow {
             {
                 return false;
             }
+            if clause
+                .flags
+                .contains(crate::program::ObjectFilterFlags::DIED_THIS_TURN)
+                && !self.characteristics.died_this_turn.contains(&p.object)
+            {
+                return false;
+            }
             if let crate::program::ManaValueFilter::ExactGenericOnly { min, max } =
                 clause.mana_value
                 && !self
@@ -21532,7 +21562,7 @@ mod revision_tests {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(1.into()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),
@@ -21767,7 +21797,7 @@ mod revision_tests {
                                         amount: crate::program::DamageAmountSpec::Expr(
                                             crate::program::ValueExpr::Literal(1.into()),
                                         ),
-                                        exile_if_dies: false,
+                                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                     },
                                 ))],
                             ),
@@ -22231,7 +22261,7 @@ mod revision_tests {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(1.into()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),
@@ -22345,7 +22375,7 @@ mod revision_tests {
                                 amount: crate::program::DamageAmountSpec::Expr(
                                     crate::program::ValueExpr::Literal(1.into()),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                         BodyTarget::SINGLE_CREATURE,

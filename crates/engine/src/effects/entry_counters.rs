@@ -2478,14 +2478,20 @@ impl EffectWindow {
             } else {
                 1
             };
-            self.characteristics.lore.insert(
+            let base_lore = RulesInteger::from(i64::from(number)).times(&multiplier);
+            let final_lore = self.apply_static_counter_modifiers(
+                &previous.evaluated,
                 object,
-                RulesInteger::from(i64::from(number)).times(&multiplier),
+                CounterKind::Lore,
+                base_lore,
+                Some(&current),
             );
+            if final_lore.is_positive() {
+                self.characteristics.lore.insert(object, final_lore);
+            }
         }
-        if self
-            .current_characteristics(object)?
-            .is_some_and(|view| view.has_type(CardType::Battle))
+        if let Some(current) = self.current_characteristics(object)?
+            && current.has_type(CardType::Battle)
         {
             self.characteristics
                 .battle_protectors
@@ -2495,9 +2501,17 @@ impl EffectWindow {
                 .copiable_program(object)
                 .and_then(|program| program.printed_defense.as_ref())
             {
-                self.characteristics
-                    .defense
-                    .insert(object, printed.times(&multiplier));
+                let base_defense = printed.times(&multiplier);
+                let final_defense = self.apply_static_counter_modifiers(
+                    &previous.evaluated,
+                    object,
+                    CounterKind::Defense,
+                    base_defense,
+                    Some(&current),
+                );
+                if final_defense.is_positive() {
+                    self.characteristics.defense.insert(object, final_defense);
+                }
             }
         }
         if let Some(current) = self.current_characteristics(object)?
@@ -2521,7 +2535,11 @@ impl EffectWindow {
                     .and_then(|entry| entry.chosen_x().cloned())
                     .unwrap_or_else(|| 0.into())
             } else {
-                current.defined.printed_loyalty.unwrap_or_else(|| 0.into())
+                current
+                    .defined
+                    .printed_loyalty
+                    .clone()
+                    .unwrap_or_else(|| 0.into())
             };
             let mut loyalty = base_loyalty.plus(&RulesInteger::from_usize(extra + extra_counters));
             if let Some(program) = self.copiable_program(object)
@@ -2566,9 +2584,17 @@ impl EffectWindow {
                 }
             }
             if loyalty.is_positive() {
-                self.characteristics
-                    .loyalty
-                    .insert(object, loyalty.times(&multiplier));
+                let base_loyalty_total = loyalty.times(&multiplier);
+                let final_loyalty = self.apply_static_counter_modifiers(
+                    &previous.evaluated,
+                    object,
+                    CounterKind::Loyalty,
+                    base_loyalty_total,
+                    Some(&current),
+                );
+                if final_loyalty.is_positive() {
+                    self.characteristics.loyalty.insert(object, final_loyalty);
+                }
             }
         }
         let has_entry_ability = !self
@@ -2792,25 +2818,12 @@ impl EffectWindow {
                             charge = charge.plus(&color_count);
                         }
                     }
-                    EntryCounterAbility::Amplify(n) => {
-                        let shared = previous
-                            .evaluated
-                            .objects
-                            .values()
-                            .filter(|card| {
-                                card.zone == ObjectZone::Hand(controller)
-                                    && card.object != object
-                                    && card.is_creature()
-                                    && !card
-                                        .current_creature_subtypes
-                                        .is_disjoint(&current.current_creature_subtypes)
-                            })
-                            .count();
-                        if shared > 0 {
-                            placement.plus_one = placement.plus_one.plus(
-                                &RulesInteger::from_usize(shared)
-                                    .times(&RulesInteger::from(i64::from(*n))),
-                            );
+                    EntryCounterAbility::Amplify(_) => {
+                        if let Some(count) = self.prospective_amplify_counters.remove(&object)
+                            && count > 0
+                        {
+                            placement.plus_one =
+                                placement.plus_one.plus(&RulesInteger::from_usize(count));
                         }
                     }
                     EntryCounterAbility::OptionChoiceEffect(effects) => {

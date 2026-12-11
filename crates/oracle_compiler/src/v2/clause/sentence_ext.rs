@@ -4736,6 +4736,7 @@ pub(super) fn try_merge_undergrowth_exception(
         source: None,
         target,
         duration,
+        one_shot,
     }) = out.get(prev_start).cloned()
     else {
         return false;
@@ -4774,6 +4775,7 @@ pub(super) fn try_merge_undergrowth_exception(
         }))),
         target,
         duration,
+        one_shot,
     };
     out.push(Effect::BranchCondition {
         condition,
@@ -4907,6 +4909,7 @@ pub(super) fn try_merge_prevent_damage_rider(
         source: prev_src,
         target,
         duration,
+        ..
     } = last
     else {
         return false;

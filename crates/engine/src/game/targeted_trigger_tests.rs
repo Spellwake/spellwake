@@ -271,7 +271,7 @@ fn cleanup_pending(no_targets: bool) -> GameState {
                     amount: crate::program::DamageAmountSpec::Expr(
                         crate::program::ValueExpr::Literal(1.into()),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                 },
             ))],
         )

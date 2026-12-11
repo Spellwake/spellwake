@@ -765,6 +765,7 @@ impl EffectWindow {
         resources: &[CastResource],
         entry: StackEntryId,
         turn: Option<&TurnScheduler>,
+        reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<Vec<CastResource>, EffectError> {
         // One printed tap cost creates one event involving all of the chosen permanents.
@@ -1166,7 +1167,7 @@ impl EffectWindow {
                 return if self.linked_return_work.is_some() {
                     Ok(remaining)
                 } else {
-                    self.pay_cast_resources(&remaining, entry, turn, append)
+                    self.pay_cast_resources(&remaining, entry, turn, reserved_unrestricted, append)
                 };
             }
             if let CastResource::RemoveCounterForReduction { permanent, count } = resource {
@@ -1482,7 +1483,13 @@ impl EffectWindow {
                 ));
             }
         }
-        self.pay_supplementary_cast_extra_costs(resources, entry, turn, append)?;
+        self.pay_supplementary_cast_extra_costs(
+            resources,
+            entry,
+            turn,
+            reserved_unrestricted,
+            append,
+        )?;
         Ok(Vec::new())
     }
 
@@ -1504,6 +1511,7 @@ impl EffectWindow {
         resources: &[CastResource],
         entry: StackEntryId,
         turn: Option<&TurnScheduler>,
+        reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let Some(stack_entry) = self
@@ -1704,6 +1712,7 @@ impl EffectWindow {
             selected_objects,
             stack_entry.chosen_x(),
             turn,
+            reserved_unrestricted,
             append,
         )
     }

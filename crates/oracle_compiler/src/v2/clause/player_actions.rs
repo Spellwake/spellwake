@@ -687,6 +687,7 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
         source,
         target,
         duration,
+        one_shot: false,
     })
 }
 
@@ -1977,6 +1978,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                                 source: Some(src),
                                 target: tgt,
                                 duration: Duration::UntilEndOfTurn,
+                                one_shot: true,
                             }]);
                         }
                         if ts.eat_phrase(&["it", "deals", "double", "that", "damage"]) {

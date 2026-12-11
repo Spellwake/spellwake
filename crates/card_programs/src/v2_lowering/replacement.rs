@@ -10560,6 +10560,7 @@ fn try_lower_damage_event_instead(
             source: None,
             target: prev_target,
             duration: v2::Duration::Instant | v2::Duration::Permanent,
+            ..
         },
         rest,
     )) = instead.split_first()
@@ -10716,6 +10717,7 @@ fn try_lower_damage_event_instead(
                 source: None,
                 target: prev_target,
                 duration: v2::Duration::Instant | v2::Duration::Permanent,
+                ..
             },
         ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
             && prev_target_matches(prev_target) =>
@@ -10736,6 +10738,7 @@ fn try_lower_damage_event_instead(
                     source: None,
                     target: prev_target,
                     duration: v2::Duration::Instant | v2::Duration::Permanent,
+                    ..
                 },
             ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
                 && prev_target_matches(prev_target) =>

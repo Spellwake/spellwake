@@ -1369,6 +1369,13 @@ impl EffectWindow {
                             && (!spec.own_turn_only || self.window.active_player() == actor)
                             && (!spec.once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
+                            && self.zone_cast_max_mv_ok(
+                                spec.max_mv.as_deref(),
+                                spell_view,
+                                actor,
+                                permanent.object,
+                                &current,
+                            )
                             && spell_view.is_some_and(|sv| {
                                 self.matches_object_filter(
                                     *spec.filter,
@@ -1476,6 +1483,13 @@ impl EffectWindow {
                             .contains(&crate::characteristics::CastPermissionZone::Graveyard)
                         && (!spec.own_turn_only || self.window.active_player() == actor)
                         && !spec.once_each_turn
+                        && self.zone_cast_max_mv_ok(
+                            spec.max_mv.as_deref(),
+                            spell_view,
+                            actor,
+                            ObjectId::SENTINEL,
+                            &current,
+                        )
                         && spell_view.is_some_and(|sv| {
                             self.matches_object_filter(
                                 *spec.filter,
@@ -1624,6 +1638,13 @@ impl EffectWindow {
                         && (!spec.own_turn_only || self.window.active_player() == actor)
                         && (!spec.once_each_turn
                             || !self.source_cast_uses.contains(&(permanent.object, *id)))
+                        && self.zone_cast_max_mv_ok(
+                            spec.max_mv.as_deref(),
+                            spell_view,
+                            actor,
+                            permanent.object,
+                            &current,
+                        )
                         && spell_view.is_some_and(|sv| {
                             self.matches_object_filter(
                                 *spec.filter,
@@ -2276,13 +2297,15 @@ impl EffectWindow {
                     } if (*each_player || controller_matches)
                         && (*free || *pay_life_mv)
                         && (!*own_turn_only || actor == self.window.active_player())
-                        && self.spell_filter_matches_cast(
+                        && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
                             source,
                             actor,
                             aura_or_equipment,
                             permanent.entry_creature_type,
+                            Some(permanent.object),
+                            Some(&current),
                         )
                         && (filter.ordinal_this_turn.is_some()
                             || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0) =>
@@ -2305,13 +2328,15 @@ impl EffectWindow {
                         ..
                     } if (*each_player || controller_matches)
                         && (!*own_turn_only || actor == self.window.active_player())
-                        && self.spell_filter_matches_cast(
+                        && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
                             source,
                             actor,
                             aura_or_equipment,
                             permanent.entry_creature_type,
+                            Some(source_id),
+                            Some(&current),
                         ) =>
                     {
                         if *grant_flash {
@@ -2333,13 +2358,15 @@ impl EffectWindow {
                             },
                         ..
                     } if controller_matches
-                        && self.spell_filter_matches_cast(
+                        && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
                             source,
                             actor,
                             aura_or_equipment,
                             permanent.entry_creature_type,
+                            Some(source_id),
+                            Some(&current),
                         ) =>
                     {
                         if *grant_haste_and_sac_eot
@@ -2851,7 +2878,7 @@ impl EffectWindow {
                         if !payment.modes.is_empty() {
                             return Err(EffectError::InvalidCastResource);
                         }
-                        let body = match &current_spell.printed_text.conditional_cost {
+                        let mut body = match &current_spell.printed_text.conditional_cost {
                             Some(
                                 crate::program::ConditionalCastCost::Overload {
                                     each: unbracketed,
@@ -2867,6 +2894,96 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
+                        if payment.use_alternative
+                            && !via_granted_escape
+                            && let Some(crate::program::ConditionalCastCost::Awaken {
+                                counters,
+                                ..
+                            }) = &current_spell.printed_text.conditional_cost
+                        {
+                            let land_filter = crate::program::ObjectFilter::land().controlled();
+                            let elemental_subtypes = self
+                                .creature_vocabulary
+                                .resolve_label("Elemental")
+                                .map_or(crate::characteristics::SubtypeOperation::Keep, |elem| {
+                                    crate::characteristics::SubtypeOperation::Add(
+                                        crate::characteristics::InstructionSubtypeOperand::Literal(
+                                            BTreeSet::from([elem]),
+                                        ),
+                                    )
+                                });
+                            let awaken_clause = ExecutableBody::new(
+                                BodyTarget::Object {
+                                    zone: crate::program::TargetZone::Battlefield,
+                                    filter: land_filter,
+                                },
+                                vec![
+                                    Instruction::MutateObject(Box::new(
+                                        crate::toolbox::MutateObjectSpec::all(
+                                            crate::toolbox::ObjectQuery::Targets,
+                                            crate::toolbox::ObjectMutation::Counters(
+                                                crate::toolbox::CounterOp::Add {
+                                                    kind: CounterKind::PlusOne,
+                                                    amount: crate::program::ValueExpr::Literal(
+                                                        RulesInteger::from(i64::from(*counters)),
+                                                    ),
+                                                },
+                                            ),
+                                        ),
+                                    )),
+                                    Instruction::ApplyContinuous(Box::new(
+                                        crate::toolbox::ApplyContinuousSpec::resolved_parts(
+                                            crate::toolbox::ObjectQuery::Targets,
+                                            crate::characteristics::ResolvedPartsSpec(vec![
+                                                crate::characteristics::ResolvedPartSpec::Type(
+                                                    crate::characteristics::TypeChangeSpec {
+                                                        land_subtypes:
+                                                            crate::characteristics::SubtypeOperation::Keep,
+                                                        supertypes:
+                                                            crate::characteristics::TypeOperation::Keep,
+                                                        types: crate::characteristics::TypeOperation::Add(
+                                                            BTreeSet::from([CardType::Creature]),
+                                                        ),
+                                                        subtypes: elemental_subtypes,
+                                                    },
+                                                ),
+                                                crate::characteristics::ResolvedPartSpec::SetPT(
+                                                    crate::characteristics::PowerToughness::zero(),
+                                                ),
+                                                crate::characteristics::ResolvedPartSpec::Abilities(
+                                                    crate::characteristics::AbilityChange {
+                                                        granted_keywords: BTreeSet::from([
+                                                            crate::characteristics::KeywordAbility::Haste,
+                                                        ]),
+                                                        ..Default::default()
+                                                    },
+                                                ),
+                                            ]),
+                                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                        ),
+                                    )),
+                                ],
+                            );
+                            let has_fixed = body
+                                .instructions
+                                .iter()
+                                .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
+                            if !has_fixed
+                                && !matches!(
+                                    body.target,
+                                    BodyTarget::None | BodyTarget::MultiTarget(_)
+                                )
+                            {
+                                let orig = std::mem::replace(
+                                    &mut body,
+                                    ExecutableBody::new(BodyTarget::None, Vec::new()),
+                                );
+                                body.instructions
+                                    .push(Instruction::FixedTargetClause(Box::new(orig)));
+                            }
+                            body.instructions
+                                .push(Instruction::FixedTargetClause(Box::new(awaken_clause)));
+                        }
                         let fixed_clause_count = body
                             .instructions
                             .iter()
@@ -5570,13 +5687,15 @@ impl EffectWindow {
                     } if active_rule(id)
                         && *discount > 0
                         && (!*own_turn_only || actor == self.window.active_player())
-                        && self.spell_filter_matches_cast(
+                        && self.spell_filter_matches_cast_with_source(
                             *filter,
                             current_spell,
                             source,
                             actor,
                             aura_or_equipment,
                             permanent.entry_creature_type,
+                            Some(permanent.object),
+                            Some(&current),
                         )
                         && (filter.ordinal_this_turn.is_some()
                             || self.prior_matching_spells_cast_this_turn(actor, *filter) == 0) =>
@@ -7062,6 +7181,13 @@ impl EffectWindow {
                         .contains(&crate::characteristics::CastPermissionZone::Graveyard)
                     && let crate::characteristics::CastPermissionAltCost::Sneak(ref mana) =
                         spec.alt_cost
+                    && self.zone_cast_max_mv_ok(
+                        spec.max_mv.as_deref(),
+                        Some(spell),
+                        actor,
+                        permanent.object,
+                        evaluated,
+                    )
                     && self.matches_object_filter(
                         *spec.filter,
                         spell,
@@ -7339,7 +7465,11 @@ impl EffectWindow {
             R::DuringDeclareAttackers => Ok(step == Some(Step::DeclareAttackers)),
             R::DuringDeclareBlockers => Ok(step == Some(Step::DeclareBlockers)),
             R::DuringDeclareAttackersIfAttacked => Ok(step == Some(Step::DeclareAttackers)
-                && !self.characteristics.attacked_this_turn_players.is_empty()),
+                && self.combat.as_ref().is_some_and(|combat| {
+                    combat
+                        .attackers()
+                        .any(|a| a.defender() == caster && a.defending_planeswalker().is_none())
+                })),
             R::DuringCombatOnOpponentsTurn => {
                 Ok(active != caster && step.is_some_and(|s| s.phase() == Phase::Combat))
             }
@@ -7878,6 +8008,32 @@ impl EffectWindow {
                 crate::program::ManaValueFilter::ExactGenericOnly { min, max } => self
                     .copiable_program(spell.object)
                     .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)),
+                crate::program::ManaValueFilter::CompareAnchor { op, anchor } => {
+                    let Some(mv) = self.copiable_program(spell.object).map(|p| p.mana_value())
+                    else {
+                        return false;
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &evaluated.objects,
+                        source: source_object.unwrap_or(ObjectId::SENTINEL),
+                        controller: rule_controller,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::eval_dynamic_stat_anchor(&ctx, spell, anchor)
+                        .is_some_and(|bound| op.evaluate(&mv, &bound))
+                }
                 _ => true,
             };
             if !mv_ok {
@@ -8179,6 +8335,42 @@ impl EffectWindow {
         })
     }
 
+    fn zone_cast_max_mv_ok(
+        &self,
+        max_mv: Option<&crate::program::ValueExpr>,
+        spell_view: Option<&crate::characteristics::ObjectCharacteristics>,
+        actor: SeatId,
+        source: ObjectId,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        let Some(bound) = max_mv else {
+            return true;
+        };
+        let Some(sv) = spell_view else {
+            return false;
+        };
+        let ctx = crate::characteristics::WorldEvalCtx {
+            active_player: self.window.active_player(),
+            step: self.current_step,
+            participants: self.window.participants(),
+            life: Some(&self.life),
+            combat: self.combat.as_ref(),
+            cards: self.window.cards(),
+            programs: &self.programs,
+            state: &self.characteristics,
+            objects: &current.objects,
+            source,
+            controller: actor,
+            name_rules: &self.name_rules,
+            trigger_subject: None,
+            related_player: None,
+            defending_player: None,
+            mana: Some(&self.mana),
+        };
+        let max_val = crate::characteristics::eval_world_value_expr(&ctx, bound);
+        sv.defined.mana_value <= max_val
+    }
+
     fn spell_filter_matches_cast(
         &self,
         filter: crate::program::SpellFilter,
@@ -8187,6 +8379,30 @@ impl EffectWindow {
         actor: SeatId,
         aura_or_equipment: bool,
         source_entry_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+    ) -> bool {
+        self.spell_filter_matches_cast_with_source(
+            filter,
+            spell,
+            physical,
+            actor,
+            aura_or_equipment,
+            source_entry_type,
+            None,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spell_filter_matches_cast_with_source(
+        &self,
+        filter: crate::program::SpellFilter,
+        spell: &crate::characteristics::ObjectCharacteristics,
+        physical: &GameObject,
+        actor: SeatId,
+        aura_or_equipment: bool,
+        source_entry_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+        rule_source: Option<ObjectId>,
+        current: Option<&EvaluatedCharacteristics>,
     ) -> bool {
         let zone_ok = match filter.cast_zone {
             crate::program::SpellCastZoneFilter::Any => true,
@@ -8282,6 +8498,44 @@ impl EffectWindow {
                 crate::program::ManaValueFilter::ExactGenericOnly { min, max } => self
                     .copiable_program(spell.object)
                     .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)),
+                crate::program::ManaValueFilter::CompareAnchor { op, anchor } => {
+                    let Some(mv) = self.copiable_program(spell.object).map(|p| p.mana_value())
+                    else {
+                        return false;
+                    };
+                    let evaluated_owned;
+                    let objects = if let Some(ev) = current {
+                        &ev.objects
+                    } else if let Ok(ev) = self.evaluated_characteristics() {
+                        evaluated_owned = ev;
+                        &evaluated_owned.objects
+                    } else {
+                        return false;
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects,
+                        source: rule_source.unwrap_or(ObjectId::SENTINEL),
+                        controller: rule_source
+                            .and_then(|s| objects.get(&s))
+                            .and_then(|o| o.controller)
+                            .unwrap_or(actor),
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::eval_dynamic_stat_anchor(&ctx, spell, anchor)
+                        .is_some_and(|bound| op.evaluate(&mv, &bound))
+                }
                 _ => true,
             }
         };

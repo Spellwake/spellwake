@@ -1321,8 +1321,7 @@ impl EffectWindow {
                 .cards()
                 .iter()
                 .all(|obj| obj.zone() != ObjectZone::Hand(player));
-            let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
-                && !self.cards_drawn_this_turn.contains_key(&player);
+            let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. });
             let mut total_add = 0i64;
             let mut factors: Vec<u8> = Vec::new();
             let mut skip_first_any = false;
@@ -1408,10 +1407,7 @@ impl EffectWindow {
                                         .cloned()
                                         .unwrap_or_else(|| 0.into());
                                     let is_first = !draws_so_far.is_positive();
-                                    let is_first_draw_step_now = self.current_step
-                                        == Some(crate::turn::Step::Draw)
-                                        && is_first
-                                        && self.window.active_player() == player;
+                                    let is_first_draw_step_now = is_first_draw_step;
                                     if *except_first_in_draw_step && *only_first_each_turn {
                                         let extra_so_far = self
                                             .extra_draws_this_turn
@@ -1593,10 +1589,7 @@ impl EffectWindow {
                                 .cloned()
                                 .unwrap_or_else(|| 0.into());
                             let is_first = !draws_so_far.is_positive();
-                            let is_first_draw_step_now = self.current_step
-                                == Some(crate::turn::Step::Draw)
-                                && is_first
-                                && self.window.active_player() == player;
+                            let is_first_draw_step_now = is_first_draw_step;
                             if *except_first_in_draw_step && *only_first_each_turn {
                                 let extra_so_far = self
                                     .extra_draws_this_turn
@@ -2049,8 +2042,7 @@ impl EffectWindow {
                     };
                     let is_turn_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
                         && self.current_step == Some(crate::turn::Step::Draw)
-                        && self.window.active_player() == player
-                        && ordinal == 1.into();
+                        && self.window.active_player() == player;
                     if !is_turn_first_draw_step {
                         let extra = self
                             .extra_draws_this_turn
@@ -3956,7 +3948,15 @@ impl EffectWindow {
                                 .get(&change.after.object.id())
                             {
                                 let origin = if summary.cast_from_graveyard {
-                                    Some(crate::program::SourceZoneFilter::Graveyard)
+                                    Some(
+                                        if Some(change.after.object.owner())
+                                            == change.after.object.controller()
+                                        {
+                                            crate::program::SourceZoneFilter::Graveyard
+                                        } else {
+                                            crate::program::SourceZoneFilter::OpponentGraveyard
+                                        },
+                                    )
                                 } else if summary.cast_from_exile {
                                     Some(crate::program::SourceZoneFilter::Exile)
                                 } else {
@@ -4852,31 +4852,53 @@ impl EffectWindow {
                     added,
                     ..
                 } => {
-                    if added.plus_one.is_positive() || added.minus_one.is_positive() {
-                        self.characteristics
-                            .counters_put_on_objects_this_turn
-                            .insert(*object);
+                    let placer = if before_appearance.object.zone() != ObjectZone::Battlefield {
+                        after_appearance.object.controller()
+                    } else {
+                        cause_actor.or_else(|| after_appearance.object.controller())
+                    };
+                    if added.plus_one.is_positive() {
+                        let amount = added
+                            .plus_one
+                            .to_usize()
+                            .map_or(u16::MAX, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        self.characteristics.record_counters_put_on_object(
+                            *object,
+                            CounterKind::PlusOne,
+                            amount,
+                            placer,
+                        );
+                    }
+                    if added.minus_one.is_positive() {
+                        let amount = added
+                            .minus_one
+                            .to_usize()
+                            .map_or(u16::MAX, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        self.characteristics.record_counters_put_on_object(
+                            *object,
+                            CounterKind::MinusOne,
+                            amount,
+                            placer,
+                        );
                     }
                     if after_appearance.is_creature() {
                         let placed = added.plus_one.plus(&added.minus_one);
-                        let amount = placed
-                            .to_usize()
-                            .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
-                        if amount > 0 {
-                            let actor =
-                                if before_appearance.object.zone() != ObjectZone::Battlefield {
-                                    after_appearance.object.controller()
-                                } else {
-                                    cause_actor.or_else(|| after_appearance.object.controller())
-                                };
-                            if let Some(seat) = actor {
-                                let count = self
-                                    .characteristics
-                                    .counters_placed_on_creatures_this_turn
-                                    .entry(seat)
-                                    .or_insert(0);
-                                *count = count.saturating_add(amount);
-                            }
+                        let amount = if placed.is_positive() {
+                            placed
+                                .to_usize()
+                                .map_or(u16::MAX, |n| u16::try_from(n).unwrap_or(u16::MAX))
+                        } else {
+                            0
+                        };
+                        if amount > 0
+                            && let Some(seat) = placer
+                        {
+                            let count = self
+                                .characteristics
+                                .counters_placed_on_creatures_this_turn
+                                .entry(seat)
+                                .or_insert(0);
+                            *count = count.saturating_add(amount);
                         }
                     }
                 }
@@ -4888,9 +4910,14 @@ impl EffectWindow {
                     ..
                 } => {
                     if new_cnt > old_cnt {
+                        let delta = new_cnt.minus(old_cnt);
+                        let amount = delta
+                            .to_usize()
+                            .map_or(u16::MAX, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        let placer = cause_actor
+                            .or_else(|| evaluated.get(*object).and_then(|o| o.controller));
                         self.characteristics
-                            .counters_put_on_objects_this_turn
-                            .insert(*object);
+                            .record_counters_put_on_object(*object, *kind, amount, placer);
                     }
                     if new_cnt < old_cnt
                         && let Some(ctrl) = before
@@ -4965,9 +4992,23 @@ impl EffectWindow {
                     after: new_cnt,
                 } => {
                     if new_cnt > old_cnt {
+                        let delta = new_cnt.minus(old_cnt);
+                        let amount = delta
+                            .to_usize()
+                            .map_or(u16::MAX, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        let kind = match value {
+                            RulesOccurrence::ChargeCountersChanged { .. } => CounterKind::Charge,
+                            RulesOccurrence::LoyaltyCountersChanged { .. } => CounterKind::Loyalty,
+                            RulesOccurrence::SuspectCountersChanged { .. } => CounterKind::Suspect,
+                            RulesOccurrence::StorageCountersChanged { .. } => CounterKind::Storage,
+                            RulesOccurrence::LoreCountersChanged { .. } => CounterKind::Lore,
+                            RulesOccurrence::AgeCounterPlaced { .. } => CounterKind::Age,
+                            _ => CounterKind::Charge,
+                        };
+                        let placer = cause_actor
+                            .or_else(|| evaluated.get(*object).and_then(|o| o.controller));
                         self.characteristics
-                            .counters_put_on_objects_this_turn
-                            .insert(*object);
+                            .record_counters_put_on_object(*object, kind, amount, placer);
                     }
                     if new_cnt > old_cnt
                         && let Some(perm) = evaluated

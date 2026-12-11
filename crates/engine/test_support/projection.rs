@@ -263,6 +263,9 @@ pub fn reply(value: &DecisionReply) -> Value {
             spellwake_engine::effects::ZoneReplacementReply::DevourGraveyardOrder(id) => {
                 json!({"tag":"DevourGraveyardOrder","object":opaque(id)})
             }
+            spellwake_engine::effects::ZoneReplacementReply::Amplify(id) => {
+                json!({"tag":"Amplify","object":id.map(opaque)})
+            }
             spellwake_engine::effects::ZoneReplacementReply::EntryCopyFromPermanent(aura) => {
                 json!({"tag":"EntryCopyFromPermanent","aura":opaque(aura)})
             }
@@ -2556,6 +2559,7 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
             json!({"tag":"ZoneReplacement","schema":"zone-replacement-native-frame-v2","revision":value.revision().to_string(),"cause":cause(value.cause()),"stage":value.stage().to_string(),"chooser":value.chooser().0,"request":match value.request(){
                 spellwake_engine::effects::ZoneReplacementRequest::Devour { entrant, choices } => json!({"tag":"Devour","entrant":opaque(entrant),"choices":choices.iter().map(opaque).collect::<Vec<_>>()}),
                 spellwake_engine::effects::ZoneReplacementRequest::DevourGraveyardOrder{choices}=>json!({"tag":"DevourGraveyardOrder","choices":choices.iter().map(opaque).collect::<Vec<_>>()}),
+                spellwake_engine::effects::ZoneReplacementRequest::Amplify { entrant, choices } => json!({"tag":"Amplify","entrant":opaque(entrant),"choices":choices.iter().map(opaque).collect::<Vec<_>>()}),
                 spellwake_engine::effects::ZoneReplacementRequest::EntryCopy {object,donors,battlefield_donors} => {
                     let mut value = json!({"tag":"EntryCopy","object":opaque(object),"donors":donors.iter().map(opaque).collect::<Vec<_>>() });
                     if !battlefield_donors.is_empty() {

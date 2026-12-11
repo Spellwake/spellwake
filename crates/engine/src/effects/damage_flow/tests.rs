@@ -470,7 +470,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
                         amount: crate::program::DamageAmountSpec::Expr(
                             crate::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),

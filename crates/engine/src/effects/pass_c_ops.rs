@@ -366,6 +366,14 @@ impl EffectWindow {
                                     && o.tapped == Some(false)
                                     && !o.cant_become_tapped_except_attacking
                                     && !o.attacking
+                                    && ((!self
+                                        .characteristics
+                                        .came_under_control_this_turn
+                                        .contains(&o.object)
+                                        && self.window.cards().get(o.object).and_then(
+                                            GameObject::has_continuous_control_since_turn_start,
+                                        ) == Some(true))
+                                        || o.has_keyword(KeywordAbility::Haste))
                             })
                             .map(|o| o.object)
                             .collect();

@@ -8717,7 +8717,7 @@ impl EffectWindow {
                     if has_deathtouch {
                         self.deathtouch_damage.insert(obj);
                     }
-                    if spec.exile_if_dies {
+                    if spec.exile_if_dies.is_active() {
                         self.damage_exile_until_cleanup
                             .entry(obj)
                             .or_default()
@@ -8731,6 +8731,12 @@ impl EffectWindow {
                         cause.clone(),
                         append,
                     )?;
+                    if spec.exile_if_dies.is_active() && !spec.exile_if_dies.creature_only() {
+                        self.damage_exile_until_cleanup
+                            .entry(obj)
+                            .or_default()
+                            .insert((synthetic_entry, synthetic_index));
+                    }
                 } else if target_view.has_type(CardType::Battle) {
                     self.inline_remove_permanent_counters(
                         &[obj],
@@ -8739,6 +8745,12 @@ impl EffectWindow {
                         cause.clone(),
                         append,
                     )?;
+                    if spec.exile_if_dies.is_active() && !spec.exile_if_dies.creature_only() {
+                        self.damage_exile_until_cleanup
+                            .entry(obj)
+                            .or_default()
+                            .insert((synthetic_entry, synthetic_index));
+                    }
                 } else {
                     continue;
                 }

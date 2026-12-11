@@ -405,7 +405,7 @@ fn locator_bijections_reject_aliases_wrong_types_and_invalid_indices() {
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::literal(2),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                         },
                     ))],
                 ),

@@ -994,7 +994,7 @@ fn pinger_creature(vocab: &CreatureTypeVocabulary) -> Program {
                 source: DamageSourceQuery::EntrySource,
                 recipients: DamageTargetQuery::Targets,
                 amount: spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::literal(3)),
-                exile_if_dies: false,
+                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
             }))],
         ),
     });
@@ -2140,7 +2140,7 @@ fn deal_damage_sources_targets_and_exile_if_dies() {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::literal(
                         3,
                     )),
-                    exile_if_dies: true,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::CreatureDealtDamage,
                 }))],
             ),
         ),
@@ -2335,7 +2335,7 @@ fn phase5_prevent_damage_forbidden_subtypes_and_sticker_tag() {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::literal(
                         2,
                     )),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 }))],
             ),
         ),
@@ -2660,7 +2660,7 @@ fn stack_op_retarget_and_copy_spell() {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(ValueExpr::literal(
                         3,
                     )),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 }))],
             ),
         ),

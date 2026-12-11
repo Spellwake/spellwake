@@ -172,6 +172,8 @@ pub enum ZoneOptionalAnswer {
 pub enum ZoneReplacementReply {
     Devour(Option<ObjectId>),
     DevourGraveyardOrder(ObjectId),
+    /// Choose a card in hand sharing a creature type to reveal for amplify, or `None` when done.
+    Amplify(Option<ObjectId>),
     /// Controller selected for a permanent whose own entry effect precedes other replacements.
     EntryController(SeatId),
     /// Choose a donor without targeting it, or decline this copy replacement.
@@ -197,6 +199,11 @@ pub enum ZoneReplacementRequest {
         choices: Vec<ObjectId>,
     },
     DevourGraveyardOrder {
+        choices: Vec<ObjectId>,
+    },
+    /// Choose a card in hand sharing a creature type to reveal for Amplify (CR 702.38a).
+    Amplify {
+        entrant: EntryCopySubject,
         choices: Vec<ObjectId>,
     },
     /// Choose the opponent who will control an entering permanent (CR 616.1b).
@@ -281,6 +288,16 @@ impl ZoneReplacementFrame {
                 .get(index)
                 .copied()
                 .map(ZoneReplacementReply::DevourGraveyardOrder),
+            ZoneReplacementRequest::Amplify { choices, .. } => {
+                if index == 0 {
+                    Some(ZoneReplacementReply::Amplify(None))
+                } else {
+                    choices
+                        .get(index - 1)
+                        .copied()
+                        .map(|id| ZoneReplacementReply::Amplify(Some(id)))
+                }
+            }
             ZoneReplacementRequest::EntryCopy {
                 donors,
                 battlefield_donors,
@@ -802,6 +819,14 @@ impl ZoneReplacementBatch {
             } else {
                 self.devour.rules.remove(&subject);
             }
+            let amplify_specs = devour::amplify_specs(&copy.definition, None);
+            if !amplify_specs.is_empty() {
+                self.devour
+                    .amplify_rules
+                    .insert(subject, (controller, amplify_specs));
+            } else {
+                self.devour.amplify_rules.remove(&subject);
+            }
             self.copies.insert(object, copy);
         }
 
@@ -1210,7 +1235,8 @@ impl ZoneReplacementBatch {
         match (&frame.request, reply) {
             (
                 ZoneReplacementRequest::Devour { .. }
-                | ZoneReplacementRequest::DevourGraveyardOrder { .. },
+                | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+                | ZoneReplacementRequest::Amplify { .. },
                 reply,
             ) => self.select_devour(reply)?,
 
@@ -2653,12 +2679,38 @@ impl EffectWindow {
                 ))
             })
             .collect::<BTreeMap<_, _>>();
+        let amplify_rules = candidates
+            .values()
+            .filter(|c| {
+                c.entering_controller.is_some() && self.face_down_entry_for(c.before.id()).is_none()
+            })
+            .filter_map(|c| {
+                let face = self.prospective_entry_face(c.before.id())?;
+                let evaluated_subtypes = evaluated
+                    .get(c.before.id())
+                    .map(|obj| &obj.current_creature_subtypes);
+                let specs = devour::amplify_specs(face, evaluated_subtypes);
+                if specs.is_empty() {
+                    return None;
+                }
+                Some((
+                    EntryCopySubject::Card(c.before.id()),
+                    (c.entering_controller?, specs),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
         let may_devour = !devour_rules.is_empty()
             || ((!copy_rules.is_empty() || !eligible_nontoken_creatures.is_empty())
                 && self.window.cards().iter().any(|card| {
                     self.copiable_program(card.id())
                         .and_then(devour::multiplier)
                         .is_some()
+                }));
+        let may_amplify = !amplify_rules.is_empty()
+            || ((!copy_rules.is_empty() || !eligible_nontoken_creatures.is_empty())
+                && self.window.cards().iter().any(|card| {
+                    self.copiable_program(card.id())
+                        .is_some_and(|p| !devour::amplify_multipliers(p).is_empty())
                 }));
         let effect_controller = match &input.cause {
             EventCause::Instruction { entry, .. } => self
@@ -3018,6 +3070,9 @@ impl EffectWindow {
         };
         if may_devour {
             batch.enable_devour(self, devour_rules);
+        }
+        if may_amplify {
+            batch.enable_amplify(self, amplify_rules);
         }
         Ok(batch)
     }
