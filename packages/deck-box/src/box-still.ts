@@ -1,4 +1,4 @@
-import type { BoxAppearance } from "./box-appearance";
+import { DEFAULT_CUBE_TRIM, type BoxAppearance } from "./box-appearance";
 import {
   captureBoxSnapshot,
   getBoxSnapshot,
@@ -28,12 +28,15 @@ export function deckBoxSnapshotKey(
   return `deck|${modelUrl}|${view?.azimuth ?? ""}|${view?.elevation ?? ""}|${appearanceKey}`;
 }
 
+/** Bound the cached WebP while retaining high-density shelf detail. */
+export const BOX_SNAPSHOT_WIDTH = 448;
+
 export function cubeBoxSnapshotKey(
   modelUrl: string,
   faceArt: string | null,
-  trimMode: CubeTrimMode = "gold",
+  trimMode: CubeTrimMode = DEFAULT_CUBE_TRIM,
 ): string {
-  return `cube|${modelUrl}|${trimMode}|${faceArt ?? ""}`;
+  return `cube-waxed-v2|${modelUrl}|${trimMode}|${faceArt ?? ""}`;
 }
 
 function createOffscreenHost(size: number): HTMLDivElement {
@@ -139,7 +142,7 @@ export function renderDeckBoxStill(options: {
 }
 
 /**
- * Renders a resting-frame 3D Fat Pack Cube Box thumbnail using the shared WebGL
+ * Renders a resting-frame 3D leather Cube case thumbnail using the shared WebGL
  * studio context and caches it in the same snapshot store used by `CubeBox`.
  */
 export function renderCubeBoxStill(options: {
@@ -149,8 +152,28 @@ export function renderCubeBoxStill(options: {
   size?: number;
 }): Promise<string | null> {
   if (typeof document === "undefined") return Promise.resolve(null);
-  const trimMode = options.trimMode ?? "gold";
+  const trimMode = options.trimMode ?? DEFAULT_CUBE_TRIM;
   const key = cubeBoxSnapshotKey(options.modelUrl, options.faceArt, trimMode);
+  return renderStill(key, options.size, async (host, signal, onDraw) => {
+    const { mountCubeBoxMotion } = await import("./cube-box-motion");
+    await mountCubeBoxMotion(host, options.modelUrl, {
+      faceArt: options.faceArt,
+      trimMode,
+      signal,
+      onDraw,
+    });
+  });
+}
+
+function renderStill(
+  key: string,
+  size: number | undefined,
+  mount: (
+    host: HTMLElement,
+    signal: AbortSignal,
+    onDraw: (cacheable: boolean) => void,
+  ) => Promise<void>,
+): Promise<string | null> {
   const cached = getBoxSnapshot(key);
   if (cached) return Promise.resolve(cached);
 
@@ -161,54 +184,27 @@ export function renderCubeBoxStill(options: {
     const again = getBoxSnapshot(key);
     if (again) return again;
 
-    const host = createOffscreenHost(options.size ?? 220);
-    const motionRef: { current: { dispose: () => void } | null } = {
-      current: null,
-    };
+    const host = createOffscreenHost(size ?? BOX_SNAPSHOT_WIDTH);
+    const controller = new AbortController();
+    let timeout: number | undefined;
     try {
-      const { mountCubeBoxMotion } = await import("./cube-box-motion");
-      const settled = new Promise<void>((resolve) => {
-        let timer: number | null = null;
-        let resolved = false;
-        const finish = () => {
-          if (resolved) return;
-          resolved = true;
-          if (timer !== null) window.clearTimeout(timer);
-          resolve();
-        };
-        const safety = window.setTimeout(finish, 4500);
-        const onDraw = () => {
-          if (timer !== null) window.clearTimeout(timer);
-          timer = window.setTimeout(() => {
-            window.clearTimeout(safety);
-            finish();
-          }, 260);
-        };
-        void mountCubeBoxMotion(host, options.modelUrl, {
-          faceArt: options.faceArt,
-          trimMode,
-          onDraw,
-        })
-          .then((m) => {
-            motionRef.current = m;
-          })
-          .catch(() => {
-            window.clearTimeout(safety);
-            finish();
-          });
+      // Wait for the actual settled draw, including failed artwork fallbacks.
+      // Abort the mount on timeout so a late request can't outlive its host.
+      const cacheable = await new Promise<boolean | null>((resolve) => {
+        timeout = window.setTimeout(() => resolve(null), 12000);
+        void mount(host, controller.signal, resolve).catch(() => resolve(null));
       });
-
-      await settled;
-      const url = captureBoxSnapshot(host);
-      if (url) {
-        setBoxSnapshot(key, url);
-        return url;
-      }
-      return null;
+      // A visible shelf item may have populated the same key during a cold start.
+      const liveFrame = getBoxSnapshot(key);
+      if (liveFrame || cacheable === null) return liveFrame;
+      const url = captureBoxSnapshot(host, BOX_SNAPSHOT_WIDTH);
+      if (url && cacheable) setBoxSnapshot(key, url);
+      return url;
     } catch {
       return null;
     } finally {
-      motionRef.current?.dispose();
+      window.clearTimeout(timeout);
+      controller.abort();
       host.remove();
     }
   }).finally(() => {

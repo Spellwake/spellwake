@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import { DEFAULT_CUBE_TRIM } from "./box-appearance";
 import {
   captureBoxSnapshot,
   getBoxSnapshot,
   setBoxSnapshot,
 } from "./box-snapshot-cache";
+import { BOX_SNAPSHOT_WIDTH, cubeBoxSnapshotKey } from "./box-still";
 import type { CubeTrimMode } from "./cube-art-palette";
 import type { CubeBoxMotion } from "./cube-box-motion";
 import {
@@ -13,27 +22,29 @@ import {
 
 export type CubeBoxProps = {
   name: string;
-  /** Showcase card artwork URL (2:1 cropped onto the lid wrap), or null for default wrap + 24k gold trim. */
+  /** Showcase card artwork URL (automatically framed across the curved flap), or null for the Spellwake crest. */
   faceArt: string | null;
   modelUrl: string;
   trimMode?: CubeTrimMode;
-  onInspect: () => void;
+  /** Omit for a focusable, non-navigating preview in Draft rules. */
+  onInspect?: () => void;
   className?: string;
   stageClassName?: string;
   statusClassName?: string;
 };
 
-/** Accessible cube shelf trigger around the viewport-bounded 3D Fat Pack Cube Box renderer. */
+/** Accessible cube shelf trigger around the viewport-bounded 3D leather Cube case renderer. */
 export function CubeBox({
   name,
   faceArt,
   modelUrl,
-  trimMode = "gold",
+  trimMode = DEFAULT_CUBE_TRIM,
   onInspect,
   className,
   stageClassName,
   statusClassName,
 }: CubeBoxProps): ReactElement {
+  const statusId = useId();
   const host = useRef<HTMLSpanElement>(null);
   const lifetime = useRef<ViewportResource<CubeBoxMotion> | null>(null);
   const hoverMountTimer = useRef<number | null>(null);
@@ -47,7 +58,7 @@ export function CubeBox({
   );
   const [hasPainted, setHasPainted] = useState(false);
   const snapshotKey = useMemo(
-    () => `cube|${modelUrl}|${trimMode}|${faceArt ?? ""}`,
+    () => cubeBoxSnapshotKey(modelUrl, faceArt, trimMode),
     [modelUrl, trimMode, faceArt],
   );
   const snapshotKeyRef = useRef(snapshotKey);
@@ -55,8 +66,7 @@ export function CubeBox({
   const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
     getBoxSnapshot(snapshotKey),
   );
-  // Stay on the instant cached snapshot until pointer hover or keyboard focus so
-  // returning to Cubes mounts zero WebGL scenes.
+  // Render cached snapshot immediately and only mount the 3D scene on hover/focus.
   const [wants3D, setWants3D] = useState<boolean>(
     () => !getBoxSnapshot(snapshotKey),
   );
@@ -76,21 +86,18 @@ export function CubeBox({
     const element = host.current;
     if (!element) return;
     let initialFaceArt: string | null = null;
-    let initialTrimMode: CubeTrimMode = "sampled";
-    let snapshotTimer: number | null = null;
-    const scheduleSnapshot = (): void => {
-      if (isOpen.current) return;
-      if (getBoxSnapshot(snapshotKeyRef.current)) return;
-      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
-      snapshotTimer = window.setTimeout(() => {
-        snapshotTimer = null;
-        if (isOpen.current || getBoxSnapshot(snapshotKeyRef.current)) return;
-        const url = captureBoxSnapshot(element);
-        if (url) {
-          setBoxSnapshot(snapshotKeyRef.current, url);
-          setCachedSnapshot(url);
-        }
-      }, 120);
+    let initialTrimMode: CubeTrimMode = trimModeRef.current;
+    // Resizing a canvas clears it. Read the closed frame in the same draw
+    // callback so a later resize can't put a transparent frame in the cache.
+    const saveSnapshot = (): void => {
+      if (isOpen.current || element.dataset.openProgress !== "0.0000") return;
+      const key = snapshotKeyRef.current;
+      if (getBoxSnapshot(key)) return;
+      const url = captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
+      if (url) {
+        setBoxSnapshot(key, url);
+        setCachedSnapshot(url);
+      }
     };
     const resource = createViewportResource<CubeBoxMotion>({
       parallel: false,
@@ -103,9 +110,9 @@ export function CubeBox({
           faceArt: initialFaceArt,
           trimMode: initialTrimMode,
           signal,
-          onDraw: () => {
+          onDraw: (cacheable) => {
             setHasPainted(true);
-            scheduleSnapshot();
+            if (cacheable) saveSnapshot();
           },
         });
       },
@@ -138,16 +145,11 @@ export function CubeBox({
     );
     observer.observe(element);
     return () => {
-      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
-      if (hoverMountTimer.current !== null) {
-        window.clearTimeout(hoverMountTimer.current);
-        hoverMountTimer.current = null;
-      }
       observer.disconnect();
       resource.dispose();
       lifetime.current = null;
     };
-  }, [modelUrl, wants3D]);
+  }, [wants3D, modelUrl]);
 
   useEffect(() => {
     lifetime.current?.current()?.setFaceArt(faceArt);
@@ -157,37 +159,48 @@ export function CubeBox({
     lifetime.current?.current()?.setTrimMode(trimMode);
   }, [trimMode]);
 
-  function open(value: boolean, deferMount = false): void {
+  useEffect(() => {
+    return () => {
+      if (hoverMountTimer.current !== null) {
+        window.clearTimeout(hoverMountTimer.current);
+      }
+    };
+  }, []);
+
+  function open(value: boolean): void {
     isOpen.current = value;
     if (hoverMountTimer.current !== null) {
       window.clearTimeout(hoverMountTimer.current);
       hoverMountTimer.current = null;
     }
     if (value && !wants3D) {
-      if (deferMount) {
-        hoverMountTimer.current = window.setTimeout(() => {
-          hoverMountTimer.current = null;
-          if (isOpen.current) setWants3D(true);
-        }, 90);
-      } else {
-        setWants3D(true);
-      }
+      hoverMountTimer.current = window.setTimeout(() => {
+        hoverMountTimer.current = null;
+        if (isOpen.current) setWants3D(true);
+      }, 90);
+      return;
     }
     lifetime.current?.current()?.setOpen(value);
   }
 
+  const showStatus = !hasPainted && !cachedSnapshot;
+  const Container = onInspect ? "button" : "div";
   return (
-    <button
-      type="button"
+    <Container
+      {...(onInspect
+        ? { type: "button" as const, onClick: onInspect }
+        : { role: "img", tabIndex: 0 })}
       className={className}
-      aria-label={`Inspect ${name}`}
+      aria-label={onInspect ? `Inspect ${name}` : `${name} preview`}
+      aria-describedby={showStatus ? statusId : undefined}
       onPointerEnter={(event) => {
-        if (event.pointerType !== "touch") open(true, true);
+        if (event.pointerType !== "touch") open(true);
       }}
       onPointerLeave={() => open(false)}
-      onFocus={() => open(true, false)}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(":focus-visible")) open(true);
+      }}
       onBlur={() => open(false)}
-      onClick={onInspect}
     >
       <span
         className={stageClassName}
@@ -211,13 +224,20 @@ export function CubeBox({
           />
         )}
       </span>
-      {!hasPainted && !cachedSnapshot && (
-        <span className={statusClassName} role="status">
+      {showStatus && (
+        <span
+          id={statusId}
+          className={statusClassName}
+          data-state={status}
+          role="status"
+        >
           {status === "error"
-            ? "Preview unavailable · Open cube"
+            ? onInspect
+              ? "Preview unavailable · Open cube"
+              : "Preview unavailable"
             : "Loading cube box…"}
         </span>
       )}
-    </button>
+    </Container>
   );
 }

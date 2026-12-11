@@ -1,22 +1,29 @@
 import * as THREE from "three";
+import { DEFAULT_CUBE_TRIM } from "./box-appearance";
 import { createBoxSurface } from "./box-renderer";
-import { DEFAULT_BOX_VIEW } from "./box-view";
 import {
   CLASSIC_GOLD_COLOR,
   computeCoverCropRect,
-  extractArtPalette,
+  sampleCubeArtwork,
   type CubeTrimMode,
 } from "./cube-art-palette";
-import { buildLuxuryCubeBoxRig } from "./cube-box-geometry";
-
-/** Gentle hinged lid tilt + slight lift on hover revealing the velvet interior & cube cards. */
-const LID_OPEN_PITCH_RAD = -0.32;
-const LID_OPEN_LIFT = 0.14;
-/**
- * Heroic shelf distance matched to `DeckBox` (`FOV = 30°`, `DEFAULT_BOX_VIEW`
- * azimuth `+21.63°`, elevation `11.07°`), keeping full clearance on hover open.
- */
-const BASE_CAMERA_DISTANCE = 4.75;
+import {
+  burnishLeatherSides,
+  contactShadow,
+  paintLeatherGrain,
+  printOnLeather,
+  surface,
+} from "./leather-finish";
+import {
+  loadLeatherMaps,
+  boxImage,
+  type LeatherMaps,
+} from "./leather-material";
+import {
+  buildLuxuryCubeBoxRig,
+  CUBE_FLAP_WIDTH,
+  CUBE_PRINT_ASPECT,
+} from "./cube-box-geometry";
 
 export type CubeBoxMotion = {
   setFaceArt: (faceArtUrl: string | null) => void;
@@ -25,17 +32,8 @@ export type CubeBoxMotion = {
   dispose: () => void;
 };
 
-type CachedArtSource = {
-  bitmap: ImageBitmap;
-  width: number;
-  height: number;
-};
-
 type SharedCubeMaterials = {
-  leatherColorImage: HTMLImageElement | null;
-  leatherColor: THREE.Texture | null;
-  leatherNormal: THREE.Texture | null;
-  leatherRoughness: THREE.Texture | null;
+  leather: LeatherMaps | null;
   logoImage: HTMLImageElement | null;
 };
 
@@ -58,73 +56,24 @@ function resolveAssetRoot(modelUrl: string): string {
   }
 }
 
-function loadTextureSafe(
-  url: string,
-  colorSpace: THREE.ColorSpace,
-): Promise<THREE.Texture | null> {
-  return new Promise((resolve) => {
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(
-      url,
-      (texture) => {
-        texture.colorSpace = colorSpace;
-        texture.wrapS = THREE.RepeatWrapping;
-        texture.wrapT = THREE.RepeatWrapping;
-        texture.anisotropy = 8;
-        texture.needsUpdate = true;
-        resolve(texture);
-      },
-      undefined,
-      () => resolve(null),
-    );
-  });
-}
-
-function loadImageSafe(url: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
-}
-
 function loadSharedCubeMaterials(
   assetRoot: string,
 ): Promise<SharedCubeMaterials> {
   let pending = sharedAssetsCache.get(assetRoot);
   if (!pending) {
-    const leatherColorUrl = new URL("materials/leather-color.jpg", assetRoot)
-      .href;
     pending = Promise.all([
-      loadImageSafe(leatherColorUrl),
-      loadTextureSafe(leatherColorUrl, THREE.SRGBColorSpace),
-      loadTextureSafe(
-        new URL("materials/leather-normal.jpg", assetRoot).href,
-        THREE.NoColorSpace,
-      ),
-      loadTextureSafe(
-        new URL("materials/leather-roughness.jpg", assetRoot).href,
-        THREE.NoColorSpace,
-      ),
-      loadImageSafe(new URL("logo.svg", assetRoot).href),
-    ]).then(
-      ([
-        leatherColorImage,
-        leatherColor,
-        leatherNormal,
-        leatherRoughness,
-        logoImage,
-      ]) => ({
-        leatherColorImage,
-        leatherColor,
-        leatherNormal,
-        leatherRoughness,
-        logoImage,
+      loadLeatherMaps(assetRoot).catch((error: unknown) => {
+        console.warn("Showing the Cube without leather maps.", error);
+        return null;
       }),
-    );
+      boxImage(new URL("logo.svg", assetRoot).href).catch((error: unknown) => {
+        console.warn("Unable to load the Cube crest.", error);
+        return null;
+      }),
+    ]).then(([leather, logoImage]) => {
+      if (!leather || !logoImage) sharedAssetsCache.delete(assetRoot);
+      return { leather, logoImage };
+    });
     sharedAssetsCache.set(assetRoot, pending);
   }
   return pending;
@@ -139,7 +88,7 @@ export async function preloadCubeBoxModel(modelUrl: string): Promise<void> {
 async function loadArtBitmap(
   url: string,
   signal?: AbortSignal,
-): Promise<CachedArtSource | null> {
+): Promise<ImageBitmap | null> {
   try {
     const response = await fetch(url, {
       mode: "cors",
@@ -149,8 +98,7 @@ async function loadArtBitmap(
     if (!response.ok) return null;
     const blob = await response.blob();
     signal?.throwIfAborted();
-    const bitmap = await createImageBitmap(blob);
-    return { bitmap, width: bitmap.width, height: bitmap.height };
+    return await createImageBitmap(blob);
   } catch (error) {
     if (signal?.aborted) return null;
     console.warn("Unable to load cube showcase artwork:", url, error);
@@ -158,48 +106,39 @@ async function loadArtBitmap(
   }
 }
 
-/**
- * Generates the default pebbled obsidian leather front flap texture with the
- * centered 24k gold Spellwake mark—no loud borders or chrome, matching `DeckBox`.
- */
-function createDefaultLeatherFlapTexture(
-  leatherImage: HTMLImageElement | null,
-  logoImage: HTMLImageElement | null,
+/** The artwork and the crest sit on the same dyed, burnished leather. */
+function createFlapTexture(
+  grain: HTMLCanvasElement | null,
+  dye: THREE.Color,
+  print:
+    | { image: ImageBitmap; alignment: number }
+    | { logo: HTMLImageElement | null },
 ): THREE.CanvasTexture {
   const width = 1024;
-  const height = 356;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = "#1b1d23";
-    ctx.fillRect(0, 0, width, height);
-
-    if (leatherImage && leatherImage.naturalWidth > 0) {
-      ctx.globalCompositeOperation = "multiply";
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(leatherImage, 0, 0, width, height);
-      ctx.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = 1;
-    }
-
-    // Subtle soft leather edge darkening so the flap blends seamlessly.
-    const vignette = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.45,
-      height * 0.25,
-      width * 0.5,
-      height * 0.5,
-      width * 0.62,
+  const height = Math.round(width / CUBE_PRINT_ASPECT);
+  const ctx = surface(height, width);
+  const canvas = ctx.canvas;
+  ctx.fillStyle = dye.getStyle();
+  ctx.fillRect(0, 0, width, height);
+  if (grain) paintLeatherGrain(ctx, grain, CUBE_FLAP_WIDTH);
+  if ("image" in print) {
+    const { image, alignment } = print;
+    const crop = computeCoverCropRect(
+      image.width,
+      image.height,
+      width,
+      height,
+      alignment,
     );
-    vignette.addColorStop(0, "rgba(255,255,255,0.03)");
-    vignette.addColorStop(1, "rgba(0,0,0,0.34)");
-    ctx.fillStyle = vignette;
-    ctx.fillRect(0, 0, width, height);
-
-    if (logoImage && logoImage.naturalWidth > 0 && logoImage.naturalHeight > 0) {
-      const targetH = 186;
+    printOnLeather(ctx, image, crop, grain, CUBE_FLAP_WIDTH);
+  } else {
+    const logoImage = print.logo;
+    if (
+      logoImage &&
+      logoImage.naturalWidth > 0 &&
+      logoImage.naturalHeight > 0
+    ) {
+      const targetH = 208;
       const targetW =
         (logoImage.naturalWidth / logoImage.naturalHeight) * targetH;
       // Subtle recessed deboss shadow behind the gold foil mark.
@@ -218,6 +157,7 @@ function createDefaultLeatherFlapTexture(
     }
   }
 
+  burnishLeatherSides(ctx, CUBE_FLAP_WIDTH);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
@@ -226,133 +166,48 @@ function createDefaultLeatherFlapTexture(
   return texture;
 }
 
-/**
- * Composites showcase card artwork into the pebbled obsidian leather front flap
- * using the same physical leather-ink blend pipeline as `DeckBox`:
- * obsidian leather base, leather grain multiplied into the ink, soft 4-sided
- * `destination-in` alpha feathering so art melts organically into the leather,
- * and a dual-pass multiply + source-over print.
- */
-function createFlushCardArtTexture(
-  image: CanvasImageSource,
-  sourceWidth: number,
-  sourceHeight: number,
-  leatherImage: HTMLImageElement | null,
-): THREE.CanvasTexture {
-  const width = 1024;
-  const height = 356;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    // 1. Base pebbled obsidian leather surface matching the rest of the box.
-    ctx.fillStyle = "#1b1d23";
-    ctx.fillRect(0, 0, width, height);
-    if (leatherImage && leatherImage.naturalWidth > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = "multiply";
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(leatherImage, 0, 0, width, height);
-      ctx.restore();
-    }
-    const baseVignette = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.45,
-      height * 0.25,
-      width * 0.5,
-      height * 0.5,
-      width * 0.62,
-    );
-    baseVignette.addColorStop(0, "rgba(255,255,255,0.03)");
-    baseVignette.addColorStop(1, "rgba(0,0,0,0.34)");
-    ctx.fillStyle = baseVignette;
-    ctx.fillRect(0, 0, width, height);
-
-    // 2. Offscreen artwork print pass with leather grain + 4-sided feathering.
-    const printCanvas = document.createElement("canvas");
-    printCanvas.width = width;
-    printCanvas.height = height;
-    const print = printCanvas.getContext("2d");
-    if (print) {
-      const crop = computeCoverCropRect(
-        sourceWidth,
-        sourceHeight,
-        width,
-        height,
-      );
-      print.save();
-      print.filter = "saturate(1.06) contrast(1.05) brightness(1.04)";
-      print.drawImage(
-        image,
-        crop.sx,
-        crop.sy,
-        crop.sw,
-        crop.sh,
-        0,
-        0,
-        width,
-        height,
-      );
-      print.filter = "none";
-
-      // Multiply leather grain into the ink so texture pores read through
-      // without dulling the artwork.
-      if (leatherImage && leatherImage.naturalWidth > 0) {
-        print.globalCompositeOperation = "multiply";
-        print.globalAlpha = 0.18;
-        print.drawImage(leatherImage, 0, 0, width, height);
-        print.globalAlpha = 1;
-      }
-
-      // Tight, crisp edge feathering right at the outer stitched perimeter so
-      // the artwork fills the whole front flap and melts cleanly into the bevel
-      // (matching DeckBox's full-flap presentation).
-      print.globalCompositeOperation = "destination-in";
-      const vFade = print.createLinearGradient(0, 0, 0, height);
-      vFade.addColorStop(0, "rgba(0,0,0,0)");
-      vFade.addColorStop(0.03, "rgba(0,0,0,0.55)");
-      vFade.addColorStop(0.075, "rgba(0,0,0,0.98)");
-      vFade.addColorStop(0.925, "rgba(0,0,0,0.98)");
-      vFade.addColorStop(0.97, "rgba(0,0,0,0.55)");
-      vFade.addColorStop(1, "rgba(0,0,0,0)");
-      print.fillStyle = vFade;
-      print.fillRect(0, 0, width, height);
-
-      const hFade = print.createLinearGradient(0, 0, width, 0);
-      hFade.addColorStop(0, "rgba(0,0,0,0)");
-      hFade.addColorStop(0.025, "rgba(0,0,0,0.55)");
-      hFade.addColorStop(0.06, "rgba(0,0,0,1)");
-      hFade.addColorStop(0.94, "rgba(0,0,0,1)");
-      hFade.addColorStop(0.975, "rgba(0,0,0,0.55)");
-      hFade.addColorStop(1, "rgba(0,0,0,0)");
-      print.fillStyle = hFade;
-      print.fillRect(0, 0, width, height);
-      print.restore();
-
-      // 3. Dual-pass composite onto the leather base (identical to DeckBox).
-      ctx.save();
-      ctx.globalCompositeOperation = "multiply";
-      ctx.globalAlpha = 0.14;
-      ctx.drawImage(printCanvas, 0, 0);
-      ctx.restore();
-      ctx.drawImage(printCanvas, 0, 0);
-    }
+/** Frame the full travel of the lid once. The camera stays put as the flap opens. */
+function frameCase(
+  rig: ReturnType<typeof buildLuxuryCubeBoxRig>,
+  camera: THREE.OrthographicCamera,
+) {
+  camera.position.setFromSphericalCoords(
+    6,
+    THREE.MathUtils.degToRad(85),
+    THREE.MathUtils.degToRad(9),
+  );
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const bounds = new THREE.Box3();
+  const projected = new THREE.Box3();
+  const view = new THREE.Matrix4();
+  for (const progress of [0, 0.5, 1]) {
+    rig.setPose(progress);
+    rig.root.updateMatrixWorld(true);
+    rig.root.traverse((mesh) => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      const source = mesh instanceof THREE.InstancedMesh ? mesh : mesh.geometry;
+      if (!source.boundingBox) source.computeBoundingBox();
+      if (!source.boundingBox) return;
+      view.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
+      bounds.union(projected.copy(source.boundingBox).applyMatrix4(view));
+    });
   }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.flipY = false;
-  texture.anisotropy = 8;
-  texture.needsUpdate = true;
-  return texture;
+  rig.setPose(0);
+  const center = bounds.getCenter(new THREE.Vector3());
+  const size = bounds.getSize(new THREE.Vector3());
+  return (aspect: number) => {
+    const halfWidth = Math.max(size.x * 0.556, size.y * aspect * 0.53);
+    const halfHeight = halfWidth / aspect;
+    camera.left = center.x - halfWidth;
+    camera.right = center.x + halfWidth;
+    camera.top = center.y + halfHeight;
+    camera.bottom = center.y - halfHeight;
+    camera.updateProjectionMatrix();
+  };
 }
 
-/**
- * Mounts the luxury beveled leather 3D Cube Vault on the shared WebGL renderer,
- * facing the exact same heroic shelf direction (`DEFAULT_BOX_VIEW`: +21.63°
- * azimuth, 11.07° elevation, 30° FOV) and warm atelier lighting rig as `DeckBox`.
- */
+/** Mount the hinged case using the shared box renderer. */
 export async function mountCubeBoxMotion(
   host: HTMLElement,
   modelUrl: string,
@@ -360,56 +215,54 @@ export async function mountCubeBoxMotion(
     faceArt?: string | null;
     trimMode?: CubeTrimMode;
     signal?: AbortSignal;
-    /** Called after the 2D canvas receives a freshly rendered 3D frame. */
-    onDraw?: () => void;
+    /** A temporary crest during a failed or pending art request must not be cached. */
+    onDraw?: (cacheable: boolean) => void;
   } = {},
 ): Promise<CubeBoxMotion> {
   options.signal?.throwIfAborted();
 
-  const surface = createBoxSurface(
-    Math.min(window.devicePixelRatio, 1.5),
-    () => draw(),
+  const surface = createBoxSurface(Math.min(window.devicePixelRatio, 1.5), () =>
+    draw(),
   );
   const canvas = surface.canvas;
   canvas.setAttribute("aria-label", "Animated 3D leather cube vault");
   canvas.setAttribute("role", "img");
   canvas.style.touchAction = "pan-y";
+  // A square selector, the shelf and the Draft dialog share one snapshot.
+  // Letterbox the actual canvas in the host so their cached pixels all align.
+  canvas.style.position = "absolute";
+  canvas.style.inset = "0";
+  canvas.style.margin = "auto";
   host.append(canvas);
 
   const scene = new THREE.Scene();
-  scene.environmentIntensity = 0.55;
-
-  // Match DeckBox's 30° FOV and exact 3-point warm atelier lighting rig.
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 40);
-  scene.add(new THREE.HemisphereLight(0xd5e4ff, 0x3d3028, 0.72));
-
-  const key = new THREE.DirectionalLight(0xffe1b5, 2.55);
+  // The wide orthographic front reflects the same part of the studio across
+  // its full width. Keep the softbox off the flat panel and on the rolled rim.
+  scene.environmentIntensity = 0.395;
+  scene.environmentRotation.y = 0.18;
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
+  scene.add(new THREE.HemisphereLight(0xd5e4ff, 0x3d3028, 0.7));
+  const key = new THREE.DirectionalLight(0xffe1b5, 2.5);
   key.position.set(-3, 5, 4);
   key.castShadow = true;
   key.shadow.mapSize.set(512, 512);
-  key.shadow.camera.left = -2.4;
-  key.shadow.camera.right = 2.4;
-  key.shadow.camera.top = 2.4;
-  key.shadow.camera.bottom = -2.4;
-  key.shadow.normalBias = 0.015;
+  Object.assign(key.shadow.camera, {
+    left: -1.9,
+    right: 1.9,
+    top: 2.35,
+    bottom: -1.45,
+  });
+  key.shadow.normalBias = 0.008;
   scene.add(key);
-
-  const rim = new THREE.DirectionalLight(0xa4bfff, 1.45);
+  const rim = new THREE.DirectionalLight(0xa4bfff, 1.4);
   rim.position.set(3, 3, -3);
   scene.add(rim);
-
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(32, 32),
-    new THREE.ShadowMaterial({ opacity: 0.28 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.002;
-  ground.receiveShadow = true;
+  const ground = contactShadow(3.15, 1.84);
   scene.add(ground);
-
   const goldDefault = new THREE.Color(CLASSIC_GOLD_COLOR);
   const rig = buildLuxuryCubeBoxRig(goldDefault);
   scene.add(rig.root);
+  const frame = frameCase(rig, camera);
 
   let disposed = false;
   let sharedAssets: SharedCubeMaterials | null = null;
@@ -417,9 +270,10 @@ export async function mountCubeBoxMotion(
   let defaultFlapTexture: THREE.CanvasTexture | null = null;
 
   let activeFaceArt: string | null = options.faceArt ?? null;
-  let activeTrimMode: CubeTrimMode = options.trimMode ?? "gold";
+  let activeTrimMode: CubeTrimMode = options.trimMode ?? DEFAULT_CUBE_TRIM;
   let artAbort: AbortController | null = null;
   let artRequestId = 0;
+  let cacheable = false;
 
   let wantOpen = false;
   let liftProgress = 0;
@@ -427,32 +281,17 @@ export async function mountCubeBoxMotion(
   let animationFrame = 0;
   let drawFrame = 0;
   let previousTime = 0;
-  let framingScale = 1;
-  const baseTargetY = 0.7;
+  let ready = false;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  const updateCamera = (): void => {
-    const dist = BASE_CAMERA_DISTANCE * framingScale;
-    // Keep camera target fixed so the cube box base stays planted on the shelf
-    // while only the lid lifts and tilts open on hover.
-    camera.position.setFromSphericalCoords(
-      dist,
-      THREE.MathUtils.degToRad(90 - DEFAULT_BOX_VIEW.elevation),
-      THREE.MathUtils.degToRad(DEFAULT_BOX_VIEW.azimuth),
-    );
-    camera.position.y += baseTargetY;
-    camera.lookAt(0, baseTargetY, 0);
-  };
-
   const draw = (): void => {
-    if (disposed || drawFrame) return;
+    if (disposed || !ready || drawFrame) return;
     drawFrame = requestAnimationFrame(() => {
       drawFrame = 0;
       if (!disposed) {
-        updateCamera();
         surface.render(scene, camera);
         if (canvas.width > 0 && canvas.height > 0) {
-          options.onDraw?.();
+          options.onDraw?.(cacheable);
         }
       }
     });
@@ -460,8 +299,7 @@ export async function mountCubeBoxMotion(
 
   const applyPose = (scheduleDraw = true): void => {
     if (disposed) return;
-    rig.lidPivot.position.y = rig.lidRestY + LID_OPEN_LIFT * liftProgress;
-    rig.lidPivot.rotation.x = LID_OPEN_PITCH_RAD * liftProgress;
+    rig.setPose(liftProgress);
     host.dataset.openProgress = liftProgress.toFixed(4);
     if (scheduleDraw) draw();
   };
@@ -483,20 +321,23 @@ export async function mountCubeBoxMotion(
       liftProgress = Math.max(0, Math.min(1, liftProgress));
       velocity = 0;
     }
-    if (Math.abs(liftProgress - target) < 0.0005 && Math.abs(velocity) < 0.005) {
+    if (
+      Math.abs(liftProgress - target) < 0.0005 &&
+      Math.abs(velocity) < 0.005
+    ) {
       liftProgress = target;
       velocity = 0;
     }
     applyPose(false);
-    updateCamera();
     surface.render(scene, camera);
+    if (liftProgress === 0) options.onDraw?.(cacheable);
     if (liftProgress !== target || velocity !== 0) {
       animationFrame = requestAnimationFrame(animate);
     }
   };
 
   const scheduleTransition = (): void => {
-    if (disposed || document.hidden) return;
+    if (disposed || document.hidden || !ready) return;
     if (reducedMotion.matches) {
       cancelAnimationFrame(animationFrame);
       animationFrame = 0;
@@ -509,28 +350,19 @@ export async function mountCubeBoxMotion(
     }
   };
 
-  const applyTrimColor = (color: THREE.Color): void => {
-    for (const material of rig.trimMaterials) {
-      material.color.copy(color);
-      material.metalness = 0.86;
-      material.roughness = 0.28;
-      material.needsUpdate = true;
-    }
-  };
-
   const restoreDefaultArt = (): void => {
-    const gold = new THREE.Color(CLASSIC_GOLD_COLOR);
-    applyTrimColor(gold);
+    const dye = new THREE.Color(0x54565f);
+    rig.setFinish(dye, goldDefault);
     if (!defaultFlapTexture) {
-      defaultFlapTexture = createDefaultLeatherFlapTexture(
-        sharedAssets?.leatherColorImage ?? null,
-        sharedAssets?.logoImage ?? null,
+      defaultFlapTexture = createFlapTexture(
+        sharedAssets?.leather?.grain.canvas ?? null,
+        dye,
+        {
+          logo: sharedAssets?.logoImage ?? null,
+        },
       );
     }
     rig.frontArtMaterial.map = defaultFlapTexture;
-    rig.frontArtMaterial.normalMap = sharedAssets?.leatherNormal ?? null;
-    rig.frontArtMaterial.normalScale.set(0.65, 0.65);
-    rig.frontArtMaterial.roughness = 0.76;
     rig.frontArtMaterial.needsUpdate = true;
     if (activeDynamicTexture) {
       activeDynamicTexture.dispose();
@@ -544,6 +376,10 @@ export async function mountCubeBoxMotion(
     const requestId = ++artRequestId;
     if (disposed) return;
 
+    // Retry missing materials on the next mount. A flat fallback should not
+    // become the saved shelf thumbnail for a fully textured case.
+    cacheable =
+      !activeFaceArt && !!sharedAssets?.leather && !!sharedAssets.logoImage;
     if (!activeFaceArt) {
       restoreDefaultArt();
       return;
@@ -553,7 +389,7 @@ export async function mountCubeBoxMotion(
     artAbort = controller;
     const loaded = await loadArtBitmap(activeFaceArt, controller.signal);
     if (disposed || requestId !== artRequestId) {
-      loaded?.bitmap.close();
+      loaded?.close();
       return;
     }
     if (!loaded) {
@@ -562,37 +398,32 @@ export async function mountCubeBoxMotion(
     }
 
     try {
-      const palette = extractArtPalette(loaded.bitmap);
-      const activeColor =
-        activeTrimMode === "sampled"
-          ? palette.sampled
-          : activeTrimMode === "complementary"
-            ? palette.complementary
-            : palette.gold;
-
-      // Keep clasp hardware warm satin-brass or subtly art-tinted.
-      applyTrimColor(activeColor);
-
-      const nextTexture = createFlushCardArtTexture(
-        loaded.bitmap,
-        loaded.width,
-        loaded.height,
-        sharedAssets?.leatherColorImage ?? null,
+      const { palette, dye, alignment } = sampleCubeArtwork(
+        loaded,
+        CUBE_PRINT_ASPECT,
+      );
+      rig.setFinish(dye, palette[activeTrimMode]);
+      const nextTexture = createFlapTexture(
+        sharedAssets?.leather?.grain.canvas ?? null,
+        dye,
+        {
+          image: loaded,
+          alignment,
+        },
       );
       const previousTexture = activeDynamicTexture;
       activeDynamicTexture = nextTexture;
 
       rig.frontArtMaterial.map = nextTexture;
-      rig.frontArtMaterial.normalMap = sharedAssets?.leatherNormal ?? null;
-      rig.frontArtMaterial.normalScale.set(0.38, 0.38);
-      rig.frontArtMaterial.roughnessMap =
-        sharedAssets?.leatherRoughness ?? null;
-      rig.frontArtMaterial.roughness = 0.62;
       rig.frontArtMaterial.needsUpdate = true;
       previousTexture?.dispose();
+      cacheable = !!sharedAssets?.leather;
       draw();
+    } catch (error) {
+      console.warn("Unable to print cube artwork.", error);
+      restoreDefaultArt();
     } finally {
-      loaded.bitmap.close();
+      loaded.close();
     }
   };
 
@@ -608,13 +439,16 @@ export async function mountCubeBoxMotion(
   document.addEventListener("visibilitychange", visibilityChange);
   reducedMotion.addEventListener("change", scheduleTransition);
 
+  let previousWidth = 0;
   const applyHostSize = (): void => {
-    const { width, height } = host.getBoundingClientRect();
+    const { clientWidth: width, clientHeight: height } = host;
     if (width <= 0 || height <= 0) return;
-    surface.setSize(width, height);
-    camera.aspect = width / Math.max(height, 1);
-    framingScale = Math.max(1, 1.32 / camera.aspect);
-    camera.updateProjectionMatrix();
+    const aspect = 1.4;
+    const caseWidth = Math.min(width, height * aspect);
+    if (caseWidth === previousWidth) return;
+    previousWidth = caseWidth;
+    surface.setSize(caseWidth, caseWidth / aspect);
+    frame(aspect);
   };
   const resize = new ResizeObserver(() => {
     if (disposed) return;
@@ -633,26 +467,13 @@ export async function mountCubeBoxMotion(
       throw new Error("Cube box was disposed while loading.");
     }
 
-    // Bind real pebbled leather PBR maps shared with our Deck Boxes.
-    for (const material of rig.leatherMaterials) {
-      if (sharedAssets.leatherColor) {
-        material.map = sharedAssets.leatherColor;
-      }
-      if (sharedAssets.leatherNormal) {
-        material.normalMap = sharedAssets.leatherNormal;
-        material.normalScale.set(0.85, 0.85);
-      }
-      if (sharedAssets.leatherRoughness) {
-        material.roughnessMap = sharedAssets.leatherRoughness;
-      }
-      material.needsUpdate = true;
-    }
-
+    if (sharedAssets.leather) rig.setLeather(sharedAssets.leather);
     await refreshArtwork();
     if (disposed) {
       options.signal?.throwIfAborted();
       throw new Error("Cube box was disposed while loading.");
     }
+    ready = true;
     applyPose(true);
   } catch (error) {
     dispose();
@@ -679,8 +500,10 @@ export async function mountCubeBoxMotion(
       defaultFlapTexture.dispose();
       defaultFlapTexture = null;
     }
+    ground.material.map?.dispose();
     scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       object.geometry.dispose();
       const materials = Array.isArray(object.material)
         ? object.material

@@ -12,6 +12,7 @@ import {
 import { CubeBox } from "@spellwake/deck-box";
 import type { CubeRules } from "@spellwake/application-contracts";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { caseStatus, draftCase, draftTabs } from "./cube-case.css";
 import * as s from "./cube-draft-rules.css";
 
 const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
@@ -220,9 +221,9 @@ export function CubeDraftRulesDialog({
               name={cubeName || "Untitled Cube"}
               faceArt={showcaseFaceArt}
               modelUrl={CUBE_MODEL_URL}
-              className={s.cubeBoxCanvas}
+              className={`${s.cubeBoxCanvas} ${draftCase}`}
               stageClassName={s.cubeBoxCanvas}
-              onInspect={() => {}}
+              statusClassName={caseStatus}
             />
           </div>
           <div className={s.showcaseCaption}>
@@ -251,6 +252,7 @@ export function CubeDraftRulesDialog({
 
           <TabBar
             label="Draft rule sections"
+            className={draftTabs}
             layout="inline"
             layoutId={`cube-rules-tab-${tabPlateId}`}
             value={tab}
