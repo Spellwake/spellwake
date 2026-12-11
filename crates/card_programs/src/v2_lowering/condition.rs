@@ -1711,6 +1711,21 @@ fn resolve_shares_group_flag(
                 None
             }
         }
+        v2::SharedProperty::CardType => {
+            if types.is_empty()
+                && other_flt.required_supertypes.is_empty()
+                && other_flt.controller.is_none()
+                && other_flt.token.is_none()
+                && other_flt.flags == v2::FilterFlags::EXILED_WITH_SELF
+                && !other_flt.any_permanent
+                && (other_flt.zones.is_empty()
+                    || (other_flt.zones.len() == 1
+                        && other_flt.zones[0].zone == v2::ZoneKind::Exile))
+            {
+                return Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE);
+            }
+            None
+        }
         _ => None,
     }
 }
@@ -1805,6 +1820,22 @@ fn resolve_shares_other_flag(
                         Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_TRIGGER)
                     }
                     v2::SharedProperty::Name => Some(ObjectFilterFlags::SAME_NAME_AS_TRIGGER),
+                    _ => None,
+                };
+            }
+            if !bound_subject
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                )
+                && ctx.link_exiles_to_source
+                && ctx.last_moved_binding.is_none()
+            {
+                return match kind {
+                    v2::SharedProperty::CardType => {
+                        Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+                    }
+                    v2::SharedProperty::Name => Some(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE),
                     _ => None,
                 };
             }

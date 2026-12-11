@@ -552,7 +552,7 @@ pub(super) fn parse_player_verb_frame(
             ])
         };
         let mut free = eat_free(ts);
-        let dur = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+        let dur = parse_trailing_duration(ts).unwrap_or(Duration::Instant);
         if !free {
             free = eat_free(ts);
         }

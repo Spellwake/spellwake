@@ -1613,6 +1613,7 @@ pub enum StaticUntapRule {
     UntapMatchingDuringEachPlayersUntap(Box<PermanentSelector>),
     EnchantedCreatureUntapsOnlyForMonarch,
     EnchantedCreatureSkipsUntap,
+    EnchantedPermanentSkipsUntap,
     SourceSkipsUntap,
     /// CR 502.3: Controller may choose not to untap this permanent during their untap step.
     MayChooseNotToUntapSource,

@@ -790,7 +790,7 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                 else_body,
                 ..
             } => {
-                cond_reads_exiled(condition)
+                cond_reads_exiled(condition, value_reads_exiled)
                     || effects_read(then_body, value_reads_exiled)
                     || effects_read(else_body, value_reads_exiled)
             }
@@ -827,6 +827,7 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
     let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
         fn rec(e: &v2::ValueExpr) -> bool {
             match e {
+                v2::ValueExpr::SharedCardTypesWithExiledBySelf => true,
                 v2::ValueExpr::ObjectStat { subject, .. } => subject_reads_exiled(subject),
                 v2::ValueExpr::AggregateStat { filter, .. } | v2::ValueExpr::Count(filter) => {
                     filter_reads_exiled(filter)
@@ -840,22 +841,43 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         }
         rec(expr)
     };
-    fn cond_reads_exiled(cond: &v2::ConditionExpr) -> bool {
+    fn cond_reads_exiled(
+        cond: &v2::ConditionExpr,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
         match cond {
-            v2::ConditionExpr::SharesTypeWith { other, .. } => match other.as_ref() {
-                v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
-                    f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                }
-                _ => false,
-            },
+            v2::ConditionExpr::SharesTypeWith { subject, other, .. } => {
+                subject_reads_exiled(subject) || subject_reads_exiled(other)
+            }
             v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => true,
-            v2::ConditionExpr::FilterCheck { filter, .. } => {
-                filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            v2::ConditionExpr::FilterCheck { filter, .. }
+            | v2::ConditionExpr::ZoneHasCount { filter, .. } => filter_reads_exiled(filter),
+            v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+                value_reads_exiled(lhs) || value_reads_exiled(rhs)
             }
             v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
-                cond_reads_exiled(a) || cond_reads_exiled(b)
+                cond_reads_exiled(a, value_reads_exiled) || cond_reads_exiled(b, value_reads_exiled)
             }
-            v2::ConditionExpr::Not(inner) => cond_reads_exiled(inner),
+            v2::ConditionExpr::Not(inner) => cond_reads_exiled(inner, value_reads_exiled),
+            _ => false,
+        }
+    }
+    fn trigger_event_reads_exiled(ev: &v2::TriggerEvent) -> bool {
+        match ev {
+            v2::TriggerEvent::SpellCast { spell, .. }
+            | v2::TriggerEvent::SpellCopied { spell, .. } => {
+                spell.as_ref().is_some_and(filter_reads_exiled)
+            }
+            v2::TriggerEvent::ZoneChange { subject, .. } | v2::TriggerEvent::Dies { subject } => {
+                subject_reads_exiled(subject)
+            }
+            v2::TriggerEvent::Attacks { subject, .. } => {
+                subject.as_ref().is_some_and(subject_reads_exiled)
+            }
+            v2::TriggerEvent::DealsDamage { source, target, .. } => {
+                source.as_ref().is_some_and(subject_reads_exiled)
+                    || target.as_ref().is_some_and(subject_reads_exiled)
+            }
             _ => false,
         }
     }
@@ -875,21 +897,37 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             v2::StaticAbility::ZoneCastPermission {
                 filter, condition, ..
             } => {
-                filter
-                    .as_ref()
-                    .is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
-                    || condition.as_ref().is_some_and(cond_reads_exiled)
+                filter.as_ref().is_some_and(filter_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
             }
             v2::StaticAbility::ZoneCastPermissionExt {
                 filter, condition, ..
             } => {
-                filter
-                    .as_ref()
-                    .is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
-                    || condition.as_ref().is_some_and(cond_reads_exiled)
+                filter.as_ref().is_some_and(filter_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::StaticAbility::CostModifier {
+                subject,
+                scale,
+                condition,
+                ..
+            } => {
+                filter_reads_exiled(subject)
+                    || scale.as_ref().is_some_and(value_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::StaticAbility::CostModifierMaxCap { inner, .. } => {
+                static_reads_exiled(inner, value_reads_exiled)
             }
             v2::StaticAbility::Conditional { condition, inner } => {
-                cond_reads_exiled(condition) || static_reads_exiled(inner, value_reads_exiled)
+                cond_reads_exiled(condition, value_reads_exiled)
+                    || static_reads_exiled(inner, value_reads_exiled)
             }
             v2::StaticAbility::SubjectRule {
                 rule: v2::SubjectStaticRule::CopyActivatedAbilities(f),
@@ -907,12 +945,19 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             }
             v2::StaticAbility::CantCastSpellsMatching {
                 filter, condition, ..
-            } => filter_reads_exiled(filter) || condition.as_ref().is_some_and(cond_reads_exiled),
+            } => {
+                filter_reads_exiled(filter)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
             v2::StaticAbility::RuleRestriction {
                 subject, condition, ..
             } => {
                 subject.as_ref().is_some_and(subject_reads_exiled)
-                    || condition.as_ref().is_some_and(cond_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
             }
             v2::StaticAbility::Compound(list) => list
                 .iter()
@@ -926,18 +971,15 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         || face.abilities.iter().any(|ab| match ab {
             v2::Ability::Triggered { trigger, body, .. } => {
                 effects_read(body, &value_reads_exiled)
-                    || trigger.intervening_if.as_ref().is_some_and(|c| {
-                        cond_reads_exiled(c)
-                            || match c {
-                                v2::ConditionExpr::ZoneHasCount { filter, .. } => {
-                                    filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                                }
-                                v2::ConditionExpr::Compare { lhs, rhs, .. } => {
-                                    value_reads_exiled(lhs) || value_reads_exiled(rhs)
-                                }
-                                _ => false,
-                            }
-                    })
+                    || trigger.events.iter().any(trigger_event_reads_exiled)
+                    || trigger
+                        .intervening_if
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, &value_reads_exiled))
+                    || trigger
+                        .trigger_time_cond
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, &value_reads_exiled))
             }
             v2::Ability::Activated { body, .. }
             | v2::Ability::Loyalty { body, .. }

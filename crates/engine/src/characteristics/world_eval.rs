@@ -3152,6 +3152,27 @@ fn matches_world_clause_with_loop(
     }
     if clause
         .flags
+        .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+    {
+        let matches_linked = ctx.state.linked_exiles.get(&ctx.source).is_some_and(|ids| {
+            ids.iter()
+                .filter_map(|oid| ctx.objects.get(oid))
+                .any(|ex| p.current_types.iter().any(|t| ex.current_types.contains(t)))
+        }) || ctx
+            .state
+            .imprinted_cards
+            .get(&ctx.source)
+            .is_some_and(|ids| {
+                ids.iter()
+                    .filter_map(|oid| ctx.objects.get(oid))
+                    .any(|ex| p.current_types.iter().any(|t| ex.current_types.contains(t)))
+            });
+        if !matches_linked {
+            return false;
+        }
+    }
+    if clause
+        .flags
         .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE)
         && !ctx.objects.values().any(|other| {
             other.zone == ObjectZone::Battlefield

@@ -1706,7 +1706,16 @@ impl EffectWindow {
             {
                 excluded.insert(source.object);
             }
-            let always = source.has_battlefield_rule(|rule| {
+            let always_permanent = source.has_battlefield_rule(|rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::UntapRule {
+                        rule: crate::characteristics::StaticUntapRule::EnchantedPermanentSkipsUntap,
+                        ..
+                    }
+                )
+            });
+            let always_creature = source.has_battlefield_rule(|rule| {
                 matches!(
                     rule,
                     crate::characteristics::StaticContinuousAbility::UntapRule {
@@ -1715,7 +1724,7 @@ impl EffectWindow {
                     }
                 )
             });
-            if !always && !source.has_battlefield_rule(|rule| matches!(
+            if !always_permanent && !always_creature && !source.has_battlefield_rule(|rule| matches!(
                 rule, crate::characteristics::StaticContinuousAbility::UntapRule { rule: crate::characteristics::StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch, .. }
             )) {
                 continue;
@@ -1725,9 +1734,11 @@ impl EffectWindow {
             };
             if evaluated.get(host).is_some_and(|object| {
                 object.zone == ObjectZone::Battlefield
-                    && object.is_creature()
                     && object.controller == Some(next.window.active_player())
-                    && (always || object.controller != next.characteristics.monarch)
+                    && (always_permanent
+                        || (object.is_creature()
+                            && (always_creature
+                                || object.controller != next.characteristics.monarch)))
             }) {
                 excluded.insert(host);
             }

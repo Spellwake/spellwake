@@ -214,6 +214,7 @@ native!(StaticContinuousAbility, self, {
             rule,
             StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch
                 | StaticUntapRule::EnchantedCreatureSkipsUntap
+                | StaticUntapRule::EnchantedPermanentSkipsUntap
                 | StaticUntapRule::SourceSkipsUntap
         ),
         Self::Restriction { rule, .. } => matches!(

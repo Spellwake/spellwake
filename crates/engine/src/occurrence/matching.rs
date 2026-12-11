@@ -9148,6 +9148,39 @@ fn matches_cast_spell_filter(
             return false;
         }
         if c.flags
+            .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+            && !(after
+                .characteristics
+                .linked_exiles
+                .get(&source.object.id())
+                .is_some_and(|ids| {
+                    ids.iter()
+                        .filter_map(|oid| after.evaluated.get(*oid))
+                        .any(|ex| {
+                            cast.spell()
+                                .types
+                                .iter()
+                                .any(|t| ex.current_types.contains(t))
+                        })
+                })
+                || after
+                    .characteristics
+                    .imprinted_cards
+                    .get(&source.object.id())
+                    .is_some_and(|ids| {
+                        ids.iter()
+                            .filter_map(|oid| after.evaluated.get(*oid))
+                            .any(|ex| {
+                                cast.spell()
+                                    .types
+                                    .iter()
+                                    .any(|t| ex.current_types.contains(t))
+                            })
+                    }))
+        {
+            return false;
+        }
+        if c.flags
             .contains(ObjectFilterFlags::SAME_NAME_AS_ANY_NONTOKEN_PERMANENT)
             && !after.evaluated.objects.values().any(|other| {
                 other.zone == ObjectZone::Battlefield

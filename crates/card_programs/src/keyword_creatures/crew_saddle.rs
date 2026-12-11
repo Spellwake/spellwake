@@ -43,6 +43,9 @@ pub(crate) fn compile(
             }
             _ => return None,
         }
+        program
+            .artifact_subtypes
+            .insert(spellwake_engine::program::ArtifactSubtype::Vehicle);
         for row in other {
             for word in row.split(", ") {
                 let key = match word.to_ascii_lowercase().as_str() {

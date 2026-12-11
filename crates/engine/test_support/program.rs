@@ -10155,6 +10155,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticUntapRule::EnchantedCreatureSkipsUntap => {
                     json!({"tag":"EnchantedCreatureSkipsUntap","id":id.0})
                 }
+                StaticUntapRule::EnchantedPermanentSkipsUntap => {
+                    json!({"tag":"EnchantedPermanentSkipsUntap","id":id.0})
+                }
                 StaticUntapRule::SourceSkipsUntap => json!({"tag":"SourceSkipsUntap","id":id.0}),
                 StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
                     json!({"tag":"UntapMatchingDuringOtherPlayersUntap","id":id.0,"selector":format!("{selector:?}")})

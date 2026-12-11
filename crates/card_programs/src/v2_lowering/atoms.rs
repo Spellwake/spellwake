@@ -6946,7 +6946,20 @@ pub(crate) fn lower_anaphora_to_query(
                     zone: tag_zone.clone(),
                     filter: None,
                 })
-            } else if ctx.in_trigger {
+            } else if ctx.in_trigger
+                || (ctx.link_exiles_to_source
+                    && !ctx.last_exiled_cost
+                    && !acc.instructions.iter().any(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::ZoneOp(spec)
+                                if matches!(
+                                    spec.destination,
+                                    spellwake_engine::toolbox::ZoneDest::Exile { .. }
+                                )
+                        )
+                    }))
+            {
                 Ok(ObjectQuery::LinkedExile { group: None })
             } else {
                 Ok(ObjectQuery::LastMoved)

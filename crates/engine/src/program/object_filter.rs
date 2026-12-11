@@ -1413,6 +1413,8 @@ impl ObjectFilterFlags {
     pub const GREATEST_STAT_OPPONENTS: Self = Self::lo_bit(122);
     /// Card or spell has printed offspring (CR 702.175).
     pub const HAS_OFFSPRING: Self = Self::lo_bit(123);
+    /// Shares at least one card type with a card exiled with (linked to) the ability source.
+    pub const SHARES_CARD_TYPE_WITH_LINKED_EXILE: Self = Self::lo_bit(124);
 
     pub const DOUBLE_FACED: Self = Self::hi_bit(0);
     pub const FORETOLD: Self = Self::hi_bit(1);

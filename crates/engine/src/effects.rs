@@ -15471,6 +15471,31 @@ impl EffectWindow {
         }
         if clause
             .flags
+            .contains(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+            && !ability_source.is_some_and(|src| {
+                self.characteristics
+                    .linked_exiles
+                    .get(&src)
+                    .is_some_and(|ids| {
+                        ids.iter()
+                            .filter_map(|oid| evaluated.get(*oid))
+                            .any(|ex| p.current_types.iter().any(|t| ex.current_types.contains(t)))
+                    })
+                    || self
+                        .characteristics
+                        .imprinted_cards
+                        .get(&src)
+                        .is_some_and(|ids| {
+                            ids.iter().filter_map(|oid| evaluated.get(*oid)).any(|ex| {
+                                p.current_types.iter().any(|t| ex.current_types.contains(t))
+                            })
+                        })
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
             .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE)
             && !evaluated.objects.values().any(|other| {
                 other.zone == ObjectZone::Battlefield

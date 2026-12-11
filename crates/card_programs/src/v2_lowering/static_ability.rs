@@ -21293,13 +21293,19 @@ fn lower_subject_rule_into_program(
                 },
                 cond,
             ),
-            v2::SubjectRef::Anaphora(
-                v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EnchantedPermanent,
-            ) => push_static_ability(
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedCreature) => push_static_ability(
                 program,
                 StaticContinuousAbility::UntapRule {
                     id: ctx.alloc_static_id(),
                     rule: StaticUntapRule::EnchantedCreatureSkipsUntap,
+                },
+                cond,
+            ),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent) => push_static_ability(
+                program,
+                StaticContinuousAbility::UntapRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticUntapRule::EnchantedPermanentSkipsUntap,
                 },
                 cond,
             ),
