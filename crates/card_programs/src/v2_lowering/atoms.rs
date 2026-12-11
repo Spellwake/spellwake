@@ -5299,12 +5299,8 @@ fn lower_target_object_filter(
                 source_filter,
             }));
         }
-        if source_filter.is_none() && !single_target_only {
-            match controller {
-                ControllerFilter::Any => return Ok(BodyTarget::SINGLE_STACK_ENTRY),
-                ControllerFilter::You => return Ok(BodyTarget::controlled_ability(false)),
-                _ => {}
-            }
+        if source_filter.is_none() && !single_target_only && controller == ControllerFilter::You {
+            return Ok(BodyTarget::controlled_ability(false));
         }
         return Ok(BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
             activated_only: false,

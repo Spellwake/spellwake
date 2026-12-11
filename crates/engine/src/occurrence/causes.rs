@@ -33,6 +33,7 @@ impl TriggerCauseMember {
             | TriggerRelated::LeftGame(id) => Some(*id),
             TriggerRelated::CardDrawn { card, .. } => Some(*card),
             TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
+            TriggerRelated::DamageReceived { permanent, .. } => *permanent,
             TriggerRelated::CombatDamageToPlayer { source, .. } => Some(*source),
             TriggerRelated::CombatDamageToPlaneswalker { planeswalker, .. } => Some(*planeswalker),
             TriggerRelated::SubtypeCombatDamage { creature, .. }

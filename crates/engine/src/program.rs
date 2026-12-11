@@ -888,9 +888,7 @@ impl ResolvingPlayer {
                     include_abilities: true,
                     ..
                 }
-                | BodyTarget::StackEntry(StackTargetKind::AnyEntry) => {
-                    Ok(Some(OperandFamily::StackEntry))
-                }
+                | BodyTarget::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
@@ -920,9 +918,7 @@ impl ResolvingPlayer {
                             include_abilities: true,
                             ..
                         }
-                        | SingleTargetKind::StackEntry(StackTargetKind::AnyEntry) => {
-                            Ok(Some(OperandFamily::StackEntry))
-                        }
+                        | SingleTargetKind::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
                         SingleTargetKind::Object {
                             zone: TargetZone::Battlefield,
                             ..
