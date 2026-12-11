@@ -201,6 +201,7 @@ export function CubeShelfPage({
           index={index}
           title={cube.name}
           subtitle={cubeSubtitle(cube)}
+          subtitleClassName={shelfStyles.cubeSubtitleLine}
           issues={cubeShelfIssues(cube)}
           onOpenIssues={() => void navigate(`/cubes/${cube.id}`)}
           actionLabel="Host"

@@ -249,15 +249,25 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }, 140);
   };
   const [pane, setPane] = useState<BuilderPane>("deck");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "default" | "success" | "error";
+  } | null>(null);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
   useToastFeedback([
     ...(source.hasCardsFailed
-      ? [{ id: "catalogue", text: "Couldn’t load cards." }]
+      ? [{ id: "catalogue", text: "Couldn’t load cards.", tone: "error" as const }]
       : []),
     ...(notice === null
       ? []
-      : [{ id: notice, text: notice, onDismiss: () => setNotice(null) }]),
+      : [
+          {
+            id: notice.text,
+            text: notice.text,
+            tone: notice.tone,
+            onDismiss: () => setNotice(null),
+          },
+        ]),
   ]);
 
   const isCompact = useShellLayout() === "compact";
@@ -694,12 +704,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   async function save(): Promise<boolean> {
     if (isSaving) return false;
+    setNotice(null);
     setIsSaving(true);
     const attempt = draft;
     const result = await source.save(attempt);
     setIsSaving(false);
     if (result.status === "success") setSaved(attempt);
-    else setNotice(result.message);
+    else setNotice({ text: result.message, tone: "error" });
     return result.status === "success";
   }
 
@@ -1111,7 +1122,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           ? async () => {
               const res = await source.remove!();
               if (res.status === "success") return { ok: true as const };
-              setNotice(res.message);
+              setNotice({ text: res.message, tone: "error" });
               return { ok: false as const, message: res.message };
             }
           : null
@@ -1124,7 +1135,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 name: `${draft.name} (copy)`.slice(0, 120),
               });
               setNotice(
-                res.status === "success" ? "Deck duplicated." : res.message,
+                res.status === "success"
+                  ? { text: "Deck duplicated.", tone: "success" }
+                  : { text: res.message, tone: "error" },
               );
             }
           : null

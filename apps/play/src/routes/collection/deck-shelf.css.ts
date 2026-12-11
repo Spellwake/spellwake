@@ -318,6 +318,21 @@ export const formatLine = style({
   textShadow: "0 1px 6px #000",
   selectors: { [phone]: { fontSize: "17px" } },
 });
+/** Slightly smaller, single-line subtitle for cube type and card count on the shelf. */
+export const cubeSubtitleLine = style({
+  selectors: {
+    "&&": {
+      fontSize: t.type.sm,
+      lineHeight: 1.35,
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+    },
+    [`:root[data-device="phone"] &&`]: {
+      fontSize: t.type.xs,
+    },
+  },
+});
 export const play = style({
   flexShrink: 0,
   marginBottom: "6px",

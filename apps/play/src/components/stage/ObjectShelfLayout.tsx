@@ -134,6 +134,7 @@ export function ShelfTile({
   index,
   title,
   subtitle,
+  subtitleClassName,
   actionLabel,
   actionAriaLabel,
   onAction,
@@ -144,6 +145,7 @@ export function ShelfTile({
   index: number;
   title: string;
   subtitle: string;
+  subtitleClassName?: string;
   actionLabel: string;
   actionAriaLabel: string;
   onAction: () => void;
@@ -172,7 +174,15 @@ export function ShelfTile({
           <h2 className={s.name}>
             {title}
           </h2>
-          <p className={s.formatLine}>{subtitle}</p>
+          <p
+            className={
+              subtitleClassName
+                ? `${s.formatLine} ${subtitleClassName}`
+                : s.formatLine
+            }
+          >
+            {subtitle}
+          </p>
         </div>
         <span className={s.play}>
           {issueList ? (

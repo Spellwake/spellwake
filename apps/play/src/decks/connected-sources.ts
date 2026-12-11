@@ -57,6 +57,7 @@ import {
   useConnectedAppearanceOptions,
 } from "../cosmetics/connected-cosmetics";
 import {
+  appearanceForSettings,
   entriesFrom,
   linesFrom,
   printingLabel,
@@ -109,44 +110,102 @@ function useAccountGap(): SourceGap | null {
 }
 
 /**
- * Sends one command through its journal. An earlier attempt that never got an
- * answer is settled first and reported, never silently replaced.
+ * Settles any unresolved prior attempt in this journal slot without replaying
+ * stale deck edits, returning the latest journal state to build on.
  */
-async function submit(
+async function settlePriorAttempt(
   command: Command,
-  draft: CommandDraft,
+  kind: CommandDraft["kind"],
   expectedOverride?: DeckJournal | null,
-): Promise<Outcome<string> & { journal?: DeckJournal }> {
-  // The journal is the durable record of the last attempt. Without it a retry could repeat a save.
-  if (command.journal.status === "unavailable")
-    return failed("This device can’t keep a record of the save. Retry later.");
+): Promise<
+  | {
+      status: "ready";
+      expected: DeckJournal | null;
+      priorAccepted?: DeckJournal;
+    }
+  | { status: "fail"; message: string }
+> {
+  if (command.journal.status === "unavailable") {
+    await command.clearStale();
+    return { status: "ready", expected: null };
+  }
   const last =
     expectedOverride !== undefined
       ? expectedOverride
       : command.journal.status === "saved"
         ? command.journal.value
         : null;
-  const waiting = last?.state === "unresolved" ? last : null;
+  if (last?.state !== "unresolved") {
+    return { status: "ready", expected: last };
+  }
   try {
-    const journal = await command.run.mutateAsync(
-      waiting
-        ? { type: "recover", expected: waiting }
-        : { type: "submit", expected: last, draft },
-    );
-    if (waiting)
-      return failed(
-        "An earlier save just finished. Check the deck, then retry.",
-      );
+    const settled = await command.run.mutateAsync({
+      type: "recover",
+      expected: last,
+      ...(kind !== "create" ? { checkOnly: true } : {}),
+    });
+    if (settled.state === "accepted") {
+      return { status: "ready", expected: settled, priorAccepted: settled };
+    }
+    if (settled.state === "rejected") {
+      return { status: "ready", expected: settled };
+    }
+    // checkOnly confirmed the prior attempt was unknown and cleared the slot.
+    return { status: "ready", expected: null };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Couldn’t reach the server.";
+    if (
+      kind !== "create" &&
+      !message.includes("reach the server") &&
+      !message.includes("Still saving")
+    ) {
+      await command.clearStale();
+      return { status: "ready", expected: null };
+    }
+    return { status: "fail", message };
+  }
+}
+
+/**
+ * Sends one command through its journal, settling any prior unresolved attempt
+ * cleanly before submitting the current draft.
+ */
+async function submit(
+  command: Command,
+  draft: CommandDraft,
+  expectedOverride?: DeckJournal | null,
+): Promise<Outcome<string> & { journal?: DeckJournal }> {
+  const settled = await settlePriorAttempt(
+    command,
+    draft.kind,
+    expectedOverride,
+  );
+  if (settled.status === "fail") return settled;
+  if (draft.kind === "create" && settled.priorAccepted?.state === "accepted") {
+    return {
+      ...succeeded(settled.priorAccepted.ack.resourceId),
+      journal: settled.priorAccepted,
+    };
+  }
+  try {
+    const journal = await command.run.mutateAsync({
+      type: "submit",
+      expected: settled.expected,
+      draft,
+    });
     if (journal.state === "accepted")
       return { ...succeeded(journal.ack.resourceId), journal };
     return failed(
       journal.state === "rejected"
         ? refusalMessage(journal.errors)
-        : "The save is not confirmed yet. Retry.",
+        : "Couldn’t confirm the save. Try again.",
     );
   } catch (error) {
     return failed(
-      error instanceof Error ? error.message : "Couldn’t reach the server.",
+      error instanceof Error
+        ? error.message
+        : "Couldn’t reach the server. Try again.",
     );
   }
 }
@@ -456,8 +515,10 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                     }
                   }
                 }
-                const nextAppearance =
-                  resolvedAppearance ?? expectedSettings.appearance;
+                const nextAppearance = appearanceForSettings(
+                  resolvedAppearance,
+                  expectedSettings.appearance,
+                );
                 if (
                   !sameAppearance(nextAppearance, expectedSettings.appearance) ||
                   faceCardId !== undefined
@@ -1191,7 +1252,7 @@ export function useConnectedDeckBuilder(
               ...held,
               name: draft.name.trim() || "Untitled",
               formatId: draft.formatId,
-              appearance: chosen ?? held.appearance,
+              appearance: appearanceForSettings(chosen, held.appearance),
             };
             if (!sameAppearance(wanted.appearance, held.appearance)) {
               const setRes = await services.api.changeDeckSettings(bearer, {
@@ -1349,54 +1410,78 @@ export function useConnectedDeckBuilder(
     hasCardsFailed: found.isError,
     serverBracketBadge: serverBracket.data ?? null,
     save: async (draft) => {
-      // Entries in a section the builder does not show are saved back as the server holds them.
-      const mapped = linesFrom(basis, names, customNames);
-      const entries = entriesFrom(draft.lines, mapped.kept, mapped.keptCustom);
-      if (entries.status === "fail")
-        return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
       /** What the server holds, refreshed after each step of this save. */
       let current = basis;
-      const held = settingsOf(basis.deck);
+      const priorSettings = await settlePriorAttempt(
+        changeSettings,
+        "settings",
+      );
+      if (priorSettings.status === "fail") return priorSettings;
+      let settingsJournalOverride: DeckJournal | null | undefined =
+        priorSettings.expected;
+      if (priorSettings.priorAccepted) {
+        current = (await rebase()) ?? current;
+      }
+
+      const held = settingsOf(current.deck);
       const chosen = draft.appearance ? appearanceOf(draft.appearance) : null;
       const wanted = {
         ...held,
         name: draft.name.trim(),
         formatId: draft.formatId,
-        appearance: chosen ?? held.appearance,
+        appearance: appearanceForSettings(chosen, held.appearance),
       };
-      let settingsJournalOverride: DeckJournal | null | undefined;
       if (
         wanted.name !== held.name ||
         wanted.formatId !== held.formatId ||
         !sameAppearance(wanted.appearance, held.appearance)
       ) {
-        const changed = await submit(changeSettings, {
-          kind: "settings",
-          command: { deckId: id, expected: held, settings: wanted },
-        });
+        const changed = await submit(
+          changeSettings,
+          {
+            kind: "settings",
+            command: { deckId: id, expected: held, settings: wanted },
+          },
+          settingsJournalOverride,
+        );
         if (changed.status === "fail") return changed;
         settingsJournalOverride = changed.journal;
         // The name and format are saved even if the cards are then refused.
         current = (await rebase()) ?? current;
       }
+
+      const priorCards = await settlePriorAttempt(saveCards, "save");
+      if (priorCards.status === "fail") return priorCards;
+      if (priorCards.priorAccepted) {
+        current = (await rebase()) ?? current;
+      }
+      // Entries in a section the builder does not show are saved back as the server holds them.
+      const mapped = linesFrom(current, names, customNames);
+      const entries = entriesFrom(draft.lines, mapped.kept, mapped.keptCustom);
+      if (entries.status === "fail")
+        return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
       if (
-        !sameEntries(entries.entries, basis.revision?.entries ?? []) ||
+        !sameEntries(entries.entries, current.revision?.entries ?? []) ||
         !sameCustomEntries(
           entries.customEntries,
-          basis.revision?.customEntries ?? [],
+          current.revision?.customEntries ?? [],
         )
       ) {
-        const saved = await submit(saveCards, {
-          kind: "save",
-          command: {
-            deckId: id,
-            expectedRevisionId: basis.deck.currentRevisionId,
-            entries: entries.entries,
-            ...(entries.customEntries.length > 0
-              ? { customEntries: entries.customEntries }
-              : {}),
+        const saved = await submit(
+          saveCards,
+          {
+            kind: "save",
+            command: {
+              deckId: id,
+              expectedRevisionId: current.deck.currentRevisionId,
+              entries: entries.entries,
+              ...(entries.customEntries.length > 0
+                ? { customEntries: entries.customEntries }
+                : {}),
+            },
           },
-        });
+          priorCards.expected,
+        );
         if (saved.status === "fail") return saved;
         current = (await rebase()) ?? current;
       }
