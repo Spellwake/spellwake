@@ -9088,6 +9088,7 @@ fn try_lower_temporary_static_via_continuous(
             condition,
             one_shot: false,
             players: None,
+            choose_damage_source: false,
         };
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::temporary_rule(rule, duration.clone()),
@@ -20271,16 +20272,28 @@ fn build_non_self_play_from_zone_permission(
             ctx,
         );
     }
+    let mut put_into_gy_this_turn_non_bf = false;
+    let mut milled_this_turn = false;
+    let mut from_library_this_turn = false;
     let ef = match filter {
-        Some(f) if lands && !spells => {
-            if f.any_spell {
-                return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
+        Some(f) => {
+            let mut working = f.clone();
+            if zr.zone == v2::ZoneKind::Graveyard && !top_only {
+                strip_gy_this_turn_from_filter(
+                    &mut working,
+                    &mut put_into_gy_this_turn_non_bf,
+                    &mut milled_this_turn,
+                    &mut from_library_this_turn,
+                );
             }
-            let mut land_f = f.clone();
-            land_f.all_types = land_f.all_types.union(AstCardTypeMask::LAND);
-            lower_object_filter(&land_f, ctx)?
+            if lands && !spells {
+                if working.any_spell {
+                    return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
+                }
+                working.all_types = working.all_types.union(AstCardTypeMask::LAND);
+            }
+            lower_object_filter(&working, ctx)?
         }
-        Some(f) => lower_object_filter(f, ctx)?,
         None if lands && !spells => ObjectFilter::land(),
         None => ObjectFilter::any(),
     };
@@ -20331,13 +20344,45 @@ fn build_non_self_play_from_zone_permission(
             }
         }
         v2::ZoneKind::Graveyard
-            if !top_only && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) =>
+            if !top_only
+                && matches!(
+                    zr.owner,
+                    v2::ZoneOwner::You
+                        | v2::ZoneOwner::Default
+                        | v2::ZoneOwner::Any
+                        | v2::ZoneOwner::All
+                        | v2::ZoneOwner::EachPlayer
+                ) =>
         {
-            Ok(CastPermissionRule::GraveyardMatching {
-                lands_allowed: lands,
-                filter: Box::new(ef),
-                once_each_turn,
-            })
+            let any_zone_owner = matches!(
+                zr.owner,
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer
+            );
+            let has_gy_turn_clause =
+                put_into_gy_this_turn_non_bf || milled_this_turn || from_library_this_turn;
+            if any_zone_owner || has_gy_turn_clause {
+                Ok(CastPermissionRule::ZoneCastExt(Box::new(
+                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                        zones: vec![
+                            spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                        ],
+                        filter: Box::new(ef),
+                        lands_allowed: lands,
+                        once_each_turn,
+                        any_zone_owner,
+                        put_into_gy_this_turn_non_bf,
+                        milled_this_turn,
+                        from_library_this_turn,
+                        ..Default::default()
+                    },
+                )))
+            } else {
+                Ok(CastPermissionRule::GraveyardMatching {
+                    lands_allowed: lands,
+                    filter: Box::new(ef),
+                    once_each_turn,
+                })
+            }
         }
         v2::ZoneKind::Sideboard
             if !top_only && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) =>
@@ -28411,6 +28456,7 @@ fn build_zone_cast_ext_spec(
 
     let mut engine_zones = Vec::with_capacity(zones.len());
     let mut required_owner: Option<ControllerRelation> = None;
+    let mut any_zone_owner = false;
     for &(zr, z_top) in zones {
         let eff_top = z_top || mode_top;
         let (ez, zone_owner_req) = match (zr.zone, zr.owner, eff_top) {
@@ -28425,11 +28471,19 @@ fn build_zone_cast_ext_spec(
                 v2::ZoneKind::Graveyard,
                 v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents,
                 false,
-            ) => (
-                CastPermissionZone::Graveyard,
-                Some(ControllerRelation::OwnerOpponent),
-            ),
-            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::All, false) => {
+            ) => {
+                any_zone_owner = true;
+                (
+                    CastPermissionZone::Graveyard,
+                    Some(ControllerRelation::OwnerOpponent),
+                )
+            }
+            (
+                v2::ZoneKind::Graveyard,
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                false,
+            ) => {
+                any_zone_owner = true;
                 (CastPermissionZone::Graveyard, None)
             }
             (v2::ZoneKind::Library, v2::ZoneOwner::You | v2::ZoneOwner::Default, true) => (
@@ -28628,7 +28682,7 @@ fn build_zone_cast_ext_spec(
         exile_on_gy: rider_flags.exile_on_gy,
         any_type: rider_flags.any_type,
         bound_zone_owner: false,
-        any_zone_owner: false,
+        any_zone_owner,
         plot_from_zone: false,
         grant_plot_equal_to_mana_cost: false,
         per_permanent_type_each_turn: false,

@@ -844,6 +844,7 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let from_graveyard = self.in_own_or_shared_graveyard(source.zone(), actor);
+        let in_any_graveyard = matches!(source.zone(), ObjectZone::Graveyard(_));
         let pre_eval = if from_graveyard || own_aftermath || disturb.is_some() {
             Some(self.evaluated_characteristics()?)
         } else {
@@ -1265,7 +1266,7 @@ impl EffectWindow {
         } else {
             library_access::StaticExileCastGrant::default()
         };
-        let graveyard_permission_candidates = if from_graveyard
+        let graveyard_permission_candidates = if in_any_graveyard
             && !cast_graveyard_target
             && !via_escape
             && !mayhem
@@ -1300,7 +1301,8 @@ impl EffectWindow {
                             id,
                             permission:
                                 crate::characteristics::CastPermissionRule::GraveyardCreatureCast,
-                        } if is_creature
+                        } if from_graveyard
+                            && is_creature
                             && self.window.active_player() == actor
                             && !self.source_cast_uses.contains(&(permanent.object, *id)) =>
                         {
@@ -1314,8 +1316,9 @@ impl EffectWindow {
                                     once_each_turn,
                                     ..
                                 },
-                        } if (!*once_each_turn
-                            || !self.source_cast_uses.contains(&(permanent.object, *id)))
+                        } if from_graveyard
+                            && (!*once_each_turn
+                                || !self.source_cast_uses.contains(&(permanent.object, *id)))
                             && spell_view.is_some_and(|sv| {
                                 self.matches_object_filter(
                                     **filter,
@@ -1337,7 +1340,8 @@ impl EffectWindow {
                                     once_each_turn,
                                     ..
                                 },
-                        } if self.window.active_player() == actor
+                        } if from_graveyard
+                            && self.window.active_player() == actor
                             && (!*once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
                             && spell_view.is_some_and(|sv| {
@@ -1362,6 +1366,8 @@ impl EffectWindow {
                             && spec.zones.contains(
                                 &crate::characteristics::CastPermissionZone::Graveyard,
                             )
+                            && (spec.any_zone_owner || from_graveyard)
+                            && self.zone_cast_gy_history_ok(spec, spell)
                             && (!matches!(
                                 spec.alt_cost,
                                 crate::characteristics::CastPermissionAltCost::Sneak(_)
@@ -1439,16 +1445,17 @@ impl EffectWindow {
                             crate::characteristics::CastPermissionRule::GraveyardMatching {
                                 filter, ..
                             },
-                    } if spell_view.is_some_and(|sv| {
-                        self.matches_object_filter(
-                            **filter,
-                            sv,
-                            actor,
-                            None,
-                            &BTreeSet::new(),
-                            &current,
-                        )
-                    }) =>
+                    } if from_graveyard
+                        && spell_view.is_some_and(|sv| {
+                            self.matches_object_filter(
+                                **filter,
+                                sv,
+                                actor,
+                                None,
+                                &BTreeSet::new(),
+                                &current,
+                            )
+                        }) =>
                     {
                         cands.push((ObjectId::SENTINEL, *id, false, false, None, None));
                     }
@@ -1459,7 +1466,8 @@ impl EffectWindow {
                                 filter,
                                 ..
                             },
-                    } if self.window.active_player() == actor
+                    } if from_graveyard
+                        && self.window.active_player() == actor
                         && spell_view.is_some_and(|sv| {
                             self.matches_object_filter(
                                 **filter,
@@ -1481,6 +1489,8 @@ impl EffectWindow {
                         && spec
                             .zones
                             .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                        && (spec.any_zone_owner || from_graveyard)
+                        && self.zone_cast_gy_history_ok(spec, spell)
                         && (!spec.own_turn_only || self.window.active_player() == actor)
                         && !spec.once_each_turn
                         && self.zone_cast_max_mv_ok(
@@ -2401,7 +2411,7 @@ impl EffectWindow {
             }
         });
         let granted_graveyard_sneak =
-            if from_graveyard && payment.use_alternative && !via_granted_escape {
+            if in_any_graveyard && payment.use_alternative && !via_granted_escape {
                 self.granted_graveyard_sneak_cost(&current, current_spell, actor)
             } else {
                 None
@@ -7268,6 +7278,9 @@ impl EffectWindow {
                     && spec
                         .zones
                         .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                    && matches!(spell.zone, ObjectZone::Graveyard(_))
+                    && (spec.any_zone_owner || self.in_own_or_shared_graveyard(spell.zone, actor))
+                    && self.zone_cast_gy_history_ok(spec, spell.object)
                     && let crate::characteristics::CastPermissionAltCost::Sneak(ref mana) =
                         spec.alt_cost
                     && self.zone_cast_max_mv_ok(

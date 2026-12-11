@@ -221,6 +221,7 @@ impl EffectWindow {
                         condition: None,
                         one_shot: spec.one_shot,
                         players: None,
+                        choose_damage_source: false,
                     };
                     let bound_target = self
                         .instruction_target(entry)
@@ -290,6 +291,7 @@ impl EffectWindow {
                         consumed: false,
                         spell_cast_baselines: BTreeMap::new(),
                         chosen_card_name: None,
+                        chosen_damage_sources: None,
                     });
                 }
             }
@@ -347,20 +349,54 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                if let TemporaryRuleKind::PreventDamageShield {
-                    source_chosen_object: true,
-                    source,
-                    ..
-                } = rule_kind.as_ref()
+                let chosen_source_filter = match rule_kind.as_ref() {
+                    TemporaryRuleKind::PreventDamageShield {
+                        source_chosen_object: true,
+                        source,
+                        ..
+                    } => Some(match source {
+                        Some(f) => crate::damage::DamageSourceChoiceFilter::Matching(Box::new(*f)),
+                        None => crate::damage::DamageSourceChoiceFilter::Any,
+                    }),
+                    TemporaryRuleKind::TemporaryStatic {
+                        choose_damage_source: true,
+                        ability,
+                        ..
+                    } => {
+                        let source_opt = match ability.as_ref() {
+                            crate::characteristics::StaticContinuousAbility::DamageRule {
+                                rule:
+                                    crate::characteristics::StaticDamageRule::ModifyDamage {
+                                        source,
+                                        ..
+                                    }
+                                    | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                                        source,
+                                        ..
+                                    }
+                                    | crate::characteristics::StaticDamageRule::RedirectDamage {
+                                        source,
+                                        ..
+                                    },
+                                ..
+                            } => *source,
+                            _ => None,
+                        };
+                        Some(match source_opt {
+                            Some(f) => {
+                                crate::damage::DamageSourceChoiceFilter::Matching(Box::new(f))
+                            }
+                            None => crate::damage::DamageSourceChoiceFilter::Any,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(filter) = chosen_source_filter
                     && self
                         .resolution_cursor()
                         .and_then(|c| c.chosen_damage_source)
                         .is_none()
                 {
-                    let filter = match source {
-                        Some(f) => crate::damage::DamageSourceChoiceFilter::Matching(Box::new(*f)),
-                        None => crate::damage::DamageSourceChoiceFilter::Any,
-                    };
                     let sources =
                         self.legal_damage_sources(&filter, entry.controller(), source_object)?;
                     if !sources.is_empty() {

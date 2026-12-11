@@ -1477,6 +1477,11 @@ pub enum ValueExpr {
         zone: ValueZone,
         filter: Box<ObjectFilter>,
     },
+    /// Maximum count of objects matching `filter` in `zone` across all active participants.
+    AnyPlayerMaxCount {
+        zone: ValueZone,
+        filter: Box<ObjectFilter>,
+    },
     /// CR 700.8: number of creatures in controller's party (0..=4) for `[Cleric, Rogue, Warrior, Wizard]`.
     PartyCount(Box<[CreatureTypeId; 4]>),
     /// Number of distinct WUBRG colors among battlefield permanents matching `filter` (0..=5).
@@ -1926,6 +1931,7 @@ impl ValueExpr {
             Self::Count { filter, .. }
             | Self::OpponentMaxCount { filter, .. }
             | Self::OpponentMinCount { filter, .. }
+            | Self::AnyPlayerMaxCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
@@ -2071,7 +2077,9 @@ impl ValueExpr {
                 };
                 zone_ok && controller_scope.is_none_or(world_player) && world_filter(filter)
             }
-            Self::OpponentMaxCount { zone, filter } | Self::OpponentMinCount { zone, filter } => {
+            Self::OpponentMaxCount { zone, filter }
+            | Self::OpponentMinCount { zone, filter }
+            | Self::AnyPlayerMaxCount { zone, filter } => {
                 matches!(
                     zone,
                     ValueZone::Battlefield
@@ -2546,7 +2554,9 @@ impl ValueExpr {
                 };
                 zone_ok && controller_scope.is_none_or(trig_player) && world_filter(filter)
             }
-            Self::OpponentMaxCount { zone, filter } | Self::OpponentMinCount { zone, filter } => {
+            Self::OpponentMaxCount { zone, filter }
+            | Self::OpponentMinCount { zone, filter }
+            | Self::AnyPlayerMaxCount { zone, filter } => {
                 matches!(
                     zone,
                     ValueZone::Battlefield
@@ -2936,6 +2946,7 @@ impl ValueExpr {
             Self::Count { filter, .. }
             | Self::OpponentMaxCount { filter, .. }
             | Self::OpponentMinCount { filter, .. }
+            | Self::AnyPlayerMaxCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
@@ -3004,6 +3015,7 @@ impl ValueExpr {
             Self::Count { filter, .. }
             | Self::OpponentMaxCount { filter, .. }
             | Self::OpponentMinCount { filter, .. }
+            | Self::AnyPlayerMaxCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
@@ -3938,6 +3950,7 @@ impl ValueExpr {
             Self::Count { filter, .. }
             | Self::OpponentMaxCount { filter, .. }
             | Self::OpponentMinCount { filter, .. }
+            | Self::AnyPlayerMaxCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
@@ -4093,6 +4106,7 @@ impl ValueExpr {
             }
             Self::OpponentMaxCount { filter, .. }
             | Self::OpponentMinCount { filter, .. }
+            | Self::AnyPlayerMaxCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter) => {
                 filter
@@ -5295,6 +5309,7 @@ impl ValueExpr {
             Self::Count { filter, .. }
             | Self::OpponentMaxCount { filter, .. }
             | Self::OpponentMinCount { filter, .. }
+            | Self::AnyPlayerMaxCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }

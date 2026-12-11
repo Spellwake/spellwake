@@ -749,6 +749,24 @@ impl EffectWindow {
             .playable)
     }
 
+    /// Verify graveyard turn-history predicates on a [`ZoneCastPermissionSpec`] (`from_library_this_turn`,
+    /// `milled_this_turn`, `put_into_gy_this_turn_non_bf`).
+    pub(super) fn zone_cast_gy_history_ok(
+        &self,
+        spec: &crate::characteristics::ZoneCastPermissionSpec,
+        object: ObjectId,
+    ) -> bool {
+        (!spec.from_library_this_turn
+            || self
+                .characteristics
+                .put_into_gy_from_library_this_turn
+                .contains(&object))
+            && (!spec.milled_this_turn || self.characteristics.milled_this_turn.contains(&object))
+            && (!spec.put_into_gy_this_turn_non_bf
+                || (self.characteristics.put_into_gy_this_turn.contains(&object)
+                    && !self.characteristics.died_this_turn.contains(&object)))
+    }
+
     /// Check `CastPermissionRule::ZoneCastExt` land play permissions across all supported zones
     /// (`Hand`, `Graveyard`, `Exile`, `LibraryTop`, `Command`).
     /// Returns `(allowed, consumed_once)` where `consumed_once` is set when only a `once_each_turn`
@@ -795,6 +813,9 @@ impl EffectWindow {
                 }
                 crate::characteristics::CastPermissionZone::Graveyard => {
                     matches!(card.zone(), ObjectZone::Graveyard(_))
+                        && (spec.any_zone_owner
+                            || self.in_own_or_shared_graveyard(card.zone(), actor))
+                        && self.zone_cast_gy_history_ok(spec, id)
                 }
                 crate::characteristics::CastPermissionZone::Exile => {
                     card.zone() == ObjectZone::Exile

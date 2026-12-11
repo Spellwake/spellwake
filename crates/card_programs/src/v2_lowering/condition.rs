@@ -3804,19 +3804,27 @@ pub(crate) fn lower_resolution_condition(
             if !linked_exile
                 && matches!(
                     zone.owner,
-                    v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents
+                    v2::ZoneOwner::Opponent
+                        | v2::ZoneOwner::Opponents
+                        | v2::ZoneOwner::SingleOpponent
+                        | v2::ZoneOwner::SinglePlayer
                 )
             {
                 let opp_vz = opponent_zone_to_value_zone(zone.zone)
                     .ok_or(LoweringError::Unsupported("v2:value-zone:unsupported-zone"))?;
                 let obj_filter = lower_object_filter(&cleaned, ctx)?;
-                return Ok(rc_ge_u16(
+                let count_expr = if zone.owner == v2::ZoneOwner::SinglePlayer {
+                    EngineValueExpr::AnyPlayerMaxCount {
+                        zone: opp_vz,
+                        filter: Box::new(obj_filter),
+                    }
+                } else {
                     EngineValueExpr::OpponentMaxCount {
                         zone: opp_vz,
                         filter: Box::new(obj_filter),
-                    },
-                    *min_count,
-                ));
+                    }
+                };
+                return Ok(rc_ge_u16(count_expr, *min_count));
             }
             let vz = if linked_exile {
                 cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;

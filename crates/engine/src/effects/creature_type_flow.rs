@@ -1159,7 +1159,8 @@ impl EffectWindow {
                 )
             }
             ValueExpr::OpponentMaxCount { zone, filter }
-            | ValueExpr::OpponentMinCount { zone, filter } => {
+            | ValueExpr::OpponentMinCount { zone, filter }
+            | ValueExpr::AnyPlayerMaxCount { zone, filter } => {
                 let mut bound_filter = **filter;
                 if let Some(slot) = bound_filter.chosen_type_slot() {
                     let selected = cursor
@@ -1176,16 +1177,19 @@ impl EffectWindow {
                 } else {
                     resolve_ability_source()
                 };
-                let bound_expr = if matches!(expr, ValueExpr::OpponentMinCount { .. }) {
-                    ValueExpr::OpponentMinCount {
+                let bound_expr = match expr {
+                    ValueExpr::OpponentMinCount { .. } => ValueExpr::OpponentMinCount {
                         zone: *zone,
                         filter: Box::new(bound_filter),
-                    }
-                } else {
-                    ValueExpr::OpponentMaxCount {
+                    },
+                    ValueExpr::AnyPlayerMaxCount { .. } => ValueExpr::AnyPlayerMaxCount {
                         zone: *zone,
                         filter: Box::new(bound_filter),
-                    }
+                    },
+                    _ => ValueExpr::OpponentMaxCount {
+                        zone: *zone,
+                        filter: Box::new(bound_filter),
+                    },
                 };
                 self.eval_via_world_at(controller, &bound_expr, ability_source, step_override)
             }

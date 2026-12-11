@@ -6201,19 +6201,32 @@ fn compile_v2_reversible(
         // identical oracle text and the inventory contains the canonical `adventure` printing
         // sharing the same `oracle_id` and face names with distinct spell text, compile that
         // canonical printing so the Adventure/Omen spell face retains its true printed effects.
-        if front_face.oracle_text == back_face.oracle_text
-            && let Some(oid) = card.oracle_id.as_deref()
-            && let Some(inv) = inventory
-            && let Some(canonical) = inv.cards.iter().find(|other| {
-                other.layout == "adventure"
-                    && other.oracle_id.as_deref() == Some(oid)
-                    && other.faces.len() == 2
-                    && other.faces[0].name == front_face.name
-                    && other.faces[1].name == back_face.name
-                    && other.faces[1].oracle_text != other.faces[0].oracle_text
-            })
-        {
-            return compile_v2_adventure(canonical, vocab);
+        if front_face.oracle_text == back_face.oracle_text {
+            let canonical = inventory.and_then(|inv| {
+                let matches_canonical = |other: &InventoryCard| {
+                    other.layout == "adventure"
+                        && other.faces.len() == 2
+                        && other.faces[0].name == front_face.name
+                        && other.faces[1].name == back_face.name
+                        && other.faces[1].oracle_text != other.faces[0].oracle_text
+                };
+                if let Some(oid) = card.oracle_id.as_deref() {
+                    inv.cards.iter().find(|other| {
+                        other.oracle_id.as_deref() == Some(oid) && matches_canonical(other)
+                    })
+                } else {
+                    let mut iter = inv.cards.iter().filter(|other| matches_canonical(other));
+                    let first = iter.next();
+                    if iter.next().is_none() { first } else { None }
+                }
+            });
+            return if let Some(canonical) = canonical {
+                compile_v2_adventure(canonical, vocab)
+            } else {
+                Err(LoweringError::InvalidMetadata(
+                    "v2:meta:reversible-adventure-missing-canonical",
+                ))
+            };
         }
         return compile_v2_adventure(card, vocab);
     }

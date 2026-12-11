@@ -6936,6 +6936,11 @@ fn lower_damage_trigger_recipient(
             }
         }
         v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedPermanent
+            | v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature,
+        ) => Ok(DamageTriggerRecipient::AttachedPermanent),
+        v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
         ) => Ok(DamageTriggerRecipient::TargetOfSource),
         _ => Err(LoweringError::Unsupported(

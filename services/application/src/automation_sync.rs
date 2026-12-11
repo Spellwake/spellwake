@@ -24,7 +24,7 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use spellwake_card_programs::catalog_support::{
-    SUPPORT_COMPILER_REVISION, evaluate_single_card_support,
+    SUPPORT_COMPILER_REVISION, evaluate_single_card_support, vocabulary_with_extra_subtypes,
 };
 use spellwake_content::{CatalogFace, FORMATS, Inventory, InventoryCard, Legality};
 use spellwake_contracts::{
@@ -334,9 +334,9 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
     Inventory::single_custom(card, loyalties, defenses, back_indicator, color_identity)
 }
 
-struct ScryfallStreamEvaluator<'a> {
+struct ScryfallStreamEvaluator {
     policy: &'static CataloguePolicy,
-    vocabulary: &'a CreatureTypeVocabulary,
+    vocabulary: CreatureTypeVocabulary,
     oracle_vocab: OracleVocabulary,
     nonland_names: Option<Arc<spellwake_engine::land::NonlandCardNames>>,
     seen_oracles: BTreeMap<String, (bool, bool)>,
@@ -349,12 +349,14 @@ struct ScryfallStreamEvaluator<'a> {
     collect_blockers: bool,
 }
 
-impl<'a> ScryfallStreamEvaluator<'a> {
-    fn new(vocabulary: &'a CreatureTypeVocabulary, collect_blockers: bool) -> Self {
+impl ScryfallStreamEvaluator {
+    fn new(vocabulary: &CreatureTypeVocabulary, collect_blockers: bool) -> Self {
+        let effective_vocabulary = vocabulary_with_extra_subtypes(vocabulary);
+        let oracle_vocab = OracleVocabulary::from_creature_members(effective_vocabulary.members());
         Self {
             policy: CataloguePolicy::canonical(),
-            vocabulary,
-            oracle_vocab: OracleVocabulary::from_creature_members(vocabulary.members()),
+            vocabulary: effective_vocabulary,
+            oracle_vocab,
             nonland_names: None,
             seen_oracles: BTreeMap::new(),
             pending_definitions: Vec::new(),
@@ -403,7 +405,7 @@ impl<'a> ScryfallStreamEvaluator<'a> {
             let verdict = evaluate_single_card_support(
                 &inventory.cards[0],
                 &inventory,
-                self.vocabulary,
+                &self.vocabulary,
                 &self.oracle_vocab,
                 &mut self.nonland_names,
             );
@@ -2753,5 +2755,131 @@ mod tests {
         assert_eq!(sanitize_reference_price_usd(Some("-1.00")), None);
         assert_eq!(sanitize_reference_price_usd(Some("NaN")), None);
         assert_eq!(sanitize_reference_price_usd(Some("99999999999.99")), None);
+    }
+
+    #[test]
+    fn dynamic_scryfall_sync_supports_ub_subtypes_planeswalkers_and_battles() {
+        // Use the embedded CR-20260925 vocabulary (which predates Star Trek UB subtypes) to prove
+        // ScryfallStreamEvaluator augments Stage 2 with EXTRA_CREATURE_SUBTYPES and forwards
+        // planeswalker loyalty + battle defense end-to-end.
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let sample_cards = vec![
+            // 1. UB Star Trek Borg + Assimilate (meta subtype + assimilate-borg-subtype)
+            json!({
+                "id": "a1111111-1111-4111-8111-111111111111",
+                "oracle_id": "b1111111-1111-4111-8111-111111111111",
+                "name": "Borg Assimilator Probe",
+                "set": "trk",
+                "set_name": "Star Trek",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Artifact Creature \u{2014} Borg Officer",
+                "mana_cost": "{2}{U}{B}",
+                "cmc": 4.0,
+                "oracle_text": "When this creature enters, assimilate target creature.",
+                "power": "3",
+                "toughness": "3",
+                "colors": ["U", "B"],
+                "color_identity": ["U", "B"],
+                "rarity": "rare",
+                "finishes": ["nonfoil"]
+            }),
+            // 2. UB Star Trek token creation + subtype filter (Klingon / Vulcan / Romulan)
+            json!({
+                "id": "a2222222-2222-4222-8222-222222222222",
+                "oracle_id": "b2222222-2222-4222-8222-222222222222",
+                "name": "Klingon Diplomacy Probe",
+                "set": "trk",
+                "set_name": "Star Trek",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Creature \u{2014} Klingon Warrior",
+                "mana_cost": "{2}{R}",
+                "cmc": 3.0,
+                "oracle_text": "When this creature enters, create a 1/1 white Vulcan creature token. Other Romulan creatures you control get +1/+1.",
+                "power": "2",
+                "toughness": "2",
+                "colors": ["R"],
+                "color_identity": ["R"],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"]
+            }),
+            // 3. Planeswalker with printed loyalty
+            json!({
+                "id": "a3333333-3333-4333-8333-333333333333",
+                "oracle_id": "b3333333-3333-4333-8333-333333333333",
+                "name": "Jace Probe",
+                "set": "fdn",
+                "set_name": "Foundations",
+                "set_type": "core",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Planeswalker \u{2014} Jace",
+                "mana_cost": "{2}{U}{U}",
+                "cmc": 4.0,
+                "oracle_text": "+1: Draw a card.\n\u{2212}2: Scry 2.",
+                "loyalty": "4",
+                "colors": ["U"],
+                "color_identity": ["U"],
+                "rarity": "mythic",
+                "finishes": ["nonfoil"]
+            }),
+            // 4. Battle Siege with printed defense
+            json!({
+                "id": "a4444444-4444-4444-8444-444444444444",
+                "oracle_id": "b4444444-4444-4444-8444-444444444444",
+                "name": "Invasion Probe // Victorious Knight",
+                "set": "mom",
+                "set_name": "March of the Machine",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "transform",
+                "games": ["paper"],
+                "cmc": 3.0,
+                "color_identity": ["W"],
+                "rarity": "rare",
+                "finishes": ["nonfoil"],
+                "card_faces": [
+                    {
+                        "name": "Invasion Probe",
+                        "type_line": "Battle \u{2014} Siege",
+                        "mana_cost": "{2}{W}",
+                        "oracle_text": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen Invasion Probe enters, you gain 3 life.",
+                        "defense": "4",
+                        "colors": ["W"]
+                    },
+                    {
+                        "name": "Victorious Knight",
+                        "type_line": "Creature \u{2014} Human Knight",
+                        "mana_cost": "",
+                        "oracle_text": "Vigilance",
+                        "power": "3",
+                        "toughness": "3",
+                        "colors": ["W"],
+                        "color_indicator": ["W"]
+                    }
+                ]
+            }),
+        ];
+
+        let batch = std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(move || evaluate_and_prepare_scryfall_cards(&sample_cards, &vocabulary))
+            .expect("spawn compiler thread")
+            .join()
+            .expect("join compiler thread");
+
+        assert_eq!(
+            batch.blockers,
+            Vec::<(String, String, bool, Option<String>)>::new(),
+            "all UB subtype, planeswalker, and battle cards must pass Stage 2 cleanly"
+        );
+        assert_eq!(batch.supported_count, 4);
+        assert_eq!(batch.unsupported_count, 0);
     }
 }

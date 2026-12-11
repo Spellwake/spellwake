@@ -12949,22 +12949,56 @@ pub(crate) fn lower_next_time_replacement_ext(
         source: Some(src_subj),
         target: Some(v2::SubjectRef::Player(v2::PlayerRef::You)),
     } = event
-        && let v2::SubjectRef::Group(src_flt) = src_subj
+        && let v2::SubjectRef::Group(src_flt)
+        | v2::SubjectRef::Each(src_flt)
+        | v2::SubjectRef::All(src_flt) = src_subj
         && src_flt
             .predicates
             .iter()
             .any(|p| matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You)))
-        && instead.iter().any(|eff| {
-            matches!(
-                eff,
-                v2::Effect::DealDamage {
-                    source: v2::SubjectRef::SelfObject,
-                    target: v2::SubjectRef::Player(_),
-                    ..
-                }
-            )
-        })
+        && let [
+            v2::Effect::DealDamage {
+                source: orig_src,
+                target: v2::SubjectRef::Player(v2::PlayerRef::You),
+                amount:
+                    v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany | v2::PriorActionKind::DealtDamageThisWay,
+                    ),
+                divided_by: None,
+            },
+            v2::Effect::DealDamage {
+                source: v2::SubjectRef::SelfObject,
+                target:
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::ItsController
+                        | v2::PlayerRef::ThatObjectController
+                        | v2::PlayerRef::ThatSpellController,
+                    ),
+                amount:
+                    v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany | v2::PriorActionKind::DealtDamageThisWay,
+                    ),
+                divided_by: None,
+            },
+        ] = instead
+        && (is_replaced_event_anaphora(orig_src)
+            || matches!(
+                orig_src,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+            ))
     {
+        let mut remaining_flt = (**src_flt).clone();
+        remaining_flt
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You)));
+        if remaining_flt.is_source {
+            remaining_flt.any_permanent = false;
+        }
+        let source_filter = if remaining_flt.is_empty() {
+            None
+        } else {
+            Some(lower_object_filter(&remaining_flt, ctx)?)
+        };
         let kind = if *combat_only {
             StaticDamageKind::CombatOnly
         } else if *noncombat_only {
@@ -12974,11 +13008,11 @@ pub(crate) fn lower_next_time_replacement_ext(
         };
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::temporary_rule(
-                TemporaryRuleKind::one_shot_event_replacement(
+                TemporaryRuleKind::one_shot_chosen_damage_source_replacement(
                     StaticContinuousAbility::DamageRule {
                         id: ctx.alloc_static_id(),
                         rule: StaticDamageRule::ModifyDamage {
-                            source: None,
+                            source: source_filter,
                             source_controller: PlayerRelation::AnyParticipant,
                             recipient: StaticDamageRecipient::Controller,
                             kind,

@@ -1349,6 +1349,7 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
         ValueExpr::Count { zone, .. }
         | ValueExpr::OpponentMaxCount { zone, .. }
         | ValueExpr::OpponentMinCount { zone, .. }
+        | ValueExpr::AnyPlayerMaxCount { zone, .. }
         | ValueExpr::ZoneAggregate { zone, .. } => {
             if let ValueZone::Bound(id) = zone {
                 out.insert(*id);

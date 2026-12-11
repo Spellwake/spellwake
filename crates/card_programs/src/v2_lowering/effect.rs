@@ -13847,6 +13847,7 @@ fn lower_one_effect(
                             condition: None,
                             one_shot: false,
                             players: None,
+                            choose_damage_source: false,
                         } = rule.as_ref()
                         && let StaticContinuousAbility::DamageRule {
                             id,
@@ -32895,6 +32896,7 @@ fn lower_scoped_duration(
                                 condition: None,
                                 one_shot: false,
                                 players: None,
+                                choose_damage_source: false,
                             } = rule.as_ref()
                             && let StaticContinuousAbility::DamageRule {
                                 id,
@@ -39656,6 +39658,7 @@ fn try_fuse_prevent_damage_static_followup(
             condition: None,
             one_shot: true,
             players: None,
+            choose_damage_source: false,
         }
     } else {
         TemporaryRuleKind::temporary_static(ability)

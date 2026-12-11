@@ -3747,18 +3747,11 @@ impl EffectWindow {
                         TemporaryRuleKind::PreventDamageShield {
                             source_chosen_object: true,
                             ..
-                        } => {
-                            let Some(chosen) = self
-                                .resolution_cursor_mut()
-                                .and_then(|c| c.chosen_damage_source.take())
-                            else {
-                                return Ok(());
-                            };
-                            match chosen {
-                                crate::damage::DamageSourceId::Object(id) => BTreeSet::from([id]),
-                                _ => BTreeSet::new(),
-                            }
                         }
+                        | TemporaryRuleKind::TemporaryStatic {
+                            choose_damage_source: true,
+                            ..
+                        } => BTreeSet::new(),
                         TemporaryRuleKind::RedirectNextDamage { .. } => match bound_target {
                             Some(TargetRef::Object(obj)) => BTreeSet::from([obj]),
                             _ => BTreeSet::new(),
@@ -3939,6 +3932,7 @@ impl EffectWindow {
                                 consumed: false,
                                 spell_cast_baselines: BTreeMap::new(),
                                 chosen_card_name: None,
+                                chosen_damage_sources: None,
                             });
                         }
                         return Ok(());
@@ -3958,6 +3952,41 @@ impl EffectWindow {
                     {
                         self.departed_reflexive_sources.insert(src_id, app);
                     }
+                    let chosen_damage_sources = if matches!(
+                        other,
+                        TemporaryRuleKind::PreventDamageShield {
+                            source_chosen_object: true,
+                            ..
+                        } | TemporaryRuleKind::TemporaryStatic {
+                            choose_damage_source: true,
+                            ..
+                        }
+                    ) {
+                        let Some(chosen) = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.chosen_damage_source.take())
+                        else {
+                            return Ok(());
+                        };
+                        Some(BTreeSet::from([chosen]))
+                    } else {
+                        None
+                    };
+                    let mut resolved_objects = resolved_objects;
+                    if matches!(
+                        other,
+                        TemporaryRuleKind::PreventDamageShield {
+                            source_chosen_object: true,
+                            ..
+                        }
+                    ) && let Some(sources) = &chosen_damage_sources
+                    {
+                        for src in sources {
+                            if let crate::damage::DamageSourceId::Object(id) = src {
+                                resolved_objects.insert(*id);
+                            }
+                        }
+                    }
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
                     self.temporary_rules.push(super::ActiveTemporaryRule {
@@ -3975,6 +4004,7 @@ impl EffectWindow {
                         consumed: false,
                         spell_cast_baselines,
                         chosen_card_name,
+                        chosen_damage_sources,
                     });
                     self.sync_stoned_players();
                 }
@@ -4229,6 +4259,7 @@ impl EffectWindow {
                         consumed: false,
                         spell_cast_baselines: BTreeMap::new(),
                         chosen_card_name: None,
+                        chosen_damage_sources: None,
                     });
                 }
             }
