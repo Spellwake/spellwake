@@ -648,8 +648,12 @@ export async function mountCubeBoxMotion(
       material.needsUpdate = true;
     }
 
+    await refreshArtwork();
+    if (disposed) {
+      options.signal?.throwIfAborted();
+      throw new Error("Cube box was disposed while loading.");
+    }
     applyPose(true);
-    void refreshArtwork();
   } catch (error) {
     dispose();
     throw error;

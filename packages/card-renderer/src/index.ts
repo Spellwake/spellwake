@@ -57,8 +57,12 @@ export {
 export {
   clearCardFrameCompositorCache,
   composeCardFrameUrl,
+  composeResolvedCardFrameCanvas,
   composeResolvedCardFrameUrl,
   loadEmbeddedFontCss,
+  loadEmbeddedFontRules,
+  selectEmbeddedFontCss,
+  type EmbeddedFontRule,
   type FrameCompositorOptions,
 } from "./card-frame-compositor";
 

@@ -36,6 +36,7 @@ export function CubeBox({
 }: CubeBoxProps): ReactElement {
   const host = useRef<HTMLSpanElement>(null);
   const lifetime = useRef<ViewportResource<CubeBoxMotion> | null>(null);
+  const hoverMountTimer = useRef<number | null>(null);
   const isOpen = useRef(false);
   const faceArtRef = useRef(faceArt);
   faceArtRef.current = faceArt;
@@ -54,11 +55,24 @@ export function CubeBox({
   const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
     getBoxSnapshot(snapshotKey),
   );
+  // Stay on the instant cached snapshot until pointer hover or keyboard focus so
+  // returning to Cubes mounts zero WebGL scenes.
+  const [wants3D, setWants3D] = useState<boolean>(
+    () => !getBoxSnapshot(snapshotKey),
+  );
   useEffect(() => {
-    setCachedSnapshot(getBoxSnapshot(snapshotKey));
+    const snap = getBoxSnapshot(snapshotKey);
+    setCachedSnapshot(snap);
+    if (!snap) setWants3D(true);
   }, [snapshotKey]);
 
   useEffect(() => {
+    if (!wants3D) {
+      setHasPainted(false);
+      setStatus("ready");
+      return;
+    }
+    setHasPainted(false);
     const element = host.current;
     if (!element) return;
     let initialFaceArt: string | null = null;
@@ -66,10 +80,11 @@ export function CubeBox({
     let snapshotTimer: number | null = null;
     const scheduleSnapshot = (): void => {
       if (isOpen.current) return;
+      if (getBoxSnapshot(snapshotKeyRef.current)) return;
       if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
       snapshotTimer = window.setTimeout(() => {
         snapshotTimer = null;
-        if (isOpen.current) return;
+        if (isOpen.current || getBoxSnapshot(snapshotKeyRef.current)) return;
         const url = captureBoxSnapshot(element);
         if (url) {
           setBoxSnapshot(snapshotKeyRef.current, url);
@@ -78,7 +93,7 @@ export function CubeBox({
       }, 120);
     };
     const resource = createViewportResource<CubeBoxMotion>({
-      parallel: true,
+      parallel: false,
       load: async (signal) => {
         const { mountCubeBoxMotion } = await import("./cube-box-motion");
         signal.throwIfAborted();
@@ -124,11 +139,15 @@ export function CubeBox({
     observer.observe(element);
     return () => {
       if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
+      if (hoverMountTimer.current !== null) {
+        window.clearTimeout(hoverMountTimer.current);
+        hoverMountTimer.current = null;
+      }
       observer.disconnect();
       resource.dispose();
       lifetime.current = null;
     };
-  }, [modelUrl]);
+  }, [modelUrl, wants3D]);
 
   useEffect(() => {
     lifetime.current?.current()?.setFaceArt(faceArt);
@@ -138,8 +157,22 @@ export function CubeBox({
     lifetime.current?.current()?.setTrimMode(trimMode);
   }, [trimMode]);
 
-  function open(value: boolean): void {
+  function open(value: boolean, deferMount = false): void {
     isOpen.current = value;
+    if (hoverMountTimer.current !== null) {
+      window.clearTimeout(hoverMountTimer.current);
+      hoverMountTimer.current = null;
+    }
+    if (value && !wants3D) {
+      if (deferMount) {
+        hoverMountTimer.current = window.setTimeout(() => {
+          hoverMountTimer.current = null;
+          if (isOpen.current) setWants3D(true);
+        }, 90);
+      } else {
+        setWants3D(true);
+      }
+    }
     lifetime.current?.current()?.setOpen(value);
   }
 
@@ -149,10 +182,10 @@ export function CubeBox({
       className={className}
       aria-label={`Inspect ${name}`}
       onPointerEnter={(event) => {
-        if (event.pointerType !== "touch") open(true);
+        if (event.pointerType !== "touch") open(true, true);
       }}
       onPointerLeave={() => open(false)}
-      onFocus={() => open(true)}
+      onFocus={() => open(true, false)}
       onBlur={() => open(false)}
       onClick={onInspect}
     >

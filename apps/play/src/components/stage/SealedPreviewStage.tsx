@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
-import { LoadingShape, designPixels } from "@spellwake/ui";
+import { designPixels } from "@spellwake/ui";
 import {
   SealedProduct3D,
   type SealedProductModelKind,
@@ -16,7 +16,10 @@ import {
   computeZoomOrigin,
   type CardZoomOrigin,
 } from "../../routes/cards/CardZoomOverlay";
-import { buildSealedProductSkin } from "../../routes/packs/SealedProductStill";
+import {
+  buildSealedProductSkin,
+  SealedProductStill,
+} from "../../routes/packs/SealedProductStill";
 import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { useSetShowcaseArt, useSetSymbol } from "../../routes/packs/pack-assets";
 import { InspectorArtStage } from "./InspectorStage";
@@ -62,9 +65,13 @@ export function SealedPreviewStage({
   framed = true,
 }: SealedPreviewStageProps): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
+  const productKey = `${setCode ?? ""}|${setName}|${title}|${modelKind}|${productLine ?? ""}|${artUrl ?? ""}|${packCount ?? ""}`;
   const [isZoomed, setIsZoomed] = useState(false);
   const [isLifted, setIsLifted] = useState(false);
-  const [isModelReady, setIsModelReady] = useState(false);
+  const [readyModelKey, setReadyModelKey] = useState<string | null>(null);
+  const [live3DKey, setLive3DKey] = useState<string | null>(null);
+  const wantsLive3D = live3DKey === productKey;
+  const isModelReady = readyModelKey === productKey;
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
   const symbol = useSetSymbol(setCode, setName);
   const diceId = useActiveDiceId();
@@ -72,16 +79,15 @@ export function SealedPreviewStage({
   const needsShowcase = !(modelKind === "booster_pack" && Boolean(artUrl));
   const showcase = useSetShowcaseArt(resolvedCode, needsShowcase);
   const isReady = symbol.isSettled && (!needsShowcase || showcase.isSettled);
-  const canZoom = (zoomable ?? interactive) && isReady && isModelReady;
+  const canZoom = (zoomable ?? interactive) && isReady;
   const handleModelReady = useCallback(() => {
-    setIsModelReady(true);
-  }, []);
+    setReadyModelKey(productKey);
+  }, [productKey]);
 
   useEffect(() => {
     setIsZoomed(false);
     setIsLifted(false);
-    setIsModelReady(false);
-  }, [setCode, title, modelKind, productLine, artUrl]);
+  }, [productKey]);
 
   const skin = isReady
     ? buildSealedProductSkin({
@@ -129,6 +135,14 @@ export function SealedPreviewStage({
         role={canZoom ? "button" : undefined}
         tabIndex={canZoom ? 0 : undefined}
         aria-label={canZoom ? `Inspect ${title}` : undefined}
+        onPointerEnter={(event) => {
+          if (interactive && event.pointerType !== "touch") {
+            setLive3DKey(productKey);
+          }
+        }}
+        onFocus={() => {
+          if (interactive) setLive3DKey(productKey);
+        }}
         onClick={canZoom ? openZoom : undefined}
         onKeyDown={canZoom ? handleKeyDown : undefined}
         style={{
@@ -144,7 +158,7 @@ export function SealedPreviewStage({
           pointerEvents: isLifted ? "none" : undefined,
         }}
       >
-        {(!skin || !isModelReady) && (
+        {(!wantsLive3D || !isModelReady) && (
           <div
             aria-hidden="true"
             style={{
@@ -154,16 +168,21 @@ export function SealedPreviewStage({
               alignItems: "center",
               justifyContent: "center",
               pointerEvents: "none",
-              opacity: 0.36,
             }}
           >
-            <LoadingShape
-              width={Math.round(size * 0.44)}
-              height={Math.round(size * 0.72)}
+            <SealedProductStill
+              setCode={setCode ?? "MTG"}
+              setName={setName}
+              title={title}
+              productLine={productLine ?? "play_booster"}
+              modelKind={modelKind}
+              artUrl={artUrl ?? null}
+              packCount={packCount ?? null}
+              eager
             />
           </div>
         )}
-        {skin && (
+        {skin && wantsLive3D && (
           <SealedProduct3D
             kind={modelKind}
             skin={skin}

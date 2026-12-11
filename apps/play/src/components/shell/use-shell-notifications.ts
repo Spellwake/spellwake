@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import {
@@ -221,6 +221,9 @@ export function useShellNotifications(
     [accountId],
   );
 
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
   // Clear the visited destination dot immediately when entering that destination,
   // and clear the visited section dot when opening that section.
   useEffect(() => {
@@ -272,12 +275,12 @@ export function useShellNotifications(
       const detail = (event as CustomEvent<{ sectionPath?: string }>).detail;
       if (!detail?.sectionPath) return;
       mutateStore((current) =>
-        markSectionIfUnseen(current, detail.sectionPath!, pathname),
+        markSectionIfUnseen(current, detail.sectionPath!, pathnameRef.current),
       );
     };
     window.addEventListener(NOTIFY_EVENT, onNotify);
     return () => window.removeEventListener(NOTIFY_EVENT, onNotify);
-  }, [accountId, pathname, mutateStore]);
+  }, [accountId, mutateStore]);
 
   // 1. Decks (Collection & Open Play)
   const deckLibrary = useDeckLibrary();
@@ -311,14 +314,14 @@ export function useShellNotifications(
         },
       };
       if (prevCol && hasAddedId(prevCol, collectionDeckIds)) {
-        next = markSectionIfUnseen(next, "/collection/decks", pathname);
+        next = markSectionIfUnseen(next, "/collection/decks", pathnameRef.current);
       }
       if (prevOpen && hasAddedId(prevOpen, openPlayDeckIds)) {
-        next = markSectionIfUnseen(next, "/open-play/decks", pathname);
+        next = markSectionIfUnseen(next, "/open-play/decks", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, deckLibrary.data, pathname, mutateStore]);
+  }, [accountId, deckLibrary.data, mutateStore]);
 
   // 2. Inventory (Collection Packs & Cards)
   const inventory = useEconomicInventory(Boolean(owner));
@@ -353,14 +356,14 @@ export function useShellNotifications(
         },
       };
       if (prevPacks && hasAddedQuantity(prevPacks, packCounts)) {
-        next = markSectionIfUnseen(next, "/collection/packs", pathname);
+        next = markSectionIfUnseen(next, "/collection/packs", pathnameRef.current);
       }
       if (prevCards && hasAddedQuantity(prevCards, cardCounts)) {
-        next = markSectionIfUnseen(next, "/collection/cards", pathname);
+        next = markSectionIfUnseen(next, "/collection/cards", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, inventory.data, pathname, mutateStore]);
+  }, [accountId, inventory.data, mutateStore]);
 
   // 3. Market Supply (new supply drop or new voting window opened)
   const supplyShop = useQuery({
@@ -393,11 +396,11 @@ export function useShellNotifications(
         baselines: { ...current.baselines, supplyDropCodes: dropCodes },
       };
       if (prevCodes && hasAddedId(prevCodes, dropCodes)) {
-        next = markSectionIfUnseen(next, "/market/supply", pathname);
+        next = markSectionIfUnseen(next, "/market/supply", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, supplyShop.data, pathname, mutateStore]);
+  }, [accountId, supplyShop.data, mutateStore]);
 
   const supplyBallot = useQuery({
     queryKey: ["shell-supply-ballot", owner?.accountId, owner?.sessionId],
@@ -444,11 +447,11 @@ export function useShellNotifications(
         baselines: { ...current.baselines, supplyBallotCutoff: cutoff },
       };
       if (prevCutoff !== undefined && cutoff !== null && cutoff !== prevCutoff) {
-        next = markSectionIfUnseen(next, "/market/supply", pathname);
+        next = markSectionIfUnseen(next, "/market/supply", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, supplyBallot.data, pathname, mutateStore]);
+  }, [accountId, supplyBallot.data, mutateStore]);
 
   // 4. My listings activity & Table invites from live updates feed
   useEffect(() => {
@@ -480,14 +483,14 @@ export function useShellNotifications(
         },
       };
       if (prevListings && hasAddedId(prevListings, listingIds)) {
-        next = markSectionIfUnseen(next, "/market/my-market", pathname);
+        next = markSectionIfUnseen(next, "/market/my-market", pathnameRef.current);
       }
       if (prevInvites && hasAddedId(prevInvites, inviteIds)) {
-        next = markSectionIfUnseen(next, "/open-play/tables", pathname);
+        next = markSectionIfUnseen(next, "/open-play/tables", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, updates, pathname, mutateStore]);
+  }, [accountId, updates, mutateStore]);
 
   // 5. League rank updates
   const leagueRankSignature = useQuery({
@@ -537,11 +540,11 @@ export function useShellNotifications(
         baselines: { ...current.baselines, leagueRankSignature: signature },
       };
       if (prevSignature !== undefined && signature !== prevSignature) {
-        next = markSectionIfUnseen(next, "/league/season", pathname);
+        next = markSectionIfUnseen(next, "/league/season", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, leagueRankSignature.data, pathname, mutateStore]);
+  }, [accountId, leagueRankSignature.data, mutateStore]);
 
   return useMemo(
     () => ({

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
@@ -1165,6 +1165,26 @@ export function useConnectedDeckBuilder(
             ? "failed"
             : "ready";
 
+  const stableShowsOnBox = useCallback(() => true, []);
+  const stableFacts = useCallback(
+    (name: string) => richFactsByName.get(cardKey(name)),
+    [richFactsByName],
+  );
+  const stableLegality = useMemo(
+    () =>
+      richFactsByName.size > 0
+        ? (name: string, format: { name: string }) => {
+            const key = cardKey(name);
+            if (isOpenPlayDeck && customNameKeys.has(key)) return "legal" as const;
+            const card = richFactsByName.get(key);
+            const verdict = lookupFormatLegality(card?.legality, format.name);
+            // Only explicitly ineligible cards are blocked; unindexed cards are verified server-side.
+            return verdict === "not-legal" ? ("not-legal" as const) : ("legal" as const);
+          }
+        : null,
+    [richFactsByName, isOpenPlayDeck, customNameKeys],
+  );
+
   if (accountGap) return { status: accountGap };
   if (isNewDraft) {
     if (formatGap) return { status: formatGap };
@@ -1190,18 +1210,9 @@ export function useConnectedDeckBuilder(
       formats,
       appearanceOptions,
       canChooseFaceCard: true,
-      showsOnBox: () => true,
-      facts: (name) => richFactsByName.get(cardKey(name)),
-      legality:
-        richFactsByName.size > 0
-          ? (name, format) => {
-              const key = cardKey(name);
-              if (isOpenPlayDeck && customNameKeys.has(key)) return "legal";
-              const card = richFactsByName.get(key);
-              const verdict = lookupFormatLegality(card?.legality, format.name);
-              return verdict === "not-legal" ? "not-legal" : "legal";
-            }
-          : null,
+      showsOnBox: stableShowsOnBox,
+      facts: stableFacts,
+      legality: stableLegality,
       printingOf: () => null,
       search: {
         query,
@@ -1380,19 +1391,9 @@ export function useConnectedDeckBuilder(
     appearanceOptions,
     canChooseFaceCard: true,
     // Every published printing carries its official art.
-    showsOnBox: () => true,
-    facts: (name) => richFactsByName.get(cardKey(name)),
-    legality:
-      richFactsByName.size > 0
-        ? (name, format) => {
-            const key = cardKey(name);
-            if (isOpenPlayDeck && customNameKeys.has(key)) return "legal";
-            const card = richFactsByName.get(key);
-            const verdict = lookupFormatLegality(card?.legality, format.name);
-            // Only explicitly ineligible cards are blocked; unindexed cards are verified server-side.
-            return verdict === "not-legal" ? "not-legal" : "legal";
-          }
-        : null,
+    showsOnBox: stableShowsOnBox,
+    facts: stableFacts,
+    legality: stableLegality,
     printingOf: (line) => printingLabel(line, names),
     search: {
       query,

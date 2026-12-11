@@ -200,7 +200,7 @@ export function AppShell(): ReactElement {
             */}
             {hasRail && destination && (
               <div className={s.railSlot} data-frame="rail">
-                <div key={destination.id} className={s.railSections}>
+                <div className={s.railSections}>
                   <SectionRail
                     destination={destination}
                     sectionNotifications={
@@ -220,7 +220,7 @@ export function AppShell(): ReactElement {
                 <Backdrop /> until the transition finishes (causing glass panes
                 to flash transparent and then snap into blur).
               */}
-              <div key={location.pathname} className={s.page}>
+              <div className={s.page}>
                 {outlet}
               </div>
             </main>

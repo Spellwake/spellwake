@@ -175,15 +175,40 @@ export function CardFace({
     event.stopPropagation();
   };
   const resolvedSerial = treatment.serialNumber ?? serialNumber ?? null;
-  // Mount the interactive 3D WebGL2 stage for ALL cards when interactiveFoil is enabled
-  // (foil finishes AND nonfoil cardstock/holo-stamp), unless blurred behind a content warning.
-  const wantsInteractiveStage = interactiveFoil && !isContentWarningBlurred;
+  const hasSpecialBorder =
+    Boolean(borderColor) &&
+    borderColor !== "black" &&
+    borderColor !== "borderless";
+  // Mount the live WebGL2 foil shader for foil finishes, serialized plaques, or
+  // special printed borders/corners; plain nonfoil cards use GPU CSS 3D tilt so
+  // inspecting cards never stalls for a WebGL shader compile or Sobel CPU bake.
+  const needsWebGLStage =
+    isFoil || Boolean(resolvedSerial) || hasSpecialBorder || Boolean(squareCorners);
+  const wantsInteractiveStage =
+    interactiveFoil && needsWebGLStage && !isContentWarningBlurred;
+  const wantsCssTilt =
+    interactiveFoil && !needsWebGLStage && !isContentWarningBlurred;
   const wantsHoverFoilStage =
     !interactiveFoil && isFoil && isHovered && !isContentWarningBlurred;
   const mountLiveStage = wantsInteractiveStage || wantsHoverFoilStage;
 
   const stageReadyRef = useRef(false);
   stageReadyRef.current = stageReady;
+
+  useEffect(() => {
+    if (!wantsInteractiveStage) {
+      setStageReady(false);
+    }
+  }, [wantsInteractiveStage]);
+
+  useEffect(() => {
+    const el = faceRef.current;
+    if (!el) return;
+    if (!wantsCssTilt) {
+      el.style.transform = "";
+      el.style.transition = "";
+    }
+  }, [wantsCssTilt, url]);
 
   const prevUrlRef = useRef(url);
 
@@ -202,13 +227,13 @@ export function CardFace({
     if (!url) {
       setState("none");
       setStageReady(false);
-    } else if (
-      isImageUrlDecoded(url) ||
-      (wantsInteractiveStage && stageReadyRef.current)
-    ) {
-      // Keep the live WebGL2 FoilCardCanvas mounted or skip dark placeholder
-      // when the URL was already pre-decoded in memory.
+    } else if (wantsInteractiveStage && stageReadyRef.current) {
+      // Keep the live WebGL2 FoilCardCanvas mounted so texture updates swap
+      // in-place with zero flash or remount flicker.
       setState("loaded");
+    } else if (isImageUrlDecoded(url)) {
+      setState("loaded");
+      if (!wantsInteractiveStage) setStageReady(false);
     } else {
       setState("loading");
       setStageReady(false);
@@ -326,6 +351,35 @@ export function CardFace({
     };
   }, [wantsInteractiveStage, isFoil]);
 
+  const handleCssTiltMove = wantsCssTilt
+    ? (event: PointerEvent<HTMLSpanElement>) => {
+        const el = faceRef.current;
+        if (!el || event.pointerType === "touch") return;
+        if (
+          typeof window !== "undefined" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ) {
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+        const rx = (-ny * 10).toFixed(2);
+        const ry = (nx * 12).toFixed(2);
+        el.style.transition = "transform 70ms ease-out";
+        el.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) scale3d(1.02,1.02,1.02)`;
+      }
+    : undefined;
+  const handleCssTiltLeave = wantsCssTilt
+    ? () => {
+        const el = faceRef.current;
+        if (!el) return;
+        el.style.transition = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+        el.style.transform = "";
+      }
+    : undefined;
+
   return (
     <span
       ref={faceRef}
@@ -337,6 +391,8 @@ export function CardFace({
       data-interactive-stage={
         stageReady && wantsInteractiveStage ? "true" : undefined
       }
+      onPointerMove={handleCssTiltMove}
+      onPointerLeave={handleCssTiltLeave}
     >
       {source && state !== "failed" && (
         <img

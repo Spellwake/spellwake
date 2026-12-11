@@ -1360,7 +1360,7 @@ interface BakedCpuMaps {
   h: number;
 }
 
-const MAX_BAKED_CPU_CACHE = 24;
+const MAX_BAKED_CPU_CACHE = 32;
 const bakedCpuCache = new Map<string, BakedCpuMaps>();
 
 function buildTexturesFromCpuMaps(
@@ -1446,10 +1446,8 @@ function buildCardTextures(
   work.height = h;
   const wCtx = work.getContext("2d", { willReadFrequently: true });
   if (!wCtx) throw new Error("2d context unavailable");
-  wCtx.fillStyle = borderFill;
-  wCtx.fillRect(0, 0, w, h);
-  wCtx.drawImage(img, 0, 0, w, h);
-  cleanCardCornerWedges(wCtx, w, h);
+  // Downscale from already corner-cleaned albedoCanvas to avoid a redundant second corner pass.
+  wCtx.drawImage(albedoCanvas, 0, 0, w, h);
   const src = wCtx.getImageData(0, 0, w, h).data;
 
   const lumaArr = new Float32Array(w * h);
@@ -1561,7 +1559,14 @@ function buildCardTextures(
   if (cacheKey) {
     if (bakedCpuCache.size >= MAX_BAKED_CPU_CACHE) {
       const oldestKey = bakedCpuCache.keys().next().value;
-      if (oldestKey !== undefined) bakedCpuCache.delete(oldestKey);
+      if (oldestKey !== undefined) {
+        const evicted = bakedCpuCache.get(oldestKey);
+        bakedCpuCache.delete(oldestKey);
+        if (evicted) {
+          evicted.albedoCanvas.width = 0;
+          evicted.albedoCanvas.height = 0;
+        }
+      }
     }
     bakedCpuCache.set(cacheKey, cpu);
   }
@@ -2130,72 +2135,89 @@ export function renderFoilCardStill(
   const task = (async (): Promise<string | null> => {
     const img = await loadImageCors(options.url);
     if (!img) return null;
-    const ctx = getSharedStillRenderer();
-    if (!ctx) return null;
 
     const neon = options.neonColor ?? "pink";
     const pattern = options.patternKind ?? "mana_foil";
     const border = options.borderColor ?? "black";
-    const patternTex = getSharedPatternFoilTexture(pattern);
+    const cpuCacheKey = `${options.url}|${border}|${options.serialNumber ?? ""}`;
 
-    let baked: BakedCardMaps | null = null;
-    try {
-      baked = buildCardTextures(
-        img,
-        ctx.renderer.capabilities.getMaxAnisotropy(),
-        border,
-        options.serialNumber,
-      );
-      const neonRgb = NEON_RGB[neon];
-      const borderRgb = BORDER_TINT_VEC[border];
-      ctx.uniforms.uCardTex.value = baked.cardTex;
-      ctx.uniforms.uMaskTex.value = baked.maskTex;
-      ctx.uniforms.uNormalTex.value = baked.normalTex;
-      ctx.uniforms.uPatternTex.value = patternTex;
-      ctx.uniforms.uFinish.value = SHADER_INDEX[options.finish];
-      ctx.uniforms.uHasGlints.value = options.finish === "nonfoil" ? 0.0 : 1.0;
-      ctx.uniforms.uNeonColor.value.set(neonRgb[0], neonRgb[1], neonRgb[2]);
-      ctx.uniforms.uNeonRainbow.value =
-        neon === "rainbow" || neon === "multicolor" ? 1.0 : 0.0;
-      ctx.uniforms.uPatternKind.value = PATTERN_INDEX[pattern];
-      ctx.uniforms.uBorderTint.value.set(
-        borderRgb[0],
-        borderRgb[1],
-        borderRgb[2],
-      );
-      ctx.uniforms.uHasSerial.value = options.serialNumber ? 1.0 : 0.0;
+    return new Promise<string | null>((resolve) => {
+      sharedWebGLStudio.enqueueStill(() => {
+        const ctx = getSharedStillRenderer();
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        const patternTex = getSharedPatternFoilTexture(pattern);
 
-      ctx.roundMesh.visible = !options.squareCorners;
-      ctx.squareMesh.visible = Boolean(options.squareCorners);
-      const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
-      if (!vp) return null;
-      vp.renderer.toneMappingExposure = 1.0;
-      vp.renderer.render(ctx.scene, ctx.camera);
+        let baked: BakedCardMaps | null = null;
+        try {
+          baked = buildCardTextures(
+            img,
+            ctx.renderer.capabilities.getMaxAnisotropy(),
+            border,
+            options.serialNumber,
+            cpuCacheKey,
+          );
+          const neonRgb = NEON_RGB[neon];
+          const borderRgb = BORDER_TINT_VEC[border];
+          ctx.uniforms.uCardTex.value = baked.cardTex;
+          ctx.uniforms.uMaskTex.value = baked.maskTex;
+          ctx.uniforms.uNormalTex.value = baked.normalTex;
+          ctx.uniforms.uPatternTex.value = patternTex;
+          ctx.uniforms.uFinish.value = SHADER_INDEX[options.finish];
+          ctx.uniforms.uHasGlints.value =
+            options.finish === "nonfoil" ? 0.0 : 1.0;
+          ctx.uniforms.uNeonColor.value.set(neonRgb[0], neonRgb[1], neonRgb[2]);
+          ctx.uniforms.uNeonRainbow.value =
+            neon === "rainbow" || neon === "multicolor" ? 1.0 : 0.0;
+          ctx.uniforms.uPatternKind.value = PATTERN_INDEX[pattern];
+          ctx.uniforms.uBorderTint.value.set(
+            borderRgb[0],
+            borderRgb[1],
+            borderRgb[2],
+          );
+          ctx.uniforms.uHasSerial.value = options.serialNumber ? 1.0 : 0.0;
 
-      const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
-        vp.pixelW,
-        vp.pixelH,
-        vp.srcY,
-        "image/webp",
-        0.92,
-      );
-      if (!dataUrl) return null;
-      if (stillCache.size >= STILL_CACHE_MAX) {
-        const oldestKey = stillCache.keys().next().value;
-        if (oldestKey !== undefined) stillCache.delete(oldestKey);
-      }
-      stillCache.set(key, dataUrl);
-      return dataUrl;
-    } catch {
-      return null;
-    } finally {
-      baked?.cardTex.dispose();
-      baked?.maskTex.dispose();
-      baked?.normalTex.dispose();
-      ctx.uniforms.uCardTex.value = null;
-      ctx.uniforms.uMaskTex.value = null;
-      ctx.uniforms.uNormalTex.value = null;
-    }
+          ctx.roundMesh.visible = !options.squareCorners;
+          ctx.squareMesh.visible = Boolean(options.squareCorners);
+          const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
+          if (!vp) {
+            resolve(null);
+            return;
+          }
+          vp.renderer.toneMappingExposure = 1.0;
+          vp.renderer.render(ctx.scene, ctx.camera);
+
+          const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
+            vp.pixelW,
+            vp.pixelH,
+            vp.srcY,
+            "image/webp",
+            0.92,
+          );
+          if (!dataUrl) {
+            resolve(null);
+            return;
+          }
+          if (stillCache.size >= STILL_CACHE_MAX) {
+            const oldestKey = stillCache.keys().next().value;
+            if (oldestKey !== undefined) stillCache.delete(oldestKey);
+          }
+          stillCache.set(key, dataUrl);
+          resolve(dataUrl);
+        } catch {
+          resolve(null);
+        } finally {
+          baked?.cardTex.dispose();
+          baked?.maskTex.dispose();
+          baked?.normalTex.dispose();
+          ctx.uniforms.uCardTex.value = null;
+          ctx.uniforms.uMaskTex.value = null;
+          ctx.uniforms.uNormalTex.value = null;
+        }
+      });
+    });
   })().finally(() => {
     stillInFlight.delete(key);
   });

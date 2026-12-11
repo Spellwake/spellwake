@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isUnlimitedBasicLandPrinting } from "@spellwake/application-contracts";
 import { SelectMenu } from "@spellwake/ui";
@@ -33,6 +33,7 @@ export function PrintingPicker({
   selectedPrintingId,
   currentFaceUrl,
   mode,
+  ownedByPrinting: externalOwnedByPrinting,
   onSelect,
   onResolveActive,
 }: {
@@ -41,6 +42,8 @@ export function PrintingPicker({
   /** Currently rendered face URL, used as a tie-breaker when selectedPrintingId is null. */
   currentFaceUrl?: string | null;
   mode: "collection" | "open";
+  /** Optional precomputed owned-copy map from the host builder to avoid duplicate inventory scans. */
+  ownedByPrinting?: ReadonlyMap<string, number> | undefined;
   onSelect: (choice: PrintingChoice, allChoices: readonly PrintingChoice[]) => void;
   /** Optional callback invoked when the currently selected printing resolves from the catalogue. */
   onResolveActive?: (
@@ -54,8 +57,11 @@ export function PrintingPicker({
       ? state.session
       : null;
 
-  const inventory = useWholeInventory(mode === "collection");
+  const inventory = useWholeInventory(
+    mode === "collection" && !externalOwnedByPrinting,
+  );
   const ownedByPrinting = useMemo(() => {
+    if (externalOwnedByPrinting) return externalOwnedByPrinting;
     const counts = new Map<string, number>();
     if (mode !== "collection") return counts;
     for (const page of inventory.pages) {
@@ -71,19 +77,40 @@ export function PrintingPicker({
       }
     }
     return counts;
-  }, [mode, inventory.pages]);
+  }, [externalOwnedByPrinting, mode, inventory.pages]);
+
+  const [needsDeepFetch, setNeedsDeepFetch] = useState(false);
+
+  useEffect(() => {
+    setNeedsDeepFetch(false);
+  }, [definitionId, mode]);
+
+  const fetchAllPages = mode === "collection" || needsDeepFetch;
 
   const query = useQuery({
-    queryKey: ["card-printings-picker", definitionId ?? null],
+    queryKey: [
+      "card-printings-picker",
+      definitionId ?? null,
+      fetchAllPages ? "all" : "capped",
+    ],
     enabled: Boolean(definitionId && session && services),
     staleTime: 1000 * 60 * 10,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!definitionId || !session || !services) return [];
+      if (!definitionId || !session || !services) {
+        return { items: [], hasMore: false };
+      }
       const bearer = await ownerBearer(services, session);
       const all = [];
       let after: string | null = null;
-      for (let page = 0; page < 40; page++) {
+      let hasMore = false;
+      // Open mode fetches up to 6 pages (300 printings) by default so inspecting
+      // high-reprint cards never triggers 40 sequential HTTP requests while
+      // arrowing. Collection mode (and open-mode entries whose selectedPrintingId
+      // lives past page 6) fetches up to 40 pages so owned/selected printings
+      // are never truncated.
+      const maxPages = fetchAllPages ? 40 : 6;
+      for (let page = 0; page < maxPages; page++) {
         const res = await services.api.printings(
           bearer,
           definitionId,
@@ -92,19 +119,35 @@ export function PrintingPicker({
         );
         if (res.status !== "success") break;
         all.push(...res.data.items);
-        if (!res.data.nextCursor) break;
+        if (!res.data.nextCursor) {
+          hasMore = false;
+          break;
+        }
+        hasMore = true;
         after = res.data.nextCursor;
       }
-      return all;
+      return { items: all, hasMore };
     },
   });
+
+  useEffect(() => {
+    if (
+      !fetchAllPages &&
+      selectedPrintingId &&
+      query.isSuccess &&
+      query.data.hasMore &&
+      !query.data.items.some((p) => p.id === selectedPrintingId)
+    ) {
+      setNeedsDeepFetch(true);
+    }
+  }, [fetchAllPages, selectedPrintingId, query.isSuccess, query.data]);
 
   const choices = useMemo<
     Array<
       PrintingChoice & { isUnlimitedBasic: boolean; isRawNonfoil: boolean }
     >
   >(() => {
-    const raw = query.data ?? [];
+    const raw = query.data?.items ?? [];
     if (raw.length === 0) return [];
     const mapped = raw.map(
       (

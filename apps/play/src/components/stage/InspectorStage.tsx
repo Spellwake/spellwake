@@ -1,14 +1,13 @@
-import type { ReactElement, ReactNode } from "react";
-import { motion } from "motion/react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { SplitStageBackdrop } from "@spellwake/ui";
-import { motionLanguage as m } from "../../lib/motion";
 import * as s from "./split-stage.css";
 
 /**
  * Canonical right-side frosted inspection pane used across Collection Cards,
  * Collection Packs, Market Listings, Predictions, Supply, and Ranking.
- * Pairs the atmospheric `SplitStageBackdrop` art wash with a scrollable body
- * and optional Motion selection settle transition.
+ * Pairs the atmospheric `SplitStageBackdrop` art wash with a scrollable body.
+ * Keeps its subtree mounted across selection changes so child 3D/WebGL previews
+ * swap textures in-place instead of tearing down and rebuilding on every click.
  */
 export function InspectorStage({
   label,
@@ -21,13 +20,20 @@ export function InspectorStage({
   label: string;
   /** Card art_crop or set showcase artwork softly blurred behind the inspector. */
   backdropArtUrl?: string | null;
-  /** When supplied, animates content arrival cleanly whenever the selected item changes. */
+  /** Resets inspector scroll position cleanly when the inspected item changes. */
   selectionKey?: string | number | undefined;
   /** Dim and make inert when a filter drawer or dialog covers the stage. */
   covered?: boolean;
   className?: string;
   children: ReactNode;
 }): ReactElement {
+  const settleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectionKey !== undefined && settleRef.current) {
+      settleRef.current.scrollTop = 0;
+    }
+  }, [selectionKey]);
+
   const classes = className
     ? `${s.inspectorCard} ${className}`
     : s.inspectorCard;
@@ -40,19 +46,9 @@ export function InspectorStage({
       data-covered={covered ? "true" : undefined}
     >
       <SplitStageBackdrop artUrl={backdropArtUrl ?? null} />
-      {selectionKey !== undefined ? (
-        <motion.div
-          key={selectionKey}
-          className={s.inspectorSettle}
-          initial={{ opacity: 0, y: m.travel / 3 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: m.duration.marker, ease: m.ease.arrive }}
-        >
-          {children}
-        </motion.div>
-      ) : (
-        <div className={s.inspectorSettle}>{children}</div>
-      )}
+      <div ref={settleRef} className={s.inspectorSettle}>
+        {children}
+      </div>
     </aside>
   );
 }

@@ -39,6 +39,7 @@ export function DeckBox({
 }: DeckBoxProps): ReactElement {
   const host = useRef<HTMLSpanElement>(null);
   const lifetime = useRef<ViewportResource<BoxMotion> | null>(null);
+  const hoverMountTimer = useRef<number | null>(null);
   const isOpen = useRef(false);
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
@@ -63,21 +64,35 @@ export function DeckBox({
   const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
     getBoxSnapshot(snapshotKey),
   );
+  // When a cached resting snapshot already exists, stay on the 0ms <img> until
+  // the user hovers or focuses this box so returning to Decks mounts 0 WebGL scenes.
+  const [wants3D, setWants3D] = useState<boolean>(
+    () => !getBoxSnapshot(snapshotKey),
+  );
   useEffect(() => {
-    setCachedSnapshot(getBoxSnapshot(snapshotKey));
+    const snap = getBoxSnapshot(snapshotKey);
+    setCachedSnapshot(snap);
+    if (!snap) setWants3D(true);
   }, [snapshotKey]);
 
   useEffect(() => {
+    if (!wants3D) {
+      setHasPainted(false);
+      setStatus("ready");
+      return;
+    }
+    setHasPainted(false);
     const element = host.current;
     if (!element) return;
     let initialAppearanceKey = "";
     let snapshotTimer: number | null = null;
     const scheduleSnapshot = (): void => {
       if (isOpen.current) return;
+      if (getBoxSnapshot(snapshotKeyRef.current)) return;
       if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
       snapshotTimer = window.setTimeout(() => {
         snapshotTimer = null;
-        if (isOpen.current) return;
+        if (isOpen.current || getBoxSnapshot(snapshotKeyRef.current)) return;
         const url = captureBoxSnapshot(element);
         if (url) {
           setBoxSnapshot(snapshotKeyRef.current, url);
@@ -86,7 +101,7 @@ export function DeckBox({
       }, 120);
     };
     const resource = createViewportResource<BoxMotion>({
-      parallel: true,
+      parallel: false,
       load: async (signal) => {
         const { mountBoxMotion } = await import("./box-motion");
         signal.throwIfAborted();
@@ -141,7 +156,7 @@ export function DeckBox({
       resource.dispose();
       lifetime.current = null;
     };
-  }, [modelUrl, artworkUrl, azimuth, elevation]);
+  }, [wants3D, modelUrl, artworkUrl, azimuth, elevation]);
 
   useEffect(() => {
     if (lastAppliedAppearanceKey.current === appearanceKey) return;
@@ -151,8 +166,29 @@ export function DeckBox({
     handle.setAppearance(appearanceRef.current);
   }, [appearanceKey]);
 
+  useEffect(() => {
+    return () => {
+      if (hoverMountTimer.current !== null) {
+        window.clearTimeout(hoverMountTimer.current);
+      }
+    };
+  }, []);
+
   function open(value: boolean): void {
     isOpen.current = value;
+    if (hoverMountTimer.current !== null) {
+      window.clearTimeout(hoverMountTimer.current);
+      hoverMountTimer.current = null;
+    }
+    if (value && !wants3D) {
+      // Short hover intent delay so sweeping cursor across cached boxes does not
+      // queue 3D mounts for boxes the pointer immediately left.
+      hoverMountTimer.current = window.setTimeout(() => {
+        hoverMountTimer.current = null;
+        if (isOpen.current) setWants3D(true);
+      }, 90);
+      return;
+    }
     lifetime.current?.current()?.setOpen(value);
   }
 

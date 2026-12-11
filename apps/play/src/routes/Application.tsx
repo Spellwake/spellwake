@@ -144,7 +144,7 @@ const router = createBrowserRouter(
         },
         {
           path: "open-play/cubes",
-          element: gated(<CubeShelfRoute mode="open" />),
+          element: gated(<CubeShelfRoute key="cubes-open" mode="open" />),
         },
         {
           path: "open-play/custom-cards",
@@ -162,15 +162,24 @@ const router = createBrowserRouter(
         },
         {
           path: "open-play/tables",
-          element: gated(<UnifiedEventLobbyRoute mode="open" />),
+          element: gated(
+            <UnifiedEventLobbyRoute key="tables-open" mode="open" />,
+          ),
         },
         {
           path: "collection/cubes",
-          element: gated(<CubeShelfRoute mode="collection" />),
+          element: gated(
+            <CubeShelfRoute key="cubes-collection" mode="collection" />,
+          ),
         },
         {
           path: "collection/tables",
-          element: gated(<UnifiedEventLobbyRoute mode="collection" />),
+          element: gated(
+            <UnifiedEventLobbyRoute
+              key="tables-collection"
+              mode="collection"
+            />,
+          ),
         },
         {
           path: "cubes",
@@ -201,10 +210,15 @@ const router = createBrowserRouter(
           handle: entry,
           element: gated(<TournamentHubPage />),
         },
-        { path: "open-play/lobby", element: gated(<LobbyRoute mode="open" />) },
+        {
+          path: "open-play/lobby",
+          element: gated(<LobbyRoute key="lobby-open" mode="open" />),
+        },
         {
           path: "collection/lobby",
-          element: gated(<LobbyRoute mode="collection" />),
+          element: gated(
+            <LobbyRoute key="lobby-collection" mode="collection" />,
+          ),
         },
         {
           path: "collection",
@@ -251,12 +265,12 @@ const router = createBrowserRouter(
         {
           path: "sign-in",
           handle: entry,
-          element: <EntryRoute mode="sign-in" />,
+          element: <EntryRoute key="sign-in" mode="sign-in" />,
         },
         {
           path: "sign-up",
           handle: entry,
-          element: <EntryRoute mode="sign-up" />,
+          element: <EntryRoute key="sign-up" mode="sign-up" />,
         },
         {
           path: "auth/callback",

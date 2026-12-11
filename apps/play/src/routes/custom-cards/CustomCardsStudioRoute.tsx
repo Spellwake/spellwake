@@ -1,15 +1,30 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+} from "react";
 import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   friendlyErrorMessage,
   friendlyFailMessage,
 } from "../../lib/friendly-errors";
-import { CustomCardBuilderPage } from "./CustomCardBuilderPage";
 import { CustomCardsGalleryPage } from "./CustomCardsGalleryPage";
 import type { CustomCardsStudioSource } from "./custom-cards-types";
+
+const LazyCustomCardBuilderPage = lazy(() =>
+  import("./CustomCardBuilderPage").then((m) => ({
+    default: m.CustomCardBuilderPage,
+  })),
+);
 
 function useCustomCardsSource(): CustomCardsStudioSource {
   const { state, services } = useAccount();
@@ -39,6 +54,7 @@ function useCustomCardsSource(): CustomCardsStudioSource {
   const vaultQuery = useQuery({
     queryKey: ["custom-cards-vault", owner?.accountId, owner?.sessionId],
     enabled: owner !== null && services !== null,
+    staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to load custom cards.");
       const token = await ownerBearer(services, owner);
@@ -281,10 +297,18 @@ export function CustomCardBuilderRoute(): ReactElement {
     [cardId, source.cards],
   );
   return (
-    <CustomCardBuilderPage
-      key={existingCard?.id ?? cardId ?? "new"}
-      source={source}
-      existingCard={existingCard}
-    />
+    <Suspense
+      fallback={
+        <StageEmpty>
+          <EmblemLoader label="Loading card studio…" />
+        </StageEmpty>
+      }
+    >
+      <LazyCustomCardBuilderPage
+        key={existingCard?.id ?? cardId ?? "new"}
+        source={source}
+        existingCard={existingCard}
+      />
+    </Suspense>
   );
 }

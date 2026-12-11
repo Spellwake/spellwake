@@ -447,6 +447,8 @@ export const listRow = style({
   gap: "12px",
   minHeight: "48px",
   padding: "5px 12px 5px 8px",
+  contentVisibility: "auto",
+  containIntrinsicBlockSize: "auto 48px",
   background: "rgba(255, 255, 255, 0.02)",
   boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
   font: `500 18px/1.18 ${shellTokens.serif}`,
@@ -592,7 +594,8 @@ export const cost = style({
 globalStyle(`${cost} img`, {
   width: "17px",
   height: "17px",
-  filter: "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55))",
+  borderRadius: "50%",
+  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.55)",
 });
 /** Known format violation. The reason is in its tooltip, on hover and on focus. */
 export const invalid = style({

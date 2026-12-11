@@ -156,7 +156,7 @@ const MemoStackCard = memo(function MemoStackCard({
           className={s.stackCardImg}
           src={entry.faceUrl}
           alt={entry.name}
-          loading="eager"
+          loading="lazy"
           decoding="async"
         />
       ) : (
@@ -295,7 +295,7 @@ const MemoListRow = memo(function MemoListRow({
           className={s.thumb}
           src={entry.artUrl}
           alt=""
-          loading="eager"
+          loading="lazy"
           decoding="async"
         />
       ) : (
@@ -309,6 +309,136 @@ const MemoListRow = memo(function MemoListRow({
     </div>
   );
 });
+
+interface DeckHeadHandlers {
+  onSectionChange: (sectionId: string) => void;
+  onViewChange: (view: "list" | "cards") => void;
+  onGroupByChange: (value: string) => void;
+  onSortByChange: (value: string) => void;
+  onHeadArrowDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}
+
+const MemoDeckHead = memo(function MemoDeckHead({
+  tabsAriaLabel,
+  layoutIdPrefix,
+  activeSection,
+  sections,
+  sectionsKey: _sectionsKey,
+  view,
+  extraFilterControl,
+  groupBy,
+  groupOptions,
+  sortBy,
+  sortOptions,
+  headHandlersRef,
+}: {
+  tabsAriaLabel: string;
+  layoutIdPrefix: string;
+  activeSection: string;
+  sections: readonly BuilderListSection[];
+  sectionsKey: string;
+  view: "list" | "cards";
+  extraFilterControl?: ReactNode;
+  groupBy: string;
+  groupOptions: readonly { value: string; label: string }[];
+  sortBy: string;
+  sortOptions: readonly { value: string; label: string }[];
+  headHandlersRef: MutableRefObject<DeckHeadHandlers>;
+}): ReactElement {
+  const tabs = useMemo(
+    () =>
+      sections.map((sec) => ({
+        value: sec.id,
+        label: sec.label,
+        count: sec.count,
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [_sectionsKey],
+  );
+  return (
+    <div
+      className={s.deckHead}
+      onKeyDown={(event) => headHandlersRef.current.onHeadArrowDown(event)}
+    >
+      <TabBar
+        label={tabsAriaLabel}
+        layout="stretch"
+        layoutId={`${layoutIdPrefix}-section-indicator`}
+        value={activeSection}
+        onValueChange={(sec) => headHandlersRef.current.onSectionChange(sec)}
+        tabs={tabs}
+      />
+
+      <div className={s.deckControls}>
+        <div className={s.viewToggle} role="group" aria-label="View mode">
+          {(
+            [
+              ["list", "List", LayoutList],
+              ["cards", "Cards", RectangleVertical],
+            ] as const
+          ).map(([modeValue, label, Icon]) => (
+            <button
+              key={modeValue}
+              type="button"
+              className={s.viewChoice}
+              aria-pressed={view === modeValue}
+              onClick={() => headHandlersRef.current.onViewChange(modeValue)}
+            >
+              {view === modeValue && (
+                <motion.span
+                  layoutId={`${layoutIdPrefix}-view-pill`}
+                  className={s.viewChoicePill}
+                  transition={{
+                    type: "spring",
+                    stiffness: 480,
+                    damping: 36,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <span className={s.viewChoiceInner}>
+                <Icon aria-hidden="true" />
+                <span className={s.viewLabel}>{label}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {extraFilterControl}
+
+        <span className={s.sortBox}>
+          <SelectMenu
+            label="Group"
+            leadingIcon={<LayerGroup />}
+            value={groupBy}
+            options={groupOptions}
+            onValueChange={(v) => headHandlersRef.current.onGroupByChange(v)}
+          />
+        </span>
+        <span className={s.sortBox}>
+          <SelectMenu
+            label="Sort"
+            leadingIcon={<ArrowUpDown />}
+            value={sortBy}
+            options={sortOptions}
+            onValueChange={(v) => headHandlersRef.current.onSortByChange(v)}
+          />
+        </span>
+      </div>
+    </div>
+  );
+}, (prev, next) => (
+  prev.tabsAriaLabel === next.tabsAriaLabel &&
+  prev.layoutIdPrefix === next.layoutIdPrefix &&
+  prev.activeSection === next.activeSection &&
+  prev.sectionsKey === next.sectionsKey &&
+  prev.view === next.view &&
+  prev.extraFilterControl === next.extraFilterControl &&
+  prev.groupBy === next.groupBy &&
+  prev.groupOptions === next.groupOptions &&
+  prev.sortBy === next.sortBy &&
+  prev.sortOptions === next.sortOptions
+));
 
 export function BuilderListPane<T extends BuilderListItem>({
   paneAriaLabel,
@@ -345,6 +475,20 @@ export function BuilderListPane<T extends BuilderListItem>({
   const [expandedBySurface, setExpandedBySurface] = useAtom(
     builderCurveExpandedAtom,
   );
+  const handlersRef = useRef<RowHandlers>({
+    onSelectEntry: (entry) => onSelectEntry(entry as T),
+    onIncreaseEntry: (entry, modifiers) =>
+      onIncreaseEntry(entry as T, modifiers),
+    onDecreaseEntry: (entry, modifiers) =>
+      onDecreaseEntry(entry as T, modifiers),
+  });
+  handlersRef.current = {
+    onSelectEntry: (entry) => onSelectEntry(entry as T),
+    onIncreaseEntry: (entry, modifiers) =>
+      onIncreaseEntry(entry as T, modifiers),
+    onDecreaseEntry: (entry, modifiers) =>
+      onDecreaseEntry(entry as T, modifiers),
+  };
   const isCurveExpanded =
     expandedBySurface[layoutIdPrefix] ?? defaultCurveExpanded;
   const [activeCurveBucket, setActiveCurveBucket] =
@@ -484,113 +628,58 @@ export function BuilderListPane<T extends BuilderListItem>({
     }
   };
 
-  const handlersRef = useRef<RowHandlers>({
-    onSelectEntry: (entry) => onSelectEntry(entry as T),
-    onIncreaseEntry: (entry, modifiers) =>
-      onIncreaseEntry(entry as T, modifiers),
-    onDecreaseEntry: (entry, modifiers) =>
-      onDecreaseEntry(entry as T, modifiers),
+  const sectionsKey = sections
+    .map((sec) => `${sec.id}:${sec.label}:${sec.count}`)
+    .join("|");
+
+  const headHandlersRef = useRef<DeckHeadHandlers>({
+    onSectionChange,
+    onViewChange,
+    onGroupByChange,
+    onSortByChange,
+    onHeadArrowDown: () => {},
   });
-  handlersRef.current = {
-    onSelectEntry: (entry) => onSelectEntry(entry as T),
-    onIncreaseEntry: (entry, modifiers) =>
-      onIncreaseEntry(entry as T, modifiers),
-    onDecreaseEntry: (entry, modifiers) =>
-      onDecreaseEntry(entry as T, modifiers),
+  headHandlersRef.current = {
+    onSectionChange,
+    onViewChange,
+    onGroupByChange,
+    onSortByChange,
+    onHeadArrowDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "ArrowDown") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest(
+          '[aria-haspopup="listbox"], [aria-haspopup="menu"], select',
+        )
+      ) {
+        return;
+      }
+      const firstGroup = groups.find((group) => group.entries.length > 0);
+      const firstEntry = firstGroup?.entries[0];
+      if (!firstGroup || !firstEntry) return;
+      event.preventDefault();
+      onExpandGroup(firstGroup.label);
+      onSelectEntry(firstEntry);
+      focusBuilderEntry(scrollRef, firstEntry.id);
+    },
   };
+
   return (
     <section className={`${s.pane} ${paneClassName}`} aria-label={paneAriaLabel}>
-      <div
-        className={s.deckHead}
-        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-          if (event.key !== "ArrowDown") return;
-          const target = event.target as HTMLElement | null;
-          if (
-            target?.closest(
-              '[aria-haspopup="listbox"], [aria-haspopup="menu"], select',
-            )
-          ) {
-            return;
-          }
-          const firstGroup = groups.find((group) => group.entries.length > 0);
-          const firstEntry = firstGroup?.entries[0];
-          if (!firstGroup || !firstEntry) return;
-          event.preventDefault();
-          onExpandGroup(firstGroup.label);
-          onSelectEntry(firstEntry);
-          focusBuilderEntry(scrollRef, firstEntry.id);
-        }}
-      >
-        <TabBar
-          label={tabsAriaLabel}
-          layout="stretch"
-          layoutId={`${layoutIdPrefix}-section-indicator`}
-          value={activeSection}
-          onValueChange={onSectionChange}
-          tabs={sections.map((sec) => ({
-            value: sec.id,
-            label: sec.label,
-            count: sec.count,
-          }))}
-        />
-
-        <div className={s.deckControls}>
-          <div className={s.viewToggle} role="group" aria-label="View mode">
-            {(
-              [
-                ["list", "List", LayoutList],
-                ["cards", "Cards", RectangleVertical],
-              ] as const
-            ).map(([modeValue, label, Icon]) => (
-              <button
-                key={modeValue}
-                type="button"
-                className={s.viewChoice}
-                aria-pressed={view === modeValue}
-                onClick={() => onViewChange(modeValue)}
-              >
-                {view === modeValue && (
-                  <motion.span
-                    layoutId={`${layoutIdPrefix}-view-pill`}
-                    className={s.viewChoicePill}
-                    transition={{
-                      type: "spring",
-                      stiffness: 480,
-                      damping: 36,
-                    }}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className={s.viewChoiceInner}>
-                  <Icon aria-hidden="true" />
-                  <span className={s.viewLabel}>{label}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {extraFilterControl}
-
-          <span className={s.sortBox}>
-            <SelectMenu
-              label="Group"
-              leadingIcon={<LayerGroup />}
-              value={groupBy}
-              options={groupOptions}
-              onValueChange={onGroupByChange}
-            />
-          </span>
-          <span className={s.sortBox}>
-            <SelectMenu
-              label="Sort"
-              leadingIcon={<ArrowUpDown />}
-              value={sortBy}
-              options={sortOptions}
-              onValueChange={onSortByChange}
-            />
-          </span>
-        </div>
-      </div>
+      <MemoDeckHead
+        tabsAriaLabel={tabsAriaLabel}
+        layoutIdPrefix={layoutIdPrefix}
+        activeSection={activeSection}
+        sections={sections}
+        sectionsKey={sectionsKey}
+        view={view}
+        extraFilterControl={extraFilterControl}
+        groupBy={groupBy}
+        groupOptions={groupOptions}
+        sortBy={sortBy}
+        sortOptions={sortOptions}
+        headHandlersRef={headHandlersRef}
+      />
 
       <div
         ref={scrollRef}
@@ -644,6 +733,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                         (view === "cards" ? (
                           <div className={s.cardStack}>
                             {group.entries.map((entry) => {
+                              const isSelected = selectedEntryId === entry.id;
                               const isCurveMatch =
                                 activeCurveBucket !== null &&
                                 entryCurveBucketIndex(entry) ===
@@ -654,7 +744,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                                 <MemoStackCard
                                   key={entry.id}
                                   entry={entry}
-                                  isSelected={selectedEntryId === entry.id}
+                                  isSelected={isSelected}
                                   isCurveMatch={isCurveMatch}
                                   isCurveDim={isCurveDim}
                                   handlersRef={handlersRef}
@@ -664,6 +754,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                           </div>
                         ) : (
                           group.entries.map((entry) => {
+                            const isSelected = selectedEntryId === entry.id;
                             const isCurveMatch =
                               activeCurveBucket !== null &&
                               entryCurveBucketIndex(entry) ===
@@ -674,7 +765,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                               <MemoListRow
                                 key={entry.id}
                                 entry={entry}
-                                isSelected={selectedEntryId === entry.id}
+                                isSelected={isSelected}
                                 isCurveMatch={isCurveMatch}
                                 isCurveDim={isCurveDim}
                                 handlersRef={handlersRef}
