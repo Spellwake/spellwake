@@ -27,7 +27,7 @@ import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { PHASE_MAP, useLowerDock } from "./MatchPage";
 import { MatchTable } from "./MatchTable";
 import { SpectatorOverlay } from "./SpectatorOverlay";
-import * as matchStyles from "./match.css";
+import * as loadingStyles from "./match-loading.css";
 import * as s from "./replay.css";
 
 const ICON = designPixels(26);
@@ -36,20 +36,19 @@ const noop = (): void => undefined;
 function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
   return (
     <div
-      className={matchStyles.matchLoadingOverlay}
+      className={loadingStyles.overlay}
       data-ready="false"
       role="status"
       aria-live="polite"
       aria-label={label}
     >
-      <div className={matchStyles.matchLoadingInner}>
-        <div className={matchStyles.matchLoadingLogoWrap} aria-hidden="true">
-          <SpellwakeLogo
-            active
-            mode="loader"
-            className={matchStyles.matchLoadingLogo}
-          />
-        </div>
+      <div className={loadingStyles.inner}>
+        <header className={loadingStyles.header}>
+          <div className={loadingStyles.logoWrap} aria-hidden="true">
+            <SpellwakeLogo active mode="loader" className={loadingStyles.logo} />
+          </div>
+          <p className={loadingStyles.subtitle}>{label}</p>
+        </header>
       </div>
     </div>
   );
@@ -222,6 +221,9 @@ function ReadySpectator({
           viewerLoadProgress={loadProgress}
           snapshot={snapshot}
           seatNames={source.seatNames}
+          title={source.title}
+          subtitle={`Game ${source.gameIndex + 1} · Preparing table`}
+          spectating
         />
       )}
       {overlayModel && tableReady && (

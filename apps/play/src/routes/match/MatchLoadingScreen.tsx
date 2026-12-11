@@ -1,12 +1,11 @@
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait as AccountPortrait } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
-import { fixedTableSlots } from "../../match/table-model";
 import { SeatPortrait } from "./SeatPortrait";
-import * as s from "./match.css";
+import * as s from "./match-loading.css";
 
 export interface MatchSeatBadge {
   portrait: AccountPortrait | null;
@@ -14,10 +13,10 @@ export interface MatchSeatBadge {
 }
 
 /**
- * Full-screen obsidian match loading screen shown until every player and the 3D
- * tabletop are ready. Features the Spellwake continuous-curve morph loader above
- * large 96px player portraits + 27-seal frames and per-player load bars arranged
- * proportionally around the physical table.
+ * Full-screen Concept A obsidian match loading screen shown until the 3D
+ * tabletop and initial card art are ready. Features the Spellwake morph loader,
+ * serif format/table header, and a 2-column grid of smoked-obsidian seat cards
+ * with 3D metallic portrait seals, live commander names, and brushed-gold load bars.
  */
 export function MatchLoadingScreen({
   ready,
@@ -26,6 +25,9 @@ export function MatchLoadingScreen({
   snapshot,
   seatNames,
   seatBadges,
+  title,
+  subtitle,
+  spectating = false,
 }: {
   ready: boolean;
   /** Real 0..1 asset loading progress for the viewer's client (room + playmats). */
@@ -35,135 +37,136 @@ export function MatchLoadingScreen({
   snapshot: PlayerSnapshot;
   seatNames: ReadonlyMap<string, string>;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
+  /** Format or table title shown in the serif lockup (e.g. "Commander"). */
+  title?: string | undefined;
+  /** Quiet metadata subtitle beneath the title (e.g. "Game 1 · Preparing table"). */
+  subtitle?: string | undefined;
+  /** When true, no seat is highlighted or suffixed with "(You)". */
+  spectating?: boolean | undefined;
 }): ReactElement {
   const seats = snapshot.players.map((player) => player.seatId);
-  const from = Math.max(0, seats.indexOf(snapshot.viewerSeatId));
-  const around = [...seats.slice(from), ...seats.slice(0, from)];
-  const slots = fixedTableSlots(around);
 
-  const topSlots = slots
-    .filter((slot) => slot.top)
-    .sort((a, b) => a.colOffset - b.colOffset);
-  const bottomSlots = slots
-    .filter((slot) => !slot.top)
-    .sort((a, b) => a.colOffset - b.colOffset);
+  const commandersBySeat = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const obj of snapshot.visibleObjects) {
+      if (obj.zone !== "command" || obj.identity.kind !== "known") continue;
+      const name = obj.identity.characteristics.name.trim();
+      if (!name) continue;
+      const list = map.get(obj.ownerSeatId) ?? [];
+      if (!list.includes(name)) list.push(name);
+      map.set(obj.ownerSeatId, list);
+    }
+    return map;
+  }, [snapshot.visibleObjects]);
+
+  const isCommanderGame = commandersBySeat.size > 0;
+  const heading = title?.trim() || (isCommanderGame ? "Commander" : "Match");
+  const subheading =
+    subtitle?.trim() || (spectating ? "Spectating · Preparing table" : "Preparing table");
 
   const progressFor = (seatId: string): number | null => {
     if (ready) return 1;
     const explicit = seatLoadProgress?.get(seatId);
     if (explicit !== undefined) return Math.max(0, Math.min(1, explicit));
-    if (seatId === snapshot.viewerSeatId) {
+    if (spectating || seatId === snapshot.viewerSeatId) {
       return Math.max(0, Math.min(1, viewerLoadProgress));
     }
     return null;
   };
 
-  const renderSeat = (seatId: string): ReactElement => {
-    const seatIndex = Math.max(0, seats.indexOf(seatId));
-    const name = seatNames.get(seatId) ?? "";
-    const isViewer = seatId === snapshot.viewerSeatId;
-    const badge = seatBadges?.get(seatId);
-    const progress = progressFor(seatId);
-    const pct = progress !== null ? Math.round(progress * 100) : null;
-    const isReady = pct !== null && pct >= 100;
-    return (
-      <div
-        key={seatId}
-        className={s.loadingSeat}
-        data-viewer={isViewer ? "true" : undefined}
-        data-seat-ready={isReady ? "true" : undefined}
-      >
-        <div className={s.loadingSeatAvatar}>
-          {badge ? (
-            <Portrait
-              portrait={badge.portrait}
-              sealId={badge.sealId}
-              diameter={96}
-            />
-          ) : (
-            <SeatPortrait name={name} index={seatIndex} />
-          )}
-        </div>
-        <span className={s.loadingSeatName}>
-          {isViewer ? (name ? `${name} (You)` : "You") : name}
-        </span>
-        {pct !== null ? (
-          <div
-            className={s.loadingBarTrack}
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={pct}
-            aria-label={name ? `${name} loading ${pct}%` : `Loading ${pct}%`}
-          >
-            <span
-              className={s.loadingBarFill}
-              style={{ width: `${pct}%` }}
-              data-complete={isReady ? "true" : undefined}
-            />
-          </div>
-        ) : (
-          <div
-            className={s.loadingBarTrack}
-            role="progressbar"
-            aria-label={name ? `${name} connecting` : "Connecting"}
-          />
-        )}
-        <span className={s.loadingSeatStatus}>
-          {pct === null ? "Connecting…" : isReady ? "Ready" : `${pct}%`}
-        </span>
-      </div>
-    );
-  };
-
   return (
     <div
-      className={s.matchLoadingOverlay}
+      className={s.overlay}
       data-ready={ready ? "true" : "false"}
       role="status"
       aria-live="polite"
-      aria-label={ready ? undefined : "Preparing match table"}
+      aria-label={ready ? undefined : `${heading} — ${subheading}`}
       aria-hidden={ready}
     >
-      <div className={s.matchLoadingInner}>
-        <div className={s.matchLoadingLogoWrap} aria-hidden="true">
-          <SpellwakeLogo
-            active={!ready}
-            mode="loader"
-            className={s.matchLoadingLogo}
-          />
-        </div>
+      <div className={s.inner}>
+        <header className={s.header}>
+          <div className={s.logoWrap} aria-hidden="true">
+            <SpellwakeLogo active={!ready} mode="loader" className={s.logo} />
+          </div>
+          <h1 className={s.title}>{heading}</h1>
+          <p className={s.subtitle}>{subheading}</p>
+        </header>
 
-        <div className={s.loadingTableMap} aria-label="Table seating">
-          {topSlots.length > 0 && (
-            <div className={s.loadingSeatRow}>
-              {topSlots.map((slot, index) => (
-                <div key={slot.seatId} className={s.loadingSeatCell}>
-                  {index > 0 && (
-                    <span className={s.loadingSeatCut} aria-hidden="true" />
-                  )}
-                  {renderSeat(slot.seatId)}
+        <div className={s.grid} aria-label="Players">
+          {seats.map((seatId, seatIndex) => {
+            const name = seatNames.get(seatId) ?? `Seat ${seatIndex + 1}`;
+            const isViewer = !spectating && seatId === snapshot.viewerSeatId;
+            const badge = seatBadges?.get(seatId);
+            const commanders = commandersBySeat.get(seatId);
+            const commanderText = commanders?.length
+              ? commanders.join(" & ")
+              : null;
+            const progress = progressFor(seatId);
+            const pct = progress !== null ? Math.round(progress * 100) : null;
+            const isReady = pct !== null && pct >= 100;
+            const isConnecting = pct === null;
+
+            return (
+              <div
+                key={seatId}
+                className={s.seatCard}
+                data-viewer={isViewer ? "true" : undefined}
+                data-seat-ready={isReady ? "true" : undefined}
+                data-connecting={isConnecting ? "true" : undefined}
+              >
+                <div className={s.seatTop}>
+                  <div className={s.avatarWrap}>
+                    {badge ? (
+                      <Portrait
+                        portrait={badge.portrait}
+                        sealId={badge.sealId}
+                        diameter={68}
+                      />
+                    ) : (
+                      <SeatPortrait name={name} index={seatIndex} />
+                    )}
+                  </div>
+                  <div className={s.identity}>
+                    <p className={s.seatName}>
+                      {isViewer ? `${name} (You)` : name}
+                    </p>
+                    {commanderText && (
+                      <p className={s.commanderLine} title={commanderText}>
+                        {commanderText}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
 
-          {topSlots.length > 0 && bottomSlots.length > 0 && (
-            <div className={s.loadingRowHairline} aria-hidden="true" />
-          )}
-
-          {bottomSlots.length > 0 && (
-            <div className={s.loadingSeatRow}>
-              {bottomSlots.map((slot, index) => (
-                <div key={slot.seatId} className={s.loadingSeatCell}>
-                  {index > 0 && (
-                    <span className={s.loadingSeatCut} aria-hidden="true" />
-                  )}
-                  {renderSeat(slot.seatId)}
+                <div className={s.progressRow}>
+                  <div
+                    className={s.barTrack}
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={pct ?? undefined}
+                    aria-label={
+                      pct !== null
+                        ? `${name} loading ${pct}%`
+                        : `${name} connecting`
+                    }
+                  >
+                    {pct !== null ? (
+                      <span
+                        className={s.barFill}
+                        style={{ width: `${pct}%` }}
+                      />
+                    ) : (
+                      <span className={s.barIndeterminate} />
+                    )}
+                  </div>
+                  <span className={s.statusLabel}>
+                    {isConnecting ? "Connecting" : isReady ? "Ready" : `${pct}%`}
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
