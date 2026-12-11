@@ -127,7 +127,7 @@ export const hudLeading = style({
   left: safe("left", "16px"),
   display: "flex",
   alignItems: "center",
-  gap: "8px",
+  gap: "12px",
 });
 export const hudTrailing = style({
   position: "absolute",
@@ -136,33 +136,28 @@ export const hudTrailing = style({
   right: safe("right", "16px"),
   display: "flex",
   alignItems: "center",
-  gap: "8px",
+  gap: "12px",
   selectors: {
     // Beside the turn panel, which takes the corner on a phone held sideways.
-    [compactLandscape]: { right: `calc(${safe("right", "16px")} + 336px)` },
+    [compactLandscape]: { right: `calc(${safe("right", "16px")} + 276px)` },
   },
 });
 const rowFade =
   "linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)";
-/** Table overview toggle joined directly to seats in turn order along top-center. */
+/** Strictly centered player seat plaques along top-center (Overview button hangs to the left). */
 export const hudPlayers = style({
   position: "absolute",
   zIndex: 2,
   top: safe("top", "12px"),
-  // Clear of top-left (Settings + Table Chat) and top-right (Messages + Account).
   left: "136px",
   right: "136px",
   display: "flex",
-  alignItems: "center",
+  alignItems: "flex-start",
   justifyContent: "center",
-  gap: "8px",
-  paddingBlock: "4px 20px",
-  paddingInline: "14px",
-  overflowX: "auto",
-  overscrollBehaviorX: "contain",
-  scrollbarWidth: "none",
-  WebkitMaskImage: rowFade,
-  maskImage: rowFade,
+  paddingBlock: "6px 12px",
+  paddingInline: 0,
+  overflow: "visible",
+  pointerEvents: "none",
   selectors: {
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
@@ -174,23 +169,38 @@ export const hudPlayers = style({
       left: 0,
       right: 0,
       justifyContent: "flex-start",
+      paddingInline: "14px",
+      overflowX: "auto",
+      overscrollBehaviorX: "contain",
+      scrollbarWidth: "none",
+      WebkitMaskImage: rowFade,
+      maskImage: rowFade,
+      pointerEvents: "auto",
     },
     // On its side, a phone gives the right edge to the turn panel, so seats stop short of it.
-    [compactLandscape]: { left: "126px", right: "436px", justifyContent: "flex-start" },
+    [compactLandscape]: {
+      left: "126px",
+      right: "292px",
+      justifyContent: "flex-start",
+      overflowX: "auto",
+      scrollbarWidth: "none",
+      pointerEvents: "auto",
+    },
   },
 });
-/** Turn state, secondary zone chips, mana pill, and offered actions docked at bottom-right. */
+/** Turn state, secondary zone chips, and offered actions docked at bottom-right. */
 export const hudSide = style({
   position: "absolute",
   zIndex: 2,
   top: "auto",
   bottom: safe("bottom", "18px"),
   right: safe("right", "18px"),
-  width: "344px",
+  width: "280px",
   display: "flex",
   flexDirection: "column",
   alignItems: "flex-end",
   gap: "9px",
+  pointerEvents: "none",
   selectors: {
     // Upright, the actions sit above the tray where a thumb reaches them.
     [compactPortrait]: {
@@ -201,8 +211,12 @@ export const hudSide = style({
       alignItems: "stretch",
     },
     // Starting at the top edge leaves the panel clear of the tray on a short screen.
-    [compactLandscape]: { top: safe("top", "14px"), bottom: "auto", width: "320px" },
+    [compactLandscape]: { top: safe("top", "14px"), bottom: "auto", width: "264px" },
   },
+});
+// Re-enable pointer events on direct HUD children while keeping empty rail regions click-through.
+globalStyle(`${hudPlayers} > *, ${hudSide} > *`, {
+  pointerEvents: "auto",
 });
 // Upright, the turn panel spans the screen with the actions beneath it.
 globalStyle(
@@ -265,12 +279,3 @@ export const hudButton = style({
     },
   },
 });
-/** Circular account avatar trigger sitting cleanly at top-right beside Messages. */
-export const hudAvatarButton = style([
-  hudButton,
-  {
-    borderRadius: "50%",
-    overflow: "hidden",
-    borderColor: "rgba(215, 183, 124, 0.42)",
-  },
-]);

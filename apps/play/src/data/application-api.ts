@@ -1203,10 +1203,14 @@ export class ApplicationApi {
     if (
       result.status === "fail" &&
       result.data.body === "invalid" &&
-      "facePrintingId" in parsed.data &&
-      parsed.data.facePrintingId !== undefined
+      parsed.data.settings.facePrintingId !== undefined
     ) {
-      const { facePrintingId: _ignored, ...legacyBody } = parsed.data;
+      const { facePrintingId: _ignored, ...legacySettings } =
+        parsed.data.settings;
+      const legacyBody = {
+        ...parsed.data,
+        settings: legacySettings,
+      };
       const retry = await this.request(
         `/v1/decks/${parsed.data.deckId}/settings`,
         bearer,

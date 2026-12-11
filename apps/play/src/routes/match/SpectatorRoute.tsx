@@ -11,7 +11,6 @@ import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
-import * as frame from "../../components/shell/frames.css";
 import { useConnectedSpectator } from "../../match/connected-spectator";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
@@ -25,13 +24,15 @@ import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser"
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
-import { PHASE_MAP, useLowerDock } from "./MatchPage";
+import { PHASE_MAP } from "../../match/phase-map";
+import { useLowerDock } from "./MatchPage";
 import { MatchTable } from "./MatchTable";
 import { SpectatorOverlay } from "./SpectatorOverlay";
+import * as hud from "./match-hud.css";
 import * as loadingStyles from "./match-loading.css";
 import * as s from "./replay.css";
 
-const ICON = designPixels(26);
+const ICON = designPixels(22);
 const noop = (): void => undefined;
 
 function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
@@ -66,8 +67,12 @@ function ReadySpectator({
   serverPolicy: SpectatorWindowPolicy;
 }): ReactElement {
   const dock = useLowerDock();
-  const { preferences, roomRequest } = useMatchTableSettings();
   const snapshot = source.snapshot;
+  const { preferences, roomRequest, roomCatalogLoading } =
+    useMatchTableSettings({
+      seed: source.games[0]?.id ?? source.title,
+      seatCount: snapshot?.players.length,
+    });
   const [showHands, setShowHands] = useState(false);
   const [tableReady, setTableReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0.14);
@@ -192,14 +197,14 @@ function ReadySpectator({
         leading={
           <button
             type="button"
-            className={frame.hudButton}
+            className={hud.circleHudAction}
             aria-label="Leave spectator view"
             onClick={onBack}
           >
             <ArrowLeft size={ICON} aria-hidden="true" />
           </button>
         }
-        trailing={<MatchGlobalTrailing iconSize={ICON} onLeaveTable={onBack} />}
+        trailing={<MatchGlobalTrailing onLeaveTable={onBack} />}
       >
         {snapshot && shownView ? (
           <MatchTable
@@ -217,6 +222,7 @@ function ReadySpectator({
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
+            roomCatalogLoading={roomCatalogLoading}
             onTableReady={handleTableReady}
             onLoadProgress={handleLoadProgress}
             onCard={(obj) => setInspectedCard(obj)}

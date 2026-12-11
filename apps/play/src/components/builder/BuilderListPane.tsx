@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import {
+  memo,
+  useRef,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpDown,
@@ -85,6 +93,193 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
  * Sort dropdowns, collapsible groups, inline quantity steppers, card stacks,
  * and header-to-first-row ArrowDown jump.
  */
+interface RowHandlers {
+  onSelectEntry: (entry: BuilderListItem) => void;
+  onIncreaseEntry: (
+    entry: BuilderListItem,
+    modifiers?: BuilderStepperModifiers,
+  ) => void;
+  onDecreaseEntry: (
+    entry: BuilderListItem,
+    modifiers?: BuilderStepperModifiers,
+  ) => void;
+}
+
+const MemoStackCard = memo(function MemoStackCard({
+  entry,
+  isSelected,
+  handlersRef,
+}: {
+  entry: BuilderListItem;
+  isSelected: boolean;
+  handlersRef: MutableRefObject<RowHandlers>;
+}): ReactElement {
+  return (
+    <div
+      className={s.stackCard}
+      data-entry-id={entry.id}
+      data-selected={isSelected || undefined}
+    >
+      <button
+        type="button"
+        className={s.rowSelect}
+        aria-label={entry.ariaLabel}
+        aria-pressed={isSelected}
+        onClick={() => handlersRef.current.onSelectEntry(entry)}
+      />
+      {entry.faceUrl ? (
+        <img
+          className={s.stackCardImg}
+          src={entry.faceUrl}
+          alt={entry.name}
+          loading="eager"
+          decoding="async"
+        />
+      ) : (
+        <span className={s.stackCardFallback}>{entry.name}</span>
+      )}
+      {(Number(entry.quantity) > 1 || !entry.hideStepper) && (
+        <span className={s.stackQtyBadge} aria-hidden="true">
+          ×{entry.quantity}
+        </span>
+      )}
+      {!entry.hideStepper && (
+        <span className={s.stackQuickControls}>
+          <button
+            type="button"
+            className={s.stackQuickBtn}
+            aria-label={
+              entry.removeOnDecrease
+                ? `Remove ${entry.name}`
+                : `Decrease ${entry.name}`
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              handlersRef.current.onDecreaseEntry(entry, {
+                shift: event.shiftKey,
+                ctrlOrMeta: event.ctrlKey || event.metaKey,
+              });
+            }}
+          >
+            {entry.removeOnDecrease ? (
+              <Trash2 aria-hidden="true" />
+            ) : (
+              <Minus aria-hidden="true" />
+            )}
+          </button>
+          <span className={s.stackQuickCount} aria-hidden="true">
+            {entry.quantity}
+          </span>
+          <button
+            type="button"
+            className={s.stackQuickBtn}
+            aria-label={`Increase ${entry.name}`}
+            disabled={entry.canIncrease === false}
+            onClick={(event) => {
+              event.stopPropagation();
+              handlersRef.current.onIncreaseEntry(entry, {
+                shift: event.shiftKey,
+                ctrlOrMeta: event.ctrlKey || event.metaKey,
+              });
+            }}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </span>
+      )}
+      {entry.invalidMark && (
+        <span className={s.stackInvalid}>{entry.invalidMark}</span>
+      )}
+    </div>
+  );
+});
+
+const MemoListRow = memo(function MemoListRow({
+  entry,
+  isSelected,
+  handlersRef,
+}: {
+  entry: BuilderListItem;
+  isSelected: boolean;
+  handlersRef: MutableRefObject<RowHandlers>;
+}): ReactElement {
+  return (
+    <div
+      className={s.listRow}
+      data-entry-id={entry.id}
+      data-selected={isSelected || undefined}
+    >
+      <button
+        type="button"
+        className={s.rowSelect}
+        aria-label={entry.ariaLabel}
+        aria-pressed={isSelected}
+        onClick={() => handlersRef.current.onSelectEntry(entry)}
+      />
+      {entry.hideStepper ? (
+        <span className={s.quantity}>{entry.quantity}</span>
+      ) : (
+        <span className={s.inlineStepper} data-inline-stepper="">
+          <button
+            type="button"
+            className={s.inlineStepperBtn}
+            aria-label={
+              entry.removeOnDecrease
+                ? `Remove ${entry.name}`
+                : `Decrease ${entry.name}`
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              handlersRef.current.onDecreaseEntry(entry, {
+                shift: event.shiftKey,
+                ctrlOrMeta: event.ctrlKey || event.metaKey,
+              });
+            }}
+          >
+            {entry.removeOnDecrease ? (
+              <Trash2 aria-hidden="true" />
+            ) : (
+              <Minus aria-hidden="true" />
+            )}
+          </button>
+          <span className={s.inlineStepperCount}>{entry.quantity}</span>
+          <button
+            type="button"
+            className={s.inlineStepperBtn}
+            aria-label={`Increase ${entry.name}`}
+            disabled={entry.canIncrease === false}
+            onClick={(event) => {
+              event.stopPropagation();
+              handlersRef.current.onIncreaseEntry(entry, {
+                shift: event.shiftKey,
+                ctrlOrMeta: event.ctrlKey || event.metaKey,
+              });
+            }}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </span>
+      )}
+      {entry.artUrl ? (
+        <img
+          className={s.thumb}
+          src={entry.artUrl}
+          alt=""
+          loading="eager"
+          decoding="async"
+        />
+      ) : (
+        <span className={s.thumb} aria-hidden="true" />
+      )}
+      <span className={s.cardName}>{entry.name}</span>
+      <span className={s.cardType}>{entry.subLabel ?? ""}</span>
+      <span className={s.rowEnd}>
+        {entry.invalidMark ?? <CardCostPips cost={entry.cost} />}
+      </span>
+    </div>
+  );
+});
+
 export function BuilderListPane<T extends BuilderListItem>({
   paneAriaLabel,
   paneClassName = s.deckPane,
@@ -115,6 +310,20 @@ export function BuilderListPane<T extends BuilderListItem>({
   emptyTitle,
   emptyAction,
 }: BuilderListPaneProps<T>): ReactElement {
+  const handlersRef = useRef<RowHandlers>({
+    onSelectEntry: (entry) => onSelectEntry(entry as T),
+    onIncreaseEntry: (entry, modifiers) =>
+      onIncreaseEntry(entry as T, modifiers),
+    onDecreaseEntry: (entry, modifiers) =>
+      onDecreaseEntry(entry as T, modifiers),
+  });
+  handlersRef.current = {
+    onSelectEntry: (entry) => onSelectEntry(entry as T),
+    onIncreaseEntry: (entry, modifiers) =>
+      onIncreaseEntry(entry as T, modifiers),
+    onDecreaseEntry: (entry, modifiers) =>
+      onDecreaseEntry(entry as T, modifiers),
+  };
   return (
     <section className={`${s.pane} ${paneClassName}`} aria-label={paneAriaLabel}>
       <div
@@ -256,197 +465,24 @@ export function BuilderListPane<T extends BuilderListItem>({
                       {isOpen &&
                         (view === "cards" ? (
                           <div className={s.cardStack}>
-                            {group.entries.map((entry) => {
-                              const isSelected = selectedEntryId === entry.id;
-                              return (
-                                <div
-                                  key={entry.id}
-                                  className={s.stackCard}
-                                  data-entry-id={entry.id}
-                                  data-selected={isSelected || undefined}
-                                >
-                                  <button
-                                    type="button"
-                                    className={s.rowSelect}
-                                    aria-label={entry.ariaLabel}
-                                    aria-pressed={isSelected}
-                                    onClick={() => onSelectEntry(entry)}
-                                  />
-                                  {entry.faceUrl ? (
-                                    <img
-                                      className={s.stackCardImg}
-                                      src={entry.faceUrl}
-                                      alt={entry.name}
-                                      loading="eager"
-                                      decoding="async"
-                                    />
-                                  ) : (
-                                    <span className={s.stackCardFallback}>
-                                      {entry.name}
-                                    </span>
-                                  )}
-                                  {(Number(entry.quantity) > 1 || !entry.hideStepper) && (
-                                    <span
-                                      className={s.stackQtyBadge}
-                                      aria-hidden="true"
-                                    >
-                                      ×{entry.quantity}
-                                    </span>
-                                  )}
-                                  {!entry.hideStepper && (
-                                    <span className={s.stackQuickControls}>
-                                      <button
-                                        type="button"
-                                        className={s.stackQuickBtn}
-                                        aria-label={
-                                          entry.removeOnDecrease
-                                            ? `Remove ${entry.name}`
-                                            : `Decrease ${entry.name}`
-                                        }
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          onDecreaseEntry(entry, {
-                                            shift: event.shiftKey,
-                                            ctrlOrMeta:
-                                              event.ctrlKey || event.metaKey,
-                                          });
-                                        }}
-                                      >
-                                        {entry.removeOnDecrease ? (
-                                          <Trash2 aria-hidden="true" />
-                                        ) : (
-                                          <Minus aria-hidden="true" />
-                                        )}
-                                      </button>
-                                      <span
-                                        className={s.stackQuickCount}
-                                        aria-hidden="true"
-                                      >
-                                        {entry.quantity}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className={s.stackQuickBtn}
-                                        aria-label={`Increase ${entry.name}`}
-                                        disabled={entry.canIncrease === false}
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          onIncreaseEntry(entry, {
-                                            shift: event.shiftKey,
-                                            ctrlOrMeta:
-                                              event.ctrlKey || event.metaKey,
-                                          });
-                                        }}
-                                      >
-                                        <Plus aria-hidden="true" />
-                                      </button>
-                                    </span>
-                                  )}
-                                  {entry.invalidMark && (
-                                    <span className={s.stackInvalid}>
-                                      {entry.invalidMark}
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
+                            {group.entries.map((entry) => (
+                              <MemoStackCard
+                                key={entry.id}
+                                entry={entry}
+                                isSelected={selectedEntryId === entry.id}
+                                handlersRef={handlersRef}
+                              />
+                            ))}
                           </div>
                         ) : (
-                          group.entries.map((entry) => {
-                            const isSelected = selectedEntryId === entry.id;
-                            return (
-                              <div
-                                key={entry.id}
-                                className={s.listRow}
-                                data-entry-id={entry.id}
-                                data-selected={isSelected || undefined}
-                              >
-                                <button
-                                  type="button"
-                                  className={s.rowSelect}
-                                  aria-label={entry.ariaLabel}
-                                  aria-pressed={isSelected}
-                                  onClick={() => onSelectEntry(entry)}
-                                />
-                                {entry.hideStepper ? (
-                                  <span className={s.quantity}>
-                                    {entry.quantity}
-                                  </span>
-                                ) : (
-                                  <span
-                                    className={s.inlineStepper}
-                                    data-inline-stepper=""
-                                  >
-                                    <button
-                                      type="button"
-                                      className={s.inlineStepperBtn}
-                                      aria-label={
-                                        entry.removeOnDecrease
-                                          ? `Remove ${entry.name}`
-                                          : `Decrease ${entry.name}`
-                                      }
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        onDecreaseEntry(entry, {
-                                          shift: event.shiftKey,
-                                          ctrlOrMeta:
-                                            event.ctrlKey || event.metaKey,
-                                        });
-                                      }}
-                                    >
-                                      {entry.removeOnDecrease ? (
-                                        <Trash2 aria-hidden="true" />
-                                      ) : (
-                                        <Minus aria-hidden="true" />
-                                      )}
-                                    </button>
-                                    <span className={s.inlineStepperCount}>
-                                      {entry.quantity}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      className={s.inlineStepperBtn}
-                                      aria-label={`Increase ${entry.name}`}
-                                      disabled={entry.canIncrease === false}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        onIncreaseEntry(entry, {
-                                          shift: event.shiftKey,
-                                          ctrlOrMeta:
-                                            event.ctrlKey || event.metaKey,
-                                        });
-                                      }}
-                                    >
-                                      <Plus aria-hidden="true" />
-                                    </button>
-                                  </span>
-                                )}
-                                {entry.artUrl ? (
-                                  <img
-                                    className={s.thumb}
-                                    src={entry.artUrl}
-                                    alt=""
-                                    loading="eager"
-                                    decoding="async"
-                                  />
-                                ) : (
-                                  <span
-                                    className={s.thumb}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <span className={s.cardName}>{entry.name}</span>
-                                <span className={s.cardType}>
-                                  {entry.subLabel ?? ""}
-                                </span>
-                                <span className={s.rowEnd}>
-                                  {entry.invalidMark ?? (
-                                    <CardCostPips cost={entry.cost} />
-                                  )}
-                                </span>
-                              </div>
-                            );
-                          })
+                          group.entries.map((entry) => (
+                            <MemoListRow
+                              key={entry.id}
+                              entry={entry}
+                              isSelected={selectedEntryId === entry.id}
+                              handlersRef={handlersRef}
+                            />
+                          ))
                         ))}
                     </div>
                   );

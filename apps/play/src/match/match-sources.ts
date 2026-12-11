@@ -6,7 +6,6 @@ import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
-import type { DevMatchControls } from "./dev-scenarios";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
 
@@ -130,8 +129,6 @@ export type MatchSource =
         messages: readonly MatchChatEntry[];
         send: ((body: string) => Promise<boolean>) | null;
       };
-      /** Non-prod DEV scenario/deck seeder controls (absent in production builds). */
-      devControls?: DevMatchControls | undefined;
       onLeave: () => void;
     };
 

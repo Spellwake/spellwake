@@ -79,7 +79,33 @@ export async function recoverIntent<Draft, Command, Errors>(
       if (response.status === "success")
         return observe({ state: "accepted", response });
       const disposition = await options.lookup(command);
-      if (disposition.status === "success") return observe(disposition.data);
+      if (disposition.status === "success") {
+        if (disposition.data.state === "unknown") {
+          const fallbackErrors =
+            response.status === "fail"
+              ? response.data
+              : {
+                  request:
+                    response.message ||
+                    "The server could not save this change.",
+                };
+          const settled = await options.act({
+            type: "observe",
+            command,
+            disposition: {
+              state: "rejected",
+              response: { status: "fail", data: fallbackErrors as Errors },
+            },
+          });
+          if (settled) return settled;
+          throw new Error(
+            response.status === "error"
+              ? response.message
+              : "The server could not save this change. Try again.",
+          );
+        }
+        return observe(disposition.data);
+      }
       throw new Error(
         "The result is not confirmed. Recover this attempt before saving again.",
       );

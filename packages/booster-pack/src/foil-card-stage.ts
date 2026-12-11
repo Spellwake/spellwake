@@ -420,38 +420,39 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // =========================================================================
-    // 2: ETCHED FOIL (REWORKED v3!) - True Fine Metallic Sandblast Glitter + Preserved Frame Hues!
+    // 2: ETCHED FOIL - Burnished Satin Metal + Ink-Preserving Micro-Glitter
     // =========================================================================
     else if (uFinish == 2) {
-      // Real MTG Foil-Etched keeps the card's actual colors rich & dark while infusing dense
-      // micro-sandblasted metallic glitter across the frame & shadowed contours (NO muddy brown wash!)
-      float grit = (vnoise(aspUv * 380.0) - 0.5) * 0.14 + paperGrain * 0.08;
-      vec3 N = normalize(N0 + T * (sobelXY.x * 0.45 + grit) + B * (sobelXY.y * 0.45 - grit));
-      float frameEtch = clamp(frameMask * 1.20 + edgeMag * 0.55 * innerPlayfield, 0.0, 1.0) * innerPlayfield;
-      frameEtch *= (1.0 - textProtect * 0.92) * (1.0 - inkProtect * 0.98);
-      float artEtch = artMask * (1.0 - textProtect * 0.92);
-      float sweep = exp(-pow(sin((uv.x * 1.15 + uv.y * 0.65 + tiltAngle * 1.10) * PI), 2.0) * 2.2);
+      // Real MTG Foil-Etched keeps the card's pigments deep, saturated, and legible
+      // while adding a dark satin-metallic sheen and fine, crisp metallic micro-flecks
+      // concentrated along the frame and light sweep (no chalky wash or static noise).
+      float grit = (vnoise(aspUv * 210.0) - 0.5) * 0.08 + paperGrain * 0.04;
+      vec3 N = normalize(N0 + T * (sobelXY.x * 0.28 + grit) + B * (sobelXY.y * 0.28 - grit));
+      float etchZone = foilRegion * mix(inkTrans, 0.78, frameMask * 0.55);
+      float sweep = exp(-pow(sin((uv.x * 1.05 + uv.y * 0.62 + tiltAngle * 1.05) * PI), 2.0) * 2.4);
 
-      // Rich satin-metallic darkening on frame that PRESERVES the card's true pigment hue!
-      vec3 frameTint = mix(albedo * vec3(1.12, 1.04, 0.92), vec3(luma) * vec3(0.92, 0.80, 0.58), 0.32);
-      col = mix(col, frameTint * (0.68 + 0.58 * sweep), clamp(frameMask * 0.72, 0.0, 0.72) * innerPlayfield * (1.0 - textProtect * 0.92));
+      // Deepen the etched metallic base slightly (burnished satin, preserving true hues)
+      col *= mix(1.0, 0.88, etchZone * 0.55);
 
-      // Ultra-dense 3-layer micro-sandblast metallic sparkle (the signature physical Foil-Etched shimmer!)
-      vec3 sp1 = microFlakeSparkle(aspUv, N0, T, B, H1, H2, 190.0, 0.42, 65.0);
-      vec3 sp2 = microFlakeSparkle(aspUv + vec2(0.17, 0.29), N0, T, B, H1, H3, 340.0, 0.48, 85.0);
-      vec3 sp3 = microFlakeSparkle(aspUv + vec2(0.41, 0.11), N0, T, B, H2, H3, 520.0, 0.52, 95.0);
+      // Smooth bronze-gold / cool-silver satin sheen tinted by the card's own pigment
+      vec3 champSpark = vec3(1.00, 0.90, 0.68);
+      vec3 silverSpark = vec3(0.86, 0.91, 0.98);
+      vec3 etchTint = mix(champSpark, silverSpark, 0.38 + 0.28 * sin(uv.x * 3.2 + tiltAngle));
+      vec3 pigmentSheen = mix(albedo * 1.18 + 0.10, etchTint, 0.48);
 
-      vec3 champSpark = vec3(1.00, 0.92, 0.72);
-      vec3 silverSpark = vec3(0.88, 0.93, 1.00);
-      vec3 etchTint = mix(champSpark, silverSpark, 0.35 + 0.30 * sin(uv.x * 4.0 + tiltAngle));
+      float aniso = anisoSpec(N, T, B, V, L1, 0.18, 0.34) * 0.15 + ggxSpec(N, V, L2, 0.24) * 0.10;
+      float specCoat = clearcoatReflect(N, V, L1, L2, 0.22);
 
-      float aniso = anisoSpec(N, T, B, V, L1, 0.20, 0.38) * 0.16 + ggxSpec(N, V, L2, 0.26) * 0.14;
-      float spZone = clamp(frameEtch * 1.25 + artEtch * 0.48, 0.0, 1.0);
+      // Two aliasing-safe, high-threshold micro-glitter layers along the specular sweep
+      vec3 sp1 = microFlakeSparkle(aspUv, N0, T, B, H1, H2, 115.0, 0.76, 110.0);
+      vec3 sp2 = microFlakeSparkle(aspUv + vec2(0.19, 0.31), N0, T, B, H1, H3, 185.0, 0.82, 135.0);
 
-      col += etchTint * aniso * spZone * fx;
-      col += champSpark * edgeMag * (frameEtch * 0.52 + artEtch * 0.28) * (0.48 + 0.68 * sweep) * fx;
-      col += mix(champSpark, silverSpark, 0.4) * (sp1 * 0.65 + sp2 * 0.85 + sp3 * 0.95) * spZone * (0.58 + 0.62 * sweep) * fx;
-      col += champSpark * rimBevel * (0.62 + 0.42 * sweep) * fx;
+      col += pigmentSheen * etchZone * (0.06 + 0.24 * sweep) * fx;
+      col += etchTint * aniso * etchZone * (0.65 + 0.55 * sweep) * fx;
+      col += etchTint * edgeMag * etchZone * (0.10 + 0.16 * sweep) * fx;
+      col += mix(champSpark, silverSpark, 0.45) * (sp1 * 0.34 + sp2 * 0.28) * etchZone * (0.28 + 0.72 * sweep) * fx;
+      col += vec3(0.98, 0.96, 0.90) * specCoat * 0.18 * innerCard;
+      col += champSpark * rimBevel * (0.34 + 0.30 * sweep) * fx;
     }
 
     // =========================================================================
@@ -1341,12 +1342,56 @@ function createPatternFoilTexture(kind: PatternFoilKind): THREE.CanvasTexture {
   return tex;
 }
 
+interface BakedCpuMaps {
+  albedoCanvas: HTMLCanvasElement;
+  maskBytes: Uint8Array;
+  normalBytes: Uint8Array;
+  w: number;
+  h: number;
+}
+
+const MAX_BAKED_CPU_CACHE = 24;
+const bakedCpuCache = new Map<string, BakedCpuMaps>();
+
+function buildTexturesFromCpuMaps(
+  cpu: BakedCpuMaps,
+  maxAnisotropy: number,
+): BakedCardMaps {
+  const cardTex = new THREE.CanvasTexture(cpu.albedoCanvas);
+  cardTex.colorSpace = THREE.SRGBColorSpace;
+  cardTex.anisotropy = Math.min(8, maxAnisotropy);
+  cardTex.minFilter = THREE.LinearMipmapLinearFilter;
+  cardTex.magFilter = THREE.LinearFilter;
+  cardTex.needsUpdate = true;
+
+  const maskTex = new THREE.DataTexture(cpu.maskBytes, cpu.w, cpu.h, THREE.RGBAFormat);
+  maskTex.minFilter = THREE.LinearFilter;
+  maskTex.magFilter = THREE.LinearFilter;
+  maskTex.needsUpdate = true;
+
+  const normalTex = new THREE.DataTexture(cpu.normalBytes, cpu.w, cpu.h, THREE.RGBAFormat);
+  normalTex.minFilter = THREE.LinearFilter;
+  normalTex.magFilter = THREE.LinearFilter;
+  normalTex.needsUpdate = true;
+
+  return { cardTex, maskTex, normalTex };
+}
+
 function buildCardTextures(
   img: HTMLImageElement,
   maxAnisotropy: number,
   borderColor: CardBorderColor,
   serialNumber: string | null | undefined,
+  cacheKey?: string,
 ): BakedCardMaps {
+  if (cacheKey) {
+    const cached = bakedCpuCache.get(cacheKey);
+    if (cached) {
+      bakedCpuCache.delete(cacheKey);
+      bakedCpuCache.set(cacheKey, cached);
+      return buildTexturesFromCpuMaps(cached, maxAnisotropy);
+    }
+  }
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
   const scale = Math.min(1, 520 / Math.max(1, srcH));
@@ -1499,6 +1544,15 @@ function buildCardTextures(
       normalBytes[dstIdx + 2] = Math.round(mag * 255);
       normalBytes[dstIdx + 3] = Math.round(grain * 255);
     }
+  }
+
+  const cpu: BakedCpuMaps = { albedoCanvas, maskBytes, normalBytes, w, h };
+  if (cacheKey) {
+    if (bakedCpuCache.size >= MAX_BAKED_CPU_CACHE) {
+      const oldestKey = bakedCpuCache.keys().next().value;
+      if (oldestKey !== undefined) bakedCpuCache.delete(oldestKey);
+    }
+    bakedCpuCache.set(cacheKey, cpu);
   }
 
   const maskTex = new THREE.DataTexture(maskBytes, w, h, THREE.RGBAFormat);
@@ -1729,13 +1783,47 @@ export function mountFoilCardStage(
 
   let loadGen = 0;
   let activeImg: HTMLImageElement | null = null;
+  let loadedUrl = "";
+
+  const applyBakedMaps = (nextBaked: BakedCardMaps): void => {
+    const prevBaked = baked;
+    baked = nextBaked;
+    uniforms.uCardTex.value = baked.cardTex;
+    uniforms.uMaskTex.value = baked.maskTex;
+    uniforms.uNormalTex.value = baked.normalTex;
+    prevBaked?.cardTex.dispose();
+    prevBaked?.maskTex.dispose();
+    prevBaked?.normalTex.dispose();
+    renderFrame(performance.now(), false);
+    if (!hasNotifiedReady) {
+      hasNotifiedReady = true;
+      options.onReady?.();
+      if (!reducedMotion) {
+        sharedWebGLStudio.wake();
+      }
+    }
+  };
 
   const loadTextureUrl = (nextUrl: string): void => {
-    if (disposed || !nextUrl) return;
+    if (disposed || !nextUrl || nextUrl === loadedUrl) return;
+    loadedUrl = nextUrl;
     const gen = ++loadGen;
     if (activeImg) {
       activeImg.onload = null;
       activeImg.onerror = null;
+    }
+    const cacheKey = `${nextUrl}|${borderColor}|${options.serialNumber ?? ""}`;
+    const cached = bakedCpuCache.get(cacheKey);
+    if (cached) {
+      bakedCpuCache.delete(cacheKey);
+      bakedCpuCache.set(cacheKey, cached);
+      applyBakedMaps(
+        buildTexturesFromCpuMaps(
+          cached,
+          sharedRenderer.capabilities.getMaxAnisotropy(),
+        ),
+      );
+      return;
     }
     const img = new Image();
     activeImg = img;
@@ -1749,23 +1837,9 @@ export function mountFoilCardStage(
           sharedRenderer.capabilities.getMaxAnisotropy(),
           borderColor,
           options.serialNumber,
+          cacheKey,
         );
-        const prevBaked = baked;
-        baked = nextBaked;
-        uniforms.uCardTex.value = baked.cardTex;
-        uniforms.uMaskTex.value = baked.maskTex;
-        uniforms.uNormalTex.value = baked.normalTex;
-        prevBaked?.cardTex.dispose();
-        prevBaked?.maskTex.dispose();
-        prevBaked?.normalTex.dispose();
-        renderFrame(performance.now(), false);
-        if (!hasNotifiedReady) {
-          hasNotifiedReady = true;
-          options.onReady?.();
-          if (!reducedMotion) {
-            sharedWebGLStudio.wake();
-          }
-        }
+        applyBakedMaps(nextBaked);
       } catch {
         // Cross-origin canvas read blocked; caller keeps CSS fallback visible.
       }

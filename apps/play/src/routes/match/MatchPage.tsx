@@ -8,14 +8,10 @@ import {
   type ReactElement,
 } from "react";
 import {
-  Circle,
   Comments,
-  Grip,
   Lock,
   Settings,
-  Sparkles,
   Swords,
-  Wrench,
 } from "@spellwake/ui/icons";
 import { useAtom } from "jotai";
 import {
@@ -31,7 +27,6 @@ import type {
   PlayerDecision,
   PlayerObject,
   PlayerTarget,
-  PlayerTurn,
 } from "@spellwake/application-contracts";
 import {
   ActionButton,
@@ -40,13 +35,10 @@ import {
   EmptyState,
   LoadingShape,
   LoadingState,
-  PlayerIdentity,
   TextField,
-  type MatchPhase,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
-import * as frame from "../../components/shell/frames.css";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
 import {
   DOCK_MARGIN,
@@ -72,6 +64,7 @@ import {
   resetYieldsOnNewTurn,
   resolvePriorityShortcut,
   shouldAutoPassPriority,
+  togglePhaseStop,
   type PriorityShortcutState,
 } from "../../match/priority-shortcuts";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
@@ -125,33 +118,12 @@ import {
   type StackBrowserCard,
 } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
-import { Portrait } from "../../account/Portrait";
-import { SeatPortrait } from "./SeatPortrait";
+import { MatchSeatBar } from "./MatchSeatBar";
 import * as overlay from "./card-overlays.css";
-import * as table from "./match-table.css";
+import * as hud from "./match-hud.css";
 import * as s from "./match.css";
 
-const ICON = designPixels(20);
-
-export const PHASE_MAP: Record<
-  PlayerTurn["phase"],
-  { phase: MatchPhase; label: string }
-> = {
-  beginning: { phase: "beginning", label: "Beginning" },
-  "precombat-main": { phase: "first-main", label: "First main" },
-  combat: { phase: "combat", label: "Combat" },
-  "postcombat-main": { phase: "second-main", label: "Second main" },
-  ending: { phase: "end", label: "Ending" },
-};
-
-const MANA_SHORT: Record<string, string> = {
-  white: "W",
-  blue: "U",
-  black: "B",
-  red: "R",
-  green: "G",
-  colourless: "C",
-};
+const ICON = designPixels(22);
 
 function objectName(obj: PlayerObject): string {
   return obj.identity.kind === "known"
@@ -647,14 +619,17 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     assetBaseUrl: roomAssetBaseUrl,
     isLoading: roomCatalogLoading,
   } = useRoomCatalog();
+  const roomSeed = source.matchId ?? source.gameId;
+  const roomSeatCount = snapshot.players.length;
   const roomRequest = useMemo(
     () =>
       resolveRoomMountRequest(
         preferences.roomId,
         roomCatalog,
         roomAssetBaseUrl,
+        { seed: roomSeed, seatCount: roomSeatCount },
       ),
-    [preferences.roomId, roomCatalog, roomAssetBaseUrl],
+    [preferences.roomId, roomCatalog, roomAssetBaseUrl, roomSeed, roomSeatCount],
   );
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
@@ -865,21 +840,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       );
 
   const combat = useCombat(activeDecision ?? null, source);
-
-  const phaseInfo = snapshot.turn
-    ? PHASE_MAP[snapshot.turn.phase]
-    : { phase: "beginning" as MatchPhase, label: "Opening" };
-
-  const activeSeatName = snapshot.turn
-    ? seatNames.get(snapshot.turn.activeSeatIds[0] ?? "")
-    : undefined;
-  const turnLabel = snapshot.turn
-    ? isViewerTurn
-      ? "Your turn"
-      : activeSeatName
-        ? `${activeSeatName}’s turn`
-        : `Turn ${snapshot.turn.number}`
-    : "Preparing game";
 
   const artFor = (obj: PlayerObject): string | undefined =>
     obj.identity.kind !== "known"
@@ -1250,6 +1210,35 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     Boolean(source.chooseOpening) ||
     Boolean(result);
 
+  const handlePassPriority = useCallback(() => {
+    if (
+      !hasPriority ||
+      source.commandPending ||
+      passInFlightRef.current ||
+      declaring ||
+      activeDecision ||
+      casting.dividing ||
+      source.chooseOpening
+    ) {
+      return;
+    }
+    lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
+    passInFlightRef.current = true;
+    setPriorityShortcuts((current) =>
+      applyPriorityShortcut(current, { kind: "pass_or_resolve" }),
+    );
+    void source.sendAction({ kind: "pass" }).finally(() => {
+      passInFlightRef.current = false;
+    });
+  }, [
+    hasPriority,
+    source,
+    declaring,
+    activeDecision,
+    casting.dividing,
+    snapshot.throughEventSequence,
+  ]);
+
   useEffect(() => {
     if (watching) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1294,17 +1283,11 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           !passInFlightRef.current &&
           !declaring &&
           !activeDecision &&
-          !casting.dividing
+          !casting.dividing &&
+          !source.chooseOpening
         ) {
           event.preventDefault();
-          lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
-          passInFlightRef.current = true;
-          setPriorityShortcuts((current) =>
-            applyPriorityShortcut(current, command),
-          );
-          void source.sendAction({ kind: "pass" }).finally(() => {
-            passInFlightRef.current = false;
-          });
+          handlePassPriority();
         }
         return;
       }
@@ -1368,10 +1351,10 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     chatOpen,
     hasPriority,
     source,
-    snapshot.throughEventSequence,
     declaring,
     activeDecision,
     casting.dividing,
+    handlePassPriority,
   ]);
 
   // Execute auto-pass once per accepted event sequence when yielding priority.
@@ -1395,6 +1378,8 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         Boolean(casting.dividing) ||
         Boolean(casting.modeChoice) ||
         Boolean(source.chooseOpening),
+      currentPhaseKey: snapshot.turn?.phase ?? null,
+      currentStepKey: snapshot.turn?.step ?? null,
     });
     if (
       autoPass &&
@@ -1413,6 +1398,8 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     snapshot.stack,
     snapshot.viewerSeatId,
     snapshot.throughEventSequence,
+    snapshot.turn?.phase,
+    snapshot.turn?.step,
     priorityShortcuts,
     hasPriority,
     declaring,
@@ -1599,7 +1586,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           <>
             <button
               type="button"
-              className={`${frame.hudButton} ${s.circleHudButton}`}
+              className={hud.circleHudAction}
               aria-label="Settings"
               aria-expanded={settingsOpen}
               onClick={() => {
@@ -1610,136 +1597,49 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
             >
               <Settings size={ICON} aria-hidden="true" />
             </button>
-            <span className={s.chatButton}>
-              <button
-                type="button"
-                className={`${frame.hudButton} ${s.circleHudButton}`}
-                aria-label={
-                  unreadChat ? "Table chat, unread messages" : "Table chat"
-                }
-                aria-expanded={chatOpen}
-                onClick={() => {
-                  // Opening the chat lifts the band for good and tucks the DEV drawer.
-                  if (!chatOpen && result) setResultRaised(false);
-                  if (!chatOpen && devOptions.directorOpen) {
-                    setDevOptions((curr) => ({ ...curr, directorOpen: false }));
-                  }
-                  setChatOpen(!chatOpen);
-                }}
-              >
-                <Comments size={ICON} aria-hidden="true" />
-              </button>
+            <button
+              type="button"
+              className={hud.circleHudAction}
+              aria-label={
+                unreadChat ? "Table chat, unread messages" : "Table chat"
+              }
+              aria-expanded={chatOpen}
+              onClick={() => {
+                // Opening the chat lifts the band for good.
+                if (!chatOpen && result) setResultRaised(false);
+                setChatOpen(!chatOpen);
+              }}
+            >
+              <Comments size={ICON} aria-hidden="true" />
               {unreadChat && (
-                <span className={s.unreadDot} aria-hidden="true" />
+                <span className={hud.unreadChatDot} aria-hidden="true" />
               )}
-            </span>
-            {devEnabled && (
-              <button
-                type="button"
-                className={`${frame.hudButton} ${s.circleHudButton}`}
-                aria-label="Developer tools"
-                aria-expanded={devOptions.directorOpen}
-                title="Dev Director (`)"
-                onClick={() => {
-                  const nextOpen = !devOptions.directorOpen;
-                  if (nextOpen) setChatOpen(false);
-                  setDevOptions((curr) => ({ ...curr, directorOpen: nextOpen }));
-                }}
-              >
-                <Wrench size={ICON} aria-hidden="true" />
-              </button>
-            )}
+            </button>
           </>
         }
         players={
-          <>
-            <button
-              type="button"
-              className={`${frame.hudButton} ${s.circleHudButton}`}
-              aria-label={
+          <MatchSeatBar
+            snapshot={snapshot}
+            seatNames={seatNames}
+            seatBadges={seatBadges}
+            tableView={tableView}
+            seatMarks={declaring?.seatMarks ?? reading.seatMarks}
+            gameEnded={Boolean(result)}
+            onToggleOverview={() =>
+              setView(
                 tableView.kind === "overview"
-                  ? "Return to your board"
-                  : "View the whole table"
-              }
-              aria-pressed={tableView.kind === "overview"}
-              onClick={() =>
-                setView(
-                  tableView.kind === "overview"
-                    ? { kind: "seat", seatId: snapshot.viewerSeatId }
-                    : { kind: "overview" },
-                )
-              }
-            >
-              {tableView.kind === "overview" ? (
-                <Circle
-                  size={designPixels(11)}
-                  fill="currentColor"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Grip size={ICON} aria-hidden="true" />
-              )}
-            </button>
-            {snapshot.players.map((player, seatIndex) => {
-              const name = seatNames.get(player.seatId) ?? "";
-              const out = player.eliminated;
-              const life = Number(player.life);
-              const takingTurn =
-                !result &&
-                (snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false);
-              return (
-                <span
-                  key={player.seatId}
-                  className={table.seatAnchor}
-                  data-anchor={`seat:${player.seatId}`}
-                  data-out={out || undefined}
-                  data-recipient={(
-                    declaring?.seatMarks ?? reading.seatMarks
-                  ).get(player.seatId)}
-                >
-                  <PlayerIdentity
-                    presentation="seat"
-                    name={shownNames.get(player.seatId) ?? name}
-                    {...(!out && Number.isFinite(life) ? { life } : {})}
-                    actionLabel={
-                      player.seatId === snapshot.viewerSeatId
-                        ? "View your board"
-                        : name
-                          ? `View ${name}’s board`
-                          : "View board"
-                    }
-                    onActivate={() => {
-                      if (declaring?.onSeat(player.seatId)) return;
-                      setView({ kind: "seat", seatId: player.seatId });
-                    }}
-                    takingTurn={takingTurn}
-                    viewingOpponent={
-                      tableView.kind === "seat" &&
-                      tableView.seatId === player.seatId &&
-                      player.seatId !== snapshot.viewerSeatId
-                    }
-                    portrait={
-                      seatBadges?.get(player.seatId) ? (
-                        <Portrait
-                          portrait={seatBadges.get(player.seatId)!.portrait}
-                          sealId={seatBadges.get(player.seatId)!.sealId}
-                          diameter={32}
-                        />
-                      ) : (
-                        <SeatPortrait name={name} index={seatIndex} />
-                      )
-                    }
-                  />
-                </span>
-              );
-            })}
-          </>
+                  ? { kind: "seat", seatId: snapshot.viewerSeatId }
+                  : { kind: "overview" },
+              )
+            }
+            onActivateSeat={(seatId) => {
+              if (declaring?.onSeat(seatId)) return;
+              setView({ kind: "seat", seatId });
+            }}
+          />
         }
         trailing={
-          <MatchGlobalTrailing
-            iconSize={ICON}
-            onLeaveTable={handleLeaveTable}
-          />
+          <MatchGlobalTrailing onLeaveTable={handleLeaveTable} />
         }
         side={
           <>
@@ -1809,39 +1709,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   })}
                 </div>
               )}
-            {!result && (
-              <span
-                className={s.statusBadge}
-                role="status"
-                data-heartbeat={
-                  heartbeat.isWarning
-                    ? "warning"
-                    : heartbeat.status === "live"
-                      ? "live"
-                      : "neutral"
-                }
-                title={
-                  heartbeat.isWarning
-                    ? "Server clock sync is delayed or reconnecting."
-                    : "Connected to authoritative server match clock."
-                }
-              >
-                <span className={s.heartbeatDot} aria-hidden="true" />
-                {heartbeat.label}
-              </span>
-            )}
-            {!result && viewerPlayer && viewerPlayer.manaPool.length > 0 && (
-              <div className={s.manaBar} aria-label="Mana pool">
-                <Sparkles size={13} aria-hidden="true" />
-                {viewerPlayer.manaPool.map((m, idx) => (
-                  <span key={m.color}>
-                    {idx > 0 ? " · " : ""}
-                    {m.amount}
-                    {MANA_SHORT[m.color] ?? m.color}
-                  </span>
-                ))}
-              </div>
-            )}
             {damage && <DamageSources sources={damage.sources} />}
             <div className={s.sideDecisions}>
               {source.chooseOpening && !result && (
@@ -1894,36 +1761,60 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
               )
             ) : (
               <TurnPhaseRail
-                turnLabel={turnLabel}
-                phase={phaseInfo.phase}
-                phaseLabel={phaseInfo.label}
+                phase={snapshot.turn?.phase ?? null}
+                step={snapshot.turn?.step ?? null}
+                stops={priorityShortcuts.stops}
+                onToggleStop={(stopKey) =>
+                  setPriorityShortcuts((current) =>
+                    togglePhaseStop(current, stopKey),
+                  )
+                }
                 watching={watching}
+                skipActive={priorityShortcuts.yieldMode !== "none"}
+                skipDisabled={Boolean(
+                  declaring ||
+                    activeDecision ||
+                    casting.dividing ||
+                    source.chooseOpening,
+                )}
+                onToggleSkip={() =>
+                  setPriorityShortcuts((current) =>
+                    applyPriorityShortcut(
+                      current,
+                      current.yieldMode !== "none"
+                        ? { kind: "cancel_yields" }
+                        : { kind: "toggle_smart_yield_eot" },
+                    ),
+                  )
+                }
                 primary={
                   watching
                     ? null
                     : declaring
                       ? declaring.primary
-                      : hasPriority
+                      : hasPriority && !activeDecision && !source.chooseOpening
                         ? {
-                            label: snapshot.stack.length > 0 ? "Resolve" : "Next",
+                            label: snapshot.stack.length > 0 ? "Resolve" : "Pass",
                             pending: source.commandPending,
-                            onActivate: () =>
-                              void source.sendAction({ kind: "pass" }),
+                            onActivate: handlePassPriority,
                           }
                         : null
                 }
                 secondary={declaring?.secondary ?? null}
                 status={
-                  declaring
-                    ? declaring.status
-                    : activeDecision
-                      ? `Action required: ${activeDecision.kind}`
-                      : priorityStatusNote
-                        ? priorityStatusNote
-                        : hasPriority && combat.note
-                          ? combat.note
-                          : null
+                  heartbeat.isWarning
+                    ? heartbeat.label
+                    : declaring
+                      ? declaring.status
+                      : activeDecision
+                        ? `Action required: ${activeDecision.kind}`
+                        : priorityStatusNote
+                          ? priorityStatusNote
+                          : hasPriority && combat.note
+                            ? combat.note
+                            : null
                 }
+                statusTone={heartbeat.isWarning ? "warning" : "neutral"}
               />
             )}
           </>
@@ -1996,9 +1887,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           cameraTuning={null}
           fastMode={preferences.spikeFastMode}
           cosmeticsOverride={null}
-          showAnchorDebug={devEnabled && devOptions.showAnchorDebug}
-          showEdgeZones={devEnabled && devOptions.showEdgeZones}
-          foilAllCards={devEnabled && devOptions.foilAllCards}
           roomRequest={roomRequest}
           roomCatalogLoading={roomCatalogLoading}
           seatCountOverride={effectiveSeatCountOverride}
@@ -2107,6 +1995,28 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           faceOf={artFor}
           selectedId={reading.selectedId}
           onSelect={reading.select}
+          onInspectStack={() => {
+            const stackCards: StackBrowserCard[] = [...snapshot.stack]
+              .reverse()
+              .map((entry) => {
+                const obj = entry.sourceObject
+                  ? (objectByHandle.get(entry.sourceObject) ?? null)
+                  : null;
+                const controller = seatNames.get(entry.controllerSeatId);
+                return {
+                  id: entry.handle,
+                  object: obj,
+                  faceUp: true,
+                  fallbackTitle: entry.label,
+                  fallbackSubtitle: controller
+                    ? `${controller} · Stack`
+                    : "Stack",
+                };
+              });
+            if (stackCards.length > 0) {
+              openStackBrowser("Stack", stackCards);
+            }
+          }}
           pending={null}
           targets={
             casting.stackTargets.size > 0

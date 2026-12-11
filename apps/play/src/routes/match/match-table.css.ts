@@ -104,11 +104,6 @@ export const badge = style({
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
-export const countBadge = style([
-  badge,
-  { right: "auto", left: "-4PX", bottom: "-4PX" },
-]);
-
 export const seatLabel = style({
   position: "absolute",
   transform: "translate(-50%, -50%)",
@@ -576,80 +571,6 @@ export const sourceFace = style({
   left: 0,
   top: 0,
   filter: "drop-shadow(0 6PX 14PX #000a)",
-});
-export const sourceLines = style({
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  overflow: "visible",
-  fill: ivory,
-  filter: "drop-shadow(0 1PX 2PX #000a)",
-});
-globalStyle(`${sourceLines} path`, {
-  fill: "none",
-  stroke: ivory,
-  strokeWidth: 1.75,
-  strokeLinecap: "round",
-});
-export const sourceLineEnd = style({
-  fill: "#1a211b",
-  stroke: ivory,
-  strokeWidth: 2,
-});
-
-/**
- * Pending targeted spell hovering cleanly in front of your hand with a live
- * luminous teal-blue targeting arrow pointing directly to the cursor.
- */
-export const pendingCastLayer = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 5,
-  pointerEvents: "none",
-  overflow: "visible",
-  userSelect: "none",
-});
-
-export const pendingCastCard = style({
-  position: "absolute",
-  left: 0,
-  right: 0,
-  marginInline: "auto",
-  bottom: "clamp(140px, 20vh, 215px)",
-  width: "clamp(165px, 20vh, 238px)",
-  aspectRatio: "63 / 88",
-  borderRadius: "11px",
-  overflow: "hidden",
-  border: `2px solid ${combatTeal}`,
-  boxShadow: `0 18px 44px rgba(0, 0, 0, 0.68), 0 0 26px rgba(94, 199, 196, 0.42)`,
-  background: "#12161d",
-  selectors: {
-    '&[data-placement="side"]': {
-      left: "auto",
-      right: "24px",
-      marginInline: 0,
-      bottom: "clamp(150px, 21vh, 225px)",
-    },
-  },
-  "@media": {
-    "(max-height: 700px)": {
-      bottom: "132px",
-      width: "152px",
-      selectors: {
-        '&[data-placement="side"]': {
-          bottom: "144px",
-        },
-      },
-    },
-  },
-});
-
-export const pendingCastImg = style({
-  display: "block",
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
 });
 
 export const pendingCastFallback = style({

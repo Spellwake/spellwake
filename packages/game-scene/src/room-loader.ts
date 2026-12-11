@@ -138,6 +138,16 @@ export async function loadBakedRoom(
             m.metalnessMap?.dispose();
             m.emissiveMap?.dispose();
             m.aoMap?.dispose();
+            m.bumpMap?.dispose();
+            m.displacementMap?.dispose();
+            m.alphaMap?.dispose();
+          }
+          if (m instanceof THREE.MeshPhysicalMaterial) {
+            m.clearcoatMap?.dispose();
+            m.clearcoatNormalMap?.dispose();
+            m.clearcoatRoughnessMap?.dispose();
+            m.specularColorMap?.dispose();
+            m.specularIntensityMap?.dispose();
           }
           m.dispose();
         }
@@ -151,61 +161,61 @@ export async function loadBakedRoom(
     const hdrLoader = new HDRLoader();
     const maxAniso = Math.max(1, options.maxAnisotropy);
 
-    // 1. Load UV2 lightmap atlases (.hdr or .png) one at a time with frame yields
-    // so RGBE float decoding never starves the Spellwake morph loader on the main thread.
+    // 1. Load UV2 lightmap atlases (.hdr or .png) in parallel so CDN RTTs overlap,
+    // reporting monotonic progress as each atlas completes.
     const atlasMap = new Map<number, THREE.Texture>();
     const atlasEntries = Object.entries(manifest.atlases);
-    for (let i = 0; i < atlasEntries.length; i += 1) {
-      if (options.signal?.aborted) {
-        disposePartial();
-        return { status: "fail", reason: "Room load aborted" };
-      }
-      const [idxStr, filename] = atlasEntries[i]!;
-      const url = joinAssetUrl(roomBaseUrl, filename);
-      const isHdr = filename.toLowerCase().endsWith(".hdr");
-      await new Promise<void>((resolve, reject) => {
-        if (isHdr) {
-          hdrLoader.load(
-            url,
-            (tex) => {
-              tex.flipY = false;
-              tex.channel = 1;
-              tex.colorSpace = THREE.LinearSRGBColorSpace;
-              tex.generateMipmaps = false;
-              tex.minFilter = THREE.LinearFilter;
-              tex.magFilter = THREE.LinearFilter;
-              ownedTextures.push(tex);
-              atlasMap.set(Number(idxStr), tex);
-              resolve();
-            },
-            undefined,
-            reject,
-          );
-        } else {
-          texLoader.load(
-            url,
-            (tex) => {
-              tex.flipY = false;
-              tex.channel = 1;
-              tex.colorSpace = THREE.SRGBColorSpace;
-              tex.anisotropy = maxAniso;
-              tex.generateMipmaps = true;
-              tex.minFilter = THREE.LinearMipmapLinearFilter;
-              tex.magFilter = THREE.LinearFilter;
-              ownedTextures.push(tex);
-              atlasMap.set(Number(idxStr), tex);
-              resolve();
-            },
-            undefined,
-            reject,
-          );
-        }
-      });
-      options.onProgress?.(
-        0.12 + ((i + 1) / Math.max(1, atlasEntries.length)) * 0.28,
-      );
-      await yieldFrame();
-    }
+    let atlasesCompleted = 0;
+    await Promise.all(
+      atlasEntries.map(async ([idxStr, filename]) => {
+        if (options.signal?.aborted) return;
+        const url = joinAssetUrl(roomBaseUrl, filename);
+        const isHdr = filename.toLowerCase().endsWith(".hdr");
+        await new Promise<void>((resolve, reject) => {
+          if (isHdr) {
+            hdrLoader.load(
+              url,
+              (tex) => {
+                tex.flipY = false;
+                tex.channel = 1;
+                tex.colorSpace = THREE.LinearSRGBColorSpace;
+                tex.generateMipmaps = false;
+                tex.minFilter = THREE.LinearFilter;
+                tex.magFilter = THREE.LinearFilter;
+                ownedTextures.push(tex);
+                atlasMap.set(Number(idxStr), tex);
+                resolve();
+              },
+              undefined,
+              reject,
+            );
+          } else {
+            texLoader.load(
+              url,
+              (tex) => {
+                tex.flipY = false;
+                tex.channel = 1;
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.anisotropy = maxAniso;
+                tex.generateMipmaps = true;
+                tex.minFilter = THREE.LinearMipmapLinearFilter;
+                tex.magFilter = THREE.LinearFilter;
+                ownedTextures.push(tex);
+                atlasMap.set(Number(idxStr), tex);
+                resolve();
+              },
+              undefined,
+              reject,
+            );
+          }
+        });
+        atlasesCompleted += 1;
+        options.onProgress?.(
+          0.12 + (atlasesCompleted / Math.max(1, atlasEntries.length)) * 0.28,
+        );
+      }),
+    );
+    await yieldFrame();
 
     if (options.signal?.aborted) {
       disposePartial();
@@ -474,6 +484,7 @@ export async function loadBakedRoom(
           m.onBeforeCompile = (shader) => {
             shader.uniforms.uBakedMode = bakedUniform;
             shader.uniforms.uOverheadCut = overheadCutUniform;
+            shader.uniforms.uOverheadCutY = { value: manifest.overheadCutawayY };
             shader.vertexShader =
               `varying float vCutWorldY;\n` +
               shader.vertexShader.replace(
@@ -482,11 +493,11 @@ export async function loadBakedRoom(
                 vCutWorldY = (modelMatrix * vec4(transformed, 1.0)).y;`,
               );
             shader.fragmentShader =
-              `uniform float uBakedMode;\nuniform float uOverheadCut;\nvarying float vCutWorldY;\n` +
+              `uniform float uBakedMode;\nuniform float uOverheadCut;\nuniform float uOverheadCutY;\nvarying float vCutWorldY;\n` +
               shader.fragmentShader.replace(
                 "#include <clipping_planes_fragment>",
                 `#include <clipping_planes_fragment>
-                if (uOverheadCut > 0.5 && vCutWorldY > 17.0) discard;`,
+                if (uOverheadCut > 0.5 && vCutWorldY > uOverheadCutY) discard;`,
               );
 
             if (useTableDetail && tableDetail) {
@@ -708,8 +719,8 @@ export async function loadBakedRoom(
       }
     });
 
-    let chairNearLocalX = -0.868;
-    let chairFarLocalX = 1.026;
+    let chairNearLocalX = manifest.chairNearLocalX;
+    let chairFarLocalX = manifest.chairFarLocalX;
     let chairCenterLocalZ = -0.048;
     let chairBaseY = 0;
     const chairRotNear = new THREE.Euler();
@@ -755,7 +766,7 @@ export async function loadBakedRoom(
       if (diningChairs.length < 2) return;
       const clamped = Math.max(2, Math.min(diningChairs.length, seatCount));
       const perSide = Math.ceil(clamped / 2);
-      const span = 1.68;
+      const span = manifest.chairSpan;
       const offsets: number[] =
         perSide === 1
           ? [0]
@@ -879,7 +890,7 @@ export async function loadBakedRoom(
       }
     };
 
-    options.onProgress?.(1.0);
+    options.onProgress?.(0.85);
 
     return {
       status: "success",

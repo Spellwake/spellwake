@@ -142,45 +142,6 @@ export const onCardAbilityTag = style({
   verticalAlign: "middle",
 });
 
-export const inspectBottomBar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-});
-
-export const inspectPillButton = style({
-  appearance: "none",
-  padding: "9px 18px",
-  borderRadius: "7px",
-  border: `1px solid ${brass}`,
-  background:
-    "linear-gradient(180deg, rgba(169, 138, 89, 0.34), rgba(12, 16, 23, 0.9))",
-  backdropFilter: "blur(12px)",
-  color: "#eee7db",
-  font: `500 16px/1.15 ${shellTokens.serif}`,
-  cursor: "pointer",
-  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.45)",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: "#f0d7a0",
-      background:
-        "linear-gradient(180deg, rgba(196, 162, 108, 0.44), rgba(16, 20, 28, 0.92))",
-    },
-    "&:disabled": { opacity: 0.55, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
-export const inspectHint = style({
-  margin: 0,
-  font: `400 13px/1.2 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
-  color: "#bdb5a7",
-  textShadow: "0 1px 4px rgba(0, 0, 0, 0.9)",
-});
-
 /* Universal Folded-Fan Stack Browser (S1-06 Rev 2) ----------------------- */
 
 export const fanBackdrop = style({

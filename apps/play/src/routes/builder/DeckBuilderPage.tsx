@@ -209,9 +209,44 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       deck.lines[0];
     return initial ? { origin: "deck", entryId: initial.id } : null;
   });
+  const [previewSelection, setPreviewSelection] =
+    useState<Selection>(selection);
+  const previewTimerRef = useRef<number | null>(null);
+  const lastArrowAtRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, []);
   const setSelection = (next: Selection): void => {
     hasExplicitSelectionRef.current = true;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     setSelectionState(next);
+    setPreviewSelection(next);
+  };
+  const setSelectionFromArrow = (next: Selection): void => {
+    hasExplicitSelectionRef.current = true;
+    setSelectionState(next);
+    const now = performance.now();
+    const rapid = now - lastArrowAtRef.current < 220;
+    lastArrowAtRef.current = now;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (!rapid) {
+      setPreviewSelection(next);
+      return;
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewSelection(next);
+    }, 140);
   };
   const [pane, setPane] = useState<BuilderPane>("deck");
   const [notice, setNotice] = useState<string | null>(null);
@@ -411,13 +446,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     });
   };
 
-  const isDirty =
-    draft.name !== saved.name ||
-    draft.formatId !== saved.formatId ||
-    JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
-    JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
-    draft.faceCard !== saved.faceCard ||
-    (draft.facePrintingId ?? null) !== (saved.facePrintingId ?? null);
+  const isDirty = useMemo(
+    () =>
+      draft.name !== saved.name ||
+      draft.formatId !== saved.formatId ||
+      JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
+      JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
+      draft.faceCard !== saved.faceCard ||
+      (draft.facePrintingId ?? null) !== (saved.facePrintingId ?? null),
+    [draft, saved],
+  );
 
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
@@ -527,6 +565,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const selectedCard = find(
     selectedEntry?.name ??
       (selection?.origin === "search" ? selection.name : ""),
+  );
+  const previewEntry =
+    previewSelection?.origin === "deck"
+      ? draft.lines.find((entry) => entry.id === previewSelection.entryId)
+      : undefined;
+  const previewCard = find(
+    previewEntry?.name ??
+      (previewSelection?.origin === "search" ? previewSelection.name : ""),
   );
 
   const addBlock = (
@@ -906,7 +952,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         current.includes(label) ? current.filter((l) => l !== label) : current,
       ),
     onSelectEntry: (entryId) =>
-      setSelection({ origin: "deck", entryId }),
+      setSelectionFromArrow({ origin: "deck", entryId }),
     onHorizontalAction: (current, direction, modifiers) =>
       handleEntryStep(current, direction, modifiers, true),
   });
@@ -963,6 +1009,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               faceUrl,
               subLabel: card?.type ?? "",
               ...(card?.cost ? { cost: card.cost } : {}),
+              manaValue: card?.manaValue ?? null,
               invalidMark: invalidMark(entry),
               ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`,
               raw: entry,
@@ -974,10 +1021,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     );
 
   const selectionKey =
-    selection?.origin === "deck"
-      ? `deck:${selection.entryId}`
-      : selection?.origin === "search"
-        ? `search:${selection.name}`
+    previewSelection?.origin === "deck"
+      ? `deck:${previewSelection.entryId}`
+      : previewSelection?.origin === "search"
+        ? `search:${previewSelection.name}`
         : null;
   const matchedPrinting =
     selectionKey && activePrinting?.key === selectionKey
@@ -985,14 +1032,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       : null;
   const inspectorCardUrl =
     matchedPrinting?.faceUrl ??
-    (selectedEntry?.card?.printingId
-      ? printingFaces[selectedEntry.card.printingId]
+    (previewEntry?.card?.printingId
+      ? printingFaces[previewEntry.card.printingId]
       : null) ??
-    selectedCard?.faceUrl ??
+    previewCard?.faceUrl ??
     null;
   const previewName =
-    selectedEntry?.name ??
-    (selection?.origin === "search" ? selection.name : null);
+    previewEntry?.name ??
+    (previewSelection?.origin === "search" ? previewSelection.name : null);
   const inspectorIssueBadge =
     previewName && source.legality?.(previewName, format) === "not-legal" ? (
       <Tooltip
@@ -1014,15 +1061,17 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     ) : null;
 
   const inspectorDefId =
-    selectedEntry?.card?.definitionId ??
-    (selection?.origin === "search" ? selection.card?.definitionId : null) ??
+    previewEntry?.card?.definitionId ??
+    (previewSelection?.origin === "search"
+      ? previewSelection.card?.definitionId
+      : null) ??
     null;
-  const inspectorPrintingId = selectedEntry
-    ? (selectedEntry.card?.printingId ?? null)
+  const inspectorPrintingId = previewEntry
+    ? (previewEntry.card?.printingId ?? null)
     : matchedPrinting
       ? matchedPrinting.printingId
-      : selection?.origin === "search"
-        ? (selection.card?.printingId ?? null)
+      : previewSelection?.origin === "search"
+        ? (previewSelection.card?.printingId ?? null)
         : null;
 
   const searchItems = useMemo(
@@ -1232,11 +1281,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ariaLabel="Selected card"
         backdropUrl={
           matchedPrinting?.faceUrl ??
-          (selectedEntry?.card?.printingId
-            ? printingFaces[selectedEntry.card.printingId]
+          (previewEntry?.card?.printingId
+            ? printingFaces[previewEntry.card.printingId]
             : null) ??
-          selectedCard?.artUrl ??
-          selectedCard?.faceUrl ??
+          previewCard?.artUrl ??
+          previewCard?.faceUrl ??
           null
         }
         showcase={
@@ -1457,7 +1506,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           <PrintingPicker
             definitionId={inspectorDefId}
             selectedPrintingId={inspectorPrintingId}
-            currentFaceUrl={selectedCard?.faceUrl ?? null}
+            currentFaceUrl={previewCard?.faceUrl ?? null}
             mode={deck.mode === "open" ? "open" : "collection"}
             onResolveActive={(choice, choices) => {
               cachePrintingChoices(inspectorDefId, choices);

@@ -96,10 +96,6 @@ export type DevSceneOptions = {
   lightingMode: RenderLightingMode;
   showPerfHud: boolean;
   previewSeatCount: 2 | 4 | 6 | null;
-  directorOpen: boolean;
-  showAnchorDebug: boolean;
-  showEdgeZones: boolean;
-  foilAllCards: boolean;
 };
 
 export const DEFAULT_DEV_SCENE_OPTIONS: DevSceneOptions = {
@@ -107,10 +103,6 @@ export const DEFAULT_DEV_SCENE_OPTIONS: DevSceneOptions = {
   lightingMode: "baked",
   showPerfHud: false,
   previewSeatCount: null,
-  directorOpen: false,
-  showAnchorDebug: false,
-  showEdgeZones: false,
-  foilAllCards: false,
 };
 
 /** Non-prod developer options atom. Production builds ignore and strip these controls. */

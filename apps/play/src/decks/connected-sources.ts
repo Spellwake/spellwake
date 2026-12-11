@@ -43,6 +43,7 @@ import {
   resolveImportedAppearance,
 } from "../data/spellwake-list-format";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
+import type { DeckJournal } from "../data/deck-journal";
 import {
   useDeckCommand,
   useDeckFormats,
@@ -114,12 +115,17 @@ function useAccountGap(): SourceGap | null {
 async function submit(
   command: Command,
   draft: CommandDraft,
-): Promise<Outcome<string>> {
+  expectedOverride?: DeckJournal | null,
+): Promise<Outcome<string> & { journal?: DeckJournal }> {
   // The journal is the durable record of the last attempt. Without it a retry could repeat a save.
   if (command.journal.status === "unavailable")
     return failed("This device can’t keep a record of the save. Retry later.");
   const last =
-    command.journal.status === "saved" ? command.journal.value : null;
+    expectedOverride !== undefined
+      ? expectedOverride
+      : command.journal.status === "saved"
+        ? command.journal.value
+        : null;
   const waiting = last?.state === "unresolved" ? last : null;
   try {
     const journal = await command.run.mutateAsync(
@@ -131,7 +137,8 @@ async function submit(
       return failed(
         "An earlier save just finished. Check the deck, then retry.",
       );
-    if (journal.state === "accepted") return succeeded(journal.ack.resourceId);
+    if (journal.state === "accepted")
+      return { ...succeeded(journal.ack.resourceId), journal };
     return failed(
       journal.state === "rejected"
         ? refusalMessage(journal.errors)
@@ -1357,6 +1364,7 @@ export function useConnectedDeckBuilder(
         formatId: draft.formatId,
         appearance: chosen ?? held.appearance,
       };
+      let settingsJournalOverride: DeckJournal | null | undefined;
       if (
         wanted.name !== held.name ||
         wanted.formatId !== held.formatId ||
@@ -1367,6 +1375,7 @@ export function useConnectedDeckBuilder(
           command: { deckId: id, expected: held, settings: wanted },
         });
         if (changed.status === "fail") return changed;
+        settingsJournalOverride = changed.journal;
         // The name and format are saved even if the cards are then refused.
         current = (await rebase()) ?? current;
       }
@@ -1416,20 +1425,24 @@ export function useConnectedDeckBuilder(
           (faceLine.card.printingId ?? null) !== currentOfficialFacePrintingId)
       ) {
         const expected = settingsOf(current.deck);
-        const faced = await submit(changeSettings, {
-          kind: "settings",
-          command: {
-            deckId: id,
-            expected,
-            settings: {
-              ...expected,
-              faceCardId: faceLine.card.definitionId,
-              ...(faceLine.card.printingId
-                ? { facePrintingId: faceLine.card.printingId }
-                : {}),
+        const faced = await submit(
+          changeSettings,
+          {
+            kind: "settings",
+            command: {
+              deckId: id,
+              expected,
+              settings: {
+                ...expected,
+                faceCardId: faceLine.card.definitionId,
+                ...(faceLine.card.printingId
+                  ? { facePrintingId: faceLine.card.printingId }
+                  : {}),
+              },
             },
           },
-        });
+          settingsJournalOverride,
+        );
         if (faced.status === "fail") return faced;
         const nextArtUrl =
           richFactsByName.get(cardKey(faceLine.name))?.artUrl ?? null;
@@ -1505,17 +1518,21 @@ export function useConnectedDeckBuilder(
         faceLine.customCardRevisionId !== currentCustomFaceId
       ) {
         const expected = settingsOf(current.deck);
-        const faced = await submit(changeSettings, {
-          kind: "settings",
-          command: {
-            deckId: id,
-            expected,
-            settings: {
-              ...expected,
-              faceCustomCardRevisionId: faceLine.customCardRevisionId,
+        const faced = await submit(
+          changeSettings,
+          {
+            kind: "settings",
+            command: {
+              deckId: id,
+              expected,
+              settings: {
+                ...expected,
+                faceCustomCardRevisionId: faceLine.customCardRevisionId,
+              },
             },
           },
-        });
+          settingsJournalOverride,
+        );
         if (faced.status === "fail") return faced;
         queries.setQueriesData(
           { queryKey: ["deck-library"] },

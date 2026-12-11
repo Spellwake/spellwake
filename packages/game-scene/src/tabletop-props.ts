@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   ALL_COSMETIC_DICE_3D_SPECS,
   buildDice3DAssembly,
@@ -120,6 +119,7 @@ export class TabletopPropsRig {
   };
 
   private readonly onUpdate?: (() => void) | undefined;
+  private pendingDiceSpec: CosmeticDice3DSpec;
 
   constructor(options: TabletopPropsOptions) {
     this.group.name = "spellwake-tabletop-props";
@@ -143,12 +143,16 @@ export class TabletopPropsRig {
     this.coinGroup.position.copy(this.coinBasePos);
     this.diceAnchor.add(this.coinGroup);
 
-    this.mountDiceSpec(resolveTabletopDiceSpec(options.diceStyle));
+    // Defer building the 6-die + coin meshes until the first roll/flip (zero startup cost),
+    // and skip fetching the permanently hidden leather deck box GLB + PBR maps.
+    this.pendingDiceSpec = resolveTabletopDiceSpec(options.diceStyle);
+    this.activeDiceSpecId = this.pendingDiceSpec.id;
+  }
 
-    this.loadUnifiedLeatherDeckBox(
-      options.assetBaseUrl ?? "/",
-      options.deckBoxColors,
-    );
+  private ensureDiceMounted(): void {
+    if (!this.diceAssembly || this.activeDiceSpecId !== this.pendingDiceSpec.id) {
+      this.mountDiceSpec(this.pendingDiceSpec);
+    }
   }
 
   private mountDiceSpec(spec: CosmeticDice3DSpec): void {
@@ -186,109 +190,6 @@ export class TabletopPropsRig {
     }
     if (assembly.coin) {
       this.coinGroup.add(assembly.coin);
-    }
-  }
-
-  private loadUnifiedLeatherDeckBox(
-    assetBaseUrl: string,
-    deckBoxColors?: readonly TabletopDeckBoxColor[],
-  ): void {
-    if (typeof window === "undefined") return;
-    const prefix = assetBaseUrl.endsWith("/")
-      ? assetBaseUrl
-      : `${assetBaseUrl}/`;
-    const glbUrl = `${prefix}models/deck-box-leather.glb`;
-    const loader = new GLTFLoader();
-    const texLoader = new THREE.TextureLoader();
-    texLoader.setCrossOrigin("anonymous");
-
-    const tintHex = resolveDeckBoxTint(deckBoxColors);
-
-    const loadMap = (
-      relPath: string,
-      isSrgb: boolean,
-    ): THREE.Texture => {
-      const tex = texLoader.load(`${prefix}${relPath}`, () => {
-        if (!this.disposed) this.onUpdate?.();
-      });
-      tex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(2, 2);
-      this.ownedTex.push(tex);
-      return tex;
-    };
-
-    try {
-      loader.load(
-        glbUrl,
-        (gltf) => {
-        if (this.disposed) return;
-        const root = gltf.scene;
-        const colorMap = loadMap("materials/leather-color.jpg", true);
-        const normalMap = loadMap("materials/leather-normal.jpg", false);
-        const roughMap = loadMap("materials/leather-roughness.jpg", false);
-
-        const leatherMat = new THREE.MeshStandardMaterial({
-          color: tintHex,
-          map: colorMap,
-          normalMap,
-          normalScale: new THREE.Vector2(0.55, 0.55),
-          roughnessMap: roughMap,
-          roughness: 0.74,
-          metalness: 0.08,
-        });
-        this.ownedMats.push(leatherMat);
-        this.leatherMats.push(leatherMat);
-
-        root.traverse((child) => {
-          if (!(child instanceof THREE.Mesh)) return;
-          child.castShadow = true;
-          child.receiveShadow = true;
-          const orig = child.material;
-          const origName =
-            !Array.isArray(orig) && orig && "name" in orig
-              ? String(orig.name).toLowerCase()
-              : "";
-          // Preserve metal clasps/magnets if explicitly named; apply PBR oiled leather to body meshes.
-          if (
-            origName.includes("metal") ||
-            origName.includes("brass") ||
-            origName.includes("clasp")
-          ) {
-            return;
-          }
-          child.material = leatherMat;
-        });
-
-        // Normalize model scale so the leather deck box sits at realistic physical tabletop scale (~3.4 units tall)
-        const box = new THREE.Box3().setFromObject(root);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-        const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-        const scale = 3.3 / maxDim;
-        root.scale.setScalar(scale);
-        root.position.set(
-          -center.x * scale,
-          -box.min.y * scale,
-          -center.z * scale,
-        );
-
-        this.deckBoxAnchor.clear();
-        this.deckBoxAnchor.add(root);
-        this.deckBoxLoaded = true;
-        this.onUpdate?.();
-      },
-      undefined,
-        () => {
-          // Silently skip in headless/test environments without the GLB asset server.
-          this.deckBoxLoaded = false;
-        },
-      );
-    } catch {
-      this.deckBoxLoaded = false;
     }
   }
 
@@ -330,8 +231,12 @@ export class TabletopPropsRig {
   }
 
   setDiceStyle(style: TabletopDiceStyle): void {
-    this.mountDiceSpec(resolveTabletopDiceSpec(style));
-    this.onUpdate?.();
+    this.pendingDiceSpec = resolveTabletopDiceSpec(style);
+    this.activeDiceSpecId = this.pendingDiceSpec.id;
+    if (this.diceAssembly) {
+      this.mountDiceSpec(this.pendingDiceSpec);
+      this.onUpdate?.();
+    }
   }
 
   getActiveDiceSpecId(): string {
@@ -340,6 +245,7 @@ export class TabletopPropsRig {
 
   /** Trigger a grounded 3D polyhedral die roll (d4, d6, d8, d10, d12, or d20) on the tabletop. */
   rollDie(sides: TabletopDieSides = 20, seedValue?: number): number {
+    this.ensureDiceMounted();
     const result =
       seedValue !== undefined
         ? Math.min(sides, Math.max(1, Math.round(seedValue)))
@@ -383,6 +289,7 @@ export class TabletopPropsRig {
 
   /** Trigger a grounded 3D d2 coin flip animation on the tabletop. Returns "heads" or "tails". */
   flipCoin(forced?: "heads" | "tails"): "heads" | "tails" {
+    this.ensureDiceMounted();
     const side = forced ?? (Math.random() < 0.5 ? "heads" : "tails");
     const targetRotX = side === "heads" ? 0 : Math.PI;
     this.group.visible = true;

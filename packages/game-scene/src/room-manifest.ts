@@ -58,6 +58,10 @@ export const RoomManifestSchema = z
     meshToAtlas: z.record(z.string(), z.number().int().nonnegative()),
     specularLights: z.array(SpecularLightSpecSchema).default([]),
     worldScale: z.number().positive().default(24.5),
+    overheadCutawayY: z.number().positive().default(17.0),
+    chairSpan: z.number().positive().default(1.68),
+    chairNearLocalX: z.number().default(-0.868),
+    chairFarLocalX: z.number().default(1.026),
     hero: RoomHeroConfigSchema.optional(),
   })
   .transform((raw) => ({
@@ -77,6 +81,8 @@ export const RoomCatalogEntrySchema = z.object({
   manifestPath: z.string().min(1),
   dracoPath: z.string().optional(),
   texturesBasePath: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  thumbnailPath: z.string().optional(),
 });
 export type RoomCatalogEntry = z.infer<typeof RoomCatalogEntrySchema>;
 
@@ -138,7 +144,7 @@ export async function fetchRoomCatalog(
   const url = joinAssetUrl(trimmed, "catalog.json");
   try {
     const response = await fetch(url, {
-      cache: "no-store",
+      cache: "default",
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) {
@@ -184,7 +190,7 @@ export async function fetchRoomManifest(
 ): Promise<SceneResult<RoomManifest>> {
   try {
     const response = await fetch(manifestUrl, {
-      cache: "no-store",
+      cache: "default",
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) {

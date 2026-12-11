@@ -244,8 +244,12 @@ export function MatchSettings({
     setDevOptions((current) => ({ ...current, ...next }));
 
   const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
+  const bakedRoomCount = rooms.filter((room) => room.manifestPath.length > 0).length;
   const roomSelectOptions = [
-    { value: "auto", label: "Default Room" },
+    {
+      value: "auto",
+      label: bakedRoomCount > 1 ? "Random table" : "Default Room",
+    },
     ...rooms.map((room) => ({ value: room.id, label: room.name })),
   ];
 

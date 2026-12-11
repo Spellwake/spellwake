@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactElement,
 } from "react";
 import { useReducedMotion } from "motion/react";
@@ -154,9 +153,6 @@ export function MatchTable({
   cameraTuning = null,
   fastMode = false,
   cosmeticsOverride = null,
-  showAnchorDebug = false,
-  showEdgeZones = false,
-  foilAllCards = false,
   roomRequest,
   roomCatalogLoading = false,
   seatCountOverride,
@@ -213,12 +209,6 @@ export function MatchTable({
   fastMode?: boolean;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
-  /** Non-prod DEV overlay visualizing projected 3D-to-2D card hitboxes and HUD safe zones. */
-  showAnchorDebug?: boolean;
-  /** Non-prod DEV overlay visualizing screen edge-resistance peek and detent snap borders. */
-  showEdgeZones?: boolean;
-  /** Non-prod DEV toggle highlighting live foil iridescence across cards. */
-  foilAllCards?: boolean;
   /** Active 3D room bundle to mount beneath the tabletop (defaults to procedural felt). */
   roomRequest?: RoomMountRequest | undefined;
   /** True while the hosted 3D room catalog is still being resolved; holds the dark loading veil. */
@@ -632,11 +622,9 @@ export function MatchTable({
             }
           : undefined,
         rim: resolveRim(placement, marks, isOffered, isPlayable),
-        foil:
-          foilAllCards ||
-          Boolean(
-            object?.publicProperties?.supertypes?.includes("legendary"),
-          ),
+        foil: Boolean(
+          object?.publicProperties?.supertypes?.includes("legendary"),
+        ),
       };
     });
   }, [
@@ -646,7 +634,6 @@ export function MatchTable({
     marks,
     isOffered,
     isPlayable,
-    foilAllCards,
   ]);
 
   const seatCount = seatCountOverride ?? snapshot.players.length;
@@ -706,7 +693,15 @@ export function MatchTable({
 
   const seatSeals = useMemo((): readonly LiveSceneSeatSeal[] => {
     return snapshot.players
-      .filter((player) => !player.eliminated)
+      .filter((player) => {
+        if (player.eliminated) return false;
+        // In seat view, the viewer's identity/life/counters live in the top-center HUD bar,
+        // avoiding the redundant half-clipped lower-left portrait seal on the tabletop.
+        if (view.kind === "seat" && player.seatId === snapshot.viewerSeatId) {
+          return false;
+        }
+        return true;
+      })
       .map((player) => {
         const badge = seatBadges?.get(player.seatId);
         return {
@@ -726,6 +721,7 @@ export function MatchTable({
   }, [
     snapshot.players,
     snapshot.viewerSeatId,
+    view.kind,
     seatBadges,
     targetingActive,
     onTargetSeat,
@@ -1152,6 +1148,8 @@ export function MatchTable({
             snapshot.players.map((player) => {
               if (player.eliminated) return null;
               const isViewer = player.seatId === snapshot.viewerSeatId;
+              // Viewer seat lives in the top-center HUD bar; skip redundant lower-left crest.
+              if (isViewer) return null;
               const proj = projected.get(`seat-board:${player.seatId}`);
               if (
                 !proj ||
@@ -1200,196 +1198,6 @@ export function MatchTable({
                 />
               );
             })}
-        </div>
-      )}
-      {showEdgeZones && !freeLook && stage.width > 0 && stage.height > 0 && (() => {
-        const leftX = stage.width * 0.09;
-        const rightX = stage.width * 0.91;
-        const topY = stage.height * 0.22;
-        const topFullY = stage.height * 0.06;
-        const bottomY = stage.height * 0.84;
-        const pt = targetPointer;
-        const inLeft = pt ? pt.x < leftX : false;
-        const inRight = pt ? pt.x > rightX : false;
-        const inTop = pt ? pt.y < topY : false;
-        const inBottom = pt ? pt.y > bottomY : false;
-        const inEdge = inLeft || inRight || inTop || inBottom;
-        const labelChip: CSSProperties = {
-          position: "absolute",
-          fontSize: 11,
-          fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-          padding: "2px 7px",
-          borderRadius: 4,
-          background: "rgba(9, 12, 18, 0.86)",
-          border: "1px solid rgba(94, 199, 196, 0.55)",
-          color: "#9cd8d4",
-          whiteSpace: "nowrap",
-        };
-        return (
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              inset: 0,
-              pointerEvents: "none",
-              zIndex: 46,
-            }}
-          >
-            {/* Top edge resistance & snap band (0..22%, 100% by 6%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: 0,
-                height: topY,
-                background: inTop
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.09)",
-                borderBottom: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <div
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: topFullY,
-                  borderTop: "1px dotted rgba(231, 207, 159, 0.72)",
-                }}
-              />
-              <span style={{ ...labelChip, left: "50%", bottom: 6, transform: "translateX(-50%)" }}>
-                TOP EDGE ZONE (y ≤ 22% · full pull at 6%)
-              </span>
-            </div>
-            {/* Bottom edge band (84..100%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: bottomY,
-                bottom: 0,
-                background: inBottom
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.08)",
-                borderTop: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <span style={{ ...labelChip, left: "50%", top: 6, transform: "translateX(-50%)" }}>
-                BOTTOM EDGE ZONE (y ≥ 84%)
-              </span>
-            </div>
-            {/* Left edge band (0..9%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                top: topY,
-                width: leftX,
-                height: bottomY - topY,
-                background: inLeft
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.08)",
-                borderRight: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <span style={{ ...labelChip, left: 6, top: "50%", transform: "translateY(-50%)" }}>
-                L ≤ 9%
-              </span>
-            </div>
-            {/* Right edge band (91..100%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: rightX,
-                top: topY,
-                right: 0,
-                height: bottomY - topY,
-                background: inRight
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.08)",
-                borderLeft: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <span style={{ ...labelChip, right: 6, top: "50%", transform: "translateY(-50%)" }}>
-                R ≥ 91%
-              </span>
-            </div>
-            {/* Live status chip */}
-            <span
-              style={{
-                ...labelChip,
-                left: "50%",
-                top: topY + 10,
-                transform: "translateX(-50%)",
-                borderColor: inEdge ? "#e7cf9f" : "rgba(94, 199, 196, 0.55)",
-                color: inEdge ? "#f4ead2" : "#9cd8d4",
-              }}
-            >
-              {inEdge
-                ? canSnapSeats
-                  ? "EDGE RESISTANCE → HOLD TO SNAP SEAT"
-                  : "EDGE RESISTANCE PEEK (IDLE)"
-                : "CALM BOARD DEADZONE (9%–91% X · 22%–84% Y)"}
-            </span>
-          </div>
-        );
-      })()}
-      {showAnchorDebug && !freeLook && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            inset: 0,
-            pointerEvents: "none",
-            zIndex: 45,
-          }}
-        >
-          {/* Lower dock safe-zone clearance line */}
-          {clearBottom > 0 && (
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: clearBottom,
-                height: 1,
-                borderTop: "1px dashed rgba(242, 206, 118, 0.72)",
-              }}
-            >
-              <span
-                style={{
-                  position: "absolute",
-                  left: 12,
-                  bottom: 4,
-                  fontSize: 10,
-                  fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-                  color: "#f2ce76",
-                  background: "rgba(9, 12, 18, 0.78)",
-                  padding: "1px 5px",
-                  borderRadius: 4,
-                }}
-              >
-                UI Safe Dock Clearance ({Math.round(clearBottom)}px)
-              </span>
-            </div>
-          )}
-          {Array.from(projected.entries()).map(([key, rect]) => (
-            <div
-              key={`dbg:${key}`}
-              style={{
-                position: "absolute",
-                left: rect.left,
-                top: rect.top,
-                width: rect.width,
-                height: rect.height,
-                border: "1px solid rgba(127, 233, 224, 0.62)",
-                background: "rgba(127, 233, 224, 0.06)",
-                boxSizing: "border-box",
-              }}
-            />
-          ))}
         </div>
       )}
     </div>

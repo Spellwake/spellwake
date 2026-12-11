@@ -61,6 +61,8 @@ import {
   type SceneMetrics,
 } from "./graphics";
 import {
+  dirnameUrl,
+  joinAssetUrl,
   PROCEDURAL_FELT_ROOM_ID,
   type SceneResult,
 } from "./room-manifest";
@@ -554,34 +556,30 @@ export function stageToHandLocal(
   };
 }
 
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const _scratchFlip = new THREE.Quaternion();
+const _scratchTurn = new THREE.Quaternion();
+const _stackDummy = new THREE.Object3D();
+
 /** Pure helper: compute target quaternion for a card on the table or in hand. */
 export function cardTargetQuaternion(
   zone: LiveSceneCard["zone"],
   faceDown: boolean,
   rotateDeg: number,
 ): THREE.Quaternion {
-  const qFlip = faceDown
-    ? new THREE.Quaternion().setFromAxisAngle(
-        new THREE.Vector3(0, 1, 0),
-        Math.PI,
-      )
-    : new THREE.Quaternion();
-  const qTurn = new THREE.Quaternion().setFromAxisAngle(
-    new THREE.Vector3(0, 0, 1),
-    THREE.MathUtils.degToRad(-rotateDeg),
-  );
-  if (zone === "hand") {
-    const qTilt = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(1, 0, 0),
-      -0.08,
-    );
-    return qTilt.multiply(qTurn).multiply(qFlip);
+  if (faceDown) {
+    _scratchFlip.setFromAxisAngle(AXIS_Y, Math.PI);
+  } else {
+    _scratchFlip.identity();
   }
-  const qFlat = new THREE.Quaternion().setFromAxisAngle(
-    new THREE.Vector3(1, 0, 0),
-    -Math.PI / 2,
+  _scratchTurn.setFromAxisAngle(AXIS_Z, THREE.MathUtils.degToRad(-rotateDeg));
+  const out = new THREE.Quaternion().setFromAxisAngle(
+    AXIS_X,
+    zone === "hand" ? -0.08 : -Math.PI / 2,
   );
-  return qFlat.multiply(qTurn).multiply(qFlip);
+  return out.multiply(_scratchTurn).multiply(_scratchFlip);
 }
 
 /** Deterministic subtle per-layer jitter for instanced 3D deck stacks. */
@@ -1007,34 +1005,7 @@ export function mountLiveMatchScene(
     }),
   );
   const useMatteSleeveGrain = (options.sleeveFinish ?? "matte") === "matte";
-  const sleeveTintHex = (() => {
-    const spec = options.sleeveSpec;
-    if (!spec) return 0x182233;
-    switch (spec.finishKind) {
-      case "solid-color-matte":
-      case "solid-color-gloss":
-        return spec.solidHex ?? 0x88101c;
-      case "charcoal-default-matte":
-      case "charcoal-default-gloss":
-        return 0x171a21;
-      case "premium-pbr":
-        return spec.premiumSlug
-          ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
-          : 0x11141d;
-      case "patreon-procedural":
-        return spec.patreonTier
-          ? PATREON_SLEEVE_CONFIGS[spec.patreonTier].stockHex
-          : 0x171d2c;
-      case "bare-card":
-        return isPatreonTierSlug(spec.defaultBackStyle)
-          ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle].stockHex
-          : 0x182233;
-      case "clear-rigid-toploader":
-        return 0xdceeff;
-      default:
-        return 0x182233;
-    }
-  })();
+  const sleeveTintHex = resolveSleeveTintHex(options.sleeveSpec ?? null);
   const sleeveStockMat = ownMat(
     new THREE.MeshStandardMaterial({
       color: sleeveTintHex,
@@ -1660,10 +1631,36 @@ export function mountLiveMatchScene(
 
   applySleeveAppearance();
 
+  const MAX_URL_TEXTURES = 240;
+  const MAX_FALLBACK_TEXTURES = 120;
+
+  function evictOldestUnusedTexture(
+    cache: Map<string, THREE.Texture>,
+    maxEntries: number,
+  ): void {
+    if (cache.size < maxEntries) return;
+    const inUse = new Set<THREE.Texture>();
+    for (const actor of actors.values()) {
+      if (actor.faceMaterial.map) inUse.add(actor.faceMaterial.map);
+    }
+    for (const [key, tex] of cache.entries()) {
+      if (cache.size < maxEntries) break;
+      if (inUse.has(tex)) continue;
+      cache.delete(key);
+      ownedTextures.delete(tex);
+      tex.dispose();
+    }
+  }
+
   function fallbackTextureFor(fallback: LiveCardFallback): THREE.Texture {
     const cacheKey = `${fallback.name}|${fallback.typeLine ?? ""}|${fallback.stats ?? ""}`;
     const existing = fallbackTextures.get(cacheKey);
-    if (existing) return existing;
+    if (existing) {
+      fallbackTextures.delete(cacheKey);
+      fallbackTextures.set(cacheKey, existing);
+      return existing;
+    }
+    evictOldestUnusedTexture(fallbackTextures, MAX_FALLBACK_TEXTURES);
     const created = ownTex(createFallbackCardTexture(fallback));
     created.anisotropy = maxAnisotropy;
     fallbackTextures.set(cacheKey, created);
@@ -1677,6 +1674,8 @@ export function mountLiveMatchScene(
   ): void {
     const cached = urlTextures.get(url);
     if (cached) {
+      urlTextures.delete(url);
+      urlTextures.set(url, cached);
       actor.faceMaterial.map = cached;
       actor.faceMaterial.color.setHex(0xffffff);
       actor.faceMaterial.needsUpdate = true;
@@ -1692,6 +1691,7 @@ export function mountLiveMatchScene(
             rawTex.dispose();
             return null;
           }
+          evictOldestUnusedTexture(urlTextures, MAX_URL_TEXTURES);
           const tex = cleanThreeTextureCorners(rawTex);
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = maxAnisotropy;
@@ -1699,7 +1699,11 @@ export function mountLiveMatchScene(
           urlTextures.set(url, tex);
           return tex;
         })
-        .catch(() => null);
+        .catch(() => {
+          // Clear failed loads so transient CDN blips can retry on subsequent requests.
+          urlPending.delete(url);
+          return null;
+        });
       urlPending.set(url, promise);
     }
     void promise.then((tex) => {
@@ -1838,39 +1842,52 @@ export function mountLiveMatchScene(
     if (desiredPlates === actor.stackCount && faceDown === actor.stackFaceDown)
       return;
 
-    if (actor.stackMesh) {
-      actor.stackMesh.removeFromParent();
-      actor.stackMesh.dispose();
-      actor.stackMesh = null;
-    }
+    const directionChanged = faceDown !== actor.stackFaceDown;
+    const prevCount = actor.stackCount;
     actor.stackCount = desiredPlates;
     actor.stackFaceDown = faceDown;
-    if (desiredPlates <= 0) return;
 
-    const inst = new THREE.InstancedMesh(
-      deckLayerGeo,
-      deckLayerMat,
-      desiredPlates,
-    );
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-    const dummy = new THREE.Object3D();
-    const stackDir = faceDown ? 1 : -1;
-    const jitterScale = hasSleeveWear ? 1 + sleeveSpec.cornerBend * 1.15 : 1;
-    for (let i = 0; i < desiredPlates; i++) {
-      const j = stackJitter(i);
-      dummy.position.set(
-        j.dx * jitterScale,
-        j.dz * jitterScale,
-        stackDir * ((i + 1) * effectiveStackLayerStep + 0.024),
-      );
-      dummy.rotation.set(0, 0, j.rot * jitterScale);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
+    if (desiredPlates <= 0) {
+      if (actor.stackMesh) {
+        actor.stackMesh.visible = false;
+        actor.stackMesh.count = 0;
+      }
+      return;
     }
-    inst.instanceMatrix.needsUpdate = true;
-    actor.group.add(inst);
-    actor.stackMesh = inst;
+
+    let inst = actor.stackMesh;
+    const newlyCreated = !inst;
+    if (!inst) {
+      inst = new THREE.InstancedMesh(
+        deckLayerGeo,
+        deckLayerMat,
+        MAX_STACK_PLATES,
+      );
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      actor.group.add(inst);
+      actor.stackMesh = inst;
+    }
+    inst.visible = true;
+    inst.count = desiredPlates;
+
+    const startIndex = newlyCreated || directionChanged ? 0 : prevCount;
+    if (startIndex < desiredPlates) {
+      const stackDir = faceDown ? 1 : -1;
+      const jitterScale = hasSleeveWear ? 1 + sleeveSpec.cornerBend * 1.15 : 1;
+      for (let i = startIndex; i < desiredPlates; i++) {
+        const j = stackJitter(i);
+        _stackDummy.position.set(
+          j.dx * jitterScale,
+          j.dz * jitterScale,
+          stackDir * ((i + 1) * effectiveStackLayerStep + 0.024),
+        );
+        _stackDummy.rotation.set(0, 0, j.rot * jitterScale);
+        _stackDummy.updateMatrix();
+        inst.setMatrixAt(i, _stackDummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   function updateCameraTransform(
@@ -3198,6 +3215,7 @@ export function mountLiveMatchScene(
           currentYaw,
         );
       }
+      options.onLoadProgress?.(1.0);
       scheduleRender();
       return { status: "success", data: { roomId: PROCEDURAL_FELT_ROOM_ID } };
     }
@@ -3214,7 +3232,9 @@ export function mountLiveMatchScene(
     const result = await loadBakedRoom({
       roomId: request.roomId,
       manifestUrl: request.manifestUrl,
-      dracoPath: request.dracoPath ?? "/__rooms/draco/",
+      dracoPath:
+        request.dracoPath ??
+        joinAssetUrl(dirnameUrl(request.manifestUrl), "draco/"),
       texturesBaseUrl: request.texturesBaseUrl,
       renderer,
       maxAnisotropy,
@@ -3408,6 +3428,12 @@ export function mountLiveMatchScene(
       entry.cancel();
     }
     seatPlaymats.clear();
+    playmatRawImgCache.clear();
+    playmatPbrTexCache.clear();
+    playmatCompositeCache.clear();
+    urlTextures.clear();
+    urlPending.clear();
+    fallbackTextures.clear();
     cancelSleevePaint?.();
     cancelSleevePaint = null;
     sleeveImg.onload = null;

@@ -15,7 +15,6 @@ import {
   EmptyState,
   LoadingShape,
   LoadingState,
-  PlayerIdentity,
   RadioGroup,
   RangeSlider,
   SettingSwitch,
@@ -24,7 +23,7 @@ import {
 } from "@spellwake/ui";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import * as frame from "../../components/shell/frames.css";
+import { PHASE_MAP } from "../../match/phase-map";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
   verifyShuffleProof,
@@ -36,11 +35,12 @@ import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchTable } from "./MatchTable";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
-import { PHASE_MAP, useLowerDock } from "./MatchPage";
-import { SeatPortrait } from "./SeatPortrait";
+import { MatchSeatBar } from "./MatchSeatBar";
+import { useLowerDock } from "./MatchPage";
+import * as hud from "./match-hud.css";
 import * as s from "./replay.css";
 
-const ICON = designPixels(26);
+const ICON = designPixels(22);
 /** How long each step shows while the replay plays. */
 const PLAY_STEP_MS = 1100;
 const noop = (): void => undefined;
@@ -279,8 +279,12 @@ function ReadyReplay({
   onBack: () => void;
 }): ReactElement {
   const dock = useLowerDock();
-  const { preferences, roomRequest } = useMatchTableSettings();
   const snapshot = source.snapshot;
+  const { preferences, roomRequest, roomCatalogLoading } =
+    useMatchTableSettings({
+      seed: source.games[0]?.id ?? source.title,
+      seatCount: snapshot?.players.length,
+    });
   const [view, setView] = useState<TableView | null>(null);
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
@@ -339,43 +343,32 @@ function ReadyReplay({
         leading={
           <button
             type="button"
-            className={frame.hudButton}
+            className={hud.circleHudAction}
             aria-label="Back to history"
             onClick={onBack}
           >
             <ArrowLeft size={ICON} aria-hidden="true" />
           </button>
         }
-        trailing={<MatchGlobalTrailing iconSize={ICON} onLeaveTable={onBack} />}
-        players={snapshot?.players.map((player, index) => {
-          const name = source.seatNames.get(player.seatId) ?? "";
-          const life = Number(player.life);
-          return (
-            <PlayerIdentity
-              key={player.seatId}
-              presentation="seat"
-              name={name}
-              {...(!player.eliminated && Number.isFinite(life) ? { life } : {})}
-              actionLabel={
-                player.seatId === viewer
-                  ? "View your board"
-                  : name
-                    ? `View ${name}’s board`
-                    : "View board"
+        trailing={<MatchGlobalTrailing onLeaveTable={onBack} />}
+        players={
+          snapshot && shownView ? (
+            <MatchSeatBar
+              snapshot={snapshot}
+              seatNames={source.seatNames}
+              seatBadges={source.seatBadges}
+              tableView={shownView}
+              onToggleOverview={() =>
+                setView(
+                  shownView.kind === "overview"
+                    ? { kind: "seat", seatId: viewer ?? snapshot.viewerSeatId }
+                    : { kind: "overview" },
+                )
               }
-              onActivate={() => setView({ kind: "seat", seatId: player.seatId })}
-              takingTurn={
-                snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false
-              }
-              viewingOpponent={
-                shownView?.kind === "seat" &&
-                shownView.seatId === player.seatId &&
-                player.seatId !== viewer
-              }
-              portrait={<SeatPortrait name={name} index={index} />}
+              onActivateSeat={(seatId) => setView({ kind: "seat", seatId })}
             />
-          );
-        })}
+          ) : null
+        }
         side={<Controls source={source} />}
       >
         {snapshot && shownView ? (
@@ -388,12 +381,14 @@ function ReadyReplay({
             }}
             view={shownView}
             seatNames={source.seatNames}
+            seatBadges={source.seatBadges}
             faceOf={source.faceOf}
             clearBottom={dock.clearBottom}
             graphicsQuality={preferences.graphicsQuality}
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
+            roomCatalogLoading={roomCatalogLoading}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
             onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}

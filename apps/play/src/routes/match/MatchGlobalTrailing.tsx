@@ -14,6 +14,7 @@ import {
   useUpdates,
 } from "../../messaging/MessagesOverlay";
 import * as shell from "../../components/shell/shell.css";
+import * as hud from "./match-hud.css";
 import * as s from "./match.css";
 
 /**
@@ -24,7 +25,6 @@ import * as s from "./match.css";
 export function MatchGlobalTrailing({
   onLeaveTable,
 }: {
-  iconSize?: string;
   onLeaveTable?: () => void;
 }): ReactElement {
   const [messages, setMessages] = useMessagesParam();
@@ -45,9 +45,9 @@ export function MatchGlobalTrailing({
         identity={account.identity}
         portraitDiameter={48}
         portraitWrapClassName={shell.portrait}
-        messagesIconSize={designPixels(26)}
+        messagesIconSize={designPixels(22)}
         messagesStrokeWidth={1.65}
-        messagesButtonClassName={s.topRightCircleAction}
+        messagesButtonClassName={hud.circleHudAction}
         unreadDotClassName={shell.newDot}
         accountButtonClassName={shell.account}
         isMessagesOpen={isMessagesOpen}

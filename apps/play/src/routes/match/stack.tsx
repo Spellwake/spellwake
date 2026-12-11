@@ -25,6 +25,7 @@ import {
 import { useAnchors } from "./anchors";
 import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
 import type { CardMark, SeatMark } from "./combat";
+import * as hud from "./match-hud.css";
 import * as s from "./match-table.css";
 
 type WireEntry = PlayerSnapshot["stack"][number];
@@ -33,8 +34,14 @@ const PENDING = PENDING_STACK_HANDLE;
 
 /** The pile's own card size at true 63:88 MTG aspect ratio. */
 const CARD = { width: 178, height: 249 };
+/** Outer dimensions of the right-edge dashed Stack frame (padding + watermark header + card). */
+const SIDE_STACK_FRAME = { width: CARD.width + 24, height: CARD.height + 46 };
+/** Card top-left offset inside the dashed Stack frame (10px padding + 1.5px border + watermark + gap). */
+const SIDE_FRAME_CARD_OFFSET = { x: 12, y: 34 };
 /** How far each older card shows above and to the left of the one in front. */
 const PEEK = { x: 21, y: 20, most: 5 };
+/** Extra leftward allowance per peek inside the dashed frame to clear CompactSpellStack's -7deg card tilt. */
+const SIDE_PEEK_X = 38;
 
 /** Map a known object's printed characteristics to a stack trigger frame accent. */
 function stackFrameAccent(
@@ -136,6 +143,8 @@ export function usePilePlace(
    * cards. Two things share that edge as its upper and lower parts.
    */
   crowded: "beside" | "left" | "left-upper" | "left-lower" = "beside",
+  /** True when the pile is wrapped in the dashed Stack frame that already reserves peek padding internally. */
+  framed = false,
 ): Place | null {
   const [place, setPlace] = useState<Place | null>(null);
   useLayoutEffect(() => {
@@ -151,6 +160,8 @@ export function usePilePlace(
       const density =
         parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
       const peeks = Math.min(Math.max(count - 1, 0), PEEK.most);
+      const peekX = framed ? SIDE_PEEK_X : PEEK.x;
+      const frameW = card.width + (framed ? peeks * peekX : 0);
       const under = (players?.bottom ?? stage.top) - stage.top;
       const floor = stage.height - clearBottom - 10;
       const fit = (top: number, right: number, most: number): Place => {
@@ -164,8 +175,8 @@ export function usePilePlace(
         );
         return {
           scale,
-          x: right - card.width * scale,
-          y: top + peeks * PEEK.y * scale,
+          x: right - frameW * scale,
+          y: framed ? top : top + peeks * PEEK.y * scale,
         };
       };
       const aside = (top: number): Place => {
@@ -206,8 +217,8 @@ export function usePilePlace(
         const rightEdge = side.right - stage.left - 12;
         next = {
           scale,
-          x: rightEdge - card.width * scale,
-          y: dockTop - card.height * scale,
+          x: rightEdge - frameW * scale,
+          y: dockTop - tall * scale,
         };
       } else if (phoneDocked) {
         // A phone: small, along the right edge under the players.
@@ -250,7 +261,7 @@ export function usePilePlace(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [host, count, clearBottom, card.width, card.height, crowded]);
+  }, [host, count, clearBottom, card.width, card.height, crowded, framed]);
   return place;
 }
 
@@ -333,6 +344,7 @@ function StackPile({
   faceOf,
   reading,
   onSelect,
+  onInspectStack,
   pending,
   targets,
   locked,
@@ -348,6 +360,7 @@ function StackPile({
   faceOf: (object: PlayerObject) => string | undefined;
   reading: string | null;
   onSelect: (id: string | null) => void;
+  onInspectStack?: (() => void) | undefined;
   pending: { object: PlayerObject; target: StackTargetValue | null } | null;
   targets: {
     ids: ReadonlySet<string>;
@@ -370,8 +383,9 @@ function StackPile({
     host,
     shown.length,
     clearBottom,
-    CARD,
+    SIDE_STACK_FRAME,
     aside ? "left-lower" : "beside",
+    true,
   );
   const frontPlace = useFrontPilePlace(host, shown.length, clearBottom, CARD);
   const place = placement === "front" ? frontPlace : sidePlace;
@@ -416,9 +430,17 @@ function StackPile({
     if (!place || !activeArrowEntry || externalTargets.length === 0 || stageW <= 0) {
       return [];
     }
+    const peeks = Math.min(Math.max(shown.length - 1, 0), PEEK.most);
+    const offset =
+      placement === "side"
+        ? {
+            x: SIDE_FRAME_CARD_OFFSET.x + peeks * SIDE_PEEK_X,
+            y: SIDE_FRAME_CARD_OFFSET.y + peeks * PEEK.y,
+          }
+        : { x: 0, y: 0 };
     const from = {
-      x: place.x + (CARD.width * place.scale) / 2,
-      y: place.y + (CARD.height * place.scale) / 2,
+      x: place.x + (offset.x + CARD.width / 2) * place.scale,
+      y: place.y + (offset.y + CARD.height / 2) * place.scale,
     };
     return externalTargets.flatMap((t, idx) => {
       const anchor =
@@ -432,7 +454,7 @@ function StackPile({
       const geom = buildCurvedArrow(from, to);
       return geom ? [{ id: `${activeArrowEntry.handle}:${idx}:${anchor}`, geom }] : [];
     });
-  }, [place, activeArrowEntry, externalTargets, rects, stageW, stageH]);
+  }, [place, placement, shown.length, activeArrowEntry, externalTargets, rects, stageW, stageH]);
 
   const items = shown.map((entry: WireEntry): StackEntry => {
     const source = entry.sourceObject
@@ -535,21 +557,52 @@ function StackPile({
               ease: [0.22, 1, 0.36, 1],
             }}
           >
-            <CompactSpellStack
-              items={items}
-              selectedId={
-                shown.some((e) => e.handle === reading) ? reading : null
-              }
-              offeredIds={targets ? [...targets.ids] : []}
-              // Choosing a target comes before reading; the pending spell is
-              // not a stack item to read or put back. Clicking a lone front-center
-              // spell should not highlight it blue like a stuck draft.
-              onSelect={(id) => {
-                if (id !== null && targets?.ids.has(id)) targets.choose(id);
-                else if (placement === "front" && shown.length === 1) return;
-                else if (!pending && !locked && id !== PENDING) onSelect(id);
-              }}
-            />
+            {placement === "side" ? (
+              <div className={hud.stackFrame}>
+                <button
+                  type="button"
+                  className={hud.stackWatermarkBtn}
+                  aria-label={`Inspect stack (${entries.length})`}
+                  onClick={() => onInspectStack?.()}
+                >
+                  Stack
+                </button>
+                <div
+                  style={{
+                    paddingTop: `${Math.min(Math.max(shown.length - 1, 0), PEEK.most) * PEEK.y}px`,
+                    paddingLeft: `${Math.min(Math.max(shown.length - 1, 0), PEEK.most) * SIDE_PEEK_X}px`,
+                  }}
+                >
+                  <CompactSpellStack
+                    items={items}
+                    selectedId={
+                      shown.some((e) => e.handle === reading) ? reading : null
+                    }
+                    offeredIds={targets ? [...targets.ids] : []}
+                    onSelect={(id) => {
+                      if (id !== null && targets?.ids.has(id)) targets.choose(id);
+                      else if (!pending && !locked && id !== PENDING) onSelect(id);
+                    }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <CompactSpellStack
+                items={items}
+                selectedId={
+                  shown.some((e) => e.handle === reading) ? reading : null
+                }
+                offeredIds={targets ? [...targets.ids] : []}
+                // Choosing a target comes before reading; the pending spell is
+                // not a stack item to read or put back. Clicking a lone front-center
+                // spell should not highlight it blue like a stuck draft.
+                onSelect={(id) => {
+                  if (id !== null && targets?.ids.has(id)) targets.choose(id);
+                  else if (placement === "front" && shown.length === 1) return;
+                  else if (!pending && !locked && id !== PENDING) onSelect(id);
+                }}
+              />
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -569,6 +622,7 @@ export function MatchStack({
   faceOf,
   selectedId,
   onSelect,
+  onInspectStack,
   pending = null,
   targets = null,
   locked = false,
@@ -582,6 +636,8 @@ export function MatchStack({
   faceOf: (object: PlayerObject) => string | undefined;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** Optional handler to open the shared stack browser when clicking the Stack watermark. */
+  onInspectStack?: (() => void) | undefined;
   /**
    * A spell being cast: shown in front of the pile until the game accepts
    * it, with a line to its target once one is chosen. It is not on the stack.
@@ -669,6 +725,7 @@ export function MatchStack({
         faceOf={faceOf}
         reading={reading}
         onSelect={onSelect}
+        onInspectStack={onInspectStack}
         pending={pending}
         targets={targets}
         locked={locked}
