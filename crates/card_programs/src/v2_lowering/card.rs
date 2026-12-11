@@ -3764,6 +3764,11 @@ fn lower_face_v2_inner(
                     body.push(folded);
                 }
             }
+            // Hoist unconditional or conditional `this spell can't be countered` out of the
+            // spell's resolution body onto `program.cannot_be_countered` /
+            // `program.cannot_be_countered_if` so it functions on the stack (CR 113.6b) rather
+            // than emitting a resolution-time `TemporaryRuleKind::CantBeCountered { next_only }`.
+            hoist_self_cannot_be_countered(&mut spell_exec_effects, None, &mut program, &mut ctx)?;
             // Fold `<Self> deals N damage ... . The damage can't be prevented.` (e.g. Flames of the
             // Blood Hand, Combust, Pinpoint Avalanche) into `KeywordAbility::DamageCannotBePrevented`
             // on the spell so the preceding damage is actually unpreventable without making unrelated
@@ -9296,4 +9301,114 @@ fn extract_listed_control_filters(
         lowered.push(crate::v2_lowering::filter::lower_object_filter(f, ctx).ok()?);
     }
     Some(lowered)
+}
+
+/// Hoist unconditional or conditional `this spell can't be countered` effects out of a spell's
+/// resolution body onto `program.cannot_be_countered` / `program.cannot_be_countered_if` so the
+/// uncounterable rule functions while the spell is on the stack (CR 113.6b).
+fn hoist_self_cannot_be_countered(
+    effects: &mut Vec<v2::Effect>,
+    guard: Option<&v2::ConditionExpr>,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut kept = Vec::with_capacity(effects.len());
+    for mut eff in std::mem::take(effects) {
+        match &mut eff {
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation: v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantBeCountered),
+                ..
+            } => {
+                if let Some(cond) = guard {
+                    let engine_cond =
+                        crate::v2_lowering::condition::lower_condition_expr(cond, ctx)?;
+                    crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                        program,
+                        engine_cond,
+                    );
+                } else {
+                    program.cannot_be_countered = true;
+                    program.cannot_be_countered_if = None;
+                }
+            }
+            v2::Effect::ApplyContinuous { effect, .. }
+                if matches!(
+                    effect.as_ref(),
+                    v2::StaticAbility::RuleRestriction {
+                        subject: None | Some(v2::SubjectRef::SelfObject),
+                        rule: v2::RuleRestrictionKind::CantBeCountered,
+                        ..
+                    }
+                ) =>
+            {
+                let v2::StaticAbility::RuleRestriction {
+                    condition: inner_cond,
+                    ..
+                } = effect.as_ref()
+                else {
+                    unreachable!();
+                };
+                match (guard, inner_cond.as_ref()) {
+                    (None, None) => {
+                        program.cannot_be_countered = true;
+                        program.cannot_be_countered_if = None;
+                    }
+                    (Some(g), None) => {
+                        let engine_cond =
+                            crate::v2_lowering::condition::lower_condition_expr(g, ctx)?;
+                        crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                            program,
+                            engine_cond,
+                        );
+                    }
+                    (None, Some(c)) => {
+                        let engine_cond =
+                            crate::v2_lowering::condition::lower_condition_expr(c, ctx)?;
+                        crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                            program,
+                            engine_cond,
+                        );
+                    }
+                    (Some(g), Some(c)) => {
+                        let combined =
+                            v2::ConditionExpr::And(Box::new(g.clone()), Box::new(c.clone()));
+                        let engine_cond =
+                            crate::v2_lowering::condition::lower_condition_expr(&combined, ctx)?;
+                        crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                            program,
+                            engine_cond,
+                        );
+                    }
+                }
+            }
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                let then_guard = match guard {
+                    None => condition.clone(),
+                    Some(g) => {
+                        v2::ConditionExpr::And(Box::new(g.clone()), Box::new(condition.clone()))
+                    }
+                };
+                hoist_self_cannot_be_countered(then_body, Some(&then_guard), program, ctx)?;
+                if !else_body.is_empty() {
+                    let not_cond = v2::ConditionExpr::Not(Box::new(condition.clone()));
+                    let else_guard = match guard {
+                        None => not_cond,
+                        Some(g) => v2::ConditionExpr::And(Box::new(g.clone()), Box::new(not_cond)),
+                    };
+                    hoist_self_cannot_be_countered(else_body, Some(&else_guard), program, ctx)?;
+                }
+                if !then_body.is_empty() || !else_body.is_empty() {
+                    kept.push(eff);
+                }
+            }
+            _ => kept.push(eff),
+        }
+    }
+    *effects = kept;
+    Ok(())
 }

@@ -8718,6 +8718,7 @@ pub fn decode_for_owner(
             } else { HybridAlternative::Mana(self::mana(&other)?) }})
         }).collect::<Result<_,_>>()?,
         cannot_be_countered: raw.cannot_be_countered,
+        cannot_be_countered_if: None,
         cast_during_own_combat:raw.cast_during_own_combat,
         combat_limits:spellwake_engine::program::CombatDeclarationLimits {one_attacker:raw.one_attacker,one_blocker:raw.one_blocker,..Default::default()},
         attack_requirement: raw.attack_requirement.map(|name| {

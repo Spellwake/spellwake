@@ -103,6 +103,7 @@ fn expected(helper: &Helper) -> Program {
         loyalty_is_star: false,
         mulligan_exile_hand_draw: false,
         cannot_be_copied: false,
+        cannot_be_countered_if: None,
         planar_subtypes: std::collections::BTreeSet::new(),
         cast_while_searching_library: false,
         any_number_in_deck: false,

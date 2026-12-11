@@ -2846,19 +2846,21 @@ impl EffectWindow {
                     }))
             }
             ConditionExpr::Compare { left, op, right } => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     left,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     right,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
                 Ok(compare_values(&lhs, *op, &rhs))
             }
@@ -2950,19 +2952,21 @@ impl EffectWindow {
                 step_override,
             )?),
             ConditionExpr::Resolution(res_cond) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     &res_cond.left,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     &res_cond.right,
                     cursor,
                     source_id,
                     step_override,
+                    entry,
                 )?;
                 Ok(res_cond.comparison.evaluate(&lhs, &rhs))
             }

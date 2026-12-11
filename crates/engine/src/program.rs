@@ -4131,6 +4131,18 @@ impl SplitCard {
                         .printed_keywords
                         .extend(other.printed_keywords.iter().copied());
                     combined.cannot_be_countered |= other.cannot_be_countered;
+                    if let Some(other_cond) = other.cannot_be_countered_if.as_ref() {
+                        combined.cannot_be_countered_if = match combined
+                            .cannot_be_countered_if
+                            .take()
+                        {
+                            Some(existing) => Some(Box::new(crate::toolbox::ConditionExpr::or(
+                                *existing,
+                                (**other_cond).clone(),
+                            ))),
+                            None => Some(other_cond.clone()),
+                        };
+                    }
                     match (&mut combined.color_indicator, &other.color_indicator) {
                         (Some(colors), Some(other_colors)) => {
                             colors.extend(other_colors.iter().copied());
@@ -13395,6 +13407,8 @@ pub struct Program {
     pub splice: Option<SpliceAbility>,
     /// Whether this spell has a printed ability preventing it from being countered.
     pub cannot_be_countered: bool,
+    /// Optional stack-time condition under which this spell cannot be countered (CR 113.6b).
+    pub cannot_be_countered_if: Option<Box<crate::toolbox::ConditionExpr>>,
     /// Whether this spell has a printed ability preventing it from being copied (CR 707.10).
     pub cannot_be_copied: bool,
     /// CR 701.19: card may be cast from its owner's library while that player is searching it (e.g. Panglacial Wurm).
@@ -14044,6 +14058,7 @@ impl Program {
     ) -> Self {
         Self {
             cannot_be_countered: false,
+            cannot_be_countered_if: None,
             cannot_be_copied: false,
             cast_while_searching_library: false,
             mulligan_exile_hand_draw: false,

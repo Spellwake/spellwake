@@ -302,6 +302,7 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         let traits = CopiableSpellTraits {
             cannot_be_countered: traits.cannot_be_countered,
+            cannot_be_countered_if: traits.cannot_be_countered_if.cloned().map(Box::new),
             colors: if let Some(program) = permanent.as_ref() {
                 CopiableSpellTraits::from_program(program).colors
             } else {

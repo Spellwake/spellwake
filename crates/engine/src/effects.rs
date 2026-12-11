@@ -2036,6 +2036,7 @@ struct InstructionPayload {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CopiableSpellTraits {
     cannot_be_countered: bool,
+    cannot_be_countered_if: Option<Box<crate::toolbox::ConditionExpr>>,
     colors: BTreeSet<crate::characteristics::Color>,
     keywords: BTreeSet<KeywordAbility>,
     card_types: BTreeSet<CardType>,
@@ -2051,6 +2052,7 @@ struct CopiableSpellTraits {
 /// Borrowed projection of the existing original-or-owned trait source.
 struct CopiableSpellTraitsRef<'a> {
     cannot_be_countered: bool,
+    cannot_be_countered_if: Option<&'a crate::toolbox::ConditionExpr>,
     keywords: &'a BTreeSet<KeywordAbility>,
     names: &'a spellwake_contracts::names::ObjectNames,
     supertypes: &'a BTreeSet<crate::program::Supertype>,
@@ -2065,6 +2067,7 @@ impl CopiableSpellTraits {
     fn from_program(program: &Program) -> Self {
         Self {
             cannot_be_countered: program.cannot_be_countered,
+            cannot_be_countered_if: program.cannot_be_countered_if.clone(),
             colors: if program.printed_keywords.contains(&KeywordAbility::Devoid) {
                 BTreeSet::new()
             } else {
@@ -4993,6 +4996,11 @@ impl EffectWindow {
         {
             return Ok(true);
         }
+        if let Some(cond) = traits.cannot_be_countered_if
+            && self.eval_condition_expr_at(entry.controller(), Some(entry), cond, None)?
+        {
+            return Ok(true);
+        }
         let evaluated = self.evaluated_characteristics()?;
         let counter_colors = countering.map(|c| self.targeting_entry_colors(c, &evaluated));
         if let Some(cols) = counter_colors.as_ref()
@@ -5210,6 +5218,7 @@ impl EffectWindow {
                 .copiable_program(source)
                 .map(|program| CopiableSpellTraitsRef {
                     cannot_be_countered: program.cannot_be_countered,
+                    cannot_be_countered_if: program.cannot_be_countered_if.as_deref(),
                     keywords: &program.printed_keywords,
                     names: &program.names,
                     supertypes: &program.supertypes,
@@ -5230,6 +5239,7 @@ impl EffectWindow {
                         .as_ref()
                         .map(|traits| CopiableSpellTraitsRef {
                             cannot_be_countered: traits.cannot_be_countered,
+                            cannot_be_countered_if: traits.cannot_be_countered_if.as_deref(),
                             keywords: &traits.keywords,
                             names: &traits.names,
                             supertypes: &traits.supertypes,

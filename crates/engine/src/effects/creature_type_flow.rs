@@ -963,6 +963,25 @@ impl EffectWindow {
         explicit_source: Option<ObjectId>,
         step_override: Option<crate::turn::Step>,
     ) -> Result<RulesInteger, EffectError> {
+        self.resolve_value_expr_with_entry(
+            controller,
+            expr,
+            cursor,
+            explicit_source,
+            step_override,
+            None,
+        )
+    }
+
+    pub(super) fn resolve_value_expr_with_entry(
+        &self,
+        controller: SeatId,
+        expr: &crate::program::ValueExpr,
+        cursor: Option<&ResolutionCursor>,
+        explicit_source: Option<ObjectId>,
+        step_override: Option<crate::turn::Step>,
+        explicit_entry: Option<&crate::stack_window::StackEntry>,
+    ) -> Result<RulesInteger, EffectError> {
         use crate::program::{
             AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
             PlayerStatExpr, SourceStateExpr, SubtypeFilter, ValueExpr, ValueObjectRef, ValueZone,
@@ -997,72 +1016,80 @@ impl EffectWindow {
         match expr {
             ValueExpr::Literal(value) => Ok(value.clone()),
             ValueExpr::Scale { expr, factor } => Ok(self
-                .resolve_value_expr_with_source_and_step(
+                .resolve_value_expr_with_entry(
                     controller,
                     expr,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?
                 .times(factor)),
             ValueExpr::UnaryMath { expr, op } => {
-                let value = self.resolve_value_expr_with_source_and_step(
+                let value = self.resolve_value_expr_with_entry(
                     controller,
                     expr,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 op.evaluate(value).ok_or(EffectError::InconsistentProgram)
             }
             ValueExpr::Add(a, b) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     a,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     b,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 Ok(lhs.plus(&rhs))
             }
             ValueExpr::Mul(a, b) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     a,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     b,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 Ok(lhs.times(&rhs))
             }
             ValueExpr::Sub(a, b) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     a,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     b,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 Ok(lhs.minus(&rhs))
             }
@@ -1209,35 +1236,39 @@ impl EffectWindow {
                 then_value,
                 else_value,
             } => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     left,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     right,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 if comparison.evaluate(&lhs, &rhs) {
-                    self.resolve_value_expr_with_source_and_step(
+                    self.resolve_value_expr_with_entry(
                         controller,
                         then_value,
                         cursor,
                         explicit_source,
                         step_override,
+                        explicit_entry,
                     )
                 } else {
-                    self.resolve_value_expr_with_source_and_step(
+                    self.resolve_value_expr_with_entry(
                         controller,
                         else_value,
                         cursor,
                         explicit_source,
                         step_override,
+                        explicit_entry,
                     )
                 }
             }
@@ -1249,25 +1280,65 @@ impl EffectWindow {
                 };
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
-                let Some(cursor) = self.resolution_cursor() else {
+                if let Some(target_entry) = explicit_entry
+                    && cursor.is_none()
+                {
+                    let matched = matches!(
+                        self.payloads.get(&target_entry.id()),
+                        Some(StackPayload::Instructions(payload))
+                            if payload.revealed_cost_card.as_ref().is_some_and(|revealed| {
+                                evaluated.get(revealed.object).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        **filter,
+                                        view,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                            })
+                    );
+                    return Ok(RulesInteger::from(i64::from(matched)));
+                }
+                let Some(active_cursor) = cursor.or_else(|| self.resolution_cursor()) else {
                     return Ok(0.into());
                 };
-                let count = cursor
-                    .results
-                    .last_action_lki
-                    .iter()
-                    .filter(|o| {
-                        self.matches_object_filter(
-                            **filter,
-                            o,
-                            controller,
-                            ability_source,
-                            &excluded,
-                            &evaluated,
-                        )
-                    })
-                    .count();
-                Ok(RulesInteger::from_usize(count))
+                if !active_cursor.results.last_action_lki.is_empty() {
+                    let count = active_cursor
+                        .results
+                        .last_action_lki
+                        .iter()
+                        .filter(|o| {
+                            self.matches_object_filter(
+                                **filter,
+                                o,
+                                controller,
+                                ability_source,
+                                &excluded,
+                                &evaluated,
+                            )
+                        })
+                        .count();
+                    return Ok(RulesInteger::from_usize(count));
+                }
+                let matched = matches!(
+                    self.payloads.get(&active_cursor.entry),
+                    Some(StackPayload::Instructions(payload))
+                        if payload.revealed_cost_card.as_ref().is_some_and(|revealed| {
+                            evaluated.get(revealed.object).is_some_and(|view| {
+                                self.matches_object_filter(
+                                    **filter,
+                                    view,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            })
+                        })
+                );
+                Ok(RulesInteger::from(i64::from(matched)))
             }
             ValueExpr::DistinctManaValuesInGraveyard(role) => {
                 let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -7047,11 +7118,11 @@ impl EffectWindow {
                     Ok(amount)
                 }
                 EventValueKind::ChosenX => {
-                    let Some(entry) = self
-                        .window
-                        .resolving()
-                        .filter(|entry| cursor.is_none_or(|c| c.entry == entry.id()))
-                    else {
+                    let Some(entry) = explicit_entry.or_else(|| {
+                        self.window
+                            .resolving()
+                            .filter(|entry| cursor.is_none_or(|c| c.entry == entry.id()))
+                    }) else {
                         return Ok(explicit_source
                             .and_then(|id| self.characteristics.cast_summaries.get(&id))
                             .and_then(|s| s.chosen_x.clone())
@@ -7150,7 +7221,7 @@ impl EffectWindow {
                         .unwrap_or_else(|| 0.into()))
                 }
                 EventValueKind::KickerCount(index) => {
-                    if let Some(entry) = self.window.resolving() {
+                    if let Some(entry) = explicit_entry.or_else(|| self.window.resolving()) {
                         match entry.kind() {
                             StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
                                 return Ok(entry

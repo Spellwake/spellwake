@@ -14229,12 +14229,15 @@ fn lower_rule_restriction_into_program(
         }
         v2::RuleRestrictionKind::CantBeCountered => match subject {
             None | Some(v2::SubjectRef::SelfObject) => {
-                if condition.is_some() {
-                    return Err(LoweringError::Unsupported(
-                        "v2:static-conditional-self-uncounterable",
-                    ));
+                if let Some(cond) = condition {
+                    if let Some(engine_cond) = lower_opt_static_cond(Some(cond), ctx)? {
+                        merge_cannot_be_countered_if(program, engine_cond);
+                    } else {
+                        program.cannot_be_countered = true;
+                    }
+                } else {
+                    program.cannot_be_countered = true;
                 }
-                program.cannot_be_countered = true;
                 Ok(())
             }
             Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
@@ -30501,5 +30504,24 @@ fn condition_mentions_attached_host(cond: &v2::ConditionExpr) -> bool {
         }
         v2::ConditionExpr::Not(inner) => condition_mentions_attached_host(inner),
         _ => false,
+    }
+}
+
+pub(crate) fn merge_cannot_be_countered_if(
+    program: &mut Program,
+    cond: spellwake_engine::toolbox::ConditionExpr,
+) {
+    if program.cannot_be_countered {
+        return;
+    }
+    match program.cannot_be_countered_if.take() {
+        None => {
+            program.cannot_be_countered_if = Some(Box::new(cond));
+        }
+        Some(existing) => {
+            program.cannot_be_countered_if = Some(Box::new(
+                spellwake_engine::toolbox::ConditionExpr::or(*existing, cond),
+            ));
+        }
     }
 }
