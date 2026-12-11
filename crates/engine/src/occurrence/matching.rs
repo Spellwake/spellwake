@@ -500,7 +500,7 @@ fn damage_source_owner(
 }
 
 fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
-    use crate::program::{CombatFilter, SourceRelation, ValueExpr};
+    use crate::program::{CombatFilter, MatchObjectRef, SourceRelation, ValueExpr, ValueObjectRef};
     match expr {
         ValueExpr::Count { filter, .. } => filter.any_clause(|c| {
             matches!(
@@ -515,6 +515,21 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
                     | SourceRelation::OtherThanAbilitySourceAndTriggerSubject
             )
         }),
+        ValueExpr::ObjectMatches {
+            subject:
+                MatchObjectRef::AttachedHost
+                | MatchObjectRef::TriggerSubject
+                | MatchObjectRef::DyingCreature
+                | MatchObjectRef::AbilitySource,
+            ..
+        }
+        | ValueExpr::ObjectStat {
+            subject:
+                ValueObjectRef::AttachedHost
+                | ValueObjectRef::TriggerSubject
+                | ValueObjectRef::AbilitySource,
+            ..
+        } => true,
         ValueExpr::Conditional {
             left,
             right,
@@ -553,6 +568,7 @@ fn trigger_condition_needs_event_context(cond: &crate::toolbox::ConditionExpr) -
         crate::toolbox::ConditionExpr::And(parts) | crate::toolbox::ConditionExpr::Or(parts) => {
             parts.iter().any(trigger_condition_needs_event_context)
         }
+        crate::toolbox::ConditionExpr::AttachedHostMatches(_) => true,
         _ => false,
     }
 }

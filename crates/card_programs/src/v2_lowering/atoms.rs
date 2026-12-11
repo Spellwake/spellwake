@@ -6348,6 +6348,25 @@ pub(crate) fn lower_subject_to_query(
                 })();
                 ctx.self_antecedent = prev_self_ant;
                 rest_res?;
+            } else if matches!(
+                parts.first(),
+                Some(v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                ))
+            ) {
+                queries.push(lower_subject_to_query(&parts[0], acc, ctx)?);
+                let prev_host_ant = ctx.attached_host_antecedent;
+                ctx.attached_host_antecedent = true;
+                let rest_res: LowerResult<()> = (|| {
+                    for part in &parts[1..] {
+                        queries.push(lower_subject_to_query(part, acc, ctx)?);
+                    }
+                    Ok(())
+                })();
+                ctx.attached_host_antecedent = prev_host_ant;
+                rest_res?;
             } else {
                 for part in parts {
                     queries.push(lower_subject_to_query(part, acc, ctx)?);

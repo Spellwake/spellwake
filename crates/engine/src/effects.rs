@@ -15391,9 +15391,14 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_HOST)
             && !ability_source
-                .and_then(|src| evaluated.get(src))
-                .and_then(|src| match src.attached_to {
-                    Some(TargetRef::Object(host)) => evaluated.get(host),
+                .and_then(|src| {
+                    evaluated
+                        .get(src)
+                        .and_then(|src| src.attached_to)
+                        .or_else(|| self.attachment_host_for_ability(src))
+                })
+                .and_then(|host| match host {
+                    TargetRef::Object(host) => evaluated.get(host),
                     _ => None,
                 })
                 .is_some_and(|host| {

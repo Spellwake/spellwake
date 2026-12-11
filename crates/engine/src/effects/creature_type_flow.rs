@@ -2033,10 +2033,16 @@ impl EffectWindow {
                 (ValueObjectRef::AbilitySource, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    Ok(self
+                    let live = self
                         .current_characteristics(source_id)?
-                        .and_then(|v| self.read_live_object_stat(source_id, &v, *stat))
-                        .unwrap_or_else(|| match stat {
+                        .and_then(|v| self.read_live_object_stat(source_id, &v, *stat));
+                    let lki = if live.is_none() {
+                        self.resolving_source_lki(source_id)
+                            .and_then(|v| self.read_live_object_stat(source_id, v, *stat))
+                    } else {
+                        None
+                    };
+                    Ok(live.or(lki).unwrap_or_else(|| match stat {
                             ObjectStatKind::ManaValue => self
                                 .permanent_mana_value(source_id)
                                 .or_else(|| {
@@ -2186,7 +2192,9 @@ impl EffectWindow {
                 (ValueObjectRef::AttachedHost, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    let Some(TargetRef::Object(host_id)) = self.attached_to(source_id) else {
+                    let Some(TargetRef::Object(host_id)) =
+                        self.attachment_host_for_ability(source_id)
+                    else {
                         return Ok(0.into());
                     };
                     Ok(self
@@ -6673,16 +6681,19 @@ impl EffectWindow {
                             resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
-                        evaluated.get(source_id).is_some_and(|permanent| {
-                            self.matches_object_filter(
-                                **filter,
-                                permanent,
-                                controller,
-                                Some(source_id),
-                                &excluded,
-                                &evaluated,
-                            )
-                        })
+                        evaluated
+                            .get(source_id)
+                            .or_else(|| self.resolving_source_lki(source_id))
+                            .is_some_and(|permanent| {
+                                self.matches_object_filter(
+                                    **filter,
+                                    permanent,
+                                    controller,
+                                    Some(source_id),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            })
                     }
                     MatchObjectRef::TargetObject => {
                         let entry = self
@@ -6780,20 +6791,57 @@ impl EffectWindow {
                             resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
-                        match self.attached_to(source_id) {
-                            Some(TargetRef::Object(host)) => {
-                                evaluated.get(host).is_some_and(|permanent| {
-                                    self.matches_object_filter(
-                                        **filter,
-                                        permanent,
-                                        controller,
-                                        Some(source_id),
-                                        &excluded,
-                                        &evaluated,
-                                    )
+                        let host_opt = self.attachment_host_for_ability(source_id);
+                        if let Some(TargetRef::Object(host)) = host_opt
+                            && let Some(permanent) = evaluated.get(host)
+                        {
+                            self.matches_object_filter(
+                                **filter,
+                                permanent,
+                                controller,
+                                Some(source_id),
+                                &excluded,
+                                &evaluated,
+                            )
+                        } else {
+                            // LKI fallback (CR 603.10a / 608.2h): when the attached host has
+                            // already left the battlefield (e.g. a dies trigger's intervening-if
+                            // re-checked on resolution), match against the pre-departure
+                            // SupportedAppearance recorded in the trigger cause.
+                            let trigger_before = cursor
+                                .and_then(|c| self.execution_bindings(c.entry))
+                                .or_else(|| {
+                                    self.window
+                                        .resolving()
+                                        .and_then(|entry| self.execution_bindings(entry.id()))
                                 })
-                            }
-                            _ => false,
+                                .and_then(|b| b.trigger.as_ref())
+                                .and_then(|t| {
+                                    let expected_host = host_opt.or(t.source.attached_to);
+                                    t.causes.members().iter().find_map(|m| match &m.related {
+                                        crate::occurrence::TriggerRelated::ZoneChange {
+                                            before,
+                                            ..
+                                        } if expected_host
+                                            == Some(TargetRef::Object(before.object.id())) =>
+                                        {
+                                            Some(before)
+                                        }
+                                        _ => None,
+                                    })
+                                });
+                            trigger_before.is_some_and(|before| {
+                                let snap = self.snapshot_from_appearance(before);
+                                self.object_or_lki_passes_filter(
+                                    Some(before.object.id()),
+                                    None,
+                                    Some(&snap),
+                                    **filter,
+                                    controller,
+                                    Some(source_id),
+                                    &evaluated,
+                                )
+                            })
                         }
                     }
                     MatchObjectRef::LastAffected
