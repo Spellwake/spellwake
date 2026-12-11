@@ -4836,7 +4836,7 @@ fn parse_leveler_band_header(line: &str) -> Option<(u16, Option<u16>, bool)> {
 fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<ParseError>> {
     let toks = tokenize(line).map_err(|e| vec![e])?;
     let mut ts = TokenStream::new(line, &toks, vocab, ParseStage::Trigger);
-    let trigger = parse_trigger_header(&mut ts).map_err(|e| vec![e])?;
+    let mut trigger = parse_trigger_header(&mut ts).map_err(|e| vec![e])?;
     let ended_with_quoted_comma = ts
         .pos
         .checked_sub(1)
@@ -4845,6 +4845,7 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     if !ts.eat_comma() && !ended_with_quoted_comma {
         return Err(vec![ts.err("expected `,` after trigger header")]);
     }
+    let body_starts_with_if = ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("if"));
     let body_str = ts
         .peek()
         .map_or("", |t| line.get(t.span.start..).unwrap_or(""))
@@ -4852,7 +4853,8 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     if body_str.is_empty() {
         return Err(vec![ts.err("expected effect body after trigger header")]);
     }
-    let body = parse_effect_body_str(body_str, vocab)?;
+    let mut body = parse_effect_body_str(body_str, vocab)?;
+    crate::v2::trigger::hoist_leading_intervening_if(&mut trigger, &mut body, body_starts_with_if);
     Ok(Ability::Triggered { trigger, body })
 }
 

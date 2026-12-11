@@ -21800,6 +21800,22 @@ pub(crate) fn derive_difference_expr(cond: &v2::ConditionExpr) -> Option<v2::Val
                 Box::new(v2::ValueExpr::Count(Box::new(rhs_flt))),
             ))
         }
+        v2::ConditionExpr::ZoneCardCount { zone, op, value } => {
+            let count_expr = Box::new(v2::ValueExpr::Count(Box::new(v2::ObjectFilter {
+                any_card: true,
+                zones: vec![*zone],
+                ..Default::default()
+            })));
+            match op {
+                ast::CompareOp::Lt | ast::CompareOp::Le => {
+                    Some(v2::ValueExpr::Sub(value.clone(), count_expr))
+                }
+                ast::CompareOp::Gt | ast::CompareOp::Ge => {
+                    Some(v2::ValueExpr::Sub(count_expr, value.clone()))
+                }
+                ast::CompareOp::Eq => None,
+            }
+        }
         v2::ConditionExpr::And(a, b) => {
             derive_difference_expr(a).or_else(|| derive_difference_expr(b))
         }
@@ -21827,7 +21843,10 @@ fn rewrite_difference_in_value(expr: &mut v2::ValueExpr, replacement: &v2::Value
     }
 }
 
-fn rewrite_difference_in_effect(eff: &mut v2::Effect, replacement: &v2::ValueExpr) -> bool {
+pub(crate) fn rewrite_difference_in_effect(
+    eff: &mut v2::Effect,
+    replacement: &v2::ValueExpr,
+) -> bool {
     match eff {
         v2::Effect::ZoneOp { count, subject, .. } => {
             let mut changed = false;

@@ -4009,13 +4009,17 @@ pub(super) fn parse_player_verb_frame(
             }
             ts.restore(na_cp);
         }
-        if ts.eat_phrase(&["a", "nonland", "card", "name"])
-            || (ts.eat_phrase(&["a", "noncreature"]) && {
-                let _ = ts.eat_comma();
-                ts.eat_phrase(&["nonland", "card", "name"])
-            })
         {
-            return choose_char(CharacteristicKind::NonlandCardName);
+            let nc_cp = ts.checkpoint();
+            if ts.eat_phrase(&["a", "nonland", "card", "name"])
+                || (ts.eat_phrase(&["a", "noncreature"]) && {
+                    let _ = ts.eat_comma();
+                    ts.eat_phrase(&["nonland", "card", "name"])
+                })
+            {
+                return choose_char(CharacteristicKind::NonlandCardName);
+            }
+            ts.restore(nc_cp);
         }
         let is_card_name_choice =
             ts.eat_any_phrase(&[&["a", "card", "name"], &["any", "card", "name"]]) || {

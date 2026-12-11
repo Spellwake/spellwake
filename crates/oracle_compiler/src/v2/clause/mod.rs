@@ -2814,7 +2814,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     {
         let wcp = ts.checkpoint();
         let hdr_start = ts.pos;
-        if let Ok(trig) = try_parse(ts, parse_trigger_header) {
+        if let Ok(mut trig) = try_parse(ts, parse_trigger_header) {
             let hdr_end = ts.pos;
             let scoped_dur = if hdr_end >= hdr_start + 2
                 && matches!(
@@ -2833,20 +2833,27 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             } else {
                 None
             };
-            if ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                let delayed = Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(trig),
-                    body,
-                };
-                return Ok(vec![match scoped_dur {
-                    Some(duration) => Effect::ScopedDuration {
-                        duration,
-                        body: vec![delayed],
-                    },
-                    None => delayed,
-                }]);
+            if ts.eat_comma() {
+                let body_starts_with_if =
+                    ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("if"));
+                if let Ok(mut body) = try_parse(ts, parse_sentence_top) {
+                    crate::v2::trigger::hoist_leading_intervening_if(
+                        &mut trig,
+                        &mut body,
+                        body_starts_with_if,
+                    );
+                    let delayed = Effect::DelayedTrigger {
+                        trigger: DelayedTriggerKind::Event(trig),
+                        body,
+                    };
+                    return Ok(vec![match scoped_dur {
+                        Some(duration) => Effect::ScopedDuration {
+                            duration,
+                            body: vec![delayed],
+                        },
+                        None => delayed,
+                    }]);
+                }
             }
         }
         ts.restore(wcp);

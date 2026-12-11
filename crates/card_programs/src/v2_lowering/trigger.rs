@@ -247,6 +247,17 @@ fn lower_triggered_ability_with_engine_guards(
         &merged_spec_storage
     };
 
+    // Rewrite `PriorDifference` / `DifferenceThisWay` references in the trigger body using the
+    // intervening-if comparison (e.g. `"if that player's program has fewer than five cards, they
+    // draw cards equal to the difference"`).
+    if let Some(cond) = effective_spec.intervening_if.as_ref()
+        && let Some(diff_expr) = super::effect::derive_difference_expr(cond)
+    {
+        for eff in &mut exec_effects {
+            super::effect::rewrite_difference_in_effect(eff, &diff_expr);
+        }
+    }
+
     // CR 603.4: a triggered ability of the form `When <event>, if <cond>, <then>. Otherwise, <else>.`
     // is NOT an intervening-if trigger — the ability always triggers, and resolves either `<then>`
     // or `<else>` depending on `<cond>`. Guard strictly so action-failure follow-ups like
@@ -297,40 +308,13 @@ fn lower_triggered_ability_with_engine_guards(
         );
     }
 
-    // CR 603.4: a triggered ability whose entire body is a single `if <cond>, <effects>`
-    // (`BranchCondition` with empty `else_body`) has an intervening-if clause — hoist `condition`
-    // into `spec.intervening_if` so world-evaluable conditions are enforced at trigger time!
-    if let [
-        v2::Effect::BranchCondition {
-            condition,
-            then_body,
-            else_body,
-        },
-    ] = exec_effects.as_slice()
-        && else_body.is_empty()
-        && !then_body.is_empty()
-    {
-        let merged_if = match effective_spec.intervening_if.as_ref() {
-            Some(existing) => {
-                v2::ConditionExpr::And(Box::new(existing.clone()), Box::new(condition.clone()))
-            }
-            None => condition.clone(),
-        };
-        let hoisted_spec = v2::TriggerSpec {
-            events: effective_spec.events.clone(),
-            intervening_if: Some(merged_if),
-            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
-        };
-        if let Ok(hoisted) = lower_triggered_ability_with_engine_guards(
-            &hoisted_spec,
-            then_body,
-            is_attachment,
-            &extra_engine_conds,
-            ctx,
-        ) {
-            return Ok(hoisted);
-        }
-    }
+    // CR 603.4: Do NOT hoist a body-level `BranchCondition { condition, then_body, else_body: [] }`
+    // into `spec.intervening_if`. True CR 603.4 intervening-if clauses (`When <event>, if <cond>,
+    // <effect>`) are parsed into `spec.intervening_if` by the trigger header parser; body-level
+    // `BranchCondition` nodes represent trailing or resolution-time `if` clauses (e.g.
+    // `"Whenever equipped creature attacks, draw a card if you control three or more attacking
+    // creatures"` or `"Whenever Viv Vision attacks, draw a card if her power is 4 or greater"`),
+    // which must always trigger and evaluate their condition only on resolution.
 
     // CR 603.4: a multi-sentence triggered ability whose leading sentence is an intervening-if
     // `BranchCondition` checking the triggering damage event (`DamageEventRecipientDealtExact`)
@@ -2588,6 +2572,8 @@ fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
+                | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                | AttackTriggerMode::GroupAtLeastAtController(_)
         ),
         _ => false,
     }
@@ -3026,6 +3012,8 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
+                | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                | AttackTriggerMode::GroupAtLeastAtController(_)
         ),
         EngineTriggerEvent::StatusChanged { kind, .. } => {
             matches!(
@@ -6530,14 +6518,24 @@ fn lower_attacks_trigger(
                             capture_defender: true,
                         },
                     },
-                    Some(v2::PlayerRef::You) => AttackTriggerMode::AtController,
+                    Some(v2::PlayerRef::You) => match base_grouping {
+                        TriggerGrouping::OneOrMoreTogether => {
+                            AttackTriggerMode::GroupAtLeastAtController(1)
+                        }
+                        _ => AttackTriggerMode::AtController,
+                    },
                     Some(
                         v2::PlayerRef::AnyOpponent
                         | v2::PlayerRef::EachOpponent
                         | v2::PlayerRef::EachOtherPlayer,
                     ) => AttackTriggerMode::AtOpponent,
                     Some(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) => {
-                        AttackTriggerMode::AtPlayer
+                        match base_grouping {
+                            TriggerGrouping::OneOrMoreTogether => {
+                                AttackTriggerMode::GroupAtLeastAtPlayer(1)
+                            }
+                            _ => AttackTriggerMode::AtPlayer,
+                        }
                     }
                     Some(v2::PlayerRef::EnchantedPlayer) => AttackTriggerMode::AtEnchantedPlayer,
                     Some(v2::PlayerRef::Monarch) => AttackTriggerMode::AtMonarch,
@@ -6553,6 +6551,8 @@ fn lower_attacks_trigger(
                 && matches!(
                     mode,
                     AttackTriggerMode::GroupAtLeast(_)
+                        | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                        | AttackTriggerMode::GroupAtLeastAtController(_)
                         | AttackTriggerMode::AtController
                         | AttackTriggerMode::AtOpponent
                         | AttackTriggerMode::AtPlayer

@@ -5259,6 +5259,63 @@ fn eat_to_cast_spell_and_refuse_tail(ts: &mut TokenStream<'_>) -> bool {
     false
 }
 
+/// CR 603.4: When a trigger body begins with a leading `if <cond>, <effect>` that was not already
+/// consumed by `parse_optional_intervening_if` (e.g. specialized sentence-level conditions in
+/// `sentence_ext.rs` such as `if this creature dealt damage to an opponent this turn`), and the
+/// parsed body consists of a single `BranchCondition` with empty `else_body` (plus optional
+/// trailing `Effect::Restriction` markers), hoist `condition` into `trigger.intervening_if`.
+///
+/// Trailing `if` clauses (where the body does NOT begin with `if`, e.g. `draw a card if ...`)
+/// are NOT intervening-if clauses under CR 603.4 and remain body-level `BranchCondition`.
+pub(crate) fn hoist_leading_intervening_if(
+    trigger: &mut TriggerSpec,
+    body: &mut Vec<crate::v2::ir::Effect>,
+    body_starts_with_if: bool,
+) {
+    if !body_starts_with_if {
+        return;
+    }
+    let non_restriction_count = body
+        .iter()
+        .filter(|e| !matches!(e, crate::v2::ir::Effect::Restriction(_)))
+        .count();
+    if non_restriction_count != 1 {
+        return;
+    }
+    let Some(idx) = body
+        .iter()
+        .position(|e| !matches!(e, crate::v2::ir::Effect::Restriction(_)))
+    else {
+        return;
+    };
+    let should_hoist = matches!(
+        &body[idx],
+        crate::v2::ir::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } if else_body.is_empty() && !then_body.is_empty()
+    );
+    if !should_hoist {
+        return;
+    }
+    let crate::v2::ir::Effect::BranchCondition {
+        condition,
+        then_body,
+        ..
+    } = body.remove(idx)
+    else {
+        unreachable!();
+    };
+    trigger.intervening_if = Some(match trigger.intervening_if.take() {
+        Some(existing) => ConditionExpr::And(Box::new(existing), Box::new(condition)),
+        None => condition,
+    });
+    for (offset, eff) in then_body.into_iter().enumerate() {
+        body.insert(idx + offset, eff);
+    }
+}
+
 /// Normalize a trigger-event subject to reflect CR 603.2c batching (`one or more` -> `Group`,
 /// singular/individual -> `Each`) so lowering distinguishes batched triggers from per-object ones.
 pub(super) fn apply_trigger_subject_grouping(
