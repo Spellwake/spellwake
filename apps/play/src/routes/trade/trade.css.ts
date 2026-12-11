@@ -273,9 +273,20 @@ export const stripScroll = style({
 export const stripEmptyCenter = style({
   flex: 1,
   minHeight: 0,
-  display: "grid",
-  placeItems: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding: "12px 20px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 /* Market-identical Offer Card wrapper -------------------------------------- */
@@ -1028,16 +1039,39 @@ export const coinActionBtn = style({
 export const emptyStateWrap = style({
   flex: 1,
   minHeight: "200px",
-  display: "grid",
-  placeItems: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding: "16px 12px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 /* Loading / Terminal States ------------------------------------------------ */
 
 export const centerState = style({
   flex: 1,
-  display: "grid",
-  placeItems: "center",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding: "24px",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });

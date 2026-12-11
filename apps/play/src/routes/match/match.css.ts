@@ -231,9 +231,21 @@ export const inspectorText = style({
 
 export const emptyShell = style({
   flex: 1,
-  display: "grid",
-  placeItems: "center",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding: 24,
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const statusBadge = style({

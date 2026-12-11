@@ -8,6 +8,7 @@ import {
   EmptyState,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { StageEmpty } from "../../components/StageEmpty";
 import { DeckBox } from "@spellwake/deck-box";
 import {
   canStart,
@@ -88,13 +89,15 @@ export function LobbyPage({
             Opening lobby…
           </p>
         ) : (
-          <div className={s.gap} role="alert">
-            <h1 className={s.gapTitle}>{GAP_COPY[source.status].title}</h1>
-            <p className={s.gapText}>{GAP_COPY[source.status].text}</p>
-            <ActionButton emphasis="primary" onClick={onBack}>
-              Back
-            </ActionButton>
-          </div>
+          <StageEmpty>
+            <div className={s.gap} role="alert">
+              <h1 className={s.gapTitle}>{GAP_COPY[source.status].title}</h1>
+              <p className={s.gapText}>{GAP_COPY[source.status].text}</p>
+              <ActionButton emphasis="primary" onClick={onBack}>
+                Back
+              </ActionButton>
+            </div>
+          </StageEmpty>
         )}
       </section>
     );

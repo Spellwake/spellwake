@@ -44,6 +44,7 @@ import {
   type ConversationMessage,
 } from "../messages/MessageThread";
 import { TableSeatAvatar } from "../events/TableAvatar";
+import { StageEmpty } from "../../components/StageEmpty";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchChatEntry } from "../../match/match-sources";
 import {
@@ -166,7 +167,11 @@ export function TableChat({
                 isMine: message.isMine,
               }),
             )}
-            empty={<p className={s.chatQuiet}>No messages yet.</p>}
+            empty={
+              <StageEmpty>
+                <p className={s.chatQuiet}>No messages yet.</p>
+              </StageEmpty>
+            }
             renderAvatar={(msg) => (
               <TableSeatAvatar
                 accountId={msg.senderKey || null}

@@ -1863,15 +1863,35 @@ const PRIZE_TRAY_MIN_H = "194px";
 export const packTrayEmptyBooster = style({
   minHeight: BOOSTER_TRAY_MIN_H,
   display: "flex",
+  flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const packTrayEmptyPrize = style({
   minHeight: PRIZE_TRAY_MIN_H,
   display: "flex",
+  flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const packTrayGrid = style({

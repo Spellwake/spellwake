@@ -27,6 +27,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { isAdvancedBotTier } from "../../lib/bot-names";
 import { TaskHeader } from "../../components/shell/TaskHeader";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   BuilderListPane,
   focusBuilderEntry,
@@ -809,7 +810,9 @@ export function TournamentHubPage(): ReactElement {
               {mainTab === "standings" ? (
                 standings.length === 0 ? (
                   <div className={s.prizesWrap}>
-                    <EmptyState size="compact" title="No standings yet" />
+                    <StageEmpty>
+                      <EmptyState size="compact" title="No standings yet" />
+                    </StageEmpty>
                   </div>
                 ) : (
                   <>
@@ -907,11 +910,15 @@ export function TournamentHubPage(): ReactElement {
                 )
               ) : isSingleElim ? (
                 <div className={s.prizesWrap}>
-                  <EmptyState size="compact" title="Bracket pending" />
+                  <StageEmpty>
+                    <EmptyState size="compact" title="Bracket pending" />
+                  </StageEmpty>
                 </div>
               ) : pairings.length === 0 ? (
                 <div className={s.prizesWrap}>
-                  <EmptyState size="compact" title="No pairings yet" />
+                  <StageEmpty>
+                    <EmptyState size="compact" title="No pairings yet" />
+                  </StageEmpty>
                 </div>
               ) : (
                 <>
@@ -1090,7 +1097,9 @@ export function TournamentHubPage(): ReactElement {
                 {prizeRows.length > 0 ? (
                   <CoinPayoutRowsView rows={prizeRows} showCoins />
                 ) : (
-                  <EmptyState size="compact" title="No coin prizes" />
+                  <StageEmpty>
+                    <EmptyState size="compact" title="No coin prizes" />
+                  </StageEmpty>
                 )}
               </div>
             ) : sideTab === "chat" ? (
@@ -1107,7 +1116,11 @@ export function TournamentHubPage(): ReactElement {
                     isMine: msg.isMine,
                   }),
                 )}
-                empty={<EmptyState size="compact" title="No messages yet" />}
+                empty={
+                  <StageEmpty>
+                    <EmptyState size="compact" title="No messages yet" />
+                  </StageEmpty>
+                }
                 renderAvatar={() => (
                   <TableSeatAvatar
                     accountId={null}

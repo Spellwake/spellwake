@@ -50,6 +50,7 @@ import { Portrait } from "../../account/Portrait";
 import { usePublicPlayerIdentity } from "../../account/player-portrait";
 import { CountdownPill } from "../../components/CountdownPill";
 import { SetBadge } from "../../components/SetBadge";
+import { StageEmpty } from "../../components/StageEmpty";
 import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
@@ -1511,10 +1512,12 @@ export function TableLobbyView({
                   };
                 })}
                 empty={
-                  <EmptyState
-                    title="No messages yet"
-                    illustration="conversation"
-                  />
+                  <StageEmpty>
+                    <EmptyState
+                      title="No messages yet"
+                      illustration="conversation"
+                    />
+                  </StageEmpty>
                 }
                 renderAvatar={(msg) => (
                   <ChatAvatar
