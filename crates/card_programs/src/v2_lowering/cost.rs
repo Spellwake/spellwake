@@ -1952,6 +1952,7 @@ pub(crate) fn lower_extra_cost_atom(
             kind,
             count,
             subject,
+            all,
         } => {
             let ck_opt = match kind {
                 v2::CounterKind::Any => None,
@@ -1963,21 +1964,29 @@ pub(crate) fn lower_extra_cost_atom(
                     Some(ck)
                 }
             };
-            let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:remove-counter-count")?;
+            let opt_count = if *all {
+                None
+            } else {
+                value_to_opt_nonzero_u8(count, "v2:cost:remove-counter-count")?
+            };
             match subject {
                 None | Some(v2::SubjectRef::SelfObject) => {
                     ctx.last_counter_removed_cost = true;
                     if let Some(ck) = ck_opt {
-                        let delta = match opt_count {
-                            Some(nz) => CounterCostDelta::Remove(nz),
-                            None => CounterCostDelta::RemoveX,
+                        let delta = if *all {
+                            CounterCostDelta::RemoveAll
+                        } else {
+                            match opt_count {
+                                Some(nz) => CounterCostDelta::Remove(nz),
+                                None => CounterCostDelta::RemoveX,
+                            }
                         };
                         Ok(ExtraActivationCost::SourceCounter { kind: ck, delta })
                     } else {
                         Ok(ExtraActivationCost::RemovePermanentCounters {
                             kind: None,
                             count: opt_count,
-                            all: false,
+                            all: *all,
                             filter: ObjectFilter::self_object(),
                         })
                     }
@@ -1990,7 +1999,7 @@ pub(crate) fn lower_extra_cost_atom(
                     Ok(ExtraActivationCost::RemovePermanentCounters {
                         kind: ck_opt,
                         count: opt_count,
-                        all: false,
+                        all: *all,
                         filter: obj_filter,
                     })
                 }
@@ -2016,7 +2025,7 @@ pub(crate) fn lower_extra_cost_atom(
                     Ok(ExtraActivationCost::RemovePermanentCounters {
                         kind: ck_opt,
                         count: opt_count,
-                        all: false,
+                        all: *all,
                         filter: combined,
                     })
                 }
@@ -2041,6 +2050,7 @@ pub(crate) fn lower_extra_cost_atom(
                     kind: kind1.clone(),
                     count: v2::ValueExpr::Const(1),
                     subject: subject.clone(),
+                    all: false,
                 },
                 ctx,
             )?;
@@ -2049,6 +2059,7 @@ pub(crate) fn lower_extra_cost_atom(
                     kind: kind2.clone(),
                     count: v2::ValueExpr::Const(1),
                     subject: subject.clone(),
+                    all: false,
                 },
                 ctx,
             )?;
@@ -3779,6 +3790,7 @@ fn try_lower_primary_source_cost(
             kind,
             count,
             subject: None | Some(v2::SubjectRef::SelfObject),
+            all,
         } => {
             let Ok(ck) = super::atoms::lower_counter_kind(kind) else {
                 return Ok(None);
@@ -3786,14 +3798,18 @@ fn try_lower_primary_source_cost(
             if !ck.is_permanent() {
                 return Ok(None);
             }
-            let delta = match count {
-                v2::ValueExpr::Const(n) if *n > 0 && *n <= i32::from(u8::MAX) => {
-                    let nz = NonZeroU8::new(*n as u8)
-                        .ok_or(LoweringError::Unsupported("v2:cost:counter-count"))?;
-                    CounterCostDelta::Remove(nz)
+            let delta = if *all {
+                CounterCostDelta::RemoveAll
+            } else {
+                match count {
+                    v2::ValueExpr::Const(n) if *n > 0 && *n <= i32::from(u8::MAX) => {
+                        let nz = NonZeroU8::new(*n as u8)
+                            .ok_or(LoweringError::Unsupported("v2:cost:counter-count"))?;
+                        CounterCostDelta::Remove(nz)
+                    }
+                    v2::ValueExpr::Var(v2::VarName::X) => CounterCostDelta::RemoveX,
+                    _ => return Ok(None),
                 }
-                v2::ValueExpr::Var(v2::VarName::X) => CounterCostDelta::RemoveX,
-                _ => return Ok(None),
             };
             ctx.last_counter_removed_cost = true;
             Ok(Some(SourceCost::Counter {
@@ -3964,6 +3980,7 @@ fn try_lower_pure_mana_abilities(
                 kind: counter_kind,
                 count: v2::ValueExpr::Const(1),
                 subject: None | Some(v2::SubjectRef::SelfObject),
+                all: false,
             },
         ] = cost
         && let v2::Effect::MutatePlayer {
@@ -4308,6 +4325,7 @@ fn try_lower_pure_mana_abilities(
                 kind: v2::CounterKind::Charge,
                 count: v2::ValueExpr::Const(1),
                 subject: None | Some(v2::SubjectRef::SelfObject),
+                all: false,
             } if !remove_one_charge && remove_self_counters.is_none() => {
                 remove_one_charge = true;
             }
@@ -4315,6 +4333,7 @@ fn try_lower_pure_mana_abilities(
                 kind,
                 count: v2::ValueExpr::Const(n),
                 subject: None | Some(v2::SubjectRef::SelfObject),
+                all: false,
             } if *n > 0 && !remove_one_charge && remove_self_counters.is_none() => {
                 let Ok(ek) = super::atoms::lower_counter_kind(kind) else {
                     return Ok(None);

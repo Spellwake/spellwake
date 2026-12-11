@@ -11411,8 +11411,11 @@ fn lower_inline_pay_cost(
             kind,
             count,
             subject,
+            all,
         } => {
-            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            if !*all {
+                effect::register_value_expr_player_targets(count, acc, ctx)?;
+            }
             let query = match subject {
                 Some(subj) => lower_mutation_subject_query(subj, acc, ctx)?,
                 None => ObjectQuery::Source,
@@ -11421,16 +11424,16 @@ fn lower_inline_pay_cost(
                 v2::CounterKind::Any => None,
                 other => Some(atoms::lower_counter_kind(other)?),
             };
-            let amount = value::lower_value_expr(count, ctx)?;
-            emit_object_mutation(
-                query,
-                EngineObjectMutation::Counters(CounterOp::Remove {
+            let op = if *all {
+                CounterOp::Clear { kind: engine_kind }
+            } else {
+                let amount = value::lower_value_expr(count, ctx)?;
+                CounterOp::Remove {
                     kind: engine_kind,
                     amount,
-                }),
-                acc,
-                ctx,
-            )
+                }
+            };
+            emit_object_mutation(query, EngineObjectMutation::Counters(op), acc, ctx)
         }
         v2::Cost::PayAnyAmountMana => {
             let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
@@ -11633,11 +11636,13 @@ fn lower_inline_pay_cost(
                 kind: kind1.clone(),
                 count: v2::ValueExpr::Const(1),
                 subject: subject.clone(),
+                all: false,
             };
             let c2 = v2::Cost::RemoveCounters {
                 kind: kind2.clone(),
                 count: v2::ValueExpr::Const(1),
                 subject: subject.clone(),
+                all: false,
             };
             let or_cost = v2::Cost::Or(Box::new(c1), Box::new(c2));
             lower_inline_pay_cost(player, &or_cost, acc, ctx)

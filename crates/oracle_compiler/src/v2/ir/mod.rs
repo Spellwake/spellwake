@@ -384,6 +384,8 @@ pub enum Cost {
         kind: CounterKind,
         count: ValueExpr,
         subject: Option<SubjectRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        all: bool,
     },
     Mill(ValueExpr),
     RevealFromHand {

@@ -2201,7 +2201,11 @@ fn cost_atom_has_variable_x(cost: &Cost) -> bool {
         | Cost::TapUntapped { count: v, .. }
         | Cost::UntapTapped { count: v, .. }
         | Cost::PutCounters { count: v, .. }
-        | Cost::RemoveCounters { count: v, .. }
+        | Cost::RemoveCounters {
+            count: v,
+            all: false,
+            ..
+        }
         | Cost::RevealFromHand { count: v, .. }
         | Cost::ExileTop { count: v, .. }
         | Cost::ExileTopMatching { count: v, .. }

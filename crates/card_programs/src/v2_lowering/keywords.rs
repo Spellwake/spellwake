@@ -701,10 +701,12 @@ fn scale_cost_by_age_counters(cost: &v2::Cost) -> Option<v2::Cost> {
             kind,
             count,
             subject,
+            all: false,
         } => Some(v2::Cost::RemoveCounters {
             kind: kind.clone(),
             count: scale_val(count)?,
             subject: subject.clone(),
+            all: false,
         }),
         v2::Cost::Mana(mc)
             if !mc.symbols.is_empty()

@@ -4637,6 +4637,7 @@ pub(crate) fn lower_static_into_program(
                     kind,
                     count,
                     subject,
+                    all: false,
                 } if subject.is_none()
                     || matches!(subject.as_ref(), Some(v2::SubjectRef::SelfObject)) =>
                 {
@@ -22871,6 +22872,7 @@ pub(super) fn try_lower_optional_cost_reduction_pair(
             kind,
             count: v2::ValueExpr::Var(v2::VarName::X),
             subject: Some(v2::SubjectRef::Group(filter)),
+            all: false,
         } if matches!(
             scale_expr,
             v2::ValueExpr::PriorActionCount(
@@ -30260,6 +30262,7 @@ fn lower_pay_alternative_keyword_cost(
                 kind: counter_kind,
                 count,
                 subject: Some(from_subj),
+                all: false,
             },
         ] = alt_cost
     {
