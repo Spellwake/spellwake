@@ -4755,6 +4755,11 @@ pub enum ReplacementRuleKind {
 /// Typed replacement effect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Replacement {
+    /// Class level >= `level` replacement effect (CR 716.2a: active only once this Class reaches `level`).
+    ClassLevelGated {
+        level: u8,
+        inner: Box<Replacement>,
+    },
     EntersTapped {
         unless: Option<ConditionExpr>,
     },

@@ -252,6 +252,8 @@ fn compile_face_v2_inner(
     });
 
     let mut pending_spell_bind_x: Option<(ValueExpr, String)> = None;
+    let mut current_class_level: Option<u8> = None;
+    let mut class_level_rep_start: usize = 0;
     let mut i = 0;
     while i < lines.len() {
         let raw_line = &lines[i];
@@ -1525,6 +1527,20 @@ fn compile_face_v2_inner(
                                     _ => true,
                                 });
                                 if let Some(lvl) = extract_class_level_up_level_ir(&body) {
+                                    if let Some(prev_lvl) = current_class_level {
+                                        for rep in &mut out.replacements[class_level_rep_start..] {
+                                            let inner = std::mem::replace(
+                                                rep,
+                                                Replacement::EntersTapped { unless: None },
+                                            );
+                                            *rep = Replacement::ClassLevelGated {
+                                                level: prev_lvl,
+                                                inner: Box::new(inner),
+                                            };
+                                        }
+                                    }
+                                    current_class_level = Some(lvl);
+                                    class_level_rep_start = out.replacements.len();
                                     out.statics.push(StaticAbility::LevelStructure(
                                         crate::v2::ir::LevelMarker::ClassLevel(lvl),
                                     ));
@@ -2140,6 +2156,16 @@ fn compile_face_v2_inner(
             Err(e) => out.errors.push(e),
         }
         i += 1;
+    }
+
+    if let Some(lvl) = current_class_level {
+        for rep in &mut out.replacements[class_level_rep_start..] {
+            let inner = std::mem::replace(rep, Replacement::EntersTapped { unless: None });
+            *rep = Replacement::ClassLevelGated {
+                level: lvl,
+                inner: Box::new(inner),
+            };
+        }
     }
 
     if let Some((expr, raw_line)) = pending_spell_bind_x {

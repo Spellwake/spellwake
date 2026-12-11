@@ -6671,6 +6671,18 @@ fn lower_deals_damage_trigger(
             }
         },
     };
+    let single_source_any_recipient = recipient == DamageTriggerRecipient::Any
+        && matches!(
+            source,
+            Some(
+                v2::SubjectRef::SelfObject
+                    | v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                            | v2::AnaphoraRef::EquippedCreature
+                            | v2::AnaphoraRef::EnchantedPermanent
+                    )
+            )
+        );
     let grouping = if raw_grouping == TriggerGrouping::OneOrMoreTogether
         && is_player_damage_recipient(recipient)
     {
@@ -6680,6 +6692,12 @@ fn lower_deals_damage_trigger(
         && recipient == DamageTriggerRecipient::Any
     {
         TriggerGrouping::EachOccurrence
+    } else if raw_grouping == TriggerGrouping::EachOccurrence && single_source_any_recipient {
+        // CR 603.2c: "Whenever [this creature / enchanted creature / equipped creature] deals
+        // [combat] damage, ..." with no specific recipient triggers ONCE per simultaneous
+        // damage event (e.g. trample across blocker + player, or double-blocked across two
+        // blockers), and EventValue(CombatDamageToPlayer) sums all simultaneous amounts.
+        TriggerGrouping::OneOrMoreTogether
     } else {
         raw_grouping
     };

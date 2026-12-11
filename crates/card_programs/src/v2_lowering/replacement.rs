@@ -1612,7 +1612,8 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::EntersChooseSentence { .. }
         | v2::Replacement::EntersByPhysicalAction { .. }
         | v2::Replacement::HalveCounters { .. }
-        | v2::Replacement::EntersWithAttachedTokenCopy { .. } => Err(LoweringError::Unsupported(
+        | v2::Replacement::EntersWithAttachedTokenCopy { .. }
+        | v2::Replacement::ClassLevelGated { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:temp-replacement-unsupported",
         )),
     }
@@ -1665,6 +1666,36 @@ fn lower_replacement_with_condition(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rep {
+        v2::Replacement::ClassLevelGated { level, inner } => {
+            let prev_ids: BTreeSet<spellwake_engine::characteristics::StaticAbilityId> = program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .map(StaticContinuousAbility::id)
+                .collect();
+            lower_replacement_with_condition(inner, condition, program, ctx)?;
+            if *level >= 2 {
+                let gate =
+                    spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(*level);
+                let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> = program
+                    .continuous
+                    .iter()
+                    .chain(&program.additional_battlefield_abilities)
+                    .map(StaticContinuousAbility::id)
+                    .filter(|id| !prev_ids.contains(id))
+                    .collect();
+                for id in added_ids {
+                    let combined = match program.static_conditions.remove(&id) {
+                        Some(prev) => {
+                            spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                        }
+                        None => gate.clone(),
+                    };
+                    program.static_conditions.insert(id, combined);
+                }
+            }
+            Ok(())
+        }
         v2::Replacement::EntersTapped { unless } => {
             lower_enters_tapped(unless.as_ref(), condition, program, ctx)
         }
