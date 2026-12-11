@@ -931,6 +931,19 @@ fn fallback_prompt_reply(prompt: &PlayerPromptDomain) -> Option<PlayerPromptRepl
                 value: choice.to_owned(),
             })
         }
+        PlayerPromptDomain::Targets {
+            candidates,
+            minimum,
+            ..
+        } => {
+            let min = rules_count_to_usize(minimum);
+            if candidates.len() < min {
+                return None;
+            }
+            Some(PlayerPromptReply::Targets {
+                targets: candidates.iter().take(min).cloned().collect(),
+            })
+        }
     }
 }
 

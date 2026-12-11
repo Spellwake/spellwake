@@ -2213,6 +2213,9 @@ pub enum PlayerPromptReply {
     Text {
         value: String,
     },
+    Targets {
+        targets: Vec<PlayerTarget>,
+    },
 }
 impl PlayerPromptReply {
     pub(super) fn valid(&self) -> bool {
@@ -2233,6 +2236,11 @@ impl PlayerPromptReply {
             }
             Self::Text { value } => {
                 !value.trim().is_empty() && value.len() <= 1024 && !value.contains('\0')
+            }
+            Self::Targets { targets } => {
+                targets.len() <= 256
+                    && targets.iter().all(PlayerTarget::valid)
+                    && unique(targets.iter())
             }
         }
     }

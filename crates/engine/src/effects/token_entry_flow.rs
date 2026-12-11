@@ -1591,6 +1591,30 @@ impl EffectWindow {
         reply: DecisionReply,
     ) -> Result<RuleProgress, EffectError> {
         let revision = self.next_revision(expected)?;
+        if matches!(
+            &self.pending_work,
+            Some(PendingWork::TokenEntry(work)) if work.devour.is_some()
+        ) {
+            let DecisionReply::ZoneReplacement(reply) = reply else {
+                return Err(EffectError::WrongDecisionKind);
+            };
+            let mut next = self.clone();
+            let Some(PendingWork::TokenEntry(work)) = &mut next.pending_work else {
+                return Err(EffectError::WrongPhase);
+            };
+            work.devour
+                .as_mut()
+                .ok_or(EffectError::WrongPhase)?
+                .accept(self.revision, frame, actor, reply)?;
+            next.revision = revision;
+            return next.progress_rules(
+                DamageJournal::default(),
+                vec![],
+                vec![],
+                DrawJournal::default(),
+                RulesJournal::default(),
+            );
+        }
         if self.token_controller_frame()?.is_some()
             || self.token_copy_frame()?.as_ref() != Some(frame)
         {
@@ -2148,7 +2172,25 @@ impl EffectWindow {
                 ))
             })
             .collect::<BTreeMap<_, _>>();
-        if !rules.is_empty() {
+        let amplify_rules = work
+            .members
+            .iter()
+            .filter_map(|member| {
+                let chooser = match work.entry_choices.get(&member.member) {
+                    Some(crate::land::EntryChoice::Opponent(seat)) => *seat,
+                    _ => member.creator,
+                };
+                let specs = zone_replacement::devour::amplify_specs(&member.definition, None);
+                if specs.is_empty() {
+                    return None;
+                }
+                Some((
+                    zone_replacement::EntryCopySubject::Token(member.member),
+                    (chooser, specs),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if !rules.is_empty() || !amplify_rules.is_empty() {
             let mut fresh = self.begin_zone_replacements_with_entry(
                 zone_replacement::AuthorizedZoneBatch {
                     cause: crate::occurrence::EventCause::Instruction {
@@ -2160,7 +2202,12 @@ impl EffectWindow {
                 },
                 Some(&BTreeMap::new()),
             )?;
-            fresh.enable_devour(self, rules);
+            if !rules.is_empty() {
+                fresh.enable_devour(self, rules);
+            }
+            if !amplify_rules.is_empty() {
+                fresh.enable_amplify(self, amplify_rules);
+            }
             let Some(PendingWork::TokenEntry(work)) = &mut self.pending_work else {
                 return Err(EffectError::WrongPhase);
             };
@@ -2263,6 +2310,11 @@ impl EffectWindow {
                     batch.devour_counters(zone_replacement::EntryCopySubject::Token(member));
                 if amount > 0 {
                     self.prospective_devour_counters.insert(id, amount);
+                }
+                let amp_amount =
+                    batch.amplify_counters(zone_replacement::EntryCopySubject::Token(member));
+                if amp_amount > 0 {
+                    self.prospective_amplify_counters.insert(id, amp_amount);
                 }
             }
         }

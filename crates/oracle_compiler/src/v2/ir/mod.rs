@@ -1563,6 +1563,7 @@ pub enum Effect {
         source: Option<SubjectRef>,
         target: Option<SubjectRef>,
         duration: Duration,
+        one_shot: bool,
     },
     AdjustLife {
         player: PlayerRef,

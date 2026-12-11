@@ -890,7 +890,6 @@ impl EffectWindow {
                 if *interactive_retarget
                     && *may_choose_new_targets
                     && !*ability_mode
-                    && copy_controller.is_none()
                     && self.copy_run(entry.id()).is_some()
                 {
                     if self.progress_copy_run(entry, index, ctx.append)? {
@@ -984,36 +983,6 @@ impl EffectWindow {
                                 .spell_object(&target_entry)
                                 .and_then(|obj| self.copiable_program(obj))
                                 .is_some_and(|program| program.cannot_be_copied));
-                    if single_target
-                        && !copy_prohibited
-                        && *interactive_retarget
-                        && *may_choose_new_targets
-                        && !*ability_mode
-                        && copy_controller.is_none()
-                        && is_spell
-                        && !target_entry.targets().targets().is_empty()
-                        && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
-                    {
-                        let effective_copies = self.copy_spell_count(entry.controller(), copies)?;
-                        if effective_copies == 0 {
-                            return Ok(StepOutcome::Continue);
-                        }
-                        copy_src.copy_exceptions = exceptions.clone();
-                        self.start_copy_run(entry.id(), copy_src, effective_copies)?;
-                        if self.progress_copy_run(entry, index, ctx.append)? {
-                            return Ok(StepOutcome::Pending(
-                                crate::effects::EffectDecision::CopyTargets(
-                                    self.copy_resolution_frame()?,
-                                ),
-                            ));
-                        }
-                        if let Some(cursor) = self.resolution_cursor_mut() {
-                            cursor.results.last_action_succeeded = true;
-                            cursor.results.last_action_count =
-                                Some(RulesInteger::from_usize(effective_copies));
-                        }
-                        return Ok(StepOutcome::Continue);
-                    }
                     if !copy_prohibited {
                         let copy_controllers: Vec<SeatId> = match copy_controller {
                             Some(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
@@ -1046,6 +1015,44 @@ impl EffectWindow {
                             }
                             None => vec![entry.controller()],
                         };
+                        if single_target
+                            && *interactive_retarget
+                            && *may_choose_new_targets
+                            && !*ability_mode
+                            && forced_target.is_none()
+                            && forced_target_player.is_none()
+                            && is_spell
+                            && !target_entry.targets().targets().is_empty()
+                            && copy_controllers.len() == 1
+                            && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
+                        {
+                            let copy_seat = copy_controllers[0];
+                            let effective_copies = self.copy_spell_count(copy_seat, copies)?;
+                            if effective_copies == 0 {
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            copy_src.copy_exceptions = exceptions.clone();
+                            self.start_copy_run_for_controller(
+                                entry.id(),
+                                copy_src,
+                                effective_copies,
+                                (copy_seat != entry.controller()).then_some(copy_seat),
+                            )?;
+                            if self.progress_copy_run(entry, index, ctx.append)? {
+                                return Ok(StepOutcome::Pending(
+                                    crate::effects::EffectDecision::CopyTargets(
+                                        self.copy_resolution_frame()?,
+                                    ),
+                                ));
+                            }
+                            if let Some(cursor) = self.resolution_cursor_mut() {
+                                cursor.results.last_action_succeeded = true;
+                                cursor.results.last_action_count =
+                                    Some(RulesInteger::from_usize(effective_copies));
+                            }
+                            return Ok(StepOutcome::Continue);
+                        }
                         'copy_seats: for copy_seat in copy_controllers {
                             let effective_copies = if is_spell {
                                 self.copy_spell_count(copy_seat, copies)?

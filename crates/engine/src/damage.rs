@@ -360,6 +360,11 @@ pub struct TurnPreventionSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTurnPrevention {
     pub controller: SeatId,
+    /// When true ("The next time ... prevent that damage"), consumed after preventing one damage batch.
+    pub one_shot: bool,
+    /// Batch in which a `one_shot` prevention already applied (so simultaneous recipients in the
+    /// same event are still prevented, while later batches this turn are not).
+    pub consumed_in_batch: Option<DamageBatchId>,
     pub kind: ActiveTurnPreventionKind,
 }
 

@@ -2132,6 +2132,7 @@ pub(crate) fn lower_effects_into(
                     Some(source),
                     shield_target,
                     &v2::Duration::UntilEndOfTurn,
+                    false,
                     acc,
                     ctx,
                 )?;
@@ -13064,6 +13065,7 @@ fn lower_one_effect(
             source,
             target,
             duration,
+            one_shot,
         } => {
             lower_prevent_damage(
                 amount.as_ref(),
@@ -13071,6 +13073,7 @@ fn lower_one_effect(
                 source.as_ref(),
                 target.as_ref(),
                 duration,
+                *one_shot,
                 acc,
                 ctx,
             )?;
@@ -17524,6 +17527,7 @@ fn try_lower_turn_prevention_spec(
     combat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
+    one_shot: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
@@ -17695,26 +17699,28 @@ fn try_lower_turn_prevention_spec(
     if let Some(choice_filter) = chosen_choice_filter
         && let Some(recipient) = lower_turn_prevention_recipient(target, acc, ctx)?
     {
-        acc.push(Instruction::ApplyContinuous(Box::new(
-            ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                combat_only,
-                source: PreventionSourceSpec::ChosenSource(choice_filter),
-                recipient,
-                both_directions: false,
-            }),
-        )));
+        let mut cont = ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+            combat_only,
+            source: PreventionSourceSpec::ChosenSource(choice_filter),
+            recipient,
+            both_directions: false,
+        });
+        cont.one_shot = one_shot;
+        acc.push(Instruction::ApplyContinuous(Box::new(cont)));
         return Ok(true);
     }
 
     Ok(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_prevent_damage(
     amount: Option<&v2::ValueExpr>,
     combat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     duration: &v2::Duration,
+    one_shot: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -17724,6 +17730,7 @@ fn lower_prevent_damage(
         source,
         target,
         duration,
+        one_shot,
         true,
         acc,
         ctx,
@@ -17737,6 +17744,7 @@ fn lower_prevent_damage_inner(
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     duration: &v2::Duration,
+    one_shot: bool,
     allow_turn_spec: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -17777,12 +17785,18 @@ fn lower_prevent_damage_inner(
         return Ok(());
     }
 
-    if allow_turn_spec
-        && amount.is_none()
-        && dur == ResolvedDuration::UntilEndOfTurn
-        && try_lower_turn_prevention_spec(combat_only, source, target, acc, ctx)?
-    {
-        return Ok(());
+    if allow_turn_spec && amount.is_none() && dur == ResolvedDuration::UntilEndOfTurn {
+        let start_idx = acc.instructions.len();
+        if try_lower_turn_prevention_spec(combat_only, source, target, one_shot, acc, ctx)? {
+            if one_shot {
+                for instr in &mut acc.instructions[start_idx..] {
+                    if let Instruction::ApplyContinuous(spec) = instr {
+                        spec.one_shot = true;
+                    }
+                }
+            }
+            return Ok(());
+        }
     }
 
     if let Some(v2::SubjectRef::Compound(parts)) = source
@@ -17790,7 +17804,16 @@ fn lower_prevent_damage_inner(
         && !parts.is_empty()
     {
         for part in parts {
-            lower_prevent_damage(amount, combat_only, Some(part), target, duration, acc, ctx)?;
+            lower_prevent_damage(
+                amount,
+                combat_only,
+                Some(part),
+                target,
+                duration,
+                one_shot,
+                acc,
+                ctx,
+            )?;
         }
         return Ok(());
     }
@@ -17864,7 +17887,16 @@ fn lower_prevent_damage_inner(
         && !parts.iter().any(atoms::subject_is_targeting)
     {
         for part in parts {
-            lower_prevent_damage(amount, combat_only, source, Some(part), duration, acc, ctx)?;
+            lower_prevent_damage(
+                amount,
+                combat_only,
+                source,
+                Some(part),
+                duration,
+                one_shot,
+                acc,
+                ctx,
+            )?;
         }
         return Ok(());
     }
@@ -17881,6 +17913,7 @@ fn lower_prevent_damage_inner(
             source,
             Some(first),
             duration,
+            one_shot,
             false,
             acc,
             ctx,
@@ -17891,6 +17924,7 @@ fn lower_prevent_damage_inner(
             source,
             Some(second),
             duration,
+            one_shot,
             false,
             acc,
             ctx,
@@ -18140,7 +18174,7 @@ fn lower_prevent_damage_inner(
                         half_round_down: false,
                         recipient: StaticDamageRecipient::BoundTarget(loop_slot),
                         combat_only,
-                        one_shot: source_chosen_object && amount.is_none(),
+                        one_shot: one_shot || (source_chosen_object && amount.is_none()),
                         divided,
                         followup: None,
                     },
@@ -18223,7 +18257,7 @@ fn lower_prevent_damage_inner(
             half_round_down: false,
             recipient,
             combat_only,
-            one_shot: source_chosen_object && amount.is_none(),
+            one_shot: one_shot || (source_chosen_object && amount.is_none()),
             divided,
             followup: None,
         },
@@ -32880,6 +32914,7 @@ fn lower_scoped_duration(
                 source,
                 target,
                 duration: inner_dur,
+                one_shot,
             } => {
                 let effective = merge_scoped_duration(outer_duration, inner_dur)?;
                 lower_prevent_damage(
@@ -32888,6 +32923,7 @@ fn lower_scoped_duration(
                     source.as_ref(),
                     target.as_ref(),
                     effective,
+                    *one_shot,
                     acc,
                     ctx,
                 )?;
@@ -38986,12 +39022,14 @@ fn try_fuse_prevent_damage_shield_followup(
             source,
             target,
             duration,
+            one_shot,
         } => lower_prevent_damage_inner(
             amount.as_ref(),
             *combat_only,
             source.as_ref(),
             target.as_ref(),
             duration,
+            *one_shot,
             false,
             &mut temp_acc,
             ctx,
@@ -39027,6 +39065,7 @@ fn try_fuse_prevent_damage_shield_followup(
                 source.as_ref(),
                 target.as_ref(),
                 duration,
+                true,
                 false,
                 &mut temp_acc,
                 ctx,
@@ -39248,6 +39287,7 @@ fn try_fuse_prevent_damage_static_followup(
         source,
         target,
         duration,
+        one_shot,
     } = &effects[i]
     else {
         return Ok(None);
@@ -39570,8 +39610,18 @@ fn try_fuse_prevent_damage_static_followup(
             },
         },
     };
+    let rule = if *one_shot {
+        TemporaryRuleKind::TemporaryStatic {
+            ability: Box::new(ability),
+            condition: None,
+            one_shot: true,
+            players: None,
+        }
+    } else {
+        TemporaryRuleKind::temporary_static(ability)
+    };
     acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec::temporary_rule(TemporaryRuleKind::temporary_static(ability), dur),
+        ApplyContinuousSpec::temporary_rule(rule, dur),
     )));
     Ok(Some(next_index))
 }
@@ -43166,14 +43216,14 @@ fn lower_next_time_replacement(
                 && let Some(choice_filter) = is_chosen_damage_source_filter(f, ctx)
                 && let Some(recipient) = lower_turn_prevention_recipient(target.as_ref(), acc, ctx)?
             {
-                acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                        combat_only: *combat_only,
-                        source: PreventionSourceSpec::ChosenSource(choice_filter),
-                        recipient,
-                        both_directions: false,
-                    }),
-                )));
+                let mut cont = ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                    combat_only: *combat_only,
+                    source: PreventionSourceSpec::ChosenSource(choice_filter),
+                    recipient,
+                    both_directions: false,
+                });
+                cont.one_shot = true;
+                acc.push(Instruction::ApplyContinuous(Box::new(cont)));
                 return Ok(());
             }
             // Pattern B: One-shot damage doubling or prevention for a trigger/chosen source
@@ -47669,6 +47719,7 @@ fn try_lower_pay_cost_any_time_as_instant(
             source: None,
             target: Some(prev_target),
             duration: prev_dur,
+            ..
         },
     ] = followup_slice
     else {

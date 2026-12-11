@@ -2014,6 +2014,7 @@ impl PlayerDecision {
                 PlayerPromptDomain::Players { seats, .. } => {
                     seats.iter().all(|s| roster.contains(s))
                 }
+                PlayerPromptDomain::Targets { candidates, .. } => candidates.iter().all(check),
                 PlayerPromptDomain::Options { .. }
                 | PlayerPromptDomain::Number { .. }
                 | PlayerPromptDomain::CardName { .. }
@@ -2230,6 +2231,11 @@ pub enum PlayerPromptDomain {
     ArtistExcluding {
         excluded: String,
     },
+    Targets {
+        candidates: Vec<PlayerTarget>,
+        minimum: RulesCount,
+        maximum: RulesCount,
+    },
 }
 impl PlayerPromptDomain {
     fn valid(&self) -> bool {
@@ -2272,6 +2278,16 @@ impl PlayerPromptDomain {
             Self::Artist => true,
             Self::ArtistExcluding { excluded } => {
                 !excluded.trim().is_empty() && display_text(excluded, 256)
+            }
+            Self::Targets {
+                candidates,
+                minimum,
+                maximum,
+            } => {
+                candidates.len() <= 256
+                    && candidates.iter().all(PlayerTarget::valid)
+                    && unique(candidates.iter())
+                    && minimum.as_rules_integer() <= maximum.as_rules_integer()
             }
         }
     }
@@ -2327,6 +2343,18 @@ impl PlayerPromptDomain {
             (Self::ArtistExcluding { excluded }, PlayerPromptReply::Text { value }) => {
                 let trimmed = value.trim();
                 !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(excluded.trim())
+            }
+            (
+                Self::Targets {
+                    candidates,
+                    minimum,
+                    maximum,
+                },
+                PlayerPromptReply::Targets { targets: chosen },
+            ) => {
+                within(chosen.len(), minimum, maximum)
+                    && unique(chosen.iter())
+                    && chosen.iter().all(|t| candidates.contains(t))
             }
             (
                 Self::Partition {

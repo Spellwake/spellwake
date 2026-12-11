@@ -605,18 +605,29 @@ impl Projection<'_, '_> {
                 let mut options = Vec::new();
                 let applications = match frame.request() {
                     ZoneReplacementRequest::Devour { choices, .. }
-                    | ZoneReplacementRequest::DevourGraveyardOrder { choices } => {
-                        let selecting =
+                    | ZoneReplacementRequest::DevourGraveyardOrder { choices }
+                    | ZoneReplacementRequest::Amplify { choices, .. } => {
+                        let is_devour =
                             matches!(frame.request(), ZoneReplacementRequest::Devour { .. });
+                        let is_amplify =
+                            matches!(frame.request(), ZoneReplacementRequest::Amplify { .. });
+                        let selecting = is_devour || is_amplify;
                         if selecting {
+                            let done_label = if is_amplify {
+                                "Finish revealing cards for amplify"
+                            } else {
+                                "Finish choosing creatures to sacrifice"
+                            };
                             options.push(self.option(
                                 NativeReference::ZoneReplacement(0),
-                                "Finish choosing creatures to sacrifice".to_owned(),
+                                done_label.to_owned(),
                             )?);
                         }
                         for (index, &id) in choices.iter().enumerate() {
                             let label = self.target_label(TargetRef::Object(id))?;
-                            let label = if selecting {
+                            let label = if is_amplify {
+                                format!("Reveal {label}")
+                            } else if is_devour {
                                 format!("Sacrifice {label}")
                             } else {
                                 format!("Place {label} next in graveyard order")
@@ -1393,6 +1404,23 @@ impl Projection<'_, '_> {
                                     .map(|option| option.handle.clone())
                                     .collect(),
                                 labels,
+                            },
+                        )
+                    }
+                    DrawReplacementDomain::Dredge(objects) => {
+                        let mut options = vec![self.option(
+                            NativeReference::DrawLandKind(None),
+                            "Draw normally".to_owned(),
+                        )?];
+                        for &id in objects {
+                            let label = format!("Dredge {}", self.revealed_library_card_name(id)?);
+                            options.push(self.option(NativeReference::Object(id), label)?);
+                        }
+                        (
+                            DecisionKind::OptionalEffect,
+                            PlayerDomain::Options {
+                                options,
+                                query: None,
                             },
                         )
                     }
@@ -2503,29 +2531,14 @@ impl Projection<'_, '_> {
                         min,
                         max,
                     } => {
-                        let options = candidates
+                        let projected = candidates
                             .iter()
-                            .enumerate()
-                            .map(|(idx, target)| {
-                                let i = u8::try_from(idx)
-                                    .map_err(|_| NativeProjectionError::MissingNativeValue)?;
-                                let label = match target {
-                                    TargetRef::Player(seat) => format!("Player {}", seat.0 + 1),
-                                    TargetRef::Object(id) => format!("{id:?}"),
-                                    TargetRef::Stack(entry) => format!("{entry:?}"),
-                                };
-                                self.option(NativeReference::OptionIndex(i), label)
-                            })
+                            .map(|t| self.target(*t))
                             .collect::<Result<Vec<_>, _>>()?;
-                        let minimum = u8::try_from(*min)
-                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
-                        let maximum = u8::try_from(*max)
-                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
-                        PlayerPromptDomain::Options {
-                            options,
-                            minimum,
-                            maximum,
-                            allow_repeat: false,
+                        PlayerPromptDomain::Targets {
+                            candidates: projected,
+                            minimum: count(*min)?,
+                            maximum: count(*max)?,
                         }
                     }
                 };
@@ -2617,6 +2630,9 @@ impl Projection<'_, '_> {
                     spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife {
                         ..
                     } => "Pay life to put the revealed card into its owner's graveyard instead of letting it be drawn.",
+                    spellwake_engine::effects::DrawReplacementDomain::Dredge(_) => {
+                        "You may dredge a card from your graveyard instead of drawing a card."
+                    }
                 }
                 .into(),
             ),

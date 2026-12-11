@@ -2818,25 +2818,12 @@ impl EffectWindow {
                             charge = charge.plus(&color_count);
                         }
                     }
-                    EntryCounterAbility::Amplify(n) => {
-                        let shared = previous
-                            .evaluated
-                            .objects
-                            .values()
-                            .filter(|card| {
-                                card.zone == ObjectZone::Hand(controller)
-                                    && card.object != object
-                                    && card.is_creature()
-                                    && !card
-                                        .current_creature_subtypes
-                                        .is_disjoint(&current.current_creature_subtypes)
-                            })
-                            .count();
-                        if shared > 0 {
-                            placement.plus_one = placement.plus_one.plus(
-                                &RulesInteger::from_usize(shared)
-                                    .times(&RulesInteger::from(i64::from(*n))),
-                            );
+                    EntryCounterAbility::Amplify(_) => {
+                        if let Some(count) = self.prospective_amplify_counters.remove(&object)
+                            && count > 0
+                        {
+                            placement.plus_one =
+                                placement.plus_one.plus(&RulesInteger::from_usize(count));
                         }
                     }
                     EntryCounterAbility::OptionChoiceEffect(effects) => {

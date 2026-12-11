@@ -166,6 +166,7 @@ fn answer_replacements(run: &mut Run, apply: bool) {
             }
             ZoneReplacementRequest::Devour { .. }
             | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+            | ZoneReplacementRequest::Amplify { .. }
             | ZoneReplacementRequest::EntryCopy { .. }
             | ZoneReplacementRequest::EntryController { .. } => {
                 panic!("fixture has no controller-changing entrants")

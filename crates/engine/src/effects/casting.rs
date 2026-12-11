@@ -2851,7 +2851,7 @@ impl EffectWindow {
                         if !payment.modes.is_empty() {
                             return Err(EffectError::InvalidCastResource);
                         }
-                        let body = match &current_spell.printed_text.conditional_cost {
+                        let mut body = match &current_spell.printed_text.conditional_cost {
                             Some(
                                 crate::program::ConditionalCastCost::Overload {
                                     each: unbracketed,
@@ -2867,6 +2867,96 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
+                        if payment.use_alternative
+                            && !via_granted_escape
+                            && let Some(crate::program::ConditionalCastCost::Awaken {
+                                counters,
+                                ..
+                            }) = &current_spell.printed_text.conditional_cost
+                        {
+                            let land_filter = crate::program::ObjectFilter::land().controlled();
+                            let elemental_subtypes = self
+                                .creature_vocabulary
+                                .resolve_label("Elemental")
+                                .map_or(crate::characteristics::SubtypeOperation::Keep, |elem| {
+                                    crate::characteristics::SubtypeOperation::Add(
+                                        crate::characteristics::InstructionSubtypeOperand::Literal(
+                                            BTreeSet::from([elem]),
+                                        ),
+                                    )
+                                });
+                            let awaken_clause = ExecutableBody::new(
+                                BodyTarget::Object {
+                                    zone: crate::program::TargetZone::Battlefield,
+                                    filter: land_filter,
+                                },
+                                vec![
+                                    Instruction::MutateObject(Box::new(
+                                        crate::toolbox::MutateObjectSpec::all(
+                                            crate::toolbox::ObjectQuery::Targets,
+                                            crate::toolbox::ObjectMutation::Counters(
+                                                crate::toolbox::CounterOp::Add {
+                                                    kind: CounterKind::PlusOne,
+                                                    amount: crate::program::ValueExpr::Literal(
+                                                        RulesInteger::from(i64::from(*counters)),
+                                                    ),
+                                                },
+                                            ),
+                                        ),
+                                    )),
+                                    Instruction::ApplyContinuous(Box::new(
+                                        crate::toolbox::ApplyContinuousSpec::resolved_parts(
+                                            crate::toolbox::ObjectQuery::Targets,
+                                            crate::characteristics::ResolvedPartsSpec(vec![
+                                                crate::characteristics::ResolvedPartSpec::Type(
+                                                    crate::characteristics::TypeChangeSpec {
+                                                        land_subtypes:
+                                                            crate::characteristics::SubtypeOperation::Keep,
+                                                        supertypes:
+                                                            crate::characteristics::TypeOperation::Keep,
+                                                        types: crate::characteristics::TypeOperation::Add(
+                                                            BTreeSet::from([CardType::Creature]),
+                                                        ),
+                                                        subtypes: elemental_subtypes,
+                                                    },
+                                                ),
+                                                crate::characteristics::ResolvedPartSpec::SetPT(
+                                                    crate::characteristics::PowerToughness::zero(),
+                                                ),
+                                                crate::characteristics::ResolvedPartSpec::Abilities(
+                                                    crate::characteristics::AbilityChange {
+                                                        granted_keywords: BTreeSet::from([
+                                                            crate::characteristics::KeywordAbility::Haste,
+                                                        ]),
+                                                        ..Default::default()
+                                                    },
+                                                ),
+                                            ]),
+                                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                        ),
+                                    )),
+                                ],
+                            );
+                            let has_fixed = body
+                                .instructions
+                                .iter()
+                                .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
+                            if !has_fixed
+                                && !matches!(
+                                    body.target,
+                                    BodyTarget::None | BodyTarget::MultiTarget(_)
+                                )
+                            {
+                                let orig = std::mem::replace(
+                                    &mut body,
+                                    ExecutableBody::new(BodyTarget::None, Vec::new()),
+                                );
+                                body.instructions
+                                    .push(Instruction::FixedTargetClause(Box::new(orig)));
+                            }
+                            body.instructions
+                                .push(Instruction::FixedTargetClause(Box::new(awaken_clause)));
+                        }
                         let fixed_clause_count = body
                             .instructions
                             .iter()

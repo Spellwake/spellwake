@@ -1279,6 +1279,7 @@ fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMo
             PlayerPromptDomain::Text { .. }
             | PlayerPromptDomain::Artist
             | PlayerPromptDomain::ArtistExcluding { .. } => SchemaMode::DecisionPromptText,
+            PlayerPromptDomain::Targets { .. } => SchemaMode::DecisionOnly,
         },
     }
 }

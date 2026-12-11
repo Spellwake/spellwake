@@ -1589,6 +1589,7 @@ pub struct EffectWindow {
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
     prospective_devour_counters: BTreeMap<ObjectId, usize>,
+    prospective_amplify_counters: BTreeMap<ObjectId, usize>,
     prospective_as_enters_counters: BTreeMap<ObjectId, Vec<(CounterKind, RulesInteger)>>,
     prospective_entry_copies: BTreeMap<ObjectId, entry_copy::EntryCopyResult>,
     copy_entry_counters: BTreeMap<ObjectId, usize>,
@@ -3382,6 +3383,7 @@ impl EffectWindow {
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
             prospective_devour_counters: BTreeMap::new(),
+            prospective_amplify_counters: BTreeMap::new(),
             prospective_as_enters_counters: BTreeMap::new(),
             prospective_entry_copies: BTreeMap::new(),
             copy_entry_counters: BTreeMap::new(),
@@ -12311,6 +12313,9 @@ impl EffectWindow {
         }
         if let Some(count) = self.prospective_devour_counters.remove(&old) {
             self.prospective_devour_counters.insert(new, count);
+        }
+        if let Some(count) = self.prospective_amplify_counters.remove(&old) {
+            self.prospective_amplify_counters.insert(new, count);
         }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&old) {
             self.prospective_as_enters_counters.insert(new, staged);
