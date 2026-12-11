@@ -136,7 +136,7 @@ export const optionRow = style({
     },
     "&:disabled": {
       opacity: 0.48,
-      cursor: "not-allowed",
+      cursor: "default",
     },
     "&:focus-visible": focus,
   },

@@ -304,7 +304,7 @@ export const openSlotDashed = style({
       boxShadow: "0 14px 34px rgba(0, 0, 0, 0.42)",
     },
     "&:disabled": {
-      cursor: "not-allowed",
+      cursor: "default",
       opacity: 0.62,
     },
     "&:focus-visible": {
@@ -609,14 +609,18 @@ export const startButton = style({
   cursor: "pointer",
   transition: "background-color 150ms ease, transform 150ms ease",
   selectors: {
-    "&:hover:not(:disabled)": {
+    '&:hover:not(:disabled):not([data-starting="true"])': {
       backgroundColor: "#f8f2e4",
+    },
+    '&[data-starting="true"]': {
+      opacity: 0.82,
+      cursor: "progress",
     },
     "&:disabled": {
       backgroundColor: "rgba(255, 255, 255, 0.08)",
       borderColor: edgeSoft,
       color: "#8f8b80",
-      cursor: "not-allowed",
+      cursor: "default",
     },
     "&:focus-visible": {
       outline: `2px solid ${champagne}`,

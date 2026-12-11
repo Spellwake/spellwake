@@ -653,7 +653,7 @@ export const unevenButton = style({
   backgroundColor: "#c84644" /* token-allow: solid destructive primary pill matching ivory Ready CTA */,
   color: t.ink.primary,
   font: `600 ${t.type.sm}/1 ${t.font.face}`,
-  cursor: "not-allowed",
+  cursor: "default",
   whiteSpace: "nowrap",
 });
 

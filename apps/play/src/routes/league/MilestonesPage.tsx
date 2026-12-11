@@ -875,7 +875,10 @@ function DailyOfferCard({
         <button
           type="button"
           className={s.startButton}
-          disabled={offer.startedToday || insufficientCoins || starting}
+          disabled={offer.startedToday || insufficientCoins}
+          aria-busy={starting || undefined}
+          aria-disabled={starting || undefined}
+          data-starting={starting ? "true" : undefined}
           onClick={() => onStart(offer)}
         >
           {offer.startedToday ? (
