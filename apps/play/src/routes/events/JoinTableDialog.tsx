@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
 } from "@spellwake/sealed-products";
 import {
   ActionButton,
@@ -170,7 +170,7 @@ export function JoinTableDialog({
     undefined,
     resolvedPackName,
   );
-  const modelKind = productLineToModelKind(productLine);
+  const modelKind = resolveSealedModelKind(productLine, resolvedPackName);
   const requiredFormatLabel = formatName ?? null;
 
   function handleConfirm() {

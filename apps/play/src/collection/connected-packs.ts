@@ -13,7 +13,7 @@ import type {
 } from "@spellwake/application-contracts";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
   type SealedProductLine,
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
@@ -399,7 +399,7 @@ export function useConnectedPacks(): PacksSource {
             classifyMtgjsonProductLine(undefined, undefined, title);
           const modelKind =
             (item.asset.physicalModelKind as SealedProductModelKind | undefined) ??
-            productLineToModelKind(productLine);
+            resolveSealedModelKind(productLine, title);
           return [
             {
               id: item.id,
@@ -435,7 +435,7 @@ export function useConnectedPacks(): PacksSource {
             setCode: product?.setCode ?? setMeta?.code ?? null,
             keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
             productLine,
-            modelKind: productLineToModelKind(productLine),
+            modelKind: resolveSealedModelKind(productLine, title),
             owned: Number(item.owned),
             held: Number(item.held),
             available: Number(item.available),

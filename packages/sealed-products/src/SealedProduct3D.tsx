@@ -91,7 +91,12 @@ export function SealedProduct3D({
     displayCanvas.style.maxHeight = "100%";
     displayCanvas.style.objectFit = "contain";
     displayCanvas.style.display = "block";
-    container.replaceChildren(displayCanvas);
+    // Keep any previous rendered canvas visible while a skin update loads
+    // its new textures, preventing a blank blink between placeholder & pulled art.
+    const hadPreviousCanvas = container.childElementCount > 0;
+    if (!hadPreviousCanvas) {
+      container.replaceChildren(displayCanvas);
+    }
 
     const scene = new THREE.Scene();
     const environment = configureProductStudioLights(scene, sharedRenderer);
@@ -234,7 +239,7 @@ export function SealedProduct3D({
       },
     });
 
-    displayCanvas.style.opacity = "0";
+    displayCanvas.style.opacity = hadPreviousCanvas ? "1" : "0";
     displayCanvas.style.transition = prefersReduced
       ? "none"
       : "opacity 160ms ease";
@@ -244,6 +249,9 @@ export function SealedProduct3D({
       recenterModel();
       ready = true;
       blitOnce();
+      if (hadPreviousCanvas && displayCanvas.parentElement !== container) {
+        container.replaceChildren(displayCanvas);
+      }
       if (!prefersReduced) sharedWebGLStudio.wake();
       displayCanvas.style.opacity = "1";
       onReadyRef.current?.();
@@ -262,7 +270,6 @@ export function SealedProduct3D({
       scene.remove(pivot);
       model.dispose();
       environment?.dispose();
-      container.replaceChildren();
     };
   }, [
     kind,

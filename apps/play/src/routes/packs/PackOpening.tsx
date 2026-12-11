@@ -20,7 +20,7 @@ import type {
 import {
   SealedProduct3D,
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
@@ -29,6 +29,7 @@ import {
   SPELLWAKE_CARD_BACK_URL,
 } from "../../cosmetics/card-backs";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { motionLanguage as m } from "../../lib/motion";
 import { CardFace } from "../cards/CardFace";
@@ -91,6 +92,7 @@ function PackCardSlot({
   onInspect: (rect: DOMRect) => void;
 }): ReactElement {
   const liRef = useRef<HTMLLIElement>(null);
+  const [hasSettled, setHasSettled] = useState(reduce || staged);
   const [tilt, setTilt] = useState<{ rx: number; ry: number; active: boolean }>({
     rx: 0,
     ry: 0,
@@ -115,13 +117,19 @@ function PackCardSlot({
   return (
     <motion.li
       ref={liRef}
-      initial={reduce || staged ? false : { opacity: 0, y: 40, scale: 0.94 }}
+      initial={reduce || staged ? false : { opacity: 0, y: 36, scale: 0.94 }}
       animate={{ opacity: isLifted ? 0 : 1, y: 0, scale: 1 }}
       transition={{
-        opacity: { duration: 0 },
+        opacity: { duration: hasSettled || isLifted ? 0 : m.duration.scene },
         duration: m.duration.scene,
         ease: m.ease.arrive,
-        delay: reduce || isLifted ? 0 : index * m.stagger,
+        delay:
+          reduce || staged || hasSettled || isLifted
+            ? 0
+            : Math.min(index, 18) * 0.032,
+      }}
+      onAnimationComplete={() => {
+        if (!hasSettled) setHasSettled(true);
       }}
     >
       <div
@@ -325,6 +333,7 @@ function ZoomedSealedModel({
   const [modelReady, setModelReady] = useState(false);
   const code = grant.setCode ?? "MTG";
   const symbol = useSetSymbol(code, grant.setName);
+  const diceId = useActiveDiceId();
   const showcase = useSetShowcaseArt(symbol.code ?? code, !grant.keyArtUrl);
   useEffect(() => {
     setModelReady(false);
@@ -342,6 +351,7 @@ function ZoomedSealedModel({
         commanderCardUrl: showcase.commanderCardUrl,
         dropCardUrls: showcase.dropCardUrls,
         ...(grant.packCount ? { packCount: grant.packCount } : {}),
+        diceId,
       }),
     [
       symbol.code,
@@ -356,6 +366,7 @@ function ZoomedSealedModel({
       showcase.commanderCardUrl,
       showcase.dropCardUrls,
       grant.packCount,
+      diceId,
     ],
   );
 
@@ -479,7 +490,7 @@ export function PackOpening({
     opening.productLine ??
     classifyMtgjsonProductLine(undefined, undefined, opening.product);
   const resolvedModelKind =
-    opening.modelKind ?? productLineToModelKind(resolvedProductLine);
+    opening.modelKind ?? resolveSealedModelKind(resolvedProductLine, opening.product);
   const isBoosterPackStage = resolvedModelKind === "booster_pack";
   const isResolved = opening.stage === "opened";
   const isAllRevealed =
@@ -611,18 +622,22 @@ export function PackOpening({
   };
 
   const previewCardUrls = useMemo(() => {
-    if (!cards || cards.length === 0) return [];
+    const raw = opening.cards;
+    if (!raw || raw.length === 0) return [];
+    // Fixed-deck products (Commander/Planeswalker/Starter) place face cards first
+    // with reveal="known"; boosters place rares/mythics at the back so reverse them.
+    const ordered = raw[0]?.reveal === "known" ? raw : [...raw].reverse();
     const seen = new Set<string>();
     const urls: string[] = [];
-    for (const card of cards) {
+    for (const card of ordered) {
       if (card.faceUrl && !seen.has(card.faceUrl)) {
         seen.add(card.faceUrl);
         urls.push(card.faceUrl);
-        if (urls.length >= 5) break;
+        if (urls.length >= 6) break;
       }
     }
     return urls;
-  }, [cards]);
+  }, [opening.cards]);
 
   const stepInspectedGrant = (delta: -1 | 1): void => {
     if (sealedGrants.length === 0 || inspectedGrantIndex === null) return;
@@ -757,51 +772,53 @@ export function PackOpening({
             </div>
           ) : (
             <>
-              <ul
-                ref={list}
-                className={isLanded ? s.cards : s.cardsDealing}
-                aria-label="Contents from this opening"
-                inert={!isLanded}
-              >
-                {sealedGrants.map((grant, index) => (
-                  <SealedGrantSlot
-                    key={grant.key}
-                    grant={grant}
-                    index={index}
-                    isLifted={liftedGrantIndex === index}
-                    reduce={reduce}
-                    onInspect={(rect) => {
-                      setGrantInspectOrigin(
-                        computeSealedGrantZoomOrigin(rect, grant.modelKind),
-                      );
-                      setLiftedGrantIndex(index);
-                      setInspectedGrantIndex(index);
-                    }}
-                  />
-                ))}
-                {(cards ?? []).map((card, index) => (
-                  <PackCardSlot
-                    key={card.key}
-                    card={card}
-                    index={sealedGrants.length + index}
-                    isUp={revealed.has(card.key)}
-                    isLifted={liftedIndex === index}
-                    isRevealingAll={isRevealingAll}
-                    sweepOrder={revealSweepOrderRef.current.get(card.key) ?? -1}
-                    reduce={reduce}
-                    staged={staged}
-                    onReveal={() => {
-                      revealSweepOrderRef.current.delete(card.key);
-                      setRevealed((current) => new Set(current).add(card.key));
-                    }}
-                    onInspect={(rect) => {
-                      setInspectOrigin(computeCardZoomOrigin(rect));
-                      setLiftedIndex(index);
-                      setInspectedIndex(index);
-                    }}
-                  />
-                ))}
-              </ul>
+              {(isLanded || isBoosterPackStage) && (
+                <ul
+                  ref={list}
+                  className={isLanded ? s.cards : s.cardsDealing}
+                  aria-label="Contents from this opening"
+                  inert={!isLanded}
+                >
+                  {sealedGrants.map((grant, index) => (
+                    <SealedGrantSlot
+                      key={grant.key}
+                      grant={grant}
+                      index={index}
+                      isLifted={liftedGrantIndex === index}
+                      reduce={reduce}
+                      onInspect={(rect) => {
+                        setGrantInspectOrigin(
+                          computeSealedGrantZoomOrigin(rect, grant.modelKind),
+                        );
+                        setLiftedGrantIndex(index);
+                        setInspectedGrantIndex(index);
+                      }}
+                    />
+                  ))}
+                  {(cards ?? []).map((card, index) => (
+                    <PackCardSlot
+                      key={card.key}
+                      card={card}
+                      index={sealedGrants.length + index}
+                      isUp={revealed.has(card.key)}
+                      isLifted={liftedIndex === index}
+                      isRevealingAll={isRevealingAll}
+                      sweepOrder={revealSweepOrderRef.current.get(card.key) ?? -1}
+                      reduce={reduce}
+                      staged={staged && isBoosterPackStage}
+                      onReveal={() => {
+                        revealSweepOrderRef.current.delete(card.key);
+                        setRevealed((current) => new Set(current).add(card.key));
+                      }}
+                      onInspect={(rect) => {
+                        setInspectOrigin(computeCardZoomOrigin(rect));
+                        setLiftedIndex(index);
+                        setInspectedIndex(index);
+                      }}
+                    />
+                  ))}
+                </ul>
+              )}
               <div className={s.actions}>
                 <AnimatePresence mode="wait" initial={false}>
                   {!isLanded ? (

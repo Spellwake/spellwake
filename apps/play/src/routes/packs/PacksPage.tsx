@@ -41,7 +41,7 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { PackOpening } from "./PackOpening";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
 } from "@spellwake/sealed-products";
 import { SealedProductStill } from "./SealedProductStill";
 import { useSetShowcaseArt } from "./pack-assets";
@@ -347,7 +347,8 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                             pack.product,
                           );
                         const modelKind =
-                          pack.modelKind ?? productLineToModelKind(productLine);
+                          pack.modelKind ??
+                          resolveSealedModelKind(productLine, pack.product);
                         return (
                           <SealedProductStill
                             setCode={pack.setCode ?? "MTG"}
@@ -434,7 +435,8 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                     selected.product,
                   );
                 const modelKind =
-                  selected.modelKind ?? productLineToModelKind(productLine);
+                  selected.modelKind ??
+                  resolveSealedModelKind(productLine, selected.product);
                 return (
                   <SealedPreviewStage
                     setCode={selected.setCode ?? "MTG"}

@@ -53,9 +53,10 @@ export function categoryOfProductLine(
   line: SealedProductLine,
   modelKind: SealedProductModelKind,
 ): Exclude<ProductCategory, "all"> {
-  if (modelKind === "booster_pack") return "boosters";
+  if (modelKind === "booster_pack" || modelKind === "theme_booster") return "boosters";
   if (
     modelKind === "booster_box" ||
+    modelKind === "collector_display_box" ||
     modelKind === "master_carton" ||
     modelKind === "multiplayer_board_box"
   ) {
@@ -65,7 +66,9 @@ export function categoryOfProductLine(
     line === "secret_lair" ||
     line === "box_set" ||
     line === "anthology_box" ||
-    modelKind === "secret_lair_sleeve"
+    modelKind === "secret_lair_sleeve" ||
+    modelKind === "scene_box" ||
+    modelKind === "spellbook_vault"
   ) {
     return "special";
   }
