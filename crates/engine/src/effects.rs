@@ -1620,6 +1620,7 @@ pub struct EffectWindow {
         Option<crate::activated::AbilityActivationRecord>,
     )>,
     completed_search_shuffle: Option<(EntropyTape, ShuffleRecord)>,
+    cost_entropy: Option<EntropyTape>,
     completed_land_play: Option<LandPlayRecord>,
     // Every zone entry allocates a new identity. This also covers tokens, copied permanents,
     // and unusual entry effects, without mistaking a control change for an entry.
@@ -2776,6 +2777,12 @@ impl EffectWindow {
     pub(crate) fn take_completed_search_shuffle(&mut self) -> Option<(EntropyTape, ShuffleRecord)> {
         self.completed_search_shuffle.take()
     }
+    pub(crate) fn set_cost_entropy(&mut self, entropy: Option<EntropyTape>) {
+        self.cost_entropy = entropy;
+    }
+    pub(crate) fn take_cost_entropy(&mut self) -> Option<EntropyTape> {
+        self.cost_entropy.take()
+    }
     pub(crate) fn take_completed_deferred_receipts(
         &mut self,
     ) -> Option<(
@@ -3407,6 +3414,7 @@ impl EffectWindow {
             deferred_mana_cast: None,
             completed_deferred_receipts: None,
             completed_search_shuffle: None,
+            cost_entropy: None,
             completed_land_play: None,
             damage_to_players_this_turn: programs
                 .values()
@@ -14606,11 +14614,12 @@ impl EffectWindow {
             return false;
         }
         if clause.flags.contains(ObjectFilterFlags::SUSPECTED)
-            && !self
-                .characteristics
-                .suspect_counters
-                .get(&id)
-                .is_some_and(RulesInteger::is_positive)
+            && !(p.suspected
+                || self
+                    .characteristics
+                    .suspect_counters
+                    .get(&id)
+                    .is_some_and(RulesInteger::is_positive))
         {
             return false;
         }
@@ -21553,7 +21562,7 @@ mod revision_tests {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(1.into()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),
@@ -21788,7 +21797,7 @@ mod revision_tests {
                                         amount: crate::program::DamageAmountSpec::Expr(
                                             crate::program::ValueExpr::Literal(1.into()),
                                         ),
-                                        exile_if_dies: false,
+                                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                     },
                                 ))],
                             ),
@@ -22252,7 +22261,7 @@ mod revision_tests {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(1.into()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),
@@ -22366,7 +22375,7 @@ mod revision_tests {
                                 amount: crate::program::DamageAmountSpec::Expr(
                                     crate::program::ValueExpr::Literal(1.into()),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                         BodyTarget::SINGLE_CREATURE,

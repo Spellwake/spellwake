@@ -528,6 +528,14 @@ pub struct ActiveDamageBatch {
     phase: DamageBatchPhase,
 }
 impl ActiveDamageBatch {
+    pub(crate) fn attempted_recipients(&self) -> Vec<DamageRecipient> {
+        self.components
+            .values()
+            .filter(|component| !component.recipient_unavailable)
+            .map(|component| component.attempt.target)
+            .collect()
+    }
+
     pub(crate) fn disallow_prevention_from(&mut self, sources: &BTreeSet<DamageSourceId>) {
         for component in self.components.values_mut() {
             component.preventable = !sources.contains(&component.attempt.source.id());

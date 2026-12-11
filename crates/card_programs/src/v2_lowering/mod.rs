@@ -923,7 +923,8 @@ mod tests {
         let fused_deal_damage = b6_body.instructions.iter().any(|ins| {
             matches!(
                 ins,
-                spellwake_engine::program::Instruction::DealDamage(spec) if spec.exile_if_dies
+                spellwake_engine::program::Instruction::DealDamage(spec)
+                    if spec.exile_if_dies.is_active()
             )
         });
         assert!(
@@ -945,7 +946,8 @@ mod tests {
             let fused_except = b6_except_body.instructions.iter().any(|ins| {
                 matches!(
                     ins,
-                    spellwake_engine::program::Instruction::DealDamage(spec) if spec.exile_if_dies
+                    spellwake_engine::program::Instruction::DealDamage(spec)
+                    if spec.exile_if_dies.is_active()
                 )
             });
             assert!(

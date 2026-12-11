@@ -1321,8 +1321,7 @@ impl EffectWindow {
                 .cards()
                 .iter()
                 .all(|obj| obj.zone() != ObjectZone::Hand(player));
-            let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
-                && !self.cards_drawn_this_turn.contains_key(&player);
+            let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. });
             let mut total_add = 0i64;
             let mut factors: Vec<u8> = Vec::new();
             let mut skip_first_any = false;
@@ -1408,10 +1407,7 @@ impl EffectWindow {
                                         .cloned()
                                         .unwrap_or_else(|| 0.into());
                                     let is_first = !draws_so_far.is_positive();
-                                    let is_first_draw_step_now = self.current_step
-                                        == Some(crate::turn::Step::Draw)
-                                        && is_first
-                                        && self.window.active_player() == player;
+                                    let is_first_draw_step_now = is_first_draw_step;
                                     if *except_first_in_draw_step && *only_first_each_turn {
                                         let extra_so_far = self
                                             .extra_draws_this_turn
@@ -1593,10 +1589,7 @@ impl EffectWindow {
                                 .cloned()
                                 .unwrap_or_else(|| 0.into());
                             let is_first = !draws_so_far.is_positive();
-                            let is_first_draw_step_now = self.current_step
-                                == Some(crate::turn::Step::Draw)
-                                && is_first
-                                && self.window.active_player() == player;
+                            let is_first_draw_step_now = is_first_draw_step;
                             if *except_first_in_draw_step && *only_first_each_turn {
                                 let extra_so_far = self
                                     .extra_draws_this_turn
@@ -2049,8 +2042,7 @@ impl EffectWindow {
                     };
                     let is_turn_first_draw_step = matches!(origin, DrawOrigin::Turn { .. })
                         && self.current_step == Some(crate::turn::Step::Draw)
-                        && self.window.active_player() == player
-                        && ordinal == 1.into();
+                        && self.window.active_player() == player;
                     if !is_turn_first_draw_step {
                         let extra = self
                             .extra_draws_this_turn
@@ -3956,7 +3948,15 @@ impl EffectWindow {
                                 .get(&change.after.object.id())
                             {
                                 let origin = if summary.cast_from_graveyard {
-                                    Some(crate::program::SourceZoneFilter::Graveyard)
+                                    Some(
+                                        if Some(change.after.object.owner())
+                                            == change.after.object.controller()
+                                        {
+                                            crate::program::SourceZoneFilter::Graveyard
+                                        } else {
+                                            crate::program::SourceZoneFilter::OpponentGraveyard
+                                        },
+                                    )
                                 } else if summary.cast_from_exile {
                                     Some(crate::program::SourceZoneFilter::Exile)
                                 } else {

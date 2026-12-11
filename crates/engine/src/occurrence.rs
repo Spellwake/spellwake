@@ -4354,7 +4354,7 @@ impl TriggerState {
                                 amount: crate::program::DamageAmountSpec::Expr(
                                     crate::program::ValueExpr::Literal(amount.clone()),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                     ),
@@ -4845,7 +4845,7 @@ impl TriggerState {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(amount.clone()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),
@@ -4962,7 +4962,7 @@ impl TriggerState {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(amount.clone()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),

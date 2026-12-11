@@ -1971,6 +1971,7 @@ impl EffectWindow {
         let kind = batch.kind();
         let id = batch.id();
         self.validate_damage_origin_context(origin)?;
+        let attempted_recipients = batch.attempted_recipients();
         let (applied, completions) = self.damage_state.finish_batch(batch)?;
         let exile_if_dies = match origin {
             DamageOrigin::Resolution { entry, instruction } => {
@@ -1981,10 +1982,10 @@ impl EffectWindow {
                     .and_then(|body| body.get(instruction))
                 {
                     Some(Instruction::DealDamage(spec)) => spec.exile_if_dies,
-                    _ => false,
+                    _ => crate::toolbox::ExileIfDiesMode::None,
                 }
             }
-            _ => false,
+            _ => crate::toolbox::ExileIfDiesMode::None,
         };
         let attacks_if_damaged = match origin {
             DamageOrigin::Resolution { entry, instruction } => {
@@ -2303,20 +2304,37 @@ impl EffectWindow {
                 );
             }
         }
-        if exile_if_dies && let DamageOrigin::Resolution { entry, instruction } = origin {
-            for fact in &applied {
-                if !fact.amount.is_positive() {
+        if exile_if_dies.is_active()
+            && let DamageOrigin::Resolution { entry, instruction } = origin
+        {
+            let candidates: Vec<DamageRecipient> = if exile_if_dies.even_if_prevented() {
+                attempted_recipients
+            } else {
+                applied
+                    .iter()
+                    .filter(|fact| fact.amount.is_positive())
+                    .map(|fact| fact.target)
+                    .collect()
+            };
+            for target in candidates {
+                let id = match target {
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => id,
+                    DamageRecipient::Player(_) => continue,
+                };
+                if exile_if_dies.creature_only()
+                    && !previous
+                        .evaluated
+                        .get(id)
+                        .is_some_and(|permanent| permanent.is_creature())
+                {
                     continue;
                 }
-                if let DamageRecipient::Creature(id)
-                | DamageRecipient::Planeswalker(id)
-                | DamageRecipient::Battle(id) = fact.target
-                {
-                    self.damage_exile_until_cleanup
-                        .entry(id)
-                        .or_default()
-                        .insert((entry, instruction));
-                }
+                self.damage_exile_until_cleanup
+                    .entry(id)
+                    .or_default()
+                    .insert((entry, instruction));
             }
         }
         if kind == DamageKind::Combat && !self.commanders.is_empty() {
@@ -2488,9 +2506,9 @@ impl EffectWindow {
                 }
             }
             if let Some(floor) = highest_floor {
-                if *current_life <= floor {
+                if *current_life == floor {
                     *loss = 0.into();
-                } else {
+                } else if *current_life > floor {
                     let max_loss = current_life.minus(&floor);
                     if *loss > max_loss {
                         *loss = max_loss;

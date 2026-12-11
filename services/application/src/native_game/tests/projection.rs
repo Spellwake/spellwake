@@ -938,7 +938,7 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -1419,7 +1419,7 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),

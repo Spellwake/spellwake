@@ -3526,6 +3526,9 @@ fn parse_static_core_inner(
                     };
                     let free = mc.symbols.len() == 1
                         && matches!(mc.symbols[0], crate::v2::ir::ManaSymbol::Generic(0));
+                    let turn_cond = your_turn_only.then_some(ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    ));
                     return Ok(StaticAbility::ZoneCastPermission {
                         player: PlayerRef::You,
                         filter: Some(filter),
@@ -3539,7 +3542,7 @@ fn parse_static_core_inner(
                                 Some(vec![crate::v2::ir::Cost::Mana(mc)])
                             },
                         },
-                        condition,
+                        condition: merge_cond(condition, turn_cond),
                     });
                 }
             }
@@ -3658,7 +3661,10 @@ fn parse_static_core_inner(
                         } else {
                             None
                         };
-                        let merged = merge_cond(condition, extra_cond);
+                        let turn_cond = your_turn_only.then_some(ConditionExpr::Flag(
+                            crate::v2::ir::ConditionFlag::IsYourTurn,
+                        ));
+                        let merged = merge_cond(merge_cond(condition, turn_cond), extra_cond);
                         let spend_as_any_color = eat_spend_any_color_to_cast_tail(ts);
                         let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
                         return Ok(StaticAbility::ZoneCastPermissionExt {

@@ -412,13 +412,50 @@ impl DamageTargetQuery {
     }
 }
 
+/// Replacement policy for permanents damaged or targeted by a `DealDamage` instruction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExileIfDiesMode {
+    /// Do not install an exile-instead-of-dying replacement.
+    #[default]
+    None,
+    /// "If a creature dealt damage this way would die this turn, exile it instead."
+    /// Applies only to creatures that actually received positive damage.
+    CreatureDealtDamage,
+    /// "If a creature or planeswalker / permanent dealt damage this way would die this turn,
+    /// exile it instead." Applies to any permanent that actually received positive damage.
+    AnyDealtDamage,
+    /// "If that creature would die this turn, exile it instead."
+    /// Applies to the targeted creature even if damage is prevented or 0.
+    TargetedCreature,
+    /// "If that creature or planeswalker / permanent would die this turn, exile it instead."
+    /// Applies to the targeted permanent even if damage is prevented or 0.
+    TargetedPermanent,
+}
+
+impl ExileIfDiesMode {
+    #[must_use]
+    pub const fn is_active(self) -> bool {
+        !matches!(self, Self::None)
+    }
+
+    #[must_use]
+    pub const fn creature_only(self) -> bool {
+        matches!(self, Self::CreatureDealtDamage | Self::TargetedCreature)
+    }
+
+    #[must_use]
+    pub const fn even_if_prevented(self) -> bool {
+        matches!(self, Self::TargetedCreature | Self::TargetedPermanent)
+    }
+}
+
 /// Specification for `Instruction::DealDamage`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DealDamageSpec {
     pub source: DamageSourceQuery,
     pub recipients: DamageTargetQuery,
     pub amount: DamageAmountSpec,
-    pub exile_if_dies: bool,
+    pub exile_if_dies: ExileIfDiesMode,
 }
 
 impl DealDamageSpec {
@@ -488,7 +525,7 @@ impl DealDamageSpec {
             source,
             recipients,
             amount,
-            exile_if_dies: false,
+            exile_if_dies: ExileIfDiesMode::None,
         }
     }
 

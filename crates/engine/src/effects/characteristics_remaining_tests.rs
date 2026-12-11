@@ -109,7 +109,7 @@ fn staff() -> Program {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     1.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         ))],
     );
@@ -285,7 +285,7 @@ fn historical_roles() -> Vec<(&'static str, Program, bool)> {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     1.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         ))],
     );

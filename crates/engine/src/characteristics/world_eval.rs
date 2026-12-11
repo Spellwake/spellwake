@@ -4192,237 +4192,7 @@ fn matches_world_clause_with_loop(
         return false;
     }
     let eval_anchor = |anchor: DynamicStatAnchor| -> Option<RulesInteger> {
-        match anchor {
-            DynamicStatAnchor::ChosenX | DynamicStatAnchor::TargetPower => None,
-            DynamicStatAnchor::SourcePower => ctx.objects.get(&ctx.source).and_then(|o| {
-                o.power_toughness
-                    .as_ref()
-                    .map(|pt| pt.derived.power.clone())
-            }),
-            DynamicStatAnchor::SourceToughness => ctx.objects.get(&ctx.source).and_then(|o| {
-                o.power_toughness
-                    .as_ref()
-                    .map(|pt| pt.derived.toughness.clone())
-            }),
-            DynamicStatAnchor::SourceManaValue => ctx
-                .objects
-                .get(&ctx.source)
-                .and_then(|o| object_mana_value(ctx, o)),
-            DynamicStatAnchor::SourceCounters(kind) => {
-                Some(ctx.state.permanent_counter_count(ctx.source, kind))
-            }
-            DynamicStatAnchor::ControllerLife => {
-                ctx.life.and_then(|l| l.get(ctx.controller)).cloned()
-            }
-            DynamicStatAnchor::ControllerHandSize => Some(RulesInteger::from_usize(
-                ctx.objects
-                    .values()
-                    .filter(|o| o.zone == ObjectZone::Hand(ctx.controller))
-                    .count(),
-            )),
-            DynamicStatAnchor::ControllerGraveyardCount => Some(RulesInteger::from_usize(
-                ctx.objects
-                    .values()
-                    .filter(|o| o.zone == ObjectZone::Graveyard(ctx.controller))
-                    .count(),
-            )),
-            DynamicStatAnchor::ControllerControlledCount(ct) => Some(RulesInteger::from_usize(
-                ctx.objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(ctx.controller)
-                            && o.has_type(ct)
-                    })
-                    .count(),
-            )),
-            DynamicStatAnchor::ControllerSubtypeCount(sub) => Some(RulesInteger::from_usize(
-                ctx.objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(ctx.controller)
-                            && o.current_creature_subtypes.contains(&sub)
-                    })
-                    .count(),
-            )),
-            DynamicStatAnchor::TriggerSubjectPower => ctx
-                .trigger_subject
-                .and_then(|tid| ctx.objects.get(&tid))
-                .and_then(|o| {
-                    o.power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone())
-                }),
-            DynamicStatAnchor::TriggerSubjectManaValue => ctx
-                .trigger_subject
-                .and_then(|tid| ctx.objects.get(&tid))
-                .and_then(|o| object_mana_value(ctx, o)),
-            DynamicStatAnchor::TriggerSubjectToughness => ctx
-                .trigger_subject
-                .and_then(|tid| ctx.objects.get(&tid))
-                .and_then(|o| {
-                    o.power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone())
-                }),
-            DynamicStatAnchor::ObjectControllerGraveyardCount => {
-                let seat = p.controller.unwrap_or(p.owner);
-                Some(RulesInteger::from_usize(
-                    ctx.objects
-                        .values()
-                        .filter(|o| o.zone == ObjectZone::Graveyard(seat))
-                        .count(),
-                ))
-            }
-            DynamicStatAnchor::ControllerGreatestCreaturePower => Some(
-                ctx.objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(ctx.controller)
-                            && o.has_type(CardType::Creature)
-                    })
-                    .filter_map(|o| {
-                        o.power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.power.clone())
-                    })
-                    .max()
-                    .unwrap_or_else(|| 0.into()),
-            ),
-            DynamicStatAnchor::ControllerGraveyardTypeCount(ct) => Some(RulesInteger::from_usize(
-                ctx.objects
-                    .values()
-                    .filter(|o| o.zone == ObjectZone::Graveyard(ctx.controller) && o.has_type(ct))
-                    .count(),
-            )),
-            DynamicStatAnchor::ControllerGreatestAttackingPower => Some(
-                ctx.objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(ctx.controller)
-                            && o.has_type(CardType::Creature)
-                            && ctx.combat.is_some_and(|c| c.attacker(o.object).is_some())
-                    })
-                    .filter_map(|o| {
-                        o.power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.power.clone())
-                    })
-                    .max()
-                    .unwrap_or_else(|| 0.into()),
-            ),
-            DynamicStatAnchor::AttachedEquipmentGreatestManaValue => Some(
-                ctx.objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.attached_to == Some(TargetRef::Object(ctx.source))
-                            && o.current_artifact_subtypes
-                                .contains(&crate::program::ArtifactSubtype::Equipment)
-                    })
-                    .filter_map(|o| object_mana_value(ctx, o))
-                    .max()
-                    .unwrap_or_else(|| 0.into()),
-            ),
-            DynamicStatAnchor::ControllerTotalCounters => {
-                let mut total = RulesInteger::from(0);
-                for o in ctx.objects.values() {
-                    if o.zone == ObjectZone::Battlefield && o.controller == Some(ctx.controller) {
-                        total = total.plus(&ctx.state.total_permanent_counters(o.object));
-                    }
-                }
-                Some(total)
-            }
-            DynamicStatAnchor::ControllerLandSubtypeCount(lt) => Some(RulesInteger::from_usize(
-                ctx.objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(ctx.controller)
-                            && o.current_land_subtypes.contains(&lt)
-                    })
-                    .count(),
-            )),
-            DynamicStatAnchor::ColorsSpentToCast => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map(|s| RulesInteger::from_usize(s.colors_spent.len())),
-            DynamicStatAnchor::ControllerLifeGainedThisTurn => Some(
-                ctx.state
-                    .life_gained_this_turn
-                    .get(&ctx.controller)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into()),
-            ),
-            DynamicStatAnchor::ControllerLifeLostThisTurn => Some(
-                ctx.state
-                    .life_lost_this_turn
-                    .get(&ctx.controller)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into()),
-            ),
-            DynamicStatAnchor::ControllerPlayerCounters(kind) => Some(match kind {
-                crate::effects::CounterKind::Experience => ctx
-                    .state
-                    .experience
-                    .get(&ctx.controller)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into()),
-                _ => ctx
-                    .state
-                    .player_counters
-                    .get(&kind)
-                    .and_then(|m| m.get(&ctx.controller))
-                    .cloned()
-                    .unwrap_or_else(|| 0.into()),
-            }),
-            DynamicStatAnchor::TriggerSubjectTotalCounters => ctx
-                .trigger_subject
-                .map(|tid| ctx.state.total_permanent_counters(tid)),
-            DynamicStatAnchor::ControllerGreatestOtherManaValuePlusOne => {
-                let max_mv = ctx
-                    .objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(ctx.controller)
-                            && o.object != ctx.source
-                    })
-                    .filter_map(|o| object_mana_value(ctx, o))
-                    .max()
-                    .unwrap_or_else(|| 0.into());
-                Some(max_mv.plus(&1.into()))
-            }
-            DynamicStatAnchor::ObjectControllerControlledCount(ct) => {
-                let seat = p.controller.unwrap_or(p.owner);
-                Some(RulesInteger::from_usize(
-                    ctx.objects
-                        .values()
-                        .filter(|o| {
-                            o.zone == ObjectZone::Battlefield
-                                && o.controller == Some(seat)
-                                && o.has_type(ct)
-                        })
-                        .count(),
-                ))
-            }
-            DynamicStatAnchor::TargetToughness
-            | DynamicStatAnchor::TargetManaValue
-            | DynamicStatAnchor::LastSacrificedPower
-            | DynamicStatAnchor::LastSacrificedToughness
-            | DynamicStatAnchor::LastSacrificedManaValue
-            | DynamicStatAnchor::LastSacrificedManaValuePlusOne
-            | DynamicStatAnchor::LastMovedCount
-            | DynamicStatAnchor::TriggeringDamage
-            | DynamicStatAnchor::LastActionCount
-            | DynamicStatAnchor::RevealedCostCardManaValue
-            | DynamicStatAnchor::LastMovedManaValue
-            | DynamicStatAnchor::ChosenXPlusOne => None,
-        }
+        eval_dynamic_stat_anchor(ctx, p, anchor)
     };
     if let PowerFilter::CompareAnchor { op, anchor } = clause.power
         && !p
@@ -5834,38 +5604,45 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 i64::from(was_cast && ctrl_ok && hand_ok).into()
             }
             SourceStateExpr::EnteredFromZone(zone) => {
-                let matched = ctx
-                    .state
-                    .entered_from_zone
-                    .get(&ctx.source)
-                    .is_some_and(|recorded| source_zone_matches(*recorded, *zone))
-                    || (ctx.state.entered_from_graveyard.contains(&ctx.source)
-                        && source_zone_matches(crate::program::SourceZoneFilter::Graveyard, *zone));
+                let matched = match ctx.state.entered_from_zone.get(&ctx.source) {
+                    Some(recorded) => source_zone_matches(*recorded, *zone),
+                    None => {
+                        ctx.state.entered_from_graveyard.contains(&ctx.source)
+                            && source_zone_matches(
+                                crate::program::SourceZoneFilter::Graveyard,
+                                *zone,
+                            )
+                    }
+                };
                 i64::from(matched).into()
             }
             SourceStateExpr::PlayedFromZone(zone) => {
-                let recorded_match = ctx
-                    .state
-                    .played_from_zone
-                    .get(&ctx.source)
-                    .is_some_and(|recorded| source_zone_matches(*recorded, *zone));
-                let cast_fallback = if recorded_match {
-                    true
-                } else if let Some(summary) = ctx.state.cast_summaries.get(&ctx.source) {
-                    if summary.cast_from_graveyard {
-                        source_zone_matches(crate::program::SourceZoneFilter::Graveyard, *zone)
-                    } else if summary.cast_from_exile {
-                        source_zone_matches(crate::program::SourceZoneFilter::Exile, *zone)
-                    } else if !summary.cast_from_outside_hand {
-                        source_zone_matches(crate::program::SourceZoneFilter::Hand, *zone)
-                    } else {
-                        false
+                let matched = match ctx.state.played_from_zone.get(&ctx.source) {
+                    Some(recorded) => source_zone_matches(*recorded, *zone),
+                    None => {
+                        if let Some(summary) = ctx.state.cast_summaries.get(&ctx.source) {
+                            if summary.cast_from_graveyard {
+                                source_zone_matches(
+                                    crate::program::SourceZoneFilter::Graveyard,
+                                    *zone,
+                                )
+                            } else if summary.cast_from_exile {
+                                source_zone_matches(crate::program::SourceZoneFilter::Exile, *zone)
+                            } else if !summary.cast_from_outside_hand {
+                                source_zone_matches(crate::program::SourceZoneFilter::Hand, *zone)
+                            } else {
+                                false
+                            }
+                        } else {
+                            ctx.state.cast_from_hand_objects.contains(&ctx.source)
+                                && source_zone_matches(
+                                    crate::program::SourceZoneFilter::Hand,
+                                    *zone,
+                                )
+                        }
                     }
-                } else {
-                    ctx.state.cast_from_hand_objects.contains(&ctx.source)
-                        && source_zone_matches(crate::program::SourceZoneFilter::Hand, *zone)
                 };
-                i64::from(cast_fallback).into()
+                i64::from(matched).into()
             }
             SourceStateExpr::DonorControlledByController => {
                 i64::from(ctx.related_player == Some(ctx.controller)).into()
@@ -12544,4 +12321,241 @@ fn eval_world_turn_event_query(
         }
     };
     aggregate_turn_event_values(seats.into_iter().map(per_seat), query.aggregate)
+}
+
+pub(crate) fn eval_dynamic_stat_anchor(
+    ctx: &WorldEvalCtx<'_>,
+    p: &ObjectCharacteristics,
+    anchor: crate::program::DynamicStatAnchor,
+) -> Option<RulesInteger> {
+    use crate::program::DynamicStatAnchor;
+    match anchor {
+        DynamicStatAnchor::ChosenX | DynamicStatAnchor::TargetPower => None,
+        DynamicStatAnchor::SourcePower => ctx.objects.get(&ctx.source).and_then(|o| {
+            o.power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.power.clone())
+        }),
+        DynamicStatAnchor::SourceToughness => ctx.objects.get(&ctx.source).and_then(|o| {
+            o.power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.toughness.clone())
+        }),
+        DynamicStatAnchor::SourceManaValue => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|o| object_mana_value(ctx, o)),
+        DynamicStatAnchor::SourceCounters(kind) => {
+            Some(ctx.state.permanent_counter_count(ctx.source, kind))
+        }
+        DynamicStatAnchor::ControllerLife => ctx.life.and_then(|l| l.get(ctx.controller)).cloned(),
+        DynamicStatAnchor::ControllerHandSize => Some(RulesInteger::from_usize(
+            ctx.objects
+                .values()
+                .filter(|o| o.zone == ObjectZone::Hand(ctx.controller))
+                .count(),
+        )),
+        DynamicStatAnchor::ControllerGraveyardCount => Some(RulesInteger::from_usize(
+            ctx.objects
+                .values()
+                .filter(|o| o.zone == ObjectZone::Graveyard(ctx.controller))
+                .count(),
+        )),
+        DynamicStatAnchor::ControllerControlledCount(ct) => Some(RulesInteger::from_usize(
+            ctx.objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.has_type(ct)
+                })
+                .count(),
+        )),
+        DynamicStatAnchor::ControllerSubtypeCount(sub) => Some(RulesInteger::from_usize(
+            ctx.objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.current_creature_subtypes.contains(&sub)
+                })
+                .count(),
+        )),
+        DynamicStatAnchor::TriggerSubjectPower => ctx
+            .trigger_subject
+            .and_then(|tid| ctx.objects.get(&tid))
+            .and_then(|o| {
+                o.power_toughness
+                    .as_ref()
+                    .map(|pt| pt.derived.power.clone())
+            }),
+        DynamicStatAnchor::TriggerSubjectManaValue => ctx
+            .trigger_subject
+            .and_then(|tid| ctx.objects.get(&tid))
+            .and_then(|o| object_mana_value(ctx, o)),
+        DynamicStatAnchor::TriggerSubjectToughness => ctx
+            .trigger_subject
+            .and_then(|tid| ctx.objects.get(&tid))
+            .and_then(|o| {
+                o.power_toughness
+                    .as_ref()
+                    .map(|pt| pt.derived.toughness.clone())
+            }),
+        DynamicStatAnchor::ObjectControllerGraveyardCount => {
+            let seat = p.controller.unwrap_or(p.owner);
+            Some(RulesInteger::from_usize(
+                ctx.objects
+                    .values()
+                    .filter(|o| o.zone == ObjectZone::Graveyard(seat))
+                    .count(),
+            ))
+        }
+        DynamicStatAnchor::ControllerGreatestCreaturePower => Some(
+            ctx.objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.has_type(CardType::Creature)
+                })
+                .filter_map(|o| {
+                    o.power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone())
+                })
+                .max()
+                .unwrap_or_else(|| 0.into()),
+        ),
+        DynamicStatAnchor::ControllerGraveyardTypeCount(ct) => Some(RulesInteger::from_usize(
+            ctx.objects
+                .values()
+                .filter(|o| o.zone == ObjectZone::Graveyard(ctx.controller) && o.has_type(ct))
+                .count(),
+        )),
+        DynamicStatAnchor::ControllerGreatestAttackingPower => Some(
+            ctx.objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.has_type(CardType::Creature)
+                        && ctx.combat.is_some_and(|c| c.attacker(o.object).is_some())
+                })
+                .filter_map(|o| {
+                    o.power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone())
+                })
+                .max()
+                .unwrap_or_else(|| 0.into()),
+        ),
+        DynamicStatAnchor::AttachedEquipmentGreatestManaValue => Some(
+            ctx.objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.attached_to == Some(TargetRef::Object(ctx.source))
+                        && o.current_artifact_subtypes
+                            .contains(&crate::program::ArtifactSubtype::Equipment)
+                })
+                .filter_map(|o| object_mana_value(ctx, o))
+                .max()
+                .unwrap_or_else(|| 0.into()),
+        ),
+        DynamicStatAnchor::ControllerTotalCounters => {
+            let mut total = RulesInteger::from(0);
+            for o in ctx.objects.values() {
+                if o.zone == ObjectZone::Battlefield && o.controller == Some(ctx.controller) {
+                    total = total.plus(&ctx.state.total_permanent_counters(o.object));
+                }
+            }
+            Some(total)
+        }
+        DynamicStatAnchor::ControllerLandSubtypeCount(lt) => Some(RulesInteger::from_usize(
+            ctx.objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.current_land_subtypes.contains(&lt)
+                })
+                .count(),
+        )),
+        DynamicStatAnchor::ColorsSpentToCast => ctx
+            .state
+            .cast_summaries
+            .get(&ctx.source)
+            .map(|s| RulesInteger::from_usize(s.colors_spent.len())),
+        DynamicStatAnchor::ControllerLifeGainedThisTurn => Some(
+            ctx.state
+                .life_gained_this_turn
+                .get(&ctx.controller)
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+        ),
+        DynamicStatAnchor::ControllerLifeLostThisTurn => Some(
+            ctx.state
+                .life_lost_this_turn
+                .get(&ctx.controller)
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+        ),
+        DynamicStatAnchor::ControllerPlayerCounters(kind) => Some(match kind {
+            crate::effects::CounterKind::Experience => ctx
+                .state
+                .experience
+                .get(&ctx.controller)
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+            _ => ctx
+                .state
+                .player_counters
+                .get(&kind)
+                .and_then(|m| m.get(&ctx.controller))
+                .cloned()
+                .unwrap_or_else(|| 0.into()),
+        }),
+        DynamicStatAnchor::TriggerSubjectTotalCounters => ctx
+            .trigger_subject
+            .map(|tid| ctx.state.total_permanent_counters(tid)),
+        DynamicStatAnchor::ControllerGreatestOtherManaValuePlusOne => {
+            let max_mv = ctx
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(ctx.controller)
+                        && o.object != ctx.source
+                })
+                .filter_map(|o| object_mana_value(ctx, o))
+                .max()
+                .unwrap_or_else(|| 0.into());
+            Some(max_mv.plus(&1.into()))
+        }
+        DynamicStatAnchor::ObjectControllerControlledCount(ct) => {
+            let seat = p.controller.unwrap_or(p.owner);
+            Some(RulesInteger::from_usize(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && o.has_type(ct)
+                    })
+                    .count(),
+            ))
+        }
+        DynamicStatAnchor::TargetToughness
+        | DynamicStatAnchor::TargetManaValue
+        | DynamicStatAnchor::LastSacrificedPower
+        | DynamicStatAnchor::LastSacrificedToughness
+        | DynamicStatAnchor::LastSacrificedManaValue
+        | DynamicStatAnchor::LastSacrificedManaValuePlusOne
+        | DynamicStatAnchor::LastMovedCount
+        | DynamicStatAnchor::TriggeringDamage
+        | DynamicStatAnchor::LastActionCount
+        | DynamicStatAnchor::RevealedCostCardManaValue
+        | DynamicStatAnchor::LastMovedManaValue
+        | DynamicStatAnchor::ChosenXPlusOne => None,
+    }
 }

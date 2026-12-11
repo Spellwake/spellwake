@@ -981,13 +981,20 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         if ts.eat_phrase(&[
             "you", "cast", "it", "from", "anywhere", "other", "than", "your", "hand",
         ]) {
-            return Ok(not_cond(ConditionExpr::CastFromZone {
-                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
-                zone: ZoneRef {
-                    zone: ZoneKind::Hand,
-                    owner: ZoneOwner::You,
-                },
-            }));
+            let it = SubjectRef::Anaphora(AnaphoraRef::It);
+            return Ok(ConditionExpr::And(
+                Box::new(ConditionExpr::SubjectCheck {
+                    subject: Box::new(it.clone()),
+                    kind: SubjectConditionKind::WasCast,
+                }),
+                Box::new(not_cond(ConditionExpr::CastFromZone {
+                    subject: Box::new(it),
+                    zone: ZoneRef {
+                        zone: ZoneKind::Hand,
+                        owner: ZoneOwner::You,
+                    },
+                })),
+            ));
         }
         ts.restore(pcp);
         if ts.eat_any_phrase(&[&["it's", "attacking"], &["it", "is", "attacking"]])

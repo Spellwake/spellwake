@@ -890,7 +890,7 @@ fn complete_pass_run() -> Run {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     2.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             })),
             crate::program::Instruction::AdjustLife(Box::new(
                 crate::toolbox::AdjustLifeSpec::lose(

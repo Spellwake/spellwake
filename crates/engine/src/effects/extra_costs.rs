@@ -1106,7 +1106,7 @@ impl EffectWindow {
                         .collect()
                 } else if *random {
                     let needed = resolve_count(*count)?;
-                    let matching: Vec<ObjectId> = self
+                    let mut matching: Vec<ObjectId> = self
                         .window
                         .cards()
                         .iter()
@@ -1125,7 +1125,23 @@ impl EffectWindow {
                     if matching.len() < needed {
                         return Err(EffectError::InvalidCastResource);
                     }
-                    matching.into_iter().take(needed).collect()
+                    if let Some(mut tape) = self.cost_entropy.take() {
+                        let mut chosen = Vec::with_capacity(needed);
+                        for _ in 0..needed {
+                            let (idx, next_tape) =
+                                tape.uniform_index(matching.len()).map_err(|error| {
+                                    EffectError::Window(StackWindowError::Objects(
+                                        crate::object_identity::ObjectIdentityError::Entropy(error),
+                                    ))
+                                })?;
+                            tape = next_tape;
+                            chosen.push(matching.remove(idx));
+                        }
+                        self.cost_entropy = Some(tape);
+                        chosen
+                    } else {
+                        matching.into_iter().take(needed).collect()
+                    }
                 } else {
                     let needed = resolve_count(*count)?;
                     take_n(cursor, needed)?
