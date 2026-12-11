@@ -543,6 +543,14 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
                 | ValueObjectRef::TriggerSubject
                 | ValueObjectRef::AbilitySource,
             ..
+        }
+        | ValueExpr::CounterCount {
+            subject:
+                crate::program::CounterSubjectRef::TriggerSubject
+                | crate::program::CounterSubjectRef::AbilitySource
+                | crate::program::CounterSubjectRef::TriggerSource
+                | crate::program::CounterSubjectRef::AttachedHost,
+            ..
         } => true,
         ValueExpr::Conditional {
             left,
@@ -2211,6 +2219,12 @@ fn match_single_trigger_event(
                         dealer == source.object.id()
                     } else if *source_filter == ObjectFilter::any().attached_to_self() {
                         source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
+                    } else if *source_filter == ObjectFilter::any() {
+                        true
+                    } else if *source_filter == ObjectFilter::any().controlled() {
+                        damage.source.controller() == controller
+                    } else if *source_filter == ObjectFilter::any().opposing() {
+                        damage.source.controller() != controller
                     } else if let Some(view) = after.evaluated.get(dealer) {
                         matches_evaluated_permanent(*source_filter, source, controller, view, after)
                     } else if let Some(view) = before.evaluated.get(dealer) {
@@ -2222,26 +2236,41 @@ fn match_single_trigger_event(
                             before,
                         )
                     } else {
-                        false
+                        damage_source_matches_object_filter(
+                            *source_filter,
+                            dealer,
+                            damage,
+                            source,
+                            controller,
+                            after,
+                        )
                     }
                 }
                 _ => {
-                    *recipient == DamageTriggerRecipient::Controller
-                        && match source_filter {
-                            ObjectFilter::Clause(c) => match c.subtypes {
-                                SubtypeFilter::Has(k) => source_subtypes.contains(&k),
-                                SubtypeFilter::Lacks(k) => !source_subtypes.contains(&k),
-                                SubtypeFilter::AnyOf(ks) => {
-                                    ks.iter().any(|k| source_subtypes.contains(k))
-                                }
-                                SubtypeFilter::NoneOf(ks) => {
-                                    ks.iter().all(|k| !source_subtypes.contains(k))
-                                }
-                                SubtypeFilter::Any => true,
-                                _ => false,
-                            },
-                            ObjectFilter::Either(_, _) | ObjectFilter::AnyOf { .. } => false,
-                        }
+                    if *source_filter == ObjectFilter::any() {
+                        true
+                    } else if *source_filter == ObjectFilter::any().controlled() {
+                        damage.source.controller() == controller
+                    } else if *source_filter == ObjectFilter::any().opposing() {
+                        damage.source.controller() != controller
+                    } else {
+                        *recipient == DamageTriggerRecipient::Controller
+                            && match source_filter {
+                                ObjectFilter::Clause(c) => match c.subtypes {
+                                    SubtypeFilter::Has(k) => source_subtypes.contains(&k),
+                                    SubtypeFilter::Lacks(k) => !source_subtypes.contains(&k),
+                                    SubtypeFilter::AnyOf(ks) => {
+                                        ks.iter().any(|k| source_subtypes.contains(k))
+                                    }
+                                    SubtypeFilter::NoneOf(ks) => {
+                                        ks.iter().all(|k| !source_subtypes.contains(k))
+                                    }
+                                    SubtypeFilter::Any => true,
+                                    _ => false,
+                                },
+                                ObjectFilter::Either(_, _) | ObjectFilter::AnyOf { .. } => false,
+                            }
+                    }
                 }
             };
             if !source_ok {

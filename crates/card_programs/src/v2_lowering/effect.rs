@@ -21931,12 +21931,14 @@ pub(crate) fn rewrite_difference_in_effect(
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
             | v2::ObjectMutation::PutUpToCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. }
             | v2::ObjectMutation::KeywordAction { amount: count, .. } => {
                 rewrite_difference_in_value(count, replacement)
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => rewrite_difference_in_value(count, replacement),
             v2::ObjectMutation::ModifyPT {
@@ -36290,11 +36292,13 @@ fn effect_uses_life_lost_this_way(eff: &v2::Effect) -> bool {
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
             | v2::ObjectMutation::PutUpToCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_uses_life_lost_this_way(count)
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => value_expr_uses_life_lost_this_way(count),
             v2::ObjectMutation::ModifyPT {
@@ -36428,11 +36432,13 @@ fn rewrite_life_lost_in_effect(eff: &mut v2::Effect) {
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
             | v2::ObjectMutation::PutUpToCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 rewrite_life_lost_in_value_expr(count);
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => rewrite_life_lost_in_value_expr(count),
             v2::ObjectMutation::ModifyPT {
@@ -36534,11 +36540,13 @@ fn effect_mentions_var_deep(eff: &v2::Effect, var: v2::VarName) -> bool {
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
             | v2::ObjectMutation::PutUpToCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_mentions_var(count, var)
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => value_expr_mentions_var(count, var),
             v2::ObjectMutation::ModifyPT {
@@ -37959,11 +37967,13 @@ fn object_mutation_references_attached_anaphora(obj_mut: &v2::ObjectMutation) ->
     match obj_mut {
         v2::ObjectMutation::PutCounters { count, .. }
         | v2::ObjectMutation::PutUpToCounters { count, .. }
-        | v2::ObjectMutation::MoveCounters { count, .. }
         | v2::ObjectMutation::DistributeCounters { count, .. } => {
             value_expr_references_attached_anaphora(count)
         }
         v2::ObjectMutation::RemoveCounters {
+            count: Some(count), ..
+        }
+        | v2::ObjectMutation::MoveCounters {
             count: Some(count), ..
         } => value_expr_references_attached_anaphora(count),
         v2::ObjectMutation::ModifyPT {
@@ -38360,10 +38370,12 @@ fn effect_uses_energy_paid_this_way(eff: &v2::Effect) -> bool {
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
             | v2::ObjectMutation::PutUpToCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_uses_energy_paid_this_way(count)
             }
+            v2::ObjectMutation::MoveCounters {
+                count: Some(count), ..
+            } => value_expr_uses_energy_paid_this_way(count),
             v2::ObjectMutation::ModifyPT {
                 scale: Some(scale), ..
             } => value_expr_uses_energy_paid_this_way(scale),
@@ -38414,10 +38426,12 @@ fn rewrite_energy_paid_in_effect(eff: &mut v2::Effect) {
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
             | v2::ObjectMutation::PutUpToCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 rewrite_energy_paid_in_value_expr(count);
             }
+            v2::ObjectMutation::MoveCounters {
+                count: Some(count), ..
+            } => rewrite_energy_paid_in_value_expr(count),
             v2::ObjectMutation::ModifyPT {
                 scale: Some(scale), ..
             } => rewrite_energy_paid_in_value_expr(scale),
@@ -38532,10 +38546,12 @@ fn rewrite_prevented_amount_in_effects(effects: &mut [v2::Effect]) {
             v2::Effect::MutateObject { mutation, .. } => match mutation {
                 v2::ObjectMutation::PutCounters { count, .. }
                 | v2::ObjectMutation::PutUpToCounters { count, .. }
-                | v2::ObjectMutation::MoveCounters { count, .. }
                 | v2::ObjectMutation::DistributeCounters { count, .. } => {
                     rewrite_prevented_amount_in_value_expr(count);
                 }
+                v2::ObjectMutation::MoveCounters {
+                    count: Some(count), ..
+                } => rewrite_prevented_amount_in_value_expr(count),
                 v2::ObjectMutation::ModifyPT {
                     scale: Some(scale), ..
                 } => rewrite_prevented_amount_in_value_expr(scale),

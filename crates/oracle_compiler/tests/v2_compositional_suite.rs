@@ -482,7 +482,7 @@ fn v2_parses_all_20_adversarial_custom_cards_strictly() {
         Effect::MutateObject {
             mutation: ObjectMutation::MoveCounters {
                 kind: CounterKind::Any,
-                count: ValueExpr::Const(1),
+                count: Some(ValueExpr::Const(1)),
                 ..
             },
             ..

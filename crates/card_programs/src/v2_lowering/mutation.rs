@@ -1331,8 +1331,13 @@ pub(crate) fn lower_object_mutation(
                 v2::CounterKind::Any => None,
                 other => Some(atoms::lower_counter_kind(other)?),
             };
-            effect::register_value_expr_player_targets(count, acc, ctx)?;
-            let amount = value::lower_value_expr(count, ctx)?;
+            let amount = match count {
+                Some(expr) => {
+                    effect::register_value_expr_player_targets(expr, acc, ctx)?;
+                    Some(value::lower_value_expr(expr, ctx)?)
+                }
+                None => None,
+            };
             if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
                 && matches!(from.as_ref(), v2::SubjectRef::TargetObject { .. })
                 && let v2::SubjectRef::TargetObject {
@@ -1372,7 +1377,7 @@ pub(crate) fn lower_object_mutation(
                         EngineObjectMutation::Counters(CounterOp::Move {
                             to: ObjectQuery::Bound(s2),
                             kind: engine_kind,
-                            amount: Some(amount),
+                            amount,
                         }),
                         acc,
                         ctx,
@@ -1385,7 +1390,7 @@ pub(crate) fn lower_object_mutation(
                     EngineObjectMutation::Counters(CounterOp::Move {
                         to: ObjectQuery::LinkedTarget { index: 1 },
                         kind: engine_kind,
-                        amount: Some(amount),
+                        amount,
                     }),
                     acc,
                     ctx,
@@ -1425,7 +1430,7 @@ pub(crate) fn lower_object_mutation(
                     EngineObjectMutation::Counters(CounterOp::Move {
                         to: ObjectQuery::Bound(dest_slot),
                         kind: engine_kind,
-                        amount: Some(amount),
+                        amount,
                     }),
                     acc,
                     ctx,
@@ -1436,7 +1441,7 @@ pub(crate) fn lower_object_mutation(
                 EngineObjectMutation::Counters(CounterOp::Move {
                     to: to_q,
                     kind: engine_kind,
-                    amount: Some(amount),
+                    amount,
                 }),
                 acc,
                 ctx,

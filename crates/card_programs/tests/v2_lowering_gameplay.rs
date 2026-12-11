@@ -13442,10 +13442,23 @@ fn stage4b_mega_wave_b3_pillar3_live_gameplay() {
         BOB,
         "Chain of Smog: target player Bob (not caster Alice) must decide whether to copy"
     );
-    // POSITIVE: Bob accepts copy -> Bob controls a copy of Chain of Smog on the stack!
+    // POSITIVE: Bob accepts copy -> CR 707.10c prompts Bob for CopyTargets, then Bob controls
+    // the retargeted copy of Chain of Smog on the stack!
     cos = reply(
         &cos,
         DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    let pending_retarget = cos
+        .pending_decision()
+        .expect("Chain of Smog positive: Bob must receive CopyTargets prompt");
+    assert!(
+        matches!(pending_retarget.frame(), RuleFrame::CopyTargets(cr) if cr.chooser() == BOB),
+        "Chain of Smog positive: Bob must choose the copy's new target, got {:?}",
+        pending_retarget.frame()
+    );
+    cos = reply(
+        &cos,
+        DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Player(ALICE))),
     );
     assert_eq!(
         cos.execution().window().entries().len(),

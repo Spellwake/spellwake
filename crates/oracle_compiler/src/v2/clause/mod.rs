@@ -581,11 +581,13 @@ fn mark_rounding_in_effects(effects: &mut [Effect], target: crate::ast::Rounding
                 }
                 ObjectMutation::PutCounters { count, .. }
                 | ObjectMutation::PutUpToCounters { count, .. }
-                | ObjectMutation::MoveCounters { count, .. }
                 | ObjectMutation::DistributeCounters { count, .. } => {
                     mark_rounding_in_value(count, target);
                 }
                 ObjectMutation::RemoveCounters {
+                    count: Some(count), ..
+                }
+                | ObjectMutation::MoveCounters {
                     count: Some(count), ..
                 } => {
                     mark_rounding_in_value(count, target);
