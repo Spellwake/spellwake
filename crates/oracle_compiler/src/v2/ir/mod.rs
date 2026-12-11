@@ -866,6 +866,11 @@ pub enum ObjectMutation {
     BecomeChosenCard,
     /// Unhinged (`Greater Morphling`): permanent becomes the colors of your choice.
     BecomeColorsOfChoice,
+    /// CR 105.4 (`Quickchange`, `Prismwake Merrow`): permanent becomes the color or colors of your
+    /// choice (any nonempty subset of the five MTG colors).
+    BecomeColorOrColorsOfChoice {
+        keep_existing_colors: bool,
+    },
     /// Unhinged (`Greater Morphling`): permanent's expansion symbol becomes the symbol of your choice.
     BecomeExpansionSymbolOfChoice,
 }

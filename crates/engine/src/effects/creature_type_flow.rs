@@ -3408,7 +3408,9 @@ impl EffectWindow {
                 CounterSubjectRef::AttachedHost => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    let Some(TargetRef::Object(host_id)) = self.attached_to(source_id) else {
+                    let Some(TargetRef::Object(host_id)) =
+                        self.attachment_host_for_ability(source_id)
+                    else {
                         return Ok(0.into());
                     };
                     Ok(match kind {
@@ -3532,7 +3534,7 @@ impl EffectWindow {
                     let host_id = match host {
                         ValueObjectRef::AbilitySource => source_id,
                         ValueObjectRef::AttachedHost => {
-                            source_id.and_then(|sid| match self.attached_to(sid) {
+                            source_id.and_then(|sid| match self.attachment_host_for_ability(sid) {
                                 Some(TargetRef::Object(hid)) => Some(hid),
                                 _ => None,
                             })
@@ -4528,12 +4530,12 @@ impl EffectWindow {
                             .and_then(|b| b.trigger.as_ref())
                             .map(|t| t.source.object.id())
                             .or_else(resolve_ability_source),
-                        ValueObjectRef::AttachedHost => {
-                            resolve_ability_source().and_then(|src| match self.attached_to(src) {
+                        ValueObjectRef::AttachedHost => resolve_ability_source().and_then(|src| {
+                            match self.attachment_host_for_ability(src) {
                                 Some(TargetRef::Object(host)) => Some(host),
                                 _ => None,
-                            })
-                        }
+                            }
+                        }),
                         ValueObjectRef::TargetObject => self
                             .window
                             .resolving()
@@ -4642,12 +4644,12 @@ impl EffectWindow {
                             .and_then(|b| b.trigger.as_ref())
                             .map(|t| t.source.object.id())
                             .or_else(resolve_ability_source),
-                        ValueObjectRef::AttachedHost => {
-                            resolve_ability_source().and_then(|src| match self.attached_to(src) {
+                        ValueObjectRef::AttachedHost => resolve_ability_source().and_then(|src| {
+                            match self.attachment_host_for_ability(src) {
                                 Some(TargetRef::Object(host)) => Some(host),
                                 _ => None,
-                            })
-                        }
+                            }
+                        }),
                         ValueObjectRef::TargetObject => self
                             .window
                             .resolving()
@@ -7806,7 +7808,8 @@ impl EffectWindow {
                             }
                         }
                         MatchObjectRef::AttachedHost => {
-                            if let Some(TargetRef::Object(host)) = self.attached_to(source_id)
+                            if let Some(TargetRef::Object(host)) =
+                                self.attachment_host_for_ability(source_id)
                                 && let Some(card) = evaluated.get(host)
                             {
                                 subject_types.extend(card.current_types.iter().copied());
