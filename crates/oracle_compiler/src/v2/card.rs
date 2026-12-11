@@ -369,11 +369,27 @@ fn compile_face_v2_inner(
                     }
                 }
             } else {
+                // CR 721.2: On a Station permanent, a station threshold header (`N+ | ...`)
+                // governs all following lines until the next threshold header (or end of text).
+                let is_station_face = out
+                    .keywords
+                    .iter()
+                    .any(|k| k.kind == crate::v2::ir::KeywordKind::Station);
+                let block_text = if is_station_face {
+                    let mut row_lines = vec![rhs.to_string()];
+                    while i + 1 < lines.len() && split_pipe_table_row(&lines[i + 1]).is_none() {
+                        i += 1;
+                        row_lines.push(lines[i].clone());
+                    }
+                    row_lines.join("\n")
+                } else {
+                    rhs.to_string()
+                };
                 let compiled = compile_face_v2(
                     FaceInput {
                         name: face.name,
                         type_line: face.type_line,
-                        oracle_text: rhs,
+                        oracle_text: &block_text,
                     },
                     vocab,
                 );
@@ -384,7 +400,9 @@ fn compile_face_v2_inner(
                         open_ended,
                         payload: TableRowPayload::Face(Box::new(compiled)),
                     });
-                } else if let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab) {
+                } else if !is_station_face
+                    && let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab)
+                {
                     out.abilities.push(Ability::TableRow {
                         min,
                         max,

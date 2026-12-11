@@ -2026,8 +2026,32 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 }
             }
-            self.begin_materialized_token_entries(
-                vec![(entry.controller(), 1, definition.program().clone(), false)],
+            let host_target = self.resolve_create_aura_host(entry, &spec.source);
+            let current = self.evaluated_characteristics()?;
+            let preset_host = match host_target {
+                Some(target) => {
+                    if let Some(legal_domain) =
+                        self.token_aura_domain(definition.program(), entry.controller(), &current)
+                        && !legal_domain.contains(&target)
+                    {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    Some(target)
+                }
+                None => {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+            };
+            self.begin_materialized_token_entries_with_aura_hosts(
+                vec![(
+                    entry.controller(),
+                    1,
+                    definition.program().clone(),
+                    false,
+                    preset_host,
+                )],
                 None,
                 false,
             )?;

@@ -1894,6 +1894,78 @@ impl EffectWindow {
         Ok(next)
     }
 
+    pub(super) fn resolve_create_aura_host(
+        &self,
+        resolving: &crate::stack_window::StackEntry,
+        source: &crate::toolbox::ObjectQuery,
+    ) -> Option<TargetRef> {
+        if matches!(source, crate::toolbox::ObjectQuery::Bound(_)) {
+            return self
+                .eval_object_query_at(
+                    resolving.controller(),
+                    Some(resolving),
+                    source,
+                    self.resolution_cursor(),
+                )
+                .ok()
+                .and_then(|objs| objs.into_iter().next())
+                .map(TargetRef::Object);
+        }
+        match source.to_move_subject()? {
+            crate::program::MoveSubjectRef::TargetObject => self
+                .instruction_target(resolving)
+                .ok()
+                .map(|t| t.choice().target),
+            crate::program::MoveSubjectRef::AbilitySource => match resolving.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    Some(TargetRef::Object(source.id()))
+                }
+                _ => None,
+            },
+            crate::program::MoveSubjectRef::TriggeringObject => self
+                .execution_bindings(resolving.id())
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| t.causes.members().first())
+                .and_then(|m| m.subject_object_id())
+                .map(TargetRef::Object),
+            crate::program::MoveSubjectRef::AttachedHost => match resolving.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.attachment_host_for_ability(source.id())
+                }
+                _ => None,
+            },
+            crate::program::MoveSubjectRef::RevealedCard => None,
+            crate::program::MoveSubjectRef::CreatedTokens => self
+                .resolution_cursor()
+                .and_then(|c| c.last_created_tokens.first().copied())
+                .map(TargetRef::Object),
+            crate::program::MoveSubjectRef::LastMoved => self
+                .resolution_cursor()
+                .and_then(|c| {
+                    c.results
+                        .last_moved_objects
+                        .first()
+                        .copied()
+                        .or(c.results.returned_target_permanent)
+                })
+                .map(TargetRef::Object),
+            crate::program::MoveSubjectRef::RememberedFirst => self
+                .legal_linked_targets()
+                .ok()
+                .flatten()
+                .map(|(a, _)| TargetRef::Object(a)),
+            crate::program::MoveSubjectRef::RememberedSecond => self
+                .legal_linked_targets()
+                .ok()
+                .flatten()
+                .map(|(_, b)| TargetRef::Object(b)),
+            crate::program::MoveSubjectRef::Bound(slot) => self
+                .resolution_cursor()
+                .and_then(|c| c.env.target_objects(slot).into_iter().next())
+                .map(TargetRef::Object),
+        }
+    }
+
     pub(super) fn token_aura_domain(
         &self,
         definition: &Program,
@@ -2489,77 +2561,10 @@ impl EffectWindow {
                 )
             )
         {
-            let host = spec.source.to_move_subject();
             let entry_obj = self.window.resolving().filter(|e| e.id() == entry).cloned();
-            let host_target = entry_obj.as_ref().and_then(|resolving| {
-                if matches!(spec.source, crate::toolbox::ObjectQuery::Bound(_)) {
-                    return self
-                        .eval_object_query_at(
-                            resolving.controller(),
-                            Some(resolving),
-                            &spec.source,
-                            self.resolution_cursor(),
-                        )
-                        .ok()
-                        .and_then(|objs| objs.into_iter().next())
-                        .map(TargetRef::Object);
-                }
-                match host? {
-                    crate::program::MoveSubjectRef::TargetObject => self
-                        .instruction_target(resolving)
-                        .ok()
-                        .map(|t| t.choice().target),
-                    crate::program::MoveSubjectRef::AbilitySource => match resolving.kind() {
-                        StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => {
-                            Some(TargetRef::Object(source.id()))
-                        }
-                        _ => None,
-                    },
-                    crate::program::MoveSubjectRef::TriggeringObject => self
-                        .execution_bindings(entry)
-                        .and_then(|b| b.trigger.as_ref())
-                        .and_then(|t| t.causes.members().first())
-                        .and_then(|m| m.subject_object_id())
-                        .map(TargetRef::Object),
-                    crate::program::MoveSubjectRef::AttachedHost => match resolving.kind() {
-                        StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => {
-                            self.attachment_host_for_ability(source.id())
-                        }
-                        _ => None,
-                    },
-                    crate::program::MoveSubjectRef::RevealedCard => None,
-                    crate::program::MoveSubjectRef::CreatedTokens => self
-                        .resolution_cursor()
-                        .and_then(|c| c.last_created_tokens.first().copied())
-                        .map(TargetRef::Object),
-                    crate::program::MoveSubjectRef::LastMoved => self
-                        .resolution_cursor()
-                        .and_then(|c| {
-                            c.results
-                                .last_moved_objects
-                                .first()
-                                .copied()
-                                .or(c.results.returned_target_permanent)
-                        })
-                        .map(TargetRef::Object),
-                    crate::program::MoveSubjectRef::RememberedFirst => self
-                        .legal_linked_targets()
-                        .ok()
-                        .flatten()
-                        .map(|(a, _)| TargetRef::Object(a)),
-                    crate::program::MoveSubjectRef::RememberedSecond => self
-                        .legal_linked_targets()
-                        .ok()
-                        .flatten()
-                        .map(|(_, b)| TargetRef::Object(b)),
-                    crate::program::MoveSubjectRef::Bound(slot) => self
-                        .resolution_cursor()
-                        .and_then(|c| c.env.target_objects(slot).into_iter().next())
-                        .map(TargetRef::Object),
-                }
-            });
+            let host_target = entry_obj
+                .as_ref()
+                .and_then(|resolving| self.resolve_create_aura_host(resolving, &spec.source));
             if let Some(target) = host_target {
                 for token in &objects {
                     let cut = self.rules_snapshot(None)?;

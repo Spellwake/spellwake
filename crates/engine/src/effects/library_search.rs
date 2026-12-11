@@ -224,17 +224,30 @@ impl EffectWindow {
                     bound
                 };
                 let excluded = BTreeSet::new();
-                let (c0, c1) = obj_filter.clauses();
                 let clause_is_dynamic = |c: &crate::program::ObjectClause| {
+                    use crate::program::ObjectFilterFlags;
                     c.dynamic_stat_bound.is_some()
                         || c.relation_predicate.is_some()
                         || c.bound_relation.is_some()
                         || c.bound_color_filter.is_some()
                         || c.name_rule
                             .is_some_and(crate::program::NameRuleFilter::needs_runtime_context)
+                        || c.flags.contains(ObjectFilterFlags::MATCHES_CHOSEN_NAME)
+                        || c.flags.contains(ObjectFilterFlags::NOT_MATCHES_CHOSEN_NAME)
+                        || c.flags
+                            .contains(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::MATCHES_CHOSEN_EFFECT_COLOR)
+                        || c.flags
+                            .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR)
+                        || c.flags
+                            .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE)
+                        || c.flags
+                            .contains(ObjectFilterFlags::NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND)
                 };
-                let has_dynamic =
-                    clause_is_dynamic(&c0) || c1.as_ref().is_some_and(clause_is_dynamic);
+                let has_dynamic = obj_filter.any_clause(clause_is_dynamic);
                 if has_dynamic {
                     let src_id = match entry.kind() {
                         StackKind::CardSpell(obj) => Some(*obj),
@@ -250,14 +263,7 @@ impl EffectWindow {
                         names: src_names,
                         related_player: None,
                     };
-                    self.matches_object_clause_with_source(
-                        c0,
-                        current,
-                        entry.controller(),
-                        src_ctx,
-                        &excluded,
-                        evaluated,
-                    ) || c1.is_some_and(|clause| {
+                    obj_filter.any_clause(|&clause| {
                         self.matches_object_clause_with_source(
                             clause,
                             current,
