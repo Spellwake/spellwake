@@ -1856,6 +1856,11 @@ impl AppearanceFilterExt for ObjectFilter {
     }
 }
 
+/// Match a trigger event against a single occurrence.
+///
+/// `TriggerEvent::AnyOf` is expanded iteratively in this tiny wrapper so the large
+/// `match_single_trigger_event` body never recurses on itself and never stacks multiple
+/// giant frames on `AnyOf` ETB/dies/step triggers.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn match_trigger_event(
     event: &TriggerEvent,
@@ -1872,11 +1877,15 @@ pub(super) fn match_trigger_event(
     after: &RulesView<'_>,
     members: &mut Vec<TriggerCauseMember>,
 ) -> Result<(), TriggerError> {
-    let value = &occurrence.value;
     if let TriggerEvent::AnyOf(sub_events) = event {
         let start_len = members.len();
-        for sub in sub_events {
-            match_trigger_event(
+        let mut stack: Vec<&TriggerEvent> = sub_events.iter().rev().collect();
+        while let Some(sub) = stack.pop() {
+            if let TriggerEvent::AnyOf(nested) = sub {
+                stack.extend(nested.iter().rev());
+                continue;
+            }
+            match_single_trigger_event(
                 sub,
                 intervening_if,
                 ability,
@@ -1897,6 +1906,41 @@ pub(super) fn match_trigger_event(
         }
         return Ok(());
     }
+    match_single_trigger_event(
+        event,
+        intervening_if,
+        ability,
+        source,
+        controller,
+        occurrence,
+        event_cause,
+        object,
+        ability_id,
+        granting_effect,
+        before,
+        after,
+        members,
+    )
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn match_single_trigger_event(
+    event: &TriggerEvent,
+    intervening_if: Option<&crate::toolbox::ConditionExpr>,
+    ability: &TriggeredAbility,
+    source: &SupportedAppearance,
+    controller: SeatId,
+    occurrence: &EventOccurrence,
+    event_cause: &EventCause,
+    object: ObjectId,
+    ability_id: TriggeredAbilityId,
+    granting_effect: Option<crate::characteristics::EffectInstanceKey>,
+    before: &RulesView<'_>,
+    after: &RulesView<'_>,
+    members: &mut Vec<TriggerCauseMember>,
+) -> Result<(), TriggerError> {
+    let value = &occurrence.value;
     if let Some(crate::program::CastCopyKeyword::Replicate(i)) = ability.cast_copy_keyword()
         && let RulesOccurrence::CastCompleted(cast) = value
         && !cast
