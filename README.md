@@ -1,6 +1,9 @@
 # Spellwake
 
-A browser and Tauri tabletop application powered by a deterministic Rust rules engine (100% Stage 1 Oracle Parser and Stage 2 Rules Engine coverage across all `34,992 / 34,992` canonical-policy cards), an application API backed by Postgres 17 / Supabase, and a Three.js WebGL2 tabletop client.
+An unofficial digital tabletop for Magic: The Gathering, powered by a deterministic Rust rules engine, a Postgres 17 / Supabase API, and a Three.js WebGL2 client built with React and Tauri.
+
+- **Website:** [spellwake.com](https://spellwake.com)
+- **Web App:** [app.spellwake.com](https://app.spellwake.com)
 
 Use Bun 1.3.11 and the Rust toolchain pinned in `rust-toolchain.toml`. Run `bun install --frozen-lockfile`, `bun run play:check`, `bun run play:test`, and `cargo test --workspace` for source checks. Runtime artwork is supplied separately and is not included in this repository.
 
@@ -13,24 +16,21 @@ Use Bun 1.3.11 and the Rust toolchain pinned in `rust-toolchain.toml`. Run `bun 
 [![Catalog Refresh](https://github.com/Spellwake/spellwake/actions/workflows/catalog-refresh.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/catalog-refresh.yml)
 
 ![Parser Strict Parse](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-ast.svg)
-![Parser Pure Typed AST](https://raw.githubusercontent.com/Spellwake/spellwake/badges/parser-typed-ast.svg)
-![Parser Audit](https://raw.githubusercontent.com/Spellwake/spellwake/badges/parser-audit-defects.svg)
 ![Rules Engine](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-engine.svg)
 ![Rules Benchmarks](https://raw.githubusercontent.com/Spellwake/spellwake/badges/rules-engine-benchmarks.svg)
-![Stage 3 Qualified](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-qualified.svg)
 
-## What We Test & What Passes
+## Verification Pillars
 
-Every test suite and benchmark manifest is registered under [`tests/`](tests/README.md) via [`tests/registry.json`](tests/registry.json) and reported automatically by CI (zero-test runs and unqualified subdomains never report green):
+Every test suite and benchmark manifest is registered under [`tests/`](tests/README.md) via [`tests/registry.json`](tests/registry.json) and reported automatically by CI (zero-test runs never report green):
 
 | Pillar | What It Verifies | Status / Coverage |
 | --- | --- | --- |
-| **Oracle Parser (Stage 1)** | Strict parse (zero `ParseFailureAst`, `allow_tabletop_honor_system=false`), pure typed AST (zero opaque prose fallbacks), full-corpus structural/semantic audit (`0` critical defects), and permanent real-card semantic suite. | ![Parser Strict Parse](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-ast.svg) ![Parser Pure Typed AST](https://raw.githubusercontent.com/Spellwake/spellwake/badges/parser-typed-ast.svg) ![Parser Audit](https://raw.githubusercontent.com/Spellwake/spellwake/badges/parser-audit-defects.svg) |
-| **Rules Engine & Benchmarks (Stage 2/3)** | Deterministic rules-engine regression tests, end-to-end playable card support, Stage 3 gameplay qualification, and declarative MTG interaction benchmarks (`tests/domains/rules-engine/benchmarks/`, tracked honestly as passing vs. pending). | ![Rules Engine](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-engine.svg) ![Rules Benchmarks](https://raw.githubusercontent.com/Spellwake/spellwake/badges/rules-engine-benchmarks.svg) ![Stage 3 Qualified](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-qualified.svg) |
+| **Oracle Parser (Stage 1)** | Strict parse (zero `ParseFailureAst`, `allow_tabletop_honor_system=false`), full-corpus audit, and permanent real-card semantic suite. | ![Parser Strict Parse](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-ast.svg) |
+| **Rules Engine & Benchmarks (Stage 2/3)** | Deterministic rules-engine regression tests, end-to-end playable card support, and declarative MTG interaction benchmarks (`tests/domains/rules-engine/benchmarks/`). | ![Rules Engine](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-engine.svg) ![Rules Benchmarks](https://raw.githubusercontent.com/Spellwake/spellwake/badges/rules-engine-benchmarks.svg) |
 | **Application API & Postgres Integrity** | Isolated Postgres 17 RLS/RPC integrity, Stripe checkout/webhook settlement, Patreon linking/entitlements, matchmaking/rooms, trades/marketplace, predictions, cosmetics, and offline AI bot quotas. | [![Application API](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml) |
-| **Frontend, 3D Tabletop & Browser E2E** | Strict TypeScript checks (`play:check`), Bun unit tests (`play:test`), Three.js WebGL2 tabletop benchmarks (`play:qualify-3d`), multi-viewport responsive layouts (`play:qualify-responsive`), and Playwright browser E2E suites per domain. | ![Rendering local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering.svg) |
+| **Frontend, 3D Tabletop & Browser E2E** | Strict TypeScript checks (`play:check`), Bun unit tests (`play:test`), Three.js WebGL2 tabletop benchmarks (`play:qualify-3d`), multi-viewport responsive layouts (`play:qualify-responsive`), and Playwright browser E2E suites per domain. | ![Rendering CI](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering.svg) |
 
-Run the permanent real-card semantic test suite or full-corpus Stage 1 / Stage 2 auditors locally:
+Run the permanent real-card semantic suite or full-corpus Stage 1 / Stage 2 auditors locally:
 
 ```sh
 RUST_MIN_STACK=134217728 cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite -- --nocapture
@@ -40,38 +40,27 @@ RUST_MIN_STACK=134217728 cargo run --locked --release -p spellwake-card-programs
 
 ## System Health
 
-All 15 domain suites (listed alphabetically) run automatically on `main` and daily CI (`badges` branch). Local CI runs unit, Postgres 17, and Playwright browser E2E checks; live checks require hosted secrets. Within Cosmetics, the `pets` subdomain remains unqualified (`partial` badge) until wired and approved.
+All 15 domain suites run automatically on `main` and daily CI (`badges` branch), covering Rust unit tests, isolated Postgres 17 RLS/RPC checks, and Playwright browser E2E suites.
 
-| Domain | Scope | Local CI | Live |
-| --- | --- | --- | --- |
-| **Account & Auth** | OTP/OAuth sign-in, onboarding, sessions, preferences, deletion | ![Account & Auth local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-account-auth.svg) | ![Account & Auth live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-account-auth-live.svg) |
-| **AI Bots** | Offline bot runtime, prompt/schema contracts, Postgres quotas/slots | ![AI Bots local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-ai.svg) | ![AI Bots live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-ai-live.svg) |
-| **Cosmetics** | Card backs, sleeves, dice, playmats, wear/mat effects (`pets` pending) | ![Cosmetics local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-cosmetics.svg) | ![Cosmetics live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-cosmetics-live.svg) |
-| **Custom Cards** | Compiler, studio vault, set rules plugins, portable PNG/JSON export & import, Patron play gate | ![Custom Cards local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-custom-cards.svg) | ![Custom Cards live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-custom-cards-live.svg) |
-| **Decks & Collection** | Deck shelf/builder, imports, collection filters, pack opening | ![Decks & Collection local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-decks-collection.svg) | ![Decks & Collection live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-decks-collection-live.svg) |
-| **League & Progression** | Seasons, ratings, leaderboards, daily quests, replays | ![League & Progression local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-league-progression.svg) | ![League & Progression live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-league-progression-live.svg) |
-| **Market** | Listings, direct trades, pack supply shop, inventory integrity | ![Market local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-market.svg) | ![Market live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-market-live.svg) |
-| **Matchmaking** | Queues, formats, lobbies, rooms, invitations | ![Matchmaking local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-matchmaking.svg) | ![Matchmaking live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-matchmaking-live.svg) |
-| **Oracle Parser** | Stage 1 compiler, real-card semantic suite, daily Scryfall audit | ![Oracle Parser local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-oracle-parser.svg) | ![Oracle Parser live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-oracle-parser-live.svg) |
-| **Patreon** | OAuth linking, webhooks, membership refresh, entitlements | ![Patreon local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-patreon.svg) | ![Patreon live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-patreon-live.svg) |
-| **Predictions** | Price ingestion, orders, settlement, browser E2E | ![Predictions local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-predictions.svg) | ![Predictions live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-predictions-live.svg) |
-| **Rendering** | 3D WebGL2 tabletop benchmarks, responsive UI, component gallery | ![Rendering local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering.svg) | ![Rendering live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering-live.svg) |
-| **Rules Engine** | Mechanics regression suite and interaction benchmarks | ![Rules Engine local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rules-engine.svg) | ![Rules Engine live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rules-engine-live.svg) |
-| **Social & Messaging** | Friends, direct messages, read receipts, match notifications | ![Social & Messaging local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-social.svg) | ![Social & Messaging live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-social-live.svg) |
-| **Stripe** | Webhooks, checkout, settlement, billing portal, contracts | ![Stripe local](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-stripe.svg) | ![Stripe live](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-stripe-live.svg) |
+| Domain | Scope | CI |
+| --- | --- | --- |
+| **Account & Auth** | OTP/OAuth sign-in, onboarding, sessions, preferences, deletion | ![Account & Auth](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-account-auth.svg) |
+| **AI Bots** | Offline bot runtime, prompt/schema contracts, Postgres quotas/slots | ![AI Bots](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-ai.svg) |
+| **Cosmetics** | Card backs, sleeves, dice, playmats, wear/mat effects | ![Cosmetics](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-cosmetics.svg) |
+| **Custom Cards** | Compiler, studio vault, set rules plugins, portable PNG/JSON export & import, Patron play gate | ![Custom Cards](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-custom-cards.svg) |
+| **Decks & Collection** | Deck shelf/builder, imports, collection filters, pack opening | ![Decks & Collection](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-decks-collection.svg) |
+| **League & Progression** | Seasons, ratings, leaderboards, daily quests, replays | ![League & Progression](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-league-progression.svg) |
+| **Market** | Listings, direct trades, pack supply shop, inventory integrity | ![Market](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-market.svg) |
+| **Matchmaking** | Queues, formats, lobbies, rooms, invitations | ![Matchmaking](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-matchmaking.svg) |
+| **Oracle Parser** | Stage 1 compiler, real-card semantic suite, daily Scryfall audit | ![Oracle Parser](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-oracle-parser.svg) |
+| **Patreon** | OAuth linking, webhooks, membership refresh, entitlements | ![Patreon](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-patreon.svg) |
+| **Predictions** | Price ingestion, orders, settlement, browser E2E | ![Predictions](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-predictions.svg) |
+| **Rendering** | 3D WebGL2 tabletop benchmarks, responsive UI, component gallery | ![Rendering](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering.svg) |
+| **Rules Engine** | Mechanics regression suite and interaction benchmarks | ![Rules Engine](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rules-engine.svg) |
+| **Social & Messaging** | Friends, direct messages, read receipts, match notifications | ![Social & Messaging](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-social.svg) |
+| **Stripe** | Webhooks, checkout, settlement, billing portal, contracts | ![Stripe](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-stripe.svg) |
 
-<details>
-<summary>Hosted credentials for live checks</summary>
+---
 
-- **AI Bots**: `SPELLWAKE_AI_PROVIDER`, `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`
-- **Hosted API & Storage**: `SPELLWAKE_SUPABASE_URL`, `SPELLWAKE_SUPABASE_PUBLISHABLE_KEY`, `SPELLWAKE_SUPABASE_SECRET_KEY`, `SPELLWAKE_APPLICATION_API_URL`, `SPELLWAKE_ROOM_INVITATION_KEY`, `SPELLWAKE_RECONCILE_SECRET`, `SPELLWAKE_PRICE_BUCKET`, `SPELLWAKE_CATALOGUE_BUCKET`
-- **Patreon**: `SPELLWAKE_PATREON_CLIENT_ID`, `SPELLWAKE_PATREON_CLIENT_SECRET`, `SPELLWAKE_PATREON_REDIRECT_URI`, `SPELLWAKE_PATREON_WEBHOOK_SECRET`, `SPELLWAKE_PATREON_EVIDENCE_BUCKET`
-- **Stripe**: `SPELLWAKE_STRIPE_SECRET_KEY`, `SPELLWAKE_STRIPE_WEBHOOK_SECRET`, `SPELLWAKE_STRIPE_API_VERSION`, `SPELLWAKE_STRIPE_EVIDENCE_BUCKET`
-
-</details>
-
-## License
-
-Spellwake's original software and accompanying public documentation are available under the [MIT License](LICENSE), except where a separate license is identified. You may use, modify, redistribute, and sell copies of the covered code, including in closed-source forks, subject to the license's notice requirements.
-
-The MIT grant excludes the Spellwake name, logos, and branding, as well as artwork, cosmetic assets, and internal documentation held in the separate private repositories. Third-party material, including dependencies, bundled fonts, and separately licensed tools, remains subject to its own terms. The license does not grant rights to Magic: The Gathering materials, including card images, symbols, and card text or data obtained from or attributed to third parties. Spellwake is an independent project and is not endorsed or sponsored by Wizards of the Coast.
+Source code is licensed under the [MIT License](LICENSE); Spellwake branding, logos, and private artwork repositories are excluded.
+Spellwake is an independent project and is not affiliated with, endorsed, or sponsored by Wizards of the Coast.

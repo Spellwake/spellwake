@@ -344,16 +344,12 @@ def run_parser_semantic_audit(
 
 
 def write_parser_audit_badges(badges_dir: Path, parser_audit: dict[str, Any]) -> dict[str, Any]:
-    """Write honest Stage 1 parser purity and invariant-audit SVG badges."""
+    """Write honest Stage 1 parser purity and invariant-audit SVG badges when measured."""
     total = int(parser_audit.get("totalCards", 0))
     if "fullyTypedPureCards" not in parser_audit:
-        return {
-            key: badge_svg.write_badge(badges_dir, slug, label, "unmeasured", "lightgrey")
-            for key, slug, label in (
-                ("parserTypedAst", "parser-typed-ast", "Parser (Pure Typed AST)"),
-                ("parserAuditDefects", "parser-audit-defects", "Structural Defects"),
-            )
-        }
+        # The v2 corpus audit reports strict compilation counts via card-support-ast.svg
+        # and does not track legacy v1 purity/defect split metrics.
+        return {}
     pure = int(parser_audit.get("fullyTypedPureCards", 0))
     crit = int(parser_audit.get("cardsWithCriticalDefects", 0))
     strict = int(parser_audit.get("strictlyCompiledCards", total))
@@ -601,14 +597,6 @@ def run_catalog_refresh(
                 "Stage 3 Qualified",
                 f"{s3_verified:,} verified",
                 "green" if s3_verified > 0 else "lightgrey",
-            )
-        else:
-            badge_svg.write_badge(
-                badges_dir,
-                "card-support-qualified",
-                "Stage 3 Qualified",
-                f"{s3_declared:,} declared (unverified)",
-                "lightgrey",
             )
         future_eligible = preview["eligibleByFormat"].get("future", 0)
         preview_only = preview["previewOnlyRecords"]

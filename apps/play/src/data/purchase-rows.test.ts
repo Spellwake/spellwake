@@ -55,7 +55,7 @@ test("rows carry the catalogue name, the day in UTC and the server's status", ()
   );
   expect(rows.map((row) => [row.item, row.status])).toEqual([
     ["Midnight sleeve", "Paid"],
-    ["Cosmetic", "Reversed"],
+    ["—", "Reversed"],
   ]);
   expect(purchaseDate(rows[0]?.date ?? "")).toBe("Nov 1, 2026");
   expect(purchaseDate("not a date")).toBe("—");
