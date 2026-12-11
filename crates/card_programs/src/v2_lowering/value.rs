@@ -923,11 +923,15 @@ pub(crate) fn lower_value_expr(
             ))
         }
         v2::ValueExpr::ManaPaidThisWay => {
-            Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-                EventValueKind::TriggeringSpellManaSpent
+            if let Some(expr) = ctx.last_paid_mana_expr.clone() {
+                Ok(expr)
             } else {
-                EventValueKind::ManaSpentToCast
-            }))
+                Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellManaSpent
+                } else {
+                    EventValueKind::ManaSpentToCast
+                }))
+            }
         }
         v2::ValueExpr::ColorsOfManaSpent => Ok(EngineValueExpr::EventValue(
             EventValueKind::ColorsSpentToCast,
@@ -1742,8 +1746,8 @@ pub(crate) fn lower_value_expr(
             }
         }
         v2::ValueExpr::ManaByPlayerThisWay { lost: false, .. } => {
-            if let Some(binding) = ctx.last_paid_mana_binding {
-                Ok(EngineValueExpr::BoundInt(binding))
+            if let Some(expr) = ctx.last_paid_mana_expr.clone() {
+                Ok(expr)
             } else {
                 Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
             }

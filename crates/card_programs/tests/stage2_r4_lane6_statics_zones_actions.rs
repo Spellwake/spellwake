@@ -1319,6 +1319,9 @@ fn exit_through_the_grift_shop_compiles_with_ths_and_rejects_black_border() {
                     ResolvedPromptDomain::Text { .. } => {
                         PromptChoiceReply::Text("Who wants a souvenir?".to_owned())
                     }
+                    ResolvedPromptDomain::Targets { candidates, .. } => {
+                        PromptChoiceReply::Targets(vec![candidates[0]])
+                    }
                     other => panic!("unexpected grift shop prompt domain: {other:?}"),
                 };
                 game = advance(

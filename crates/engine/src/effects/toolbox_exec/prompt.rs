@@ -1527,6 +1527,14 @@ impl EffectWindow {
                     cur.env.bind(spec.bind_to, ExecValue::Text(text));
                 }
             }
+            PromptChoiceReply::Targets(targets) => {
+                chosen_count = targets.len();
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_count = Some(RulesInteger::from_usize(chosen_count));
+                    cur.results.last_action_succeeded = chosen_count > 0;
+                    cur.env.bind(spec.bind_to, ExecValue::Targets(targets));
+                }
+            }
         }
         if matches!(
             spec.category,

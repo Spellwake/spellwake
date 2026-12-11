@@ -64760,6 +64760,10 @@ fn wave_b30_copy_spells_cast_this_resolution_finale_of_promise() {
         &g,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![shock_id])),
     );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Targets(vec![TargetRef::Player(BOB)])),
+    );
     assert!(
         g.pending_decision().is_some(),
         "Finale of Promise must prompt to cast target sorcery (Lava Spike)"
@@ -64767,6 +64771,10 @@ fn wave_b30_copy_spells_cast_this_resolution_finale_of_promise() {
     g = reply(
         &g,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![spike_id])),
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Targets(vec![TargetRef::Player(BOB)])),
     );
 
     // Both spells were cast AND copied twice each (X >= 10) -> 6 spells on the stack!
@@ -74735,6 +74743,10 @@ fn wave_c39_face_of_boe_pay_suspend_cost_instead_of_mana_cost() {
     g = reply(
         &g,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![vision_id])),
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Targets(vec![TargetRef::Player(ALICE)])),
     );
 
     // Ancestral Vision is now on the stack (cast, NOT suspended in exile!).

@@ -2227,6 +2227,15 @@ struct DiscoverState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PendingImmediateCastState {
+    pub(super) card_id: ObjectId,
+    pub(super) chosen_modes: Option<Vec<u8>>,
+    pub(super) resolved_modes: Vec<crate::mana::CastMode>,
+    pub(super) single_target: Option<TargetRef>,
+    pub(super) slot_targets: Vec<Vec<TargetRef>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ResolutionResults {
     target_lki: BTreeMap<ObjectId, TargetLki>,
     sampled_graveyard_cards: Option<BTreeSet<ObjectId>>,
@@ -2311,7 +2320,7 @@ struct ResolutionResults {
     last_nonland_discarded: u16,
     clash_state: Option<ClashState>,
     life_bid_state: Option<LifeBidState>,
-    pending_immediate_cast_card: Option<ObjectId>,
+    pending_immediate_cast: Option<PendingImmediateCastState>,
     pending_immediate_cast_queue: std::collections::VecDeque<ObjectId>,
     pending_immediate_cast_count: usize,
     secret_choice_state: Option<SecretChoiceState>,
@@ -2424,7 +2433,7 @@ impl Default for ResolutionResults {
             last_nonland_discarded: 0,
             clash_state: None,
             life_bid_state: None,
-            pending_immediate_cast_card: None,
+            pending_immediate_cast: None,
             pending_immediate_cast_queue: std::collections::VecDeque::new(),
             pending_immediate_cast_count: 0,
             secret_choice_state: None,

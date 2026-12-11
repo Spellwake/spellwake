@@ -11430,7 +11430,7 @@ fn lower_inline_pay_cost(
                 chooser: ps,
                 domain: PromptDomain::Number {
                     min: Box::new(EngineValueExpr::literal(0)),
-                    max: Box::new(EngineValueExpr::literal(20)),
+                    max: Box::new(EngineValueExpr::literal(i64::from(i32::MAX))),
                 },
                 category: ChoiceCategory::Generic,
                 bind_to: slot,
@@ -11466,8 +11466,16 @@ fn lower_inline_pay_cost(
                 binding: slot,
                 value: Box::new(ExecValue::Int(RulesInteger::from(0))),
             });
+            if let Some(ref accum_key) = ctx.paid_mana_accumulator_key {
+                acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(accum_key.clone()),
+                    op: spellwake_engine::toolbox::StateTrackOp::AddInt(Box::new(
+                        EngineValueExpr::BoundInt(slot),
+                    )),
+                });
+            }
             ctx.last_succeeded_binding = Some(ok);
-            ctx.last_paid_mana_binding = Some(slot);
+            ctx.last_paid_mana_expr = Some(EngineValueExpr::BoundInt(slot));
             Ok(())
         }
         v2::Cost::PayObjectManaCost { subject, reduction } => {

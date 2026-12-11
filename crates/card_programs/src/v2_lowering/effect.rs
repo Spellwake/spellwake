@@ -20878,7 +20878,16 @@ fn lower_optional_core(
                 "v2:optional-nested-control-flow",
             ));
         }
-        let selector = lower_player_selector(actor, acc, ctx)?;
+        let selector = if actor == v2::PlayerRef::EachPlayer
+            && ctx.starting_with_player == Some(v2::PlayerRef::You)
+        {
+            PlayerSelector::Union(vec![
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                PlayerSelector::Group(AffectedPlayers::EachOpponent),
+            ])
+        } else {
+            lower_player_selector(actor, acc, ctx)?
+        };
         let inherit_outer_target = acc.target_set
             && atoms::target_is_object_like(&acc.target)
             && ctx.last_moved_binding.is_none()
@@ -20894,10 +20903,25 @@ fn lower_optional_core(
         } else {
             None
         };
+        let mana_track_key = if body_contains_pay_any_amount_mana(body) {
+            let track_slot = ctx.alloc_binding()?;
+            Some(StateTrackKeySpec {
+                scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                name: format!("v2:total_mana_paid:{}", track_slot.0),
+            })
+        } else {
+            None
+        };
         let prev = ctx.in_loop_player;
         let prev_succeeded = ctx.last_succeeded_binding;
+        let prev_mana_accum = ctx.paid_mana_accumulator_key.clone();
         ctx.in_loop_player = true;
         ctx.last_succeeded_binding = None;
+        if let Some(ref key) = mana_track_key {
+            ctx.paid_mana_accumulator_key = Some(key.clone());
+        }
         let sub_res = (|| {
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
@@ -20941,8 +20965,15 @@ fn lower_optional_core(
         })();
         ctx.in_loop_player = prev;
         ctx.last_succeeded_binding = prev_succeeded;
+        ctx.paid_mana_accumulator_key = prev_mana_accum;
         let sub_body = sub_res?;
         if let Some(ref key) = count_key {
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+            });
+        }
+        if let Some(ref key) = mana_track_key {
             acc.push(Instruction::UpdateStateTrack {
                 key: Box::new(key.clone()),
                 op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
@@ -20955,6 +20986,9 @@ fn lower_optional_core(
         });
         if let Some(key) = count_key {
             ctx.bindings.last_player_action_count_key = Some(key);
+        }
+        if let Some(key) = mana_track_key {
+            ctx.last_paid_mana_expr = Some(EngineValueExpr::StateTrackInt(Box::new(key)));
         }
         return Ok(());
     }
@@ -34896,6 +34930,29 @@ fn try_lower_for_each_moved_controller_tokens(
     Ok(true)
 }
 
+fn body_contains_pay_any_amount_mana(effects: &[v2::Effect]) -> bool {
+    effects.iter().any(|e| match e {
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::PayCost(v2::Cost::PayAnyAmountMana),
+            ..
+        } => true,
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::StartingWith { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_contains_pay_any_amount_mana(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            body_contains_pay_any_amount_mana(then_body)
+                || body_contains_pay_any_amount_mana(else_body)
+        }
+        _ => false,
+    })
+}
+
 fn lower_starting_with(
     player: v2::PlayerRef,
     body: &[v2::Effect],
@@ -34903,7 +34960,10 @@ fn lower_starting_with(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     if matches!(player, v2::PlayerRef::ActivePlayer | v2::PlayerRef::You) {
-        return lower_effects_into(body, acc, ctx);
+        let prev = ctx.starting_with_player.replace(player);
+        let res = lower_effects_into(body, acc, ctx);
+        ctx.starting_with_player = prev;
+        return res;
     }
     if matches!(
         player,
