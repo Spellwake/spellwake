@@ -2559,6 +2559,7 @@ impl StackWindow {
         entry.cast_summary.chosen_x = original_entry.cast_summary.chosen_x.clone();
         entry.cast_summary.bargained = original_entry.cast_summary.bargained;
         entry.cast_summary.gift_promised = original_entry.cast_summary.gift_promised;
+        entry.cast_summary.gift_recipient = original_entry.cast_summary.gift_recipient;
         entry.cast_summary.cleaved = original_entry.cast_summary.cleaved;
         entry.cast_summary.evidence_collected = original_entry.cast_summary.evidence_collected;
         entry.cast_summary.paid_alternative = original_entry.cast_summary.paid_alternative;
@@ -3115,6 +3116,21 @@ impl StackWindow {
         entry.cast_summary.evidence_collected = true;
         Ok(())
     }
+    pub(crate) fn set_gift_promised(
+        &mut self,
+        id: StackEntryId,
+        recipient: SeatId,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.gift_promised = true;
+        entry.cast_summary.gift_recipient = Some(recipient);
+        entry.cast_summary.additional_cost_paid = true;
+        Ok(())
+    }
     /// Mark the freshly announced physical spell. Copies allocate their own entry.
     pub(crate) fn mark_exile_cast(
         &mut self,
@@ -3259,6 +3275,7 @@ impl StackWindow {
         entry.bargained = source.bargained;
         entry.cast_summary.bargained = source.cast_summary.bargained;
         entry.cast_summary.gift_promised = source.cast_summary.gift_promised;
+        entry.cast_summary.gift_recipient = source.cast_summary.gift_recipient;
         entry.cast_summary.cleaved = source.cast_summary.cleaved;
         entry.cast_summary.evidence_collected = source.cast_summary.evidence_collected;
         entry.cast_summary.paid_alternative = source.cast_summary.paid_alternative;

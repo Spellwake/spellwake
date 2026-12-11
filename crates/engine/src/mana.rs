@@ -237,6 +237,8 @@ pub struct CastingPayment {
     pub assist_player: Option<crate::priority::SeatId>,
     /// CR 702.132 Assist: mana spent by `assist_player` toward this spell's generic mana cost.
     pub assist_mana: Option<ManaPayment>,
+    /// CR 702.174 Gift: opponent chosen to receive the promised gift when casting this spell.
+    pub gift_recipient: Option<crate::priority::SeatId>,
 }
 
 /// An explicit cost; a zero cost is distinct from an absent, unpayable cost.
@@ -414,6 +416,7 @@ pub struct CastManaSummary {
     pub cast_during_own_main: bool,
     pub bargained: bool,
     pub gift_promised: bool,
+    pub gift_recipient: Option<crate::priority::SeatId>,
     pub cleaved: bool,
     pub evidence_collected: bool,
     pub paid_alternative: bool,
@@ -444,6 +447,7 @@ impl Default for CastManaSummary {
             cast_during_own_main: false,
             bargained: false,
             gift_promised: false,
+            gift_recipient: None,
             cleaved: false,
             evidence_collected: false,
             paid_alternative: false,

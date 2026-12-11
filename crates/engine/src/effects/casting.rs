@@ -6072,6 +6072,16 @@ impl EffectWindow {
             } else {
                 None
             };
+        // CR 702.174 Gift: as an additional cost to cast a spell with gift, the caster may
+        // choose an opponent to promise the gift to.
+        if let Some(recipient) = payment.gift_recipient
+            && (program.gift.is_none()
+                || source.face_down().is_some()
+                || recipient == actor
+                || !self.window.participants().contains(&recipient))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         // CR 601.2h: "You can't spend mana to cast this spell" (Hogaak, Arisen Necropolis).
         // After convoke/delve/improvise and cost reductions, any remaining unpaid mana would
         // require spending mana from the pool and must be rejected.
@@ -6443,6 +6453,9 @@ impl EffectWindow {
         }
         if collected_evidence {
             window.mark_evidence_collected(entry)?;
+        }
+        if let Some(recipient) = payment.gift_recipient {
+            window.set_gift_promised(entry, recipient)?;
         }
         if !static_entering_counters.is_empty() {
             window.set_static_entering_counters(entry, static_entering_counters)?;

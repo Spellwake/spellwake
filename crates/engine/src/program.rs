@@ -711,6 +711,8 @@ pub enum ResolvingPlayer {
     ChallengeDeck,
     /// Tabletop Honor System: a person outside the game consulted for a decision.
     PersonOutsideTheGame,
+    /// CR 702.174 Gift: the opponent chosen to receive the promised gift when casting the source spell.
+    GiftRecipient,
 }
 impl ResolvingPlayer {
     pub(super) fn validate(
@@ -720,7 +722,7 @@ impl ResolvingPlayer {
         definitely_exiled_target: bool,
     ) -> Result<Option<OperandFamily>, DefinitionError> {
         match self {
-            Self::Controller => Ok(None),
+            Self::Controller | Self::GiftRecipient => Ok(None),
             Self::DestructionTargetController => Err(DefinitionError::InvalidInstruction),
             Self::ExiledTargetController => {
                 if definitely_exiled_target {
@@ -12101,6 +12103,9 @@ pub enum ProgramKind {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TriggeredAbilityId(pub u64);
+
+/// Reserved triggered-ability ID for the synthetic CR 702.174d permanent Gift ETB trigger.
+pub const GIFT_ETB_TRIGGER_ID: TriggeredAbilityId = TriggeredAbilityId(u64::MAX - 1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviousTurnCastCondition {
     NoSpells,
@@ -14571,6 +14576,30 @@ impl Program {
             ProgramKind::Permanent(value) => Some(value),
             _ => None,
         }
+    }
+    /// Synthesize the CR 702.174d permanent ETB triggered ability for `gift`:
+    /// "When this permanent enters, if the gift was promised, [chosen opponent gets the gift]."
+    #[must_use]
+    pub fn synthetic_gift_trigger(&self) -> Option<TriggeredAbility> {
+        let gift_kind = self.gift?;
+        self.permanent()?;
+        Some(TriggeredAbility {
+            id: GIFT_ETB_TRIGGER_ID,
+            condition: TriggerSpec::enters(ObjectFilter::self_object()).only_if(
+                crate::toolbox::ConditionExpr::Compare {
+                    left: Box::new(ValueExpr::SourceState(SourceStateExpr::GiftPromised)),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(ValueExpr::Literal(1.into())),
+                },
+            ),
+            grouping: TriggerGrouping::EachOccurrence,
+            body: ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::MutatePlayer(Box::new(
+                    crate::toolbox::MutatePlayerSpec::deliver_gift(gift_kind),
+                ))],
+            ),
+        })
     }
     /// Defined single-face colors before continuous effects. Additional costs,
     /// activation costs and produced mana do not contribute colors (CR 202.2).

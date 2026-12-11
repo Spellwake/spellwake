@@ -548,6 +548,7 @@ pub(crate) fn evaluate(
                         ) || paid == Some(crate::program::EndStepCast::Blitz)
                     })
                     .map(|ability| ability.id)
+                    .chain(program.synthetic_gift_trigger().map(|ability| ability.id))
                     .collect(),
                 continuous: program.continuous.as_ref().map(StaticContinuousAbility::id),
                 additional_battlefield_abilities: program

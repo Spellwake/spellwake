@@ -619,6 +619,12 @@ impl EffectWindow {
                             matches!(
                                 p.conditional_flash,
                                 Some(crate::program::SelfFlashPermission::PayExtraCost(_))
+                            ) || matches!(
+                                &p.kind,
+                                ProgramKind::Spell(s)
+                                    if s.modes
+                                        .as_ref()
+                                        .is_some_and(|m| !m.escalate_extra_costs.is_empty())
                             )
                         })
                         || !spell.printed_text.flashback_extra_costs.is_empty()
@@ -1560,13 +1566,18 @@ impl EffectWindow {
         if let ProgramKind::Spell(spell) = &program.kind
             && let Some(modes) = &spell.modes
             && let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
-            && payload.modes.len() > usize::from(modes.maximum)
         {
-            for cost in &program.additional_cast_costs {
-                if let crate::program::AdditionalCastCost::EntwineExtra { extra, .. } = cost {
-                    supplementary.extend(extra.iter().cloned());
+            if payload.modes.len() > usize::from(modes.maximum) {
+                for cost in &program.additional_cast_costs {
+                    if let crate::program::AdditionalCastCost::EntwineExtra { extra, .. } = cost {
+                        supplementary.extend(extra.iter().cloned());
+                    }
                 }
             }
+            supplementary.extend(Self::escalate_extra_costs_for_modes(
+                modes,
+                payload.modes.len(),
+            ));
         }
         if stack_entry.bought_back() {
             for cost in &program.additional_cast_costs {

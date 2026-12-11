@@ -15313,7 +15313,8 @@ mod tests {
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
                 | ResolvingPlayer::ChallengeDeck
-                | ResolvingPlayer::PersonOutsideTheGame => {
+                | ResolvingPlayer::PersonOutsideTheGame
+                | ResolvingPlayer::GiftRecipient => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15362,7 +15363,8 @@ mod tests {
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
                 | ResolvingPlayer::ChallengeDeck
-                | ResolvingPlayer::PersonOutsideTheGame => {
+                | ResolvingPlayer::PersonOutsideTheGame
+                | ResolvingPlayer::GiftRecipient => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15673,7 +15675,8 @@ mod tests {
                         | ResolvingPlayer::BoundObjectOwner(_)
                         | ResolvingPlayer::BoundObjectController(_)
                         | ResolvingPlayer::ChallengeDeck
-                        | ResolvingPlayer::PersonOutsideTheGame,
+                        | ResolvingPlayer::PersonOutsideTheGame
+                        | ResolvingPlayer::GiftRecipient,
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)

@@ -3942,7 +3942,15 @@ impl PrintedText {
             zone_replacements: program.zone_replacements.clone(),
             mana: program.mana.clone(),
             activated: program.activated.clone(),
-            triggered: program.triggered.clone(),
+            triggered: {
+                let mut triggered = program.triggered.clone();
+                if let Some(gift_trig) = program.synthetic_gift_trigger()
+                    && !triggered.iter().any(|t| t.id == gift_trig.id)
+                {
+                    triggered.push(gift_trig);
+                }
+                triggered
+            },
             continuous: program.continuous.clone(),
             additional_battlefield_abilities: program.additional_battlefield_abilities.clone(),
             static_conditions: program.static_conditions.clone(),

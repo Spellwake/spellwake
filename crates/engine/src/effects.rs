@@ -8612,6 +8612,7 @@ impl EffectWindow {
                 static_optional_mana: BTreeMap::new(),
                 assist_player: None,
                 assist_mana: None,
+                gift_recipient: None,
             },
             turn,
         )
@@ -11394,6 +11395,43 @@ impl EffectWindow {
             (_, RuleResult::Pending { frame, .. }, _) => Err(frame.required_choice_error()),
         }
     }
+    /// CR 702.174c: If an instant or sorcery spell with gift had its gift promised,
+    /// deliver the gift to the chosen opponent before any other effects of the spell.
+    fn prepend_promised_gift_instruction(&mut self, entry: &crate::stack_window::StackEntry) {
+        if !entry.cast_summary().gift_promised || entry.cast_summary().gift_recipient.is_none() {
+            return;
+        }
+        let gift_kind = match entry.kind() {
+            StackKind::CardSpell(id) => self.copiable_program(*id).and_then(|p| p.gift),
+            StackKind::SpellCopy { copied_from, .. } => self
+                .window
+                .spell_object(entry)
+                .and_then(|id| self.copiable_program(id))
+                .and_then(|p| p.gift)
+                .or_else(|| {
+                    self.window
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == *copied_from)
+                        .and_then(|orig| self.window.spell_object(orig))
+                        .and_then(|id| self.copiable_program(id))
+                        .and_then(|p| p.gift)
+                }),
+            _ => None,
+        };
+        let Some(gift_kind) = gift_kind else {
+            return;
+        };
+        if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id()) {
+            payload.body.instructions.insert(
+                0,
+                Instruction::MutatePlayer(Box::new(
+                    crate::toolbox::MutatePlayerSpec::deliver_gift(gift_kind),
+                )),
+            );
+        }
+    }
+
     /// Run the target gate once for instructions, or complete an ordinary
     /// targetless permanent, then return to the shared supported check boundary.
     pub fn begin_resolution(&self, expected: u64) -> Result<RuleProgress, EffectError> {
@@ -11461,6 +11499,7 @@ impl EffectWindow {
                     results.paid_energy = ctx.paid_energy.clone();
                     exiled_target = ctx.exiled_target.clone();
                 }
+                next.prepend_promised_gift_instruction(entry);
                 next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
                     revealed_piles: None,
                     chosen_opponent: None,
@@ -11690,6 +11729,7 @@ impl EffectWindow {
             let assessment = next.window.target_assessment();
             next.bind_multi_target_env(&entry, payload, assessment, &current, &mut env);
         }
+        next.prepend_promised_gift_instruction(&entry);
         next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
             revealed_piles: None,
             chosen_opponent: None,
