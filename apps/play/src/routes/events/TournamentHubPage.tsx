@@ -235,6 +235,7 @@ function groupDeckCards(
         faceUrl: sample.faceUrl ?? null,
         subLabel: sample.typeLine,
         cost: sample.cost,
+        manaValue: sample.manaValue,
         ariaLabel: `Inspect ${sample.name}, ${qty} copies`,
       })),
     };

@@ -333,6 +333,7 @@ export function EventDraftPage(): ReactElement {
             faceUrl: entry.faceUrl,
             subLabel: entry.typeLine,
             cost: entry.cost,
+            manaValue: entry.manaValue,
             ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${entry.section === "main" ? "Main" : "Sideboard"}`,
             raw: entry,
           };

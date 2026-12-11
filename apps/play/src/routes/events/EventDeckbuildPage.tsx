@@ -551,6 +551,7 @@ export function EventDeckbuildPage(): ReactElement {
             faceUrl: entry.faceUrl,
             subLabel: entry.typeLine,
             cost: entry.cost,
+            manaValue: entry.manaValue,
             ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${entry.section === "main" ? "Main" : "Sideboard"}`,
             raw: entry,
           };
@@ -1241,6 +1242,7 @@ export function EventDeckbuildPage(): ReactElement {
         emptyTitle={
           section === "main" ? "No cards in Main" : "No cards in Sideboard"
         }
+        defaultCurveExpanded
       />
 
       <CardSearchPane<BasicSearchRow>

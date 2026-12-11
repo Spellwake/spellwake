@@ -1,12 +1,16 @@
 import {
   memo,
+  useEffect,
+  useMemo,
   useRef,
+  useState,
   type KeyboardEvent,
   type MutableRefObject,
   type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
+import { useAtom } from "jotai";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpDown,
@@ -19,9 +23,17 @@ import {
   Trash2,
 } from "@spellwake/ui/icons";
 import { EmptyState, SelectMenu, TabBar } from "@spellwake/ui";
+import { builderCurveExpandedAtom } from "../../atoms/builder-curve";
 import { CardCostPips } from "../CardSearchPane";
+import { BuilderManaCurveDock } from "./BuilderManaCurveDock";
+import {
+  computeManaCurve,
+  entryCurveBucketIndex,
+  type ManaCurveBucketIndex,
+} from "./mana-curve";
 import { focusBuilderEntry } from "./use-builder-keyboard";
 import * as s from "../../routes/builder/builder.css";
+import * as curveStyles from "./mana-curve.css";
 
 export type BuilderStepperModifiers = {
   shift: boolean;
@@ -39,6 +51,8 @@ export type BuilderListItem = {
   faceUrl?: string | null;
   subLabel?: string;
   cost?: readonly string[];
+  /** Explicit numeric mana value when known (falls back to deriving from `cost`). */
+  manaValue?: number | null;
   invalidMark?: ReactNode;
   ariaLabel: string;
 };
@@ -85,6 +99,10 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
   onIncreaseEntry: (entry: T, modifiers?: BuilderStepperModifiers) => void;
   emptyTitle: string;
   emptyAction?: ReactElement | undefined;
+  /** Show the collapsible Mana Curve bottom dock when the active section has cards (default true). */
+  showManaCurve?: boolean;
+  /** Initial expanded state for this builder surface before the user toggles it (default false). */
+  defaultCurveExpanded?: boolean;
 };
 
 /**
@@ -108,17 +126,23 @@ interface RowHandlers {
 const MemoStackCard = memo(function MemoStackCard({
   entry,
   isSelected,
+  isCurveMatch,
+  isCurveDim,
   handlersRef,
 }: {
   entry: BuilderListItem;
   isSelected: boolean;
+  isCurveMatch: boolean;
+  isCurveDim: boolean;
   handlersRef: MutableRefObject<RowHandlers>;
 }): ReactElement {
   return (
     <div
-      className={s.stackCard}
+      className={`${s.stackCard} ${curveStyles.curveStackCard}`}
       data-entry-id={entry.id}
       data-selected={isSelected || undefined}
+      data-curve-match={isCurveMatch ? "true" : undefined}
+      data-curve-dim={isCurveDim ? "true" : undefined}
     >
       <button
         type="button"
@@ -197,17 +221,23 @@ const MemoStackCard = memo(function MemoStackCard({
 const MemoListRow = memo(function MemoListRow({
   entry,
   isSelected,
+  isCurveMatch,
+  isCurveDim,
   handlersRef,
 }: {
   entry: BuilderListItem;
   isSelected: boolean;
+  isCurveMatch: boolean;
+  isCurveDim: boolean;
   handlersRef: MutableRefObject<RowHandlers>;
 }): ReactElement {
   return (
     <div
-      className={s.listRow}
+      className={`${s.listRow} ${curveStyles.curveRow}`}
       data-entry-id={entry.id}
       data-selected={isSelected || undefined}
+      data-curve-match={isCurveMatch ? "true" : undefined}
+      data-curve-dim={isCurveDim ? "true" : undefined}
     >
       <button
         type="button"
@@ -309,7 +339,151 @@ export function BuilderListPane<T extends BuilderListItem>({
   onIncreaseEntry,
   emptyTitle,
   emptyAction,
+  showManaCurve = true,
+  defaultCurveExpanded = false,
 }: BuilderListPaneProps<T>): ReactElement {
+  const [expandedBySurface, setExpandedBySurface] = useAtom(
+    builderCurveExpandedAtom,
+  );
+  const isCurveExpanded =
+    expandedBySurface[layoutIdPrefix] ?? defaultCurveExpanded;
+  const [activeCurveBucket, setActiveCurveBucket] =
+    useState<ManaCurveBucketIndex | null>(null);
+
+  const curveSummary = useMemo(() => {
+    if (!showManaCurve) return null;
+    const flatEntries: T[] = [];
+    for (const group of groups) {
+      for (const entry of group.entries) flatEntries.push(entry);
+    }
+    return computeManaCurve(flatEntries);
+  }, [groups, showManaCurve]);
+
+  const hasCurveDock = Boolean(
+    showManaCurve &&
+      curveSummary &&
+      curveSummary.totalCards > 0 &&
+      (curveSummary.knownSpellCount > 0 || curveSummary.landCount > 0),
+  );
+
+  // Reset bucket highlight when switching section tabs (e.g. Main -> Sideboard).
+  useEffect(() => {
+    setActiveCurveBucket(null);
+  }, [activeSection]);
+
+  // Clear bucket highlight if the highlighted bucket drops to 0 copies or the dock hides.
+  useEffect(() => {
+    if (activeCurveBucket === null) return;
+    if (!hasCurveDock || !curveSummary) {
+      setActiveCurveBucket(null);
+      return;
+    }
+    if ((curveSummary.buckets[activeCurveBucket]?.total ?? 0) === 0) {
+      setActiveCurveBucket(null);
+    }
+  }, [activeCurveBucket, curveSummary, hasCurveDock]);
+
+  // Escape clears an active curve-bucket highlight when no modal or menu is open.
+  useEffect(() => {
+    if (activeCurveBucket === null) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setActiveCurveBucket(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeCurveBucket]);
+
+  const handleToggleCurveExpanded = (): void => {
+    setExpandedBySurface((prev) => ({
+      ...prev,
+      [layoutIdPrefix]: !isCurveExpanded,
+    }));
+  };
+
+  const handleSelectCurveBucket = (
+    next: ManaCurveBucketIndex | null,
+  ): void => {
+    setActiveCurveBucket(next);
+    if (next === null) return;
+    let firstMatchId: string | null = null;
+    for (const group of groups) {
+      let groupHasMatch = false;
+      for (const entry of group.entries) {
+        if (entryCurveBucketIndex(entry) === next) {
+          groupHasMatch = true;
+          if (firstMatchId === null) firstMatchId = entry.id;
+        }
+      }
+      if (groupHasMatch && collapsed.includes(group.label)) {
+        onExpandGroup(group.label);
+      }
+    }
+    if (firstMatchId) {
+      const targetId = firstMatchId;
+      window.requestAnimationFrame(() => {
+        const el = scrollRef.current?.querySelector<HTMLElement>(
+          `[data-entry-id="${CSS.escape(targetId)}"]`,
+        );
+        el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+    }
+  };
+
+  const handleReturnFromCurveToDeck = (): void => {
+    if (activeCurveBucket !== null) {
+      for (const group of groups) {
+        const match = group.entries.find(
+          (entry) => entryCurveBucketIndex(entry) === activeCurveBucket,
+        );
+        if (match) {
+          onExpandGroup(group.label);
+          onSelectEntry(match);
+          focusBuilderEntry(scrollRef, match.id);
+          return;
+        }
+      }
+    }
+    if (selectedEntryId) {
+      for (const group of groups) {
+        const current = group.entries.find((e) => e.id === selectedEntryId);
+        if (current) {
+          onExpandGroup(group.label);
+          focusBuilderEntry(scrollRef, current.id);
+          return;
+        }
+      }
+    }
+    for (let i = groups.length - 1; i >= 0; i -= 1) {
+      const group = groups[i];
+      const last = group?.entries[group.entries.length - 1];
+      if (group && last) {
+        onExpandGroup(group.label);
+        onSelectEntry(last);
+        focusBuilderEntry(scrollRef, last.id);
+        return;
+      }
+    }
+  };
+
   const handlersRef = useRef<RowHandlers>({
     onSelectEntry: (entry) => onSelectEntry(entry as T),
     onIncreaseEntry: (entry, modifiers) =>
@@ -420,7 +594,11 @@ export function BuilderListPane<T extends BuilderListItem>({
 
       <div
         ref={scrollRef}
-        className={s.deckScroll}
+        className={
+          hasCurveDock
+            ? `${s.deckScroll} ${curveStyles.scrollWithCurve}`
+            : s.deckScroll
+        }
         role="region"
         aria-label={scrollAriaLabel}
         tabIndex={0}
@@ -465,24 +643,44 @@ export function BuilderListPane<T extends BuilderListItem>({
                       {isOpen &&
                         (view === "cards" ? (
                           <div className={s.cardStack}>
-                            {group.entries.map((entry) => (
-                              <MemoStackCard
+                            {group.entries.map((entry) => {
+                              const isCurveMatch =
+                                activeCurveBucket !== null &&
+                                entryCurveBucketIndex(entry) ===
+                                  activeCurveBucket;
+                              const isCurveDim =
+                                activeCurveBucket !== null && !isCurveMatch;
+                              return (
+                                <MemoStackCard
+                                  key={entry.id}
+                                  entry={entry}
+                                  isSelected={selectedEntryId === entry.id}
+                                  isCurveMatch={isCurveMatch}
+                                  isCurveDim={isCurveDim}
+                                  handlersRef={handlersRef}
+                                />
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          group.entries.map((entry) => {
+                            const isCurveMatch =
+                              activeCurveBucket !== null &&
+                              entryCurveBucketIndex(entry) ===
+                                activeCurveBucket;
+                            const isCurveDim =
+                              activeCurveBucket !== null && !isCurveMatch;
+                            return (
+                              <MemoListRow
                                 key={entry.id}
                                 entry={entry}
                                 isSelected={selectedEntryId === entry.id}
+                                isCurveMatch={isCurveMatch}
+                                isCurveDim={isCurveDim}
                                 handlersRef={handlersRef}
                               />
-                            ))}
-                          </div>
-                        ) : (
-                          group.entries.map((entry) => (
-                            <MemoListRow
-                              key={entry.id}
-                              entry={entry}
-                              isSelected={selectedEntryId === entry.id}
-                              handlersRef={handlersRef}
-                            />
-                          ))
+                            );
+                          })
                         ))}
                     </div>
                   );
@@ -492,6 +690,17 @@ export function BuilderListPane<T extends BuilderListItem>({
           </motion.div>
         </AnimatePresence>
       </div>
+
+      {hasCurveDock && curveSummary && (
+        <BuilderManaCurveDock
+          summary={curveSummary}
+          isExpanded={isCurveExpanded}
+          onToggleExpanded={handleToggleCurveExpanded}
+          activeBucket={activeCurveBucket}
+          onSelectBucket={handleSelectCurveBucket}
+          onReturnToDeck={handleReturnFromCurveToDeck}
+        />
+      )}
     </section>
   );
 }
