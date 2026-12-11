@@ -18,12 +18,13 @@ const devAppRuntimeDir =
 
 // Texture painters run synchronously. Feed them the two ribbons and their
 // highlights from the same private SVG that ships with this build.
-function emblemPaths(): string[] {
-  const dir =
-    process.env.SPELLWAKE_RELEASE_ASSETS === "true"
-      ? resolve(repoRoot, ".release-assets/app")
-      : devAppRuntimeDir;
-  const svg = readFileSync(join(dir, "logo.svg"), "utf8");
+function emblemPaths(): string[] | null {
+  const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
+  const dir = release ? resolve(repoRoot, ".release-assets/app") : devAppRuntimeDir;
+  const file = join(dir, "logo.svg");
+  // Source-only development and browser tests run without private artwork.
+  if (!release && !existsSync(file)) return null;
+  const svg = readFileSync(file, "utf8");
   const paths = Array.from(
     svg.matchAll(/<path\s[^>]*?fill-opacity="([^"]+)"[^>]*?\sd="([^"]+)"/g),
   );

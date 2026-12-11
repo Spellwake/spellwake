@@ -589,12 +589,14 @@ function drawCanonicalSpellwakeLogo(
   asMask = false,
   maskFill = "#ffffff",
 ): void {
+  const mark = spellwakePaths();
+  if (!mark) return;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
   ctx.translate(-30, -35);
 
-  const { upper, lower, upperEdge, lowerEdge } = spellwakePaths();
+  const { upper, lower, upperEdge, lowerEdge } = mark;
   if (asMask) {
     ctx.fillStyle = maskFill;
     ctx.fill(upper, "evenodd");
