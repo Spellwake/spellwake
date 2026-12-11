@@ -68,7 +68,18 @@ export const overlay = style({
   },
 });
 
+export const firefliesCanvas = style({
+  position: "fixed",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  pointerEvents: "none",
+  zIndex: 0,
+});
+
 export const inner = style({
+  position: "relative",
+  zIndex: 1,
   width: "min(880px, 100%)",
   display: "flex",
   flexDirection: "column",

@@ -23,6 +23,7 @@ import { useMatchTableSettings } from "../../match/use-match-table-settings";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
+import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { PHASE_MAP, useLowerDock } from "./MatchPage";
 import { MatchTable } from "./MatchTable";
@@ -42,6 +43,7 @@ function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
       aria-live="polite"
       aria-label={label}
     >
+      <FireflySwarmCanvas active className={loadingStyles.firefliesCanvas} />
       <div className={loadingStyles.inner}>
         <header className={loadingStyles.header}>
           <div className={loadingStyles.logoWrap} aria-hidden="true">

@@ -7,6 +7,7 @@ import {
 import type { Portrait as AccountPortrait } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
+import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
 import * as s from "./match-loading.css";
 
 export interface MatchSeatBadge {
@@ -85,6 +86,7 @@ export function MatchLoadingScreen({
       aria-label={ready ? undefined : `${heading} — ${subheading}`}
       aria-hidden={ready}
     >
+      <FireflySwarmCanvas active={!ready} className={s.firefliesCanvas} />
       <div className={s.inner}>
         <header className={s.header}>
           <div className={s.logoWrap} aria-hidden="true">
