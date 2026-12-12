@@ -17,12 +17,12 @@ import {
   createBeveledD6Geometry,
   createDoubleSidedCoinGeometry,
   dirnameUrl,
+  fetchRoomCatalog,
   foldedFan,
   joinAssetUrl,
   parseCameraAngleMode,
   parseGraphicsQuality,
   parseHarnessScreenshotRequest,
-  PROCEDURAL_FELT_ROOM_ID,
   resolveDice3DSpec,
   resolveGraphicsProfile,
   RoomCatalogSchema,
@@ -113,6 +113,10 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     expect(parseCameraAngleMode("room", "classic")).toBe("room");
   });
 
+  test("a room host is required", async () => {
+    expect((await fetchRoomCatalog("   ")).status).toBe("fail");
+  });
+
   test("room manifest and catalog schemas validate Cycles room packs and URL helpers", () => {
     const manifest = RoomManifestSchema.parse({
       sceneName: "Cozy Attic Lounge",
@@ -148,6 +152,7 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
         },
       ],
     });
+    expect(RoomCatalogSchema.safeParse({ rooms: [] }).success).toBe(false);
     expect(catalog.rooms[0]?.id).toBe("cozy-attic");
     expect(joinAssetUrl("/__rooms/", "cozy-attic/manifest.json")).toBe(
       "/__rooms/cozy-attic/manifest.json",
@@ -155,7 +160,6 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     expect(dirnameUrl("/__rooms/cozy-attic/manifest.json?t=1")).toBe(
       "/__rooms/cozy-attic",
     );
-    expect(PROCEDURAL_FELT_ROOM_ID).toBe("procedural-felt");
   });
 
   test("VFX manager supports impact-scaled stack, counterspell, turn-start, and Spike Fast Mode", () => {

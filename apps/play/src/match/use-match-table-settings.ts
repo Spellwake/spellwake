@@ -1,39 +1,69 @@
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useAtomValue } from "jotai";
-import type { RoomMountRequest } from "@spellwake/game-scene";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchRoomCatalog } from "@spellwake/game-scene";
+import { toast } from "@spellwake/ui";
+import { matchPreferences, readPreferences } from "./table-panels";
 import {
-  matchPreferences,
-  readPreferences,
-  type MatchPreferences,
-} from "./table-panels";
-import {
+  localRoomMatch,
   resolveRoomMountRequest,
-  useRoomCatalog,
+  resolveSceneAssetBaseUrl,
   type RoomResolveOptions,
 } from "./scene-rooms";
 
-/**
- * Shared client tabletop settings hook used by Match, Replay, and Spectator
- * surfaces so every 3D table honors the player's chosen room, graphics tier,
- * camera tilt, and Spike Fast Mode.
- */
-export function useMatchTableSettings(options?: RoomResolveOptions): {
-  preferences: MatchPreferences;
-  roomRequest: RoomMountRequest;
-  roomCatalogLoading: boolean;
-} {
+/** Resolve the same required hosted room for play, replay and spectating. */
+export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions) {
   const rawPrefs = useAtomValue(matchPreferences);
   const preferences = useMemo(() => readPreferences(rawPrefs), [rawPrefs]);
-  const { catalog, assetBaseUrl, isLoading } = useRoomCatalog();
-  const seed = options?.seed ?? null;
-  const seatCount = options?.seatCount;
-  const roomRequest = useMemo(
-    () =>
-      resolveRoomMountRequest(preferences.roomId, catalog, assetBaseUrl, {
-        seed,
-        seatCount,
-      }),
-    [preferences.roomId, catalog, assetBaseUrl, seed, seatCount],
+  const base = resolveSceneAssetBaseUrl();
+  const match = localRoomMatch(base, seed);
+  const client = useQueryClient();
+  const queryKey = useMemo(() => ["room-catalog", base, match], [base, match]);
+  const refresh = useCallback(() => client.invalidateQueries({ queryKey }), [client, queryKey]);
+  useEffect(() => {
+    if (!match || !import.meta.hot) return;
+    const hot = import.meta.hot;
+    hot.on("spellwake:room-change", refresh);
+    return () => { hot.off("spellwake:room-change", refresh); };
+  }, [match, refresh]);
+  const query = useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const result = await fetchRoomCatalog(base, signal, match);
+      if (result.status === "fail" && !signal.aborted) {
+        console.error("Unable to load the room catalog", result.reason);
+      }
+      return result;
+    },
+    staleTime: (query) =>
+      !match && query.state.data?.status === "success" ? Infinity : 0,
+    refetchOnWindowFocus: Boolean(match),
+    retry: false,
+  });
+  const catalog = query.data?.status === "success" ? query.data.data : null;
+  const choice = match ? catalog?.matchRoom : "auto";
+  const request = useMemo(
+    () => catalog && choice
+      ? resolveRoomMountRequest(choice, catalog, base, { seed, seatCount })
+      : null,
+    [choice, catalog, base, seed, seatCount],
   );
-  return { preferences, roomRequest, roomCatalogLoading: isLoading };
+  const select = useCallback(async (roomId: string) => {
+    if (!match) return;
+    if (roomId !== "auto" && !catalog?.rooms.some(
+      (room) => room.id === roomId && room.maxSeats >= (seatCount ?? 0),
+    )) {
+      toast.error("That room is unavailable for this match.");
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ match, room: roomId });
+      const result = await fetch(base + "/catalog.json?" + params, { method: "PUT" });
+      if (!result.ok) throw new Error("Room selection rejected");
+      await refresh();
+    } catch {
+      toast.error("Couldn’t change the match room.");
+    }
+  }, [match, base, refresh, catalog, seatCount]);
+  return { preferences, request, catalog, query, choice, select: match ? select : undefined };
 }

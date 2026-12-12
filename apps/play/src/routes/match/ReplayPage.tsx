@@ -31,7 +31,7 @@ import {
 } from "../../match/shuffle-verifier";
 import { seatBoard, type TableView } from "../../match/table-model";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
-import { useMatchTableSettings } from "../../match/use-match-table-settings";
+import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchTable } from "./MatchTable";
@@ -273,19 +273,18 @@ function Controls({ source }: { source: Ready }): ReactElement {
 }
 
 function ReadyReplay({
+  room,
   source,
   onBack,
 }: {
   source: Ready;
+  room: TableRoom;
   onBack: () => void;
 }): ReactElement {
   const dock = useLowerDock();
   const snapshot = source.snapshot;
-  const { preferences, roomRequest, roomCatalogLoading } =
-    useMatchTableSettings({
-      seed: source.games[0]?.id ?? source.title,
-      seatCount: snapshot?.players.length,
-    });
+  const { preferences, request: roomRequest } = room;
+  const [tableReady, setTableReady] = useState(false);
   const [view, setView] = useState<TableView | null>(null);
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
@@ -305,7 +304,7 @@ function ReadyReplay({
     viewerSeatId: snapshot?.viewerSeatId ?? "",
     currentView: shownView ?? { kind: "overview" },
     onChangeView: setView,
-    disabled: !snapshot || Boolean(inspectedCard || browsedPile),
+    disabled: !tableReady || !snapshot || Boolean(inspectedCard || browsedPile),
   });
 
   useEffect(() => {
@@ -346,6 +345,7 @@ function ReadyReplay({
   return (
     <>
       <ImmersiveFrame
+        inert={Boolean(snapshot) && !tableReady}
         playersLabel="Players"
         trayHeight={dock.trayHeight}
         leading={
@@ -390,7 +390,9 @@ function ReadyReplay({
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
-            roomCatalogLoading={roomCatalogLoading}
+            onRoomFailure={room.onFailure}
+            showLoadingVeil
+            onReadyChange={setTableReady}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
             onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
@@ -433,14 +435,31 @@ function ReadyReplay({
  * steps to move through where the turn's actions were.
  */
 export function ReplayPage({
+  matchId,
   source,
   onBack,
 }: {
+  matchId: string;
   source: ReplaySource;
   onBack: () => void;
 }): ReactElement {
   if (source.status === "ready")
-    return <ReadyReplay source={source} onBack={onBack} />;
+    return (
+      <RequiredRoom
+        seed={matchId}
+        seatCount={source.snapshot?.players.length ?? source.seatNames.size}
+        onBack={onBack}
+      >
+        {(room) => (
+          <ReadyReplay
+            key={matchId}
+            room={room}
+            source={source}
+            onBack={onBack}
+          />
+        )}
+      </RequiredRoom>
+    );
   if (source.status === "loading")
     return (
       <section className={s.empty} aria-label="Loading replay">

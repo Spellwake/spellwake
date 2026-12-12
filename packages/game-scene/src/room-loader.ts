@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { addSkylightReflection } from "./table-skylight";
 import type { GraphicsProfile, RenderLightingMode } from "./graphics";
 import {
   dirnameUrl,
@@ -24,7 +25,7 @@ export type LoadedRoomInstance = {
   readonly roomId: string;
   readonly manifest: RoomManifest;
   readonly root: THREE.Group;
-  readonly envTexture: THREE.Texture | null;
+  readonly envTexture: THREE.Texture;
   readonly envRotationY: number;
   applySettings(profile: GraphicsProfile, mode: RenderLightingMode): void;
   alignChairsToSeatCount(seatCount: number): void;
@@ -34,6 +35,8 @@ export type LoadedRoomInstance = {
   ): void;
   /** Hide ceiling rafters & hanging lamps when viewing from high bird's-eye Overview. */
   setOverheadCutaway(enabled: boolean): void;
+  /** Keep world-space detail sampling anchored to the canonical table. */
+  setReversed(reversed: boolean): void;
   dispose(): void;
 };
 
@@ -46,7 +49,6 @@ export type LoadRoomOptions = {
   renderer: THREE.WebGLRenderer;
   maxAnisotropy: number;
   signal?: AbortSignal | undefined;
-  onTextureReady?: (() => void) | undefined;
   /** Optional loading progress callback (0..1) for the match loading screen. */
   onProgress?: ((fraction: number) => void) | undefined;
 };
@@ -222,35 +224,25 @@ export async function loadBakedRoom(
       return { status: "fail", reason: "Room load aborted" };
     }
 
-    // 2. Load 360-degree Cycles Table-Center HDRI Probe
-    let envTexture: THREE.Texture | null = null;
-    if (manifest.probeFile) {
-      const probeUrl = joinAssetUrl(roomBaseUrl, manifest.probeFile);
-      const loadedProbe = await new Promise<THREE.DataTexture | null>(
-        (resolve) => {
-          hdrLoader.load(
-            probeUrl,
-            (hdrTex) => resolve(hdrTex),
-            undefined,
-            () => resolve(null),
-          );
-        },
-      );
-      if (loadedProbe) {
-        await yieldFrame();
-        if (options.signal?.aborted) {
-          loadedProbe.dispose();
-          disposePartial();
-          return { status: "fail", reason: "Room load aborted" };
-        }
-        const pmrem = new THREE.PMREMGenerator(options.renderer);
-        pmrem.compileEquirectangularShader();
-        envRenderTarget = pmrem.fromEquirectangular(loadedProbe);
-        loadedProbe.dispose();
-        pmrem.dispose();
-        envTexture = envRenderTarget.texture;
+    // 2. Load the required table-center HDR probe.
+    const probeUrl = joinAssetUrl(roomBaseUrl, manifest.probeFile);
+    const loadedProbe = await hdrLoader.loadAsync(probeUrl);
+    try {
+      await yieldFrame();
+      if (options.signal?.aborted) {
+        disposePartial();
+        return { status: "fail", reason: "Room load aborted" };
       }
+      const pmrem = new THREE.PMREMGenerator(options.renderer);
+      try {
+        envRenderTarget = pmrem.fromEquirectangular(loadedProbe);
+      } finally {
+        pmrem.dispose();
+      }
+    } finally {
+      loadedProbe.dispose();
     }
+    const envTexture = envRenderTarget.texture;
     options.onProgress?.(0.56);
     await yieldFrame();
 
@@ -262,6 +254,8 @@ export async function loadBakedRoom(
       chairNodePattern: "dinnerchair",
     };
 
+    const detailLoads: Promise<void>[] = [];
+    const imageLoader = new THREE.ImageLoader();
     const loadOptionalDetailSet = (
       dir: string | undefined,
       repX: number,
@@ -275,9 +269,13 @@ export async function loadBakedRoom(
       if (!dir || !options.texturesBaseUrl) return null;
       const base = joinAssetUrl(options.texturesBaseUrl, dir);
       const loadOne = (file: string, srgb: boolean): THREE.Texture => {
-        const tex = texLoader.load(joinAssetUrl(base, file), () => {
-          options.onTextureReady?.();
-        });
+        const tex = new THREE.Texture();
+        detailLoads.push(
+          imageLoader.loadAsync(joinAssetUrl(base, file)).then((image) => {
+            tex.image = image;
+            tex.needsUpdate = true;
+          }),
+        );
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(repX, repY);
@@ -294,6 +292,10 @@ export async function loadBakedRoom(
       };
     };
 
+    if ((heroCfg.floorTextureDir || heroCfg.tableTextureDir) && !options.texturesBaseUrl) {
+      disposePartial();
+      return { status: "fail", reason: "Room detail texture base URL required" };
+    }
     const floorDetail = loadOptionalDetailSet(
       heroCfg.floorTextureDir,
       6.5,
@@ -301,16 +303,26 @@ export async function loadBakedRoom(
     );
     const tableDetail = loadOptionalDetailSet(heroCfg.tableTextureDir, 1, 1);
 
+    await Promise.all(detailLoads);
+    if (options.signal?.aborted) {
+      disposePartial();
+      return { status: "fail", reason: "Room load aborted" };
+    }
+
     // 4. Load Draco+WebP GLB room mesh
     const draco = new DRACOLoader().setDecoderPath(options.dracoPath);
-    const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
+    const manager = new THREE.LoadingManager();
+    let dependencyFailed = false;
+    manager.onError = () => {
+      dependencyFailed = true;
+    };
+    const gltfLoader = new GLTFLoader(manager).setDRACOLoader(draco);
     const glbUrl = joinAssetUrl(roomBaseUrl, manifest.glbFile);
     const gltf = await gltfLoader.loadAsync(glbUrl, (evt) => {
       if (evt.lengthComputable && evt.total > 0) {
         options.onProgress?.(0.56 + (evt.loaded / evt.total) * 0.22);
       }
-    });
-    draco.dispose();
+    }).finally(() => draco.dispose());
     options.onProgress?.(0.78);
     await yieldFrame();
 
@@ -322,6 +334,10 @@ export async function loadBakedRoom(
 
     const model = gltf.scene;
     glbRoot = model;
+    if (dependencyFailed) {
+      disposePartial();
+      return { status: "fail", reason: "Room texture load failed" };
+    }
 
     // Build normalized lookup for mesh -> lightmap atlas
     const normAtlasLookup = new Map<string, number>();
@@ -333,6 +349,7 @@ export async function loadBakedRoom(
     const bakedUniform = { value: 1.0 };
     const pomScaleUniform = { value: 0.016 };
     const heroDetailUniform = { value: 1.0 };
+    const tableDirection = { value: 1.0 };
     const overheadCutUniform = { value: 0.0 };
     const bakedMatRecords: BakedMatRecord[] = [];
     const overheadFixtures: THREE.Object3D[] = [];
@@ -350,6 +367,11 @@ export async function loadBakedRoom(
       }
       if (obj instanceof THREE.Mesh) allMeshes.push(obj);
     });
+
+    if (allMeshes.length === 0) {
+      disposePartial();
+      return { status: "fail", reason: "Room model contains no meshes" };
+    }
 
     for (let meshIdx = 0; meshIdx < allMeshes.length; meshIdx += 1) {
       if (meshIdx > 0 && meshIdx % 14 === 0) {
@@ -446,7 +468,8 @@ export async function loadBakedRoom(
         }
 
         // Keep the table grain visible without competing with pale card faces.
-        if (isHeroTable) m.color.multiply(new THREE.Color(0x756366));
+        const skylight = isHeroTable ? manifest.hero?.skylight : undefined;
+        if (isHeroTable && !skylight) m.color.multiply(new THREE.Color(0x756366));
         if (isHeroTable && m instanceof THREE.MeshPhysicalMaterial) {
           m.clearcoat = 0.14;
           m.clearcoatRoughness = 0.42;
@@ -504,6 +527,7 @@ export async function loadBakedRoom(
 
             if (useTableDetail && tableDetail) {
               shader.uniforms.uHeroDetailOn = heroDetailUniform;
+              shader.uniforms.uTableDirection = tableDirection;
               shader.uniforms.uTableDetailDiff = { value: tableDetail.diffuse };
               shader.uniforms.uTableDetailNorm = { value: tableDetail.normal };
               shader.uniforms.uTableDetailRough = { value: tableDetail.rough };
@@ -511,15 +535,17 @@ export async function loadBakedRoom(
                 value: tableDetail.height,
               };
               shader.vertexShader =
-                `varying vec3 vHeroWorldPos;\n` +
+                `uniform float uTableDirection;\nvarying vec3 vHeroWorldPos;\n` +
                 shader.vertexShader.replace(
                   "#include <worldpos_vertex>",
                   `#include <worldpos_vertex>
-                  vHeroWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+                  vHeroWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                  vHeroWorldPos.xz *= uTableDirection;`,
                 );
               shader.fragmentShader =
                 `varying vec3 vHeroWorldPos;
                 uniform float uHeroDetailOn;
+                uniform float uTableDirection;
                 uniform sampler2D uTableDetailDiff;
                 uniform sampler2D uTableDetailNorm;
                 uniform sampler2D uTableDetailRough;
@@ -555,7 +581,7 @@ export async function loadBakedRoom(
                       float isTopN = smoothstep(0.55, 0.85, abs(normalize(vNormal).y));
                       if (isTopN > 0.01) {
                         vec3 detN = texture2D(uTableDetailNorm, vHeroWorldPos.xz * 0.048).xyz * 2.0 - 1.0;
-                        detN.xy *= 0.75 * isTopN;
+                        detN.xy *= 0.75 * isTopN * uTableDirection;
                         normal = normalize(normal + vec3(detN.x, 0.0, detN.y) * 0.55);
                       }
                     }`,
@@ -649,6 +675,8 @@ export async function loadBakedRoom(
                 ? "spellwake-baked-hero-table-v7"
                 : "spellwake-baked-hybrid-v5";
         }
+
+        if (skylight) addSkylightReflection(m, skylight, heroDetailUniform);
 
         if (!isHeroChair) {
           bakedMatRecords.push({
@@ -764,6 +792,28 @@ export async function loadBakedRoom(
       }
     }
 
+    // In chair-row coordinates, a signed glTF extra gives the maximum
+    // travel from the authored position toward the left (-Z) or right (+Z).
+    // Read it once. Moving these nodes must never change the seat transforms.
+    const edgeProps = model.children.flatMap((node) => {
+      const travel = node.userData.spellwakeTableEdge;
+      return typeof travel === "number" && Number.isFinite(travel) && travel !== 0
+        ? [{ node, travel, origin: node.position.z }]
+        : [];
+    });
+    const alignEdgeProps = (): void => {
+      for (const { node, travel, origin } of edgeProps) {
+        const direction = Math.sign(travel);
+        let extent = 0;
+        for (const chair of diningChairs) {
+          if (!chair.visible) continue;
+          const offset = (chair.position.z - chairCenterLocalZ) * direction;
+          extent = Math.max(extent, offset);
+        }
+        node.position.z = origin + direction * Math.min(extent, Math.abs(travel));
+      }
+    };
+
     const alignChairsToSeatCount = (seatCount: number): void => {
       if (diningChairs.length < 2) return;
       const clamped = Math.max(2, Math.min(diningChairs.length, seatCount));
@@ -805,6 +855,7 @@ export async function loadBakedRoom(
         chair.position.set(slot.x, chairBaseY, slot.z);
         chair.rotation.copy(slot.rot);
       }
+      alignEdgeProps();
     };
 
     const alignChairsToPlaymats = (
@@ -851,6 +902,7 @@ export async function loadBakedRoom(
         chair.position.set(side.x, chairBaseY, tmp.z);
         chair.rotation.copy(side.rot);
       }
+      alignEdgeProps();
     };
 
     const setOverheadCutaway = (enabled: boolean): void => {
@@ -905,6 +957,7 @@ export async function loadBakedRoom(
         applySettings,
         alignChairsToSeatCount,
         alignChairsToPlaymats,
+        setReversed(reversed) { tableDirection.value = reversed ? -1 : 1; },
         setOverheadCutaway,
         dispose(): void {
           root.removeFromParent();

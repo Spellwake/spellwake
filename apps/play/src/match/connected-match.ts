@@ -1166,11 +1166,13 @@ export function useConnectedMatch(
     [owner, services, target, snapshot, commandPending],
   );
 
-  const sessionMatch = target?.matchId ?? latestMatch.data?.matchId ?? explicitMatchId ??
-    (roomHandoff.data?.state === "admitted" ? roomHandoff.data.matchId : null);
+  const sessionMatch = target
+    ? target.matchId
+    : latestMatch.data?.matchId ?? explicitMatchId ??
+      (roomHandoff.data?.state === "admitted" ? roomHandoff.data.matchId : null);
   const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
     queryKey: ["match-active-session", owner?.accountId, sessionMatch, target?.gameId],
-    enabled: !!owner && !!services && !!sessionMatch,
+    enabled: !!owner && !!services && (!!sessionMatch || !!directTarget),
     refetchInterval: (query) => !target &&
       query.state.data?.activeMatch?.matchId === sessionMatch &&
       query.state.data?.activeMatch?.state === "ready" ? 1500 : false,
@@ -1211,7 +1213,14 @@ export function useConnectedMatch(
     return { status: "unregistered" };
 
   const sessionMatchData = activeSessionQuery.data?.activeMatch;
-  const opening = sessionMatchData && sessionMatchData.matchId === sessionMatch
+  // Direct game/context links can omit the match ID. Only reuse a session
+  // that positively identifies this game, never an unrelated active match.
+  const resolvedMatchId = sessionMatch ?? (
+    directTarget && sessionMatchData?.opening?.gameId === directTarget.gameId
+      ? sessionMatchData.matchId
+      : null
+  );
+  const opening = sessionMatchData && sessionMatchData.matchId === resolvedMatchId
     ? sessionMatchData.opening : undefined;
   if (!target) {
     if (opening && sessionMatchData?.state === "ready" && sessionMatchData.eventId) {
@@ -1223,6 +1232,7 @@ export function useConnectedMatch(
       return { status: "loading" };
     return { status: "idle" };
   }
+  if (directTarget && !target.matchId && activeSessionQuery.isLoading) return { status: "loading" };
   if (!snapshot) return { status: "loading" };
 
   const isSingleGame = matchMetaQuery.data
@@ -1231,7 +1241,7 @@ export function useConnectedMatch(
 
   return {
     status: "ready",
-    matchId: target.matchId,
+    matchId: target.matchId ?? resolvedMatchId,
     gameId: target.gameId,
     ...(formatName ? { formatName } : {}),
     ...(isSingleGame !== undefined ? { isSingleGame } : {}),

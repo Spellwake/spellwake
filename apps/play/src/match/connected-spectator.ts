@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   cardArtProfileSchema,
   matchDetailSchema,
@@ -101,11 +101,13 @@ export function useConnectedSpectator(
       owner?.accountId,
       game?.id,
       game?.contextId,
-      everyHand,
+      everyHand && serverPolicy.revealHandsAfterDelay,
+      serverPolicy.delaySeconds,
     ],
     enabled: read && !!game?.contextId,
     refetchInterval: 1000,
-    placeholderData: keepPreviousData,
+    gcTime: 0,
+    retry: false,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId) return null;
       const bearer = await ownerBearer(services, owner);
@@ -123,7 +125,7 @@ export function useConnectedSpectator(
     },
   });
 
-  const snapshot = liveView.data ?? null;
+  const snapshot = liveView.isError ? null : liveView.data ?? null;
 
   const printingIds = useMemo(() => {
     const ids = new Set<string>();

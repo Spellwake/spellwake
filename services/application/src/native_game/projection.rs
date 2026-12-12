@@ -415,7 +415,30 @@ impl From<NativeBridgeError> for NativeProjectionError {
     }
 }
 
+/// Only the trusted spectator access record may grant hand visibility.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpectatorHands {
+    Hidden,
+    Revealed,
+}
+
 impl NativeScope<'_> {
+    /// One ephemeral, non-interactive projection. Never publish it as a seat receipt.
+    pub(super) fn project_spectator(
+        mut self,
+        through: Amount,
+        display: &dyn NativeDisplaySource,
+        hands: SpectatorHands,
+    ) -> Result<PlayerSnapshot, NativeProjectionError> {
+        let metadata = NativeProjectionMetadata {
+            through_event_sequence: through,
+            deadline_at: None,
+            disclosure: NativeDisclosure::LiveParticipant,
+        };
+        self.project_checked(&metadata, display, None, Some(hands))
+            .map(NativeProjectedSnapshot::into_snapshot)
+    }
+
     /// Build a participant snapshot and atomically retain its typed handle registry.
     /// The borrowed source is never changed. Only small binding/registry metadata
     /// is cloned for staging; explicit native CopyTargets probes own ephemeral candidates.
@@ -440,7 +463,7 @@ impl NativeScope<'_> {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, None)
+        self.project_checked(metadata, display, None, None)
     }
     pub(super) fn project_historical(
         &mut self,
@@ -448,13 +471,14 @@ impl NativeScope<'_> {
         display: &dyn NativeDisplaySource,
         permit: &HistoricalProjectionPermit<'_>,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, Some(permit))
+        self.project_checked(metadata, display, Some(permit), None)
     }
     fn project_checked(
         &mut self,
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
         permit: Option<&HistoricalProjectionPermit<'_>>,
+        spectator: Option<SpectatorHands>,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
         if permit.is_some_and(|permit| !permit.matches(self, metadata)) {
             return Err(NativeProjectionError::InvalidMetadata);
@@ -498,6 +522,7 @@ impl NativeScope<'_> {
         };
         let builder = Projection {
             scope: &mut staged,
+            spectator,
             evaluated,
             metadata,
             display,
@@ -509,7 +534,9 @@ impl NativeScope<'_> {
             stack: vec![],
         };
         let mut projected = builder.build()?;
-        populate_cast_offers(&staged, metadata, &mut projected)?;
+        if spectator.is_none() {
+            populate_cast_offers(&staged, metadata, &mut projected)?;
+        }
         self.references = staged.references;
         self.used_handles = staged.used_handles;
         Ok(projected)
@@ -567,6 +594,7 @@ fn populate_cast_offers(
         .map_err(|_| NativeProjectionError::InvalidSnapshot)
 }
 struct Projection<'a, 's> {
+    spectator: Option<SpectatorHands>,
     scope: &'a mut NativeScope<'s>,
     evaluated: EvaluatedCharacteristics,
     metadata: &'a NativeProjectionMetadata,
@@ -901,7 +929,11 @@ impl Projection<'_, '_> {
             None
         };
         self.stack = self.stack_entries()?;
-        let decisions = self.decisions()?;
+        let decisions = if self.spectator.is_some() {
+            vec![]
+        } else {
+            self.decisions()?
+        };
         let visible_objects: Vec<_> = self
             .objects
             .iter()
@@ -979,7 +1011,21 @@ impl Projection<'_, '_> {
                 .collect(),
         };
         let handle = self.issue(NativeReference::Zone(zone))?;
-        let hidden = self.metadata.disclosure == NativeDisclosure::LiveParticipant
+        // A spectator has a camera seat, never its private knowledge. Do not
+        // enter player-only library search, choice or reveal branches.
+        if let Some(hands) = self.spectator
+            && (matches!(zone, ObjectZone::Library(_) | ObjectZone::OutsideTheGame(_))
+                || matches!(zone, ObjectZone::Hand(_)) && hands == SpectatorHands::Hidden)
+        {
+            return Ok(PlayerZone::Hidden {
+                handle,
+                zone_type,
+                owner_seat_id: owner,
+                hidden_count: count(ids.len())?,
+            });
+        }
+        let hidden = self.spectator.is_none()
+            && self.metadata.disclosure == NativeDisclosure::LiveParticipant
             && match zone {
                 ObjectZone::Library(_) => true,
                 ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
@@ -1147,11 +1193,13 @@ impl Projection<'_, '_> {
         let exiled_face_down_viewer = source.execution().face_down_exile_viewer(id);
         let may_look =
             (face_down.is_none() && foretold.is_none() && exiled_face_down_viewer.is_none())
-                || self.metadata.disclosure == NativeDisclosure::CompletedParticipant
-                || source.conclusion().is_some()
-                || (face_down.is_some() && current.controller == Some(self.scope.binding.actor))
-                || (foretold.is_some() && physical.owner() == self.scope.binding.actor)
-                || exiled_face_down_viewer == Some(self.scope.binding.actor);
+                || self.spectator.is_none()
+                    && (self.metadata.disclosure == NativeDisclosure::CompletedParticipant
+                        || source.conclusion().is_some()
+                        || (face_down.is_some()
+                            && current.controller == Some(self.scope.binding.actor))
+                        || (foretold.is_some() && physical.owner() == self.scope.binding.actor)
+                        || exiled_face_down_viewer == Some(self.scope.binding.actor));
         let face_down_order =
             if face_down.is_some() || foretold.is_some() || exiled_face_down_viewer.is_some() {
                 let earlier = source
@@ -1175,7 +1223,8 @@ impl Projection<'_, '_> {
                 None
             };
         let mut face_up_options = Vec::new();
-        if face_down.is_some()
+        if self.spectator.is_none()
+            && face_down.is_some()
             && current.zone == ObjectZone::Battlefield
             && current.controller == Some(self.scope.binding.actor)
             && source.conclusion().is_none()
@@ -1984,33 +2033,44 @@ impl Projection<'_, '_> {
             split_faces,
             transform_face,
             commander,
-            exile_mana: source
-                .execution()
-                .flexible_exile_mana(id, self.scope.binding.actor)
-                .map(|any_type| {
-                    if any_type {
-                        crate::player_wire::ExileManaPermission::AnyType
-                    } else {
-                        crate::player_wire::ExileManaPermission::AnyColor
-                    }
-                }),
-            may_play_from_library: matches!(physical.zone(),ObjectZone::Library(owner)
-                if source.execution().window().cards().library(owner).first()==Some(&id) && source.execution().library_top_access(&self.evaluated,owner,self.scope.binding.actor).playable),
-            free_exile_types: source
-                .execution()
-                .free_exile_types(id, self.scope.binding.actor)
-                .into_iter()
-                .map(card_type)
-                .collect(),
-            may_cast_free_from_exile: source
-                .execution()
-                .may_cast_free_from_exile(id, self.scope.binding.actor),
-            may_play_from_exile: source
-                .execution()
-                .may_play_from_exile(id, self.scope.binding.actor)
-                || source
+            exile_mana: if self.spectator.is_some() {
+                None
+            } else {
+                source
                     .execution()
-                    .may_cast_from_granted_exile(id, self.scope.binding.actor),
+                    .flexible_exile_mana(id, self.scope.binding.actor)
+                    .map(|any_type| {
+                        if any_type {
+                            crate::player_wire::ExileManaPermission::AnyType
+                        } else {
+                            crate::player_wire::ExileManaPermission::AnyColor
+                        }
+                    })
+            },
+            may_play_from_library: self.spectator.is_none()
+                && matches!(physical.zone(),ObjectZone::Library(owner)
+                if source.execution().window().cards().library(owner).first()==Some(&id) && source.execution().library_top_access(&self.evaluated,owner,self.scope.binding.actor).playable),
+            free_exile_types: if self.spectator.is_some() {
+                vec![]
+            } else {
+                source
+                    .execution()
+                    .free_exile_types(id, self.scope.binding.actor)
+                    .into_iter()
+                    .map(card_type)
+                    .collect()
+            },
+            may_cast_free_from_exile: self.spectator.is_none()
+                && source
+                    .execution()
+                    .may_cast_free_from_exile(id, self.scope.binding.actor),
+            may_play_from_exile: self.spectator.is_none()
+                && (source
+                    .execution()
+                    .may_play_from_exile(id, self.scope.binding.actor)
+                    || source
+                        .execution()
+                        .may_cast_from_granted_exile(id, self.scope.binding.actor)),
             handle,
             zone: zone.clone(),
             owner_seat_id: self.app_seat(physical.owner())?,

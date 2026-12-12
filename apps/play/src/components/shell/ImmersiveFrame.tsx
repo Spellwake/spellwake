@@ -10,6 +10,7 @@ import * as s from "./frames.css";
  */
 export function ImmersiveFrame({
   children,
+  inert,
   leading,
   players,
   playersLabel,
@@ -20,6 +21,8 @@ export function ImmersiveFrame({
 }: {
   /** The stage. It fills the screen behind every control. */
   children: ReactNode;
+  /** Prevent interaction with controls behind a loading screen. */
+  inert?: boolean;
   /** Top-left controls. */
   leading?: ReactNode;
   /** Seats, in turn order. */
@@ -36,6 +39,7 @@ export function ImmersiveFrame({
 }): ReactElement {
   return (
     <div
+      inert={inert}
       className={s.immersive}
       style={assignInlineVars({ [s.trayHeight]: designPixels(trayHeight) })}
     >

@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin } from "vite";
+import { devMatchRooms } from "./scripts/dev-match-rooms";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import { designPixels } from "./scripts/design-pixels";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
@@ -120,7 +121,7 @@ function localSceneRoomsDevPlugin(): Plugin {
         }
       }
       if (
-        !roomDirs.has("cozy-attic") &&
+        !envRoomsDir &&
         existsSync(join(cozyCacheDir, "manifest.json"))
       ) {
         roomDirs.set("cozy-attic", {
@@ -129,6 +130,19 @@ function localSceneRoomsDevPlugin(): Plugin {
         });
       }
 
+      const extra = loadEnv(server.config.mode, server.config.envDir, "SPELLWAKE_")
+        .SPELLWAKE_DEV_ROOM_PACK?.trim();
+      if (extra && !envRoomsDir && server.config.mode === "development") {
+        const manifest = JSON.parse(readFileSync(join(extra, "manifest.json"), "utf8"));
+        if (!manifest.id || !manifest.name || roomDirs.has(manifest.id)) {
+          throw new Error("Expected a uniquely named local room pack");
+        }
+        roomDirs.set(manifest.id, { name: manifest.name, dir: extra });
+      }
+      const matchRooms = devMatchRooms(
+        join(server.config.cacheDir, "match-rooms"),
+        () => server.ws.send({ type: "custom", event: "spellwake:room-change", data: null }),
+      );
       server.middlewares.use("/__rooms", (req, res, next) => {
         const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
         const cleanPath = rawUrl.replace(/^\/+/, "");
@@ -136,8 +150,13 @@ function localSceneRoomsDevPlugin(): Plugin {
         if (cleanPath === "catalog.json") {
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.setHeader("Cache-Control", "no-store");
-          if (externalCatalogFile && existsSync(externalCatalogFile)) {
-            res.end(readFileSync(externalCatalogFile));
+          if (externalCatalogFile) {
+            if (!existsSync(externalCatalogFile)) {
+              res.statusCode = 404;
+              res.end();
+              return;
+            }
+            matchRooms(req, res, JSON.parse(readFileSync(externalCatalogFile, "utf8")));
             return;
           }
           const rooms = Array.from(roomDirs.entries()).map(([id, info]) => ({
@@ -147,17 +166,15 @@ function localSceneRoomsDevPlugin(): Plugin {
             tableMode: "native",
             manifestPath: `${id}/manifest.json`,
           }));
-          res.end(
-            JSON.stringify({
-              version: 1,
-              defaultRoomId: rooms[0]?.id ?? "procedural-felt",
-              dracoPath: "draco/",
-              ...(localTexturesDir && existsSync(localTexturesDir)
-                ? { texturesBasePath: "textures/" }
-                : {}),
-              rooms,
-            }),
-          );
+          matchRooms(req, res, {
+            version: 1,
+            defaultRoomId: rooms[0]?.id,
+            dracoPath: "draco/",
+            ...(localTexturesDir && existsSync(localTexturesDir)
+              ? { texturesBasePath: "textures/" }
+              : {}),
+            rooms,
+          });
           return;
         }
 

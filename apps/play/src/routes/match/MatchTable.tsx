@@ -14,7 +14,6 @@ import type {
 } from "@spellwake/application-contracts";
 import {
   mountLiveMatchScene,
-  PROCEDURAL_FELT_ROOM_ID,
   type CameraAngleMode,
   type CameraEventCue,
   type GraphicsQuality,
@@ -158,11 +157,12 @@ export function MatchTable({
   fastMode = false,
   cosmeticsOverride = null,
   roomRequest,
-  roomCatalogLoading = false,
+  onReadyChange,
+  onRoomFailure,
   freeLook = false,
   onMetrics,
   onSceneHandle,
-  onTableReady,
+  showLoadingVeil = false,
   onLoadProgress,
   onSelectSeat,
   onCard,
@@ -214,18 +214,17 @@ export function MatchTable({
   fastMode?: boolean;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
-  /** Active 3D room bundle to mount beneath the tabletop (defaults to procedural felt). */
-  roomRequest?: RoomMountRequest | undefined;
-  /** True while the hosted 3D room catalog is still being resolved; holds the dark loading veil. */
-  roomCatalogLoading?: boolean;
+  roomRequest: RoomMountRequest;
+  onRoomFailure: (reason: unknown) => void;
   /** Non-prod developer Free-Look camera toggle. */
   freeLook?: boolean;
   /** Optional live perf telemetry subscriber. */
   onMetrics?: ((metrics: SceneMetrics) => void) | undefined;
   /** Callback receiving the live Three.js scene handle for VFX & harness screenshots. */
   onSceneHandle?: ((handle: LiveMatchSceneHandle | null) => void) | undefined;
-  /** Fires once the initial 3D room, camera framing, and seat playmats are ready to reveal. */
-  onTableReady?: (() => void) | undefined;
+  /** Replays use the local veil instead of the full match loader. */
+  showLoadingVeil?: boolean;
+  onReadyChange: (ready: boolean) => void;
   /** Optional 0..1 room/scene loading progress callback for the match loading screen. */
   onLoadProgress?: ((fraction: number) => void) | undefined;
   /** Optional click handler when a player clicks a seat plate in whole-table Overview. */
@@ -252,8 +251,8 @@ export function MatchTable({
   onMetricsRef.current = onMetrics;
   const onSceneHandleRef = useRef(onSceneHandle);
   onSceneHandleRef.current = onSceneHandle;
-  const onTableReadyRef = useRef(onTableReady);
-  onTableReadyRef.current = onTableReady;
+  const onRoomFailureRef = useRef(onRoomFailure);
+  onRoomFailureRef.current = onRoomFailure;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
 
@@ -266,7 +265,10 @@ export function MatchTable({
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const [mountedScene, setMountedScene] =
     useState<LiveMatchSceneHandle | null>(null);
-  const [roomReady, setRoomReady] = useState(false);
+  const [readyScene, setReadyScene] = useState<LiveMatchSceneHandle | null>(null);
+  const [readyUrl, setReadyUrl] = useState<string | null>(null);
+  const roomReady = mountedScene !== null && readyScene === mountedScene &&
+    readyUrl === roomRequest.manifestUrl;
   const [playmatsReady, setPlaymatsReady] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggedCard, setDraggedCard] = useState<LiveDraggedCard | null>(null);
@@ -386,31 +388,35 @@ export function MatchTable({
       raf2 = requestAnimationFrame(() => {
         if (controller.signal.aborted) return;
         const initial = initialCosmeticsRef.current;
-        const mounted = mountLiveMatchScene(canvas, {
-          sleeveUrl: initial.sleeveUrl,
-          sleeveFallbackUrl: MAGIC_CARD_BACK_URL,
-          sleeveFinish: initial.sleeveFinish,
-          sleeveSpec: initial.sleeveSpec,
-          cardEffect,
-          sleeveEffect,
-          playmatId: initial.playmatId,
-          playmatEffect: initial.playmatEffect,
-          playmatAssetBaseUrl: import.meta.env.BASE_URL,
-          deckBoxColors: initial.deckBoxColors,
-          diceStyle: initial.diceStyle,
-          sealGlbBaseUrl: sealGlbBaseUrl(),
-          buildSealGems: (sealId) =>
-            buildSealGemOverlays(sealId as PortraitSealId),
-          onProject: handleProject,
-          onPlaymatsReady: () => setPlaymatsReady(true),
-          onLoadProgress: (fraction) => onLoadProgressRef.current?.(fraction),
-          onMetrics: (metrics) => onMetricsRef.current?.(metrics),
-          signal: controller.signal,
-        });
-        handle = mounted;
-        sceneRef.current = mounted;
-        setMountedScene(mounted);
-        onSceneHandleRef.current?.(mounted);
+        try {
+          handle = mountLiveMatchScene(canvas, {
+            sleeveUrl: initial.sleeveUrl,
+            sleeveFallbackUrl: MAGIC_CARD_BACK_URL,
+            sleeveFinish: initial.sleeveFinish,
+            sleeveSpec: initial.sleeveSpec,
+            cardEffect,
+            sleeveEffect,
+            playmatId: initial.playmatId,
+            playmatEffect: initial.playmatEffect,
+            playmatAssetBaseUrl: import.meta.env.BASE_URL,
+            deckBoxColors: initial.deckBoxColors,
+            diceStyle: initial.diceStyle,
+            sealGlbBaseUrl: sealGlbBaseUrl(),
+            buildSealGems: (sealId) =>
+              buildSealGemOverlays(sealId as PortraitSealId),
+            onProject: handleProject,
+            onPlaymatsReady: () => setPlaymatsReady(true),
+            onLoadProgress: (fraction) => onLoadProgressRef.current?.(fraction),
+            onMetrics: (metrics) => onMetricsRef.current?.(metrics),
+            signal: controller.signal,
+          });
+        } catch (error) {
+          onRoomFailureRef.current(error);
+          return;
+        }
+        sceneRef.current = handle;
+        setMountedScene(handle);
+        onSceneHandleRef.current?.(handle);
       });
     });
     return () => {
@@ -459,40 +465,27 @@ export function MatchTable({
     diceStyle,
   ]);
 
-  // Load or switch the active 3D room bundle once the room catalog has resolved.
-  const effectiveRoomId = roomRequest?.roomId ?? PROCEDURAL_FELT_ROOM_ID;
-  const effectiveManifestUrl = roomRequest?.manifestUrl;
-  const effectiveDracoPath = roomRequest?.dracoPath;
-  const effectiveTexturesBaseUrl = roomRequest?.texturesBaseUrl;
   useEffect(() => {
-    const handle = mountedScene;
-    if (!handle || roomCatalogLoading) return;
+    if (!mountedScene) return;
     let cancelled = false;
-    void handle
-      .setRoom({
-        roomId: effectiveRoomId,
-        manifestUrl: effectiveManifestUrl,
-        dracoPath: effectiveDracoPath,
-        texturesBaseUrl: effectiveTexturesBaseUrl,
-      })
-      .finally(() => {
-        if (!cancelled) setRoomReady(true);
-      });
+    setReadyScene(null);
+    void mountedScene.setRoom(roomRequest).then(
+      (result) => {
+        if (cancelled) return;
+        if (result.status === "fail") onRoomFailure(result.reason);
+        else {
+          setReadyUrl(roomRequest.manifestUrl);
+          setReadyScene(mountedScene);
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) onRoomFailure(error);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [
-    mountedScene,
-    roomCatalogLoading,
-    effectiveRoomId,
-    effectiveManifestUrl,
-    effectiveDracoPath,
-    effectiveTexturesBaseUrl,
-    cardEffect.tier,
-    cardEffect.seed,
-    sleeveEffect.tier,
-    sleeveEffect.seed,
-  ]);
+  }, [mountedScene, roomRequest, onRoomFailure]);
 
   // Safety guard: once the room has settled, never let a missing playmat image hold the veil indefinitely.
   useEffect(() => {
@@ -548,10 +541,8 @@ export function MatchTable({
 
   const tableReady = roomReady && playmatsReady && initialArtReady;
   useEffect(() => {
-    if (tableReady) {
-      onTableReadyRef.current?.();
-    }
-  }, [tableReady]);
+    onReadyChange?.(tableReady);
+  }, [tableReady, onReadyChange]);
 
   // Clear hover highlight cleanly whenever switching between overview and seat views
   // so no hand card stays stuck lifted mid-camera-transition.
@@ -567,6 +558,7 @@ export function MatchTable({
         : {
             placements: [],
             playmats: [],
+            roomReversed: false,
             labels: [],
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
@@ -756,6 +748,7 @@ export function MatchTable({
     mountedScene.update({
       stage,
       tilted: layout.tilted,
+      roomReversed: layout.roomReversed,
       cards: sceneCards,
       playmats: layout.playmats.map((mat) => ({
         ...mat,
@@ -780,6 +773,7 @@ export function MatchTable({
     mountedScene,
     stage,
     layout.tilted,
+    layout.roomReversed,
     layout.playmats,
     seatAppearances,
     cosmeticsOverride,
@@ -1052,7 +1046,8 @@ export function MatchTable({
       data-match-table={view.kind}
       data-renderer="three-webgl2"
       data-graphics-quality={graphicsQuality}
-      data-room-id={effectiveRoomId}
+      data-room-id={roomReady ? roomRequest.roomId : undefined}
+      inert={!tableReady}
       data-free-look={freeLook ? "true" : undefined}
       onContextMenu={(event) => {
         if (targetingActive && onCancelTargeting) {
@@ -1072,7 +1067,7 @@ export function MatchTable({
       }
     >
       <canvas ref={canvasRef} className={s.canvas} aria-hidden="true" />
-      {!onTableReady && (
+      {showLoadingVeil && (
         <div
           className={s.loadingVeil}
           data-ready={tableReady ? "true" : "false"}
@@ -1126,7 +1121,6 @@ export function MatchTable({
             return (
               <BoardSeatCrest
                 key={label.seatId}
-                name={name}
                 player={player}
                 diameter={proj ? proj.width : 54}
                 size="compact"
@@ -1181,11 +1175,9 @@ export function MatchTable({
               return (
                 <BoardSeatCrest
                   key={`seat-plate:${player.seatId}`}
-                  name={name}
                   player={player}
                   diameter={proj.width}
-                  size="regular"
-                  hideName={isViewer}
+                  size={proj.width < 84 ? "compact" : "regular"}
                   style={{ left: proj.centerX, top: proj.centerY }}
                   canTarget={canTarget}
                   isTargeted={isTargeted}

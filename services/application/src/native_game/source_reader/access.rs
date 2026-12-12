@@ -242,6 +242,47 @@ impl Record {
         })
     }
 }
+/// This observation cannot be passed to the participant view or command paths.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct SpectatorAccess {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    spectator_account_id: Uuid,
+    #[serde(deserialize_with = "crate::provider_json::object")]
+    orientation: Record,
+    pub(super) through: Amount,
+    reveal_hands: bool,
+}
+impl SpectatorAccess {
+    fn valid(&self, account: Uuid, game: Uuid, context: Uuid) -> bool {
+        self.spectator_account_id == account
+            && self.orientation.valid_source(game, context)
+            && self.through <= self.orientation.source.last_event_sequence
+    }
+    pub(super) fn hands(&self, requested: bool) -> projection::SpectatorHands {
+        if requested && self.reveal_hands {
+            projection::SpectatorHands::Revealed
+        } else {
+            projection::SpectatorHands::Hidden
+        }
+    }
+    pub(super) fn seat(&self) -> Uuid {
+        self.orientation.actor.seat_id
+    }
+    pub(super) fn at_tip(&self) -> bool {
+        self.through == self.orientation.source.last_event_sequence
+    }
+    pub(super) fn matches(&self, recovered: &RecoveredNativeGame) -> bool {
+        self.orientation.matches_source(recovered)
+    }
+    pub(super) fn still_permits(&self, prior: &Self) -> bool {
+        self.spectator_account_id == prior.spectator_account_id
+            && self.orientation == prior.orientation
+            && self.through >= prior.through
+            && (!prior.reveal_hands || self.reveal_hands)
+    }
+}
+
 /// Declared business outcomes, distinct from malformed upstream or transport errors.
 pub enum NativeHumanAccessOutcome {
     Granted(NativeHumanAccess),
@@ -399,26 +440,42 @@ impl NativeSourceRepository {
         )
     }
 
-    pub fn spectator_access(
+    pub(super) fn spectator_access(
         &self,
         actor: &RequestActor,
         game: Uuid,
         context: Uuid,
-    ) -> Result<NativeHumanAccessOutcome, NativeSourceError> {
-        if game.is_nil() || context.is_nil() {
+    ) -> Result<view_runtime::NativeReadOutcome<SpectatorAccess>, NativeSourceError> {
+        use view_runtime::{NativeReadOutcome, NativeReadRefusal};
+        let Some(account) = actor.account() else {
+            return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
+        };
+        if [actor.subject(), actor.session(), account, game, context]
+            .iter()
+            .any(Uuid::is_nil)
+        {
             return Err(invalid());
         }
-        let Some(account) = actor.account() else {
-            return Ok(NativeHumanAccessOutcome::Unavailable);
-        };
-        self.access_rpc(
+        let response: ObjectResponse<SpectatorAccess> = self.backend.rpc(
             "read_native_spectator_access",
-            actor.subject(),
-            actor.session(),
-            account,
-            game,
-            context,
-        )
+            &json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_game":game,"p_context":context}),
+        ).map_err(|error| NativeSourceError(Failure::Backend(error)))?;
+        match response.0 {
+            ApiResponse::Success { data } if data.valid(account, game, context) => {
+                Ok(NativeReadOutcome::Ready(data))
+            }
+            ApiResponse::Fail { data }
+                if data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized") =>
+            {
+                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unauthorized))
+            }
+            ApiResponse::Fail { data }
+                if data.len() == 1 && data.get("game").is_some_and(|v| v == "unavailable") =>
+            {
+                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable))
+            }
+            _ => Err(invalid()),
+        }
     }
 
     fn access_rpc(

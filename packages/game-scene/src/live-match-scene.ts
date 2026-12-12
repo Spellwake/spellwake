@@ -1,3 +1,5 @@
+import { CardLayers } from "./card-layers";
+import { tableShadowUpdates } from "./table-shadows";
 import { seatPets } from "./seat-pets";
 /**
  * Live Three.js 3D match tabletop & baked room renderer connected to accepted PlayerSnapshot layouts.
@@ -64,7 +66,6 @@ import {
 import {
   dirnameUrl,
   joinAssetUrl,
-  PROCEDURAL_FELT_ROOM_ID,
   type SceneResult,
 } from "./room-manifest";
 import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
@@ -219,6 +220,8 @@ export type LiveMatchSceneState = {
   cards: readonly LiveSceneCard[];
   /** Physical 3D playmat bounds on the tabletop aligned with each visible seat. */
   playmats?: readonly LiveScenePlaymat[] | undefined;
+  /** View the same room from a seat on the other side of the table. */
+  roomReversed?: boolean | undefined;
   /** Physical 3D portrait seals resting on the tabletop for each player seat. */
   seatSeals?: readonly LiveSceneSeatSeal[] | undefined;
   seatPets?: ReadonlyMap<string, string> | undefined;
@@ -276,7 +279,7 @@ export type SceneScreenshotResult = {
 
 export type RoomMountRequest = {
   roomId: string;
-  manifestUrl?: string | undefined;
+  manifestUrl: string;
   dracoPath?: string | undefined;
   texturesBaseUrl?: string | undefined;
 };
@@ -601,47 +604,6 @@ function stackJitter(index: number): { dx: number; dz: number; rot: number } {
   };
 }
 
-/** Procedural woven obsidian-charcoal cloth fallback texture (zero external raster dependency). */
-function createFeltTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(
-      size * 0.5,
-      size * 0.42,
-      size * 0.04,
-      size * 0.5,
-      size * 0.5,
-      size * 0.72,
-    );
-    gradient.addColorStop(0, "#1e2128");
-    gradient.addColorStop(0.52, "#16181e");
-    gradient.addColorStop(1, "#101217");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-
-    const image = ctx.getImageData(0, 0, size, size);
-    const data = image.data;
-    let seed = 7319;
-    for (let i = 0; i < data.length; i += 4) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const noise = ((seed >>> 24) / 255 - 0.5) * 10;
-      data[i] = Math.min(255, Math.max(0, (data[i] ?? 0) + noise));
-      data[i + 1] = Math.min(255, Math.max(0, (data[i + 1] ?? 0) + noise));
-      data[i + 2] = Math.min(255, Math.max(0, (data[i + 2] ?? 0) + noise));
-    }
-    ctx.putImageData(image, 0, 0);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  return texture;
-}
-
 /** Programmatic card-face fallback texture when no printing image is available. */
 function createFallbackCardTexture(
   fallback: LiveCardFallback,
@@ -708,6 +670,7 @@ type CardActor = {
   zone: LiveSceneCard["zone"];
   group: THREE.Group;
   backMesh: THREE.Mesh;
+  layers: THREE.Mesh[];
   faceMesh: THREE.Mesh;
   faceMaterial: THREE.MeshPhysicalMaterial;
   rimMesh: THREE.Mesh;
@@ -729,7 +692,7 @@ type CardActor = {
 };
 
 /**
- * Mount the live Three.js 3D match tabletop & optional baked Cycles room onto `canvas`.
+ * Mount the live Three.js 3D match tabletop & required baked Cycles room onto `canvas`.
  * Rendering is strictly on-demand: once camera, cards, hover lift, VFX, and textures
  * settle, the animation loop pauses until the next state update, room load, or orbit input.
  */
@@ -782,7 +745,7 @@ export function mountLiveMatchScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0c0a08);
 
-  // Studio fallback environment reflection when no 3D room probe is active.
+  // Studio lighting for raw material inspection.
   const pmrem = new THREE.PMREMGenerator(renderer);
   const roomEnv = new RoomEnvironment();
   const studioEnvTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -834,6 +797,13 @@ export function mountLiveMatchScene(
   keyLight.shadow.bias = -0.0003;
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 2.5;
+  const cardLayers = new CardLayers();
+  const updateShadow = tableShadowUpdates(scene);
+  keyLight.shadow.autoUpdate = false;
+  scene.onBeforeRender = () => {
+    cardLayers.sync();
+    if (keyLight.castShadow && updateShadow()) keyLight.shadow.needsUpdate = true;
+  };
   scene.add(keyLight);
 
   const fillLight = new THREE.DirectionalLight(0xc8dcf0, 0.32);
@@ -853,33 +823,12 @@ export function mountLiveMatchScene(
   scene.add(shadowCatcher);
 
   // Procedural micro-detail PBR normal/roughness set (< 3 ms, zero network assets) for
-  // tactile Near Mint matte sleeves, stacked deck ridges, beveled neoprene bases, and felt.
+  // tactile Near Mint matte sleeves, stacked deck ridges and beveled neoprene bases.
   const microDetail = createTabletopMicroDetailSet();
   ownTex(microDetail.matteSleeveNormal);
   ownTex(microDetail.matteSleeveRoughness);
   ownTex(microDetail.deckStackEdgeNormal);
   ownTex(microDetail.neopreneRubberNormal);
-  ownTex(microDetail.feltWeaveNormal);
-
-  // Procedural felt tabletop surface (zero-asset fallback when no 3D room is loaded).
-  const feltTexture = ownTex(createFeltTexture());
-  const tableGeo = ownGeo(new THREE.PlaneGeometry(180, 120));
-  const tableMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      map: feltTexture,
-      normalMap: microDetail.feltWeaveNormal,
-      normalScale: new THREE.Vector2(0.14, 0.14),
-      roughness: 0.94,
-      metalness: 0.0,
-    }),
-  );
-  const tableMesh = new THREE.Mesh(tableGeo, tableMat);
-  tableMesh.rotation.x = -Math.PI / 2;
-  tableMesh.position.y = 0;
-  tableMesh.receiveShadow = true;
-  // Keep fallback surface hidden until the initial room request resolves so it never flashes before a 3D room loads.
-  tableMesh.visible = false;
-  scene.add(tableMesh);
 
   // Equipped playmat spec & cosmetics (mutable so `setCosmetics` updates in place without tearing down WebGL).
   let equippedPlaymat = resolvePlaymat(options.playmatId);
@@ -1139,9 +1088,6 @@ export function mountLiveMatchScene(
   let latestState: LiveMatchSceneState | null = null;
   let loadedRoom: LoadedRoomInstance | null = null;
   let roomLoadAbort: AbortController | null = null;
-  let activeRoomId: string = PROCEDURAL_FELT_ROOM_ID;
-  let roomLoading = false;
-  let hasResolvedInitialRoom = false;
   let hasSnappedInitialCamera = false;
   let pendingPlaymatLoads = 0;
 
@@ -1388,10 +1334,10 @@ export function mountLiveMatchScene(
   });
 
   function syncEnvironmentAndLighting(): void {
+    keyLight.shadow.needsUpdate = true;
     const hasRoom = loadedRoom !== null;
     const isBaked = activeLightingMode === "baked";
 
-    tableMesh.visible = !hasRoom && !roomLoading && hasResolvedInitialRoom;
     shadowCatcher.visible = hasRoom && isBaked && activeProfile.shadowsEnabled;
 
     renderer.setPixelRatio(activeProfile.effectivePixelRatio);
@@ -1411,10 +1357,10 @@ export function mountLiveMatchScene(
 
     if (hasRoom && loadedRoom) {
       scene.environment =
-        isBaked && loadedRoom.envTexture
+        isBaked
           ? loadedRoom.envTexture
           : studioEnvTarget.texture;
-      scene.environmentRotation.set(0, loadedRoom.envRotationY, 0);
+      scene.environmentRotation.set(0, loadedRoom.envRotationY + roomContainer.rotation.y, 0);
       scene.environmentIntensity = isBaked ? 0.65 : 0.4;
       hemiLight.visible = !isBaked;
       fillLight.visible = !isBaked;
@@ -1865,10 +1811,16 @@ export function mountLiveMatchScene(
     rimMesh.visible = false;
     group.add(rimMesh);
 
+    const layers = group.children.filter((child): child is THREE.Mesh =>
+      child instanceof THREE.Mesh &&
+      (child.material === stockMat || child.material === sleeveStockMat ||
+        child.material === sleeveSeamMat));
+    for (const layer of layers) group.remove(layer);
     return {
       key: card.key,
       zone: card.zone,
       group,
+      layers,
       backMesh: sleeveBackMesh,
       faceMesh,
       faceMaterial,
@@ -1982,6 +1934,15 @@ export function mountLiveMatchScene(
     const nextLighting = state.lightingMode ?? "baked";
     const nextAngle = state.cameraAngle ?? "classic";
     const nextSeatCount = state.seatCount ?? 2;
+    const roomYaw = state.roomReversed ? Math.PI : 0;
+    loadedRoom?.setReversed(Boolean(state.roomReversed));
+    if (roomContainer.rotation.y !== roomYaw) {
+      roomContainer.rotation.y = roomYaw;
+      roomContainer.updateMatrixWorld(true);
+      if (loadedRoom && activeLightingMode === "baked") {
+        scene.environmentRotation.y = loadedRoom.envRotationY + roomYaw;
+      }
+    }
     const nextFreeLook = Boolean(state.freeLook);
     const nextFov = THREE.MathUtils.clamp(
       state.cameraTuning?.fovDeg ?? FOV_DEG,
@@ -2719,6 +2680,7 @@ export function mountLiveMatchScene(
       actor.rimMaterial.dispose();
       actors.delete(key);
     }
+    cardLayers.rebuild(actors.values());
 
     scheduleRender();
   }
@@ -3208,7 +3170,7 @@ export function mountLiveMatchScene(
           cpuMs: Number((metricsCpuSum / Math.max(1, metricsFrameCount)).toFixed(2)),
           drawCalls: renderer.info.render.calls,
           triangles: renderer.info.render.triangles,
-          roomId: activeRoomId,
+          roomId: loadedRoom?.roomId ?? null,
           roomLoaded: loadedRoom !== null,
           glbSizeMB: loadedRoom?.manifest.glbSizeMB ?? null,
           quality: activeQuality,
@@ -3236,50 +3198,12 @@ export function mountLiveMatchScene(
     roomLoadAbort = new AbortController();
     const signal = roomLoadAbort.signal;
 
-    if (
-      request.roomId === PROCEDURAL_FELT_ROOM_ID ||
-      !request.manifestUrl
-    ) {
-      if (loadedRoom) {
-        loadedRoom.dispose();
-        loadedRoom = null;
-      }
-      activeRoomId = PROCEDURAL_FELT_ROOM_ID;
-      roomLoading = false;
-      hasResolvedInitialRoom = true;
-      syncEnvironmentAndLighting();
-      if (!hasSnappedInitialCamera && latestState) {
-        hasSnappedInitialCamera = true;
-        applyState(latestState);
-        currentPitch = targetPitch;
-        currentDistScale = targetDistScale;
-        currentFovDeg = targetFovDeg;
-        currentLookX = targetLookX;
-        currentLookZ = targetLookZ;
-        currentYaw = targetYaw;
-        camera.fov = currentFovDeg;
-        camera.updateProjectionMatrix();
-        updateCameraTransform(
-          currentPitch,
-          currentDistScale,
-          currentLookX,
-          currentLookZ,
-          currentYaw,
-        );
-      }
-      options.onLoadProgress?.(1.0);
-      scheduleRender();
-      return { status: "success", data: { roomId: PROCEDURAL_FELT_ROOM_ID } };
+    if (!request.manifestUrl?.trim()) {
+      return { status: "fail", reason: "Room manifest URL required" };
     }
-
-    if (loadedRoom && loadedRoom.roomId === request.roomId) {
-      roomLoading = false;
-      hasResolvedInitialRoom = true;
+    if (loadedRoom?.roomId === request.roomId) {
       return { status: "success", data: { roomId: request.roomId } };
     }
-
-    roomLoading = true;
-    syncEnvironmentAndLighting();
 
     const result = await loadBakedRoom({
       roomId: request.roomId,
@@ -3291,9 +3215,8 @@ export function mountLiveMatchScene(
       renderer,
       maxAnisotropy,
       signal,
-      onProgress: options.onLoadProgress,
-      onTextureReady: () => {
-        if (!lifetime.disposed) scheduleRender();
+      onProgress: (fraction) => {
+        if (!signal.aborted && !lifetime.disposed) options.onLoadProgress?.(fraction);
       },
     });
 
@@ -3302,25 +3225,10 @@ export function mountLiveMatchScene(
       return { status: "fail", reason: "Room load superseded" };
     }
 
-    if (result.status === "fail") {
-      roomLoading = false;
-      hasResolvedInitialRoom = true;
-      syncEnvironmentAndLighting();
-      scheduleRender();
-      console.warn(
-        `Unable to load 3D room "${request.roomId}", keeping fallback tabletop:`,
-        result.reason,
-      );
-      return result;
-    }
+    if (result.status === "fail") return result;
 
-    if (loadedRoom) {
-      loadedRoom.dispose();
-    }
+    loadedRoom?.dispose();
     loadedRoom = result.data;
-    activeRoomId = result.data.roomId;
-    roomLoading = false;
-    hasResolvedInitialRoom = true;
     roomContainer.add(loadedRoom.root);
     syncEnvironmentAndLighting();
     if (latestState) {
@@ -3361,7 +3269,7 @@ export function mountLiveMatchScene(
     options.onLoadProgress?.(1.0);
     scheduleRender();
 
-    return { status: "success", data: { roomId: activeRoomId } };
+    return { status: "success", data: { roomId: request.roomId } };
   }
 
   function captureScreenshot(
@@ -3459,6 +3367,7 @@ export function mountLiveMatchScene(
     }
   };
   const onContextRestored = (): void => {
+    keyLight.shadow.needsUpdate = true;
     if (latestState) applyState(latestState);
   };
   canvas.addEventListener("webglcontextlost", onContextLost, {
@@ -3501,6 +3410,7 @@ export function mountLiveMatchScene(
       actor.group.removeFromParent();
       if (actor.stackMesh) actor.stackMesh.dispose();
     }
+    cardLayers.dispose();
     actors.clear();
     for (const geo of ownedGeometries) geo.dispose();
     for (const mat of ownedMaterials) mat.dispose();

@@ -2,8 +2,7 @@
  * Zero-asset deterministic procedural PBR micro-detail maps for tactile tabletop surfaces.
  *
  * Generates seamless tileable tangent-space normal and roughness DataTextures in < 3 ms
- * on CPU so Near Mint sleeves, stacked card libraries, beveled neoprene playmat edges,
- * and felt fallback tables catch directional room light like physical tabletop materials.
+ * on CPU for Near Mint sleeves, stacked card libraries and neoprene playmat edges.
  */
 import * as THREE from "three";
 
@@ -16,8 +15,6 @@ export type TabletopMicroDetailSet = {
   readonly deckStackEdgeNormal: THREE.DataTexture;
   /** Fine stippled anti-slip neoprene rubber normal map for 3D playmat bases. */
   readonly neopreneRubberNormal: THREE.DataTexture;
-  /** Seamless woven wool-baize cloth normal map for the procedural felt tabletop. */
-  readonly feltWeaveNormal: THREE.DataTexture;
   dispose(): void;
 };
 
@@ -203,28 +200,6 @@ export function createNeopreneRubberNormalMap(): THREE.DataTexture {
 }
 
 /**
- * Create a seamless woven wool-baize normal map for the procedural felt tabletop fallback.
- */
-export function createFeltWeaveNormalMap(): THREE.DataTexture {
-  const size = 128;
-  const h = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    const v = y / size;
-    const row = y * size;
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      // Soft organic wool-baize fiber nap with whisper-subtle weave (avoids visible grid stripes)
-      const warp = Math.sin(u * Math.PI * 2 * 32) * 0.05;
-      const weft = Math.sin(v * Math.PI * 2 * 32) * 0.05;
-      const nap1 = periodicValueNoise(u, v, 24, 24, 709) * 0.54;
-      const nap2 = periodicValueNoise(u, v, 64, 64, 823) * 0.36;
-      h[row + x] = 0.5 + warp + weft + (nap1 + nap2 - 0.45);
-    }
-  }
-  return heightfieldToNormalTexture(h, size, size, 0.58, 28.0, 18.0);
-}
-
-/**
  * Build the complete tabletop micro-detail texture set with unified disposal.
  */
 export function createTabletopMicroDetailSet(): TabletopMicroDetailSet {
@@ -232,20 +207,17 @@ export function createTabletopMicroDetailSet(): TabletopMicroDetailSet {
     createMatteSleeveMicroMaps();
   const deckStackEdgeNormal = createDeckStackEdgeNormalMap();
   const neopreneRubberNormal = createNeopreneRubberNormalMap();
-  const feltWeaveNormal = createFeltWeaveNormalMap();
 
   return {
     matteSleeveNormal,
     matteSleeveRoughness,
     deckStackEdgeNormal,
     neopreneRubberNormal,
-    feltWeaveNormal,
     dispose() {
       matteSleeveNormal.dispose();
       matteSleeveRoughness.dispose();
       deckStackEdgeNormal.dispose();
       neopreneRubberNormal.dispose();
-      feltWeaveNormal.dispose();
     },
   };
 }

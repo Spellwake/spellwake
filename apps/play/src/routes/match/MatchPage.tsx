@@ -15,7 +15,7 @@ import {
   Swords,
 } from "@spellwake/ui/icons";
 import { Navigate } from "react-router-dom";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
@@ -80,12 +80,8 @@ import {
   hasUnseen,
   isDeveloperToolsEnabled,
   matchPreferences,
-  readPreferences,
 } from "../../match/table-panels";
-import {
-  resolveRoomMountRequest,
-  useRoomCatalog,
-} from "../../match/scene-rooms";
+import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import {
   buildFeedbackPlan,
   normalizeAudioSettings,
@@ -558,7 +554,7 @@ export function useLowerDock(): { trayHeight: number; clearBottom: number } {
   return dock;
 }
 
-function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
+function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): ReactElement {
   const dock = useLowerDock();
   const { snapshot, seatNames, seatBadges, artByPrintingId } = source;
   // Once the game is over nothing more is asked or offered at this table.
@@ -644,8 +640,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       );
     }
   }, [source.commandError]);
-  const [storedPrefs, storePrefs] = useAtom(matchPreferences);
-  const preferences = readPreferences(storedPrefs);
+  const storePrefs = useSetAtom(matchPreferences);
+  const { preferences, request: roomRequest, catalog: roomCatalog } = room;
+  const availableRooms = useMemo(
+    () => roomCatalog.rooms.filter((entry) => entry.maxSeats >= snapshot.players.length),
+    [roomCatalog, snapshot.players.length],
+  );
   const storedControls = useAtomValue(matchControlsAtom);
   const matchControls = useMemo(
     () => readMatchControls(storedControls),
@@ -653,35 +653,17 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   );
   const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
   const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
-  const {
-    catalog: roomCatalog,
-    assetBaseUrl: roomAssetBaseUrl,
-    isLoading: roomCatalogLoading,
-  } = useRoomCatalog();
-  const roomSeed = source.matchId ?? source.gameId;
-  const roomSeatCount = snapshot.players.length;
-  const roomRequest = useMemo(
-    () =>
-      resolveRoomMountRequest(
-        preferences.roomId,
-        roomCatalog,
-        roomAssetBaseUrl,
-        { seed: roomSeed, seatCount: roomSeatCount },
-      ),
-    [preferences.roomId, roomCatalog, roomAssetBaseUrl, roomSeed, roomSeatCount],
-  );
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
   const [tableReady, setTableReady] = useState(false);
   const [viewerLoadProgress, setViewerLoadProgress] = useState(0.14);
+  useEffect(() => {
+    setViewerLoadProgress(0.14);
+  }, [roomRequest.manifestUrl]);
   const handleLoadProgress = useCallback((fraction: number) => {
     setViewerLoadProgress((curr) =>
       Math.max(curr, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
     );
-  }, []);
-  const handleTableReady = useCallback(() => {
-    setViewerLoadProgress(1);
-    setTableReady(true);
   }, []);
   const handleSceneHandle = useCallback((handle: LiveMatchSceneHandle | null) => {
     sceneHandleRef.current = handle;
@@ -1243,6 +1225,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
 
   // MTGO-grade priority shortcuts (Space/Enter, F6, Shift+F6, Ctrl, Shift+Ctrl, Esc).
   const modalBlockingShortcuts =
+    !tableReady ||
     settingsOpen ||
     conceding !== "closed" ||
     leaveOpen ||
@@ -1284,7 +1267,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   ]);
 
   useEffect(() => {
-    if (watching) return;
+    if (!tableReady || watching) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Control") {
@@ -1387,6 +1370,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     };
   }, [
     watching,
+    tableReady,
     modalBlockingShortcuts,
     matchControls,
     chatOpen,
@@ -1408,7 +1392,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
 
   useMatchGamepad({
     viewerSeatId: snapshot.viewerSeatId,
-    disabled: watching || chatOpen,
+    disabled: !tableReady || watching || chatOpen,
     modalOpen: modalBlockingShortcuts,
     targetingActive: casting.prompt !== null || combat.ui !== null,
     onCancelTargeting: casting.activeSource ? casting.cancel : undefined,
@@ -1459,7 +1443,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   // Execute auto-pass once per accepted event sequence when yielding priority.
   useEffect(() => {
     if (devEnabled && settingsOpen) return;
-    if (watching || result || source.commandPending || passInFlightRef.current) {
+    if (!tableReady || watching || result || source.commandPending || passInFlightRef.current) {
       return;
     }
     const topStackItem = snapshot.stack[snapshot.stack.length - 1] ?? null;
@@ -1493,6 +1477,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     }
   }, [
     watching,
+    tableReady,
     result,
     source,
     devEnabled,
@@ -1555,7 +1540,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     activeDecisionId: activeDecision?.decision ?? null,
     playableHandHandles: Array.from(casting.playable),
     roomId: roomRequest.roomId,
-    rooms: roomCatalog.rooms,
+    rooms: availableRooms,
     preferences,
     sceneMetrics,
   });
@@ -1566,13 +1551,13 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     activeDecisionId: activeDecision?.decision ?? null,
     playableHandHandles: Array.from(casting.playable),
     roomId: roomRequest.roomId,
-    rooms: roomCatalog.rooms,
+    rooms: availableRooms,
     preferences,
     sceneMetrics,
   };
 
   useEffect(() => {
-    if (!devEnabled) return;
+    if (!devEnabled || !tableReady) return;
     const bridge: SceneHarnessBridge = {
       version: "1",
       getObservation() {
@@ -1621,8 +1606,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         storePrefs({ ...cur, cameraAngle });
       },
       setRoom(roomId) {
-        const cur = harnessStateRef.current.preferences;
-        storePrefs({ ...cur, roomId });
+        void room.select?.(roomId);
       },
       listRooms() {
         return harnessStateRef.current.rooms;
@@ -1652,7 +1636,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       },
     };
     return registerWindowSceneHarness(bridge);
-  }, [devEnabled, setDevOptions, storePrefs]);
+  }, [devEnabled, tableReady, setDevOptions, storePrefs, room.select]);
 
   return (
     <>
@@ -1670,6 +1654,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         }
       />
       <ImmersiveFrame
+        inert={!tableReady}
         playersLabel="Players"
         trayHeight={dock.trayHeight}
         leading={
@@ -1986,11 +1971,11 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           fastMode={preferences.spikeFastMode}
           cosmeticsOverride={null}
           roomRequest={roomRequest}
-          roomCatalogLoading={roomCatalogLoading}
+          onRoomFailure={room.onFailure}
           freeLook={effectiveFreeLook}
           onMetrics={showDevPerfHud ? setSceneMetrics : undefined}
           onSceneHandle={handleSceneHandle}
-          onTableReady={handleTableReady}
+          onReadyChange={setTableReady}
           onLoadProgress={handleLoadProgress}
           onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
           onCard={handleCardAction}
@@ -2171,7 +2156,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         open={settingsOpen}
         developerSource={watching || result ? undefined : source}
         onClose={() => setSettingsOpen(false)}
-        rooms={roomCatalog.rooms}
+        rooms={availableRooms}
+        roomChoice={room.choice}
+        onRoomChange={watching || result ? undefined : room.select}
         onConcede={
           watching || result
             ? undefined
@@ -2300,5 +2287,13 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
       </section>
     );
   }
-  return <LiveMatch source={source} />;
+  return (
+    <RequiredRoom
+      seed={source.matchId ?? source.gameId}
+      seatCount={source.snapshot.players.length}
+      onBack={source.onLeave}
+    >
+      {(room) => <LiveMatch key={source.gameId} source={source} room={room} />}
+    </RequiredRoom>
+  );
 }

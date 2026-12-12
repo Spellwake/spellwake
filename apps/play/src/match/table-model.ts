@@ -403,6 +403,7 @@ export const handShownHeight = (stage: {
 
 export interface TableLayout {
   placements: Placement[];
+  roomReversed: boolean;
   /** Physical 3D playmat bounds on the tabletop; every seat shares identical 24"x14" dimensions. */
   playmats: TablePlaymatRect[];
   /** Seat names drawn on the whole-table view. */
@@ -449,7 +450,7 @@ export interface FixedTableSlot {
 }
 
 /**
- * Fixed physical dining-table slots anchored around the viewer's seat.
+ * Fixed physical dining-table slots in the server's seat order.
  * Seats never teleport or resize across camera views (your seat, an opponent's
  * seat, or whole-table overview); only the 3D camera pans and zooms.
  */
@@ -491,7 +492,7 @@ export function fixedTableSlots(
     ];
   }
   // 6-player dining table: 3 identical 24"x14" mats on far side, 3 on near side.
-  // Viewer sits at bottom-center with neighbors on left/right and 3 opponents across.
+  // The first seat sits at bottom-center with neighbors on left/right and 3 opponents across.
   return [
     { seatId: around[0]!, colOffset: 0, top: false },
     { seatId: around[1]!, colOffset: -1, top: false },
@@ -500,6 +501,19 @@ export function fixedTableSlots(
     { seatId: around[4]!, colOffset: 1, top: true },
     { seatId: around[5]!, colOffset: 1, top: false },
   ];
+}
+
+/** A half-turn is its own inverse. Keep the same physical neighbours for
+ * every seat, including odd pods, and leave the user's view controls alone. */
+export function tablePerspective(seats: readonly string[], viewer: string) {
+  const canonical = fixedTableSlots(seats);
+  const roomReversed = canonical.some((slot) => slot.seatId === viewer && slot.top);
+  const slots = roomReversed
+    ? canonical.map(({ seatId, top, colOffset }) => ({
+        seatId, top: !top, colOffset: colOffset === 0 ? 0 : -colOffset,
+      }))
+    : canonical;
+  return { slots, roomReversed };
 }
 
 /**
@@ -517,15 +531,14 @@ export function layoutTable(
 ): TableLayout {
   const order = { next: 0 };
   const seats = snapshot.players.map((player) => player.seatId);
-  const from = Math.max(0, seats.indexOf(snapshot.viewerSeatId));
-  const around = [...seats.slice(from), ...seats.slice(0, from)];
+  const { slots, roomReversed } = tablePerspective(seats, snapshot.viewerSeatId);
   const seatIndexOf = (seatId: string) => Math.max(0, seats.indexOf(seatId));
   const { width: w, height: h } = stage;
 
   const { handWidth } = seatViewSizes(stage);
   const shown = handShownHeight(stage);
   const isPortrait = w < h;
-  const duel = around.length === 2;
+  const duel = seats.length === 2;
   // Exact physical 3D walnut table dimensions (68.98 x 29.75 world units inside
   // WORLD_TABLE_HEIGHT = 32): 12.1-unit tall x 20.74-unit wide 24"x14" playmats
   // fit 3x2 dead-centered on the walnut table with ~2.1-unit margins on all 4 sides,
@@ -561,7 +574,6 @@ export function layoutTable(
     farCy = h * 0.5 - (matHeight + gapY) * 0.5;
   }
 
-  const slots = fixedTableSlots(around);
   const placements: Placement[] = [];
   const playmats: TablePlaymatRect[] = [];
   const labels: TableLayout["labels"] = [];
@@ -598,6 +610,7 @@ export function layoutTable(
 
   return {
     placements,
+    roomReversed,
     playmats,
     labels,
     focusedSeatId: isOverview ? null : view.seatId,

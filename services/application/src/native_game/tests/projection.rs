@@ -157,6 +157,69 @@ fn metadata() -> NativeProjectionMetadata {
     }
 }
 #[test]
+#[ignore = "requires genuine vocabulary for the spectator disclosure projection"]
+fn spectator_seat_has_no_private_knowledge_or_commands() {
+    use crate::native_game::projection::SpectatorHands;
+    let land = || Program::land(BTreeSet::from([LandType::Island]), vec![]);
+    let source = main_state(vec![
+        card(1, A, ObjectDestination::Hand, land()),
+        card(2, B, ObjectDestination::Hand, land()),
+        card(3, A, ObjectDestination::LibraryBottom, land()),
+        card(4, B, ObjectDestination::LibraryBottom, land()),
+        card(
+            5,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            land(),
+        ),
+    ]);
+    for seat in [viewer_a(), viewer_b()] {
+        for (hands, visible) in [(SpectatorHands::Hidden, 1), (SpectatorHands::Revealed, 3)] {
+            let display = Display::default();
+            let snapshot = scope(&source, seat)
+                .project_spectator(Amount::from(0u64), &display, hands)
+                .unwrap();
+            assert_eq!(snapshot.visible_objects.len(), visible);
+            assert_eq!(display.seen.borrow().len(), visible);
+            assert!(snapshot.decisions.is_empty());
+            assert!(snapshot.cast_offers.is_none());
+            assert_eq!(
+                snapshot
+                    .zones
+                    .iter()
+                    .filter(|zone| matches!(
+                        zone,
+                        PlayerZone::Hidden {
+                            zone_type: PlayerZoneKind::Hand,
+                            ..
+                        }
+                    ))
+                    .count(),
+                if hands == SpectatorHands::Hidden {
+                    2
+                } else {
+                    0
+                }
+            );
+            assert_eq!(
+                snapshot
+                    .zones
+                    .iter()
+                    .filter(|zone| matches!(
+                        zone,
+                        PlayerZone::Hidden {
+                            zone_type: PlayerZoneKind::Library,
+                            ..
+                        }
+                    ))
+                    .count(),
+                2
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires genuine vocabulary; independent projection metadata, not source/card qualification"]
 fn projection_keeps_actual_facts_separate_from_candidate_values() {
     let source = main_state(vec![card(

@@ -18,7 +18,7 @@ import {
   type SpectatorWindowPolicy,
 } from "../../match/spectator-overlay";
 import { seatBoard, type TableView } from "../../match/table-model";
-import { useMatchTableSettings } from "../../match/use-match-table-settings";
+import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
@@ -58,21 +58,19 @@ function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
 }
 
 function ReadySpectator({
+  room,
   source,
   onBack,
   serverPolicy,
 }: {
   source: Extract<ReplaySource, { status: "ready" }>;
+  room: TableRoom;
   onBack: () => void;
   serverPolicy: SpectatorWindowPolicy;
 }): ReactElement {
   const dock = useLowerDock();
   const snapshot = source.snapshot;
-  const { preferences, roomRequest, roomCatalogLoading } =
-    useMatchTableSettings({
-      seed: source.games[0]?.id ?? source.title,
-      seatCount: snapshot?.players.length,
-    });
+  const { preferences, request: roomRequest } = room;
   const [showHands, setShowHands] = useState(false);
   const [tableReady, setTableReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0.14);
@@ -80,10 +78,6 @@ function ReadySpectator({
     setLoadProgress((curr) =>
       Math.max(curr, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
     );
-  };
-  const handleTableReady = (): void => {
-    setLoadProgress(1);
-    setTableReady(true);
   };
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
@@ -192,6 +186,7 @@ function ReadySpectator({
   return (
     <>
       <ImmersiveFrame
+        inert={Boolean(snapshot) && !tableReady}
         playersLabel="Players"
         trayHeight={dock.trayHeight}
         leading={
@@ -222,8 +217,8 @@ function ReadySpectator({
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
-            roomCatalogLoading={roomCatalogLoading}
-            onTableReady={handleTableReady}
+            onRoomFailure={room.onFailure}
+            onReadyChange={setTableReady}
             onLoadProgress={handleLoadProgress}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
@@ -306,11 +301,21 @@ function AuthorizedConnectedSpectator({
     );
   }
   return (
-    <ReadySpectator
-      source={source}
-      serverPolicy={serverPolicy}
+    <RequiredRoom
+      seed={matchId}
+      seatCount={source.snapshot?.players.length ?? source.seatNames.size}
       onBack={() => void navigate("/open-play/tables")}
-    />
+    >
+      {(room) => (
+        <ReadySpectator
+          key={matchId}
+          room={room}
+          source={source}
+          serverPolicy={serverPolicy}
+          onBack={() => void navigate("/open-play/tables")}
+        />
+      )}
+    </RequiredRoom>
   );
 }
 

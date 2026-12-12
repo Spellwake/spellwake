@@ -233,6 +233,8 @@ export function MatchSettings({
   onConcede,
   developerSource,
   rooms = [],
+  roomChoice,
+  onRoomChange,
 }: {
   open: boolean;
   onClose: () => void;
@@ -240,6 +242,8 @@ export function MatchSettings({
   onConcede?: (() => void) | undefined;
   /** Available 3D room scenes from the configured room catalog. */
   rooms?: readonly RoomCatalogEntry[];
+  roomChoice?: string;
+  onRoomChange?: ((id: string) => void) | undefined;
   developerSource?: ReadyMatch | undefined;
 }): ReactElement {
   const [stored, store] = useAtom(matchPreferences);
@@ -257,13 +261,10 @@ export function MatchSettings({
     { value: "controls", label: "Controls" },
     ...(devEnabled ? [{ value: "developer", label: "Developer" }] : []),
   ];
-  const bakedRoomCount = rooms.filter(
-    (room) => room.manifestPath.length > 0,
-  ).length;
   const roomSelectOptions = [
     {
       value: "auto",
-      label: bakedRoomCount > 1 ? "Random table" : "Default Room",
+      label: "Automatic",
     },
     ...rooms.map((room) => ({ value: room.id, label: room.name })),
   ];
@@ -388,20 +389,20 @@ export function MatchSettings({
                 />
               </span>
             </div>
-            {rooms.length > 1 && (
+            {onRoomChange && roomChoice && rooms.length > 1 && (
               <div className={account.staticRow}>
                 <span className={account.rowLeft}>
                   <span className={account.rowIcon}>
                     <Globe aria-hidden="true" size={20} strokeWidth={1.7} />
                   </span>
-                  <span className={account.rowTitle}>Room</span>
+                  <span className={account.rowTitle}>Match room</span>
                 </span>
                 <span className={s.settingControl}>
                   <SelectMenu
-                    label="3D room scene"
-                    value={preferences.roomId}
+                    label="Match room"
+                    value={roomChoice}
                     options={roomSelectOptions}
-                    onValueChange={(roomId) => change({ roomId })}
+                    onValueChange={onRoomChange}
                   />
                 </span>
               </div>

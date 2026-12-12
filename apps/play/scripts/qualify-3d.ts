@@ -59,6 +59,7 @@ const GAME_ID = SNAPSHOT.basis.gameId;
 const CONTEXT_ID = SNAPSHOT.basis.contextId;
 
 async function waitForTabletopDraw(page: Page): Promise<void> {
+  await page.locator("[data-match-table][data-room-id]").waitFor({ timeout: 60_000 });
   await page.waitForFunction(
     () => {
       const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
@@ -311,11 +312,13 @@ await withPlayE2eRuntime(
   { authPort: 59951, apiPort: 59952 },
   async (runtime) => {
     const telemetry: Record<string, unknown> = {
-      glbAssetsAborted: true,
+      glbAssetsAborted: false,
     };
 
     const wireMatchRoutes = async (context: BrowserContext): Promise<void> => {
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
+      // The shared harness blocks GLBs. This suite requires the actual room bundle.
+      await context.route("**/*.glb*", (route) => route.continue());
       await context.route(
         `${runtime.apiOrigin}/v1/games/${encodeURIComponent(GAME_ID)}/stream`,
         async (route) => {
@@ -346,6 +349,23 @@ await withPlayE2eRuntime(
         extraRoutes: wireMatchRoutes,
       },
       async ({ page }) => {
+        await runtime.runCheck(
+          "3d tabletop blocks an empty catalog until an explicit retry",
+          async () => {
+            await page.route(
+              "**/catalog.json*",
+              (route) => route.fulfill({ json: { version: 1, rooms: [] } }),
+              { times: 1 },
+            );
+            await page.goto(matchUrl(runtime.origin));
+            await page.getByRole("region", { name: "Room unavailable" }).waitFor();
+            assertCondition(
+              (await page.locator("[data-match-table]").count()) === 0,
+              "An unavailable room should not mount a playable table",
+            );
+            await page.getByRole("button", { name: "Retry" }).click();
+          },
+        );
         const pageErrors: string[] = [];
         const consoleErrors: string[] = [];
         page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -355,7 +375,6 @@ await withPlayE2eRuntime(
           }
         });
 
-        await page.goto(matchUrl(runtime.origin));
         const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
         await canvas.waitFor({ state: "visible", timeout: 30_000 });
 
@@ -425,7 +444,7 @@ await withPlayE2eRuntime(
         );
 
         await runtime.runCheck(
-          "3d tabletop desktop: captures 45 animation frames with increasing tabletop draw calls",
+          "3d tabletop desktop: renders the overview camera transition over 45 animation frames",
           async () => {
             const drawsBefore = await page.evaluate(
               () =>
@@ -433,6 +452,9 @@ await withPlayE2eRuntime(
                   tabletopDrawCalls: number;
                 }).tabletopDrawCalls,
             );
+            // The renderer sleeps once the board settles. Exercise a real camera move.
+            await page.getByRole("button", { name: "View the whole table" }).click();
+            await page.locator('[data-match-table="overview"]').waitFor();
             const intervals = await page.evaluate(async () => {
               const samples: number[] = [];
               let prev = performance.now();

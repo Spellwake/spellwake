@@ -2,8 +2,7 @@
 /**
  * Dedicated interactive 3D Before vs. After Studio for the @spellwake/game-scene
  * procedural tabletop micro-detail PBR upgrades (matte TCG sleeve grain, 60-card
- * library stack edges, stippled beveled neoprene playmat rubber + fabric sheen,
- * and woven wool-baize felt fallback).
+ * library stack edges and stippled beveled neoprene playmat rubber).
  *
  * Run: bun run scripts/preview-tabletop-pbr.ts
  */
@@ -195,7 +194,6 @@ const HTML = `<!doctype html>
           <button data-preset="sleeve">Matte Sleeve</button>
           <button data-preset="deck">60-Card Stack</button>
           <button data-preset="playmat">Playmat Edge</button>
-          <button data-preset="felt">Felt Table</button>
         </div>
         <div class="btn-group" aria-label="Compare Mode">
           <button data-mode="split" class="active">Split A/B</button>

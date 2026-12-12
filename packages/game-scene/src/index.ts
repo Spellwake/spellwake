@@ -19,8 +19,6 @@ export {
   fetchRoomCatalog,
   fetchRoomManifest,
   joinAssetUrl,
-  PROCEDURAL_FELT_CATALOG_ENTRY,
-  PROCEDURAL_FELT_ROOM_ID,
   RoomCatalogEntrySchema,
   RoomCatalogSchema,
   RoomHeroConfigSchema,
@@ -42,7 +40,6 @@ export {
 
 export {
   createDeckStackEdgeNormalMap,
-  createFeltWeaveNormalMap,
   createMatteSleeveMicroMaps,
   createNeopreneRubberNormalMap,
   createTabletopMicroDetailSet,

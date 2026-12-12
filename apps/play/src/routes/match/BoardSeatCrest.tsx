@@ -34,13 +34,10 @@ function CounterIcon({ counter }: { counter: DisplaySeatCounter }): ReactElement
 }
 
 export interface BoardSeatCrestProps {
-  name: string;
   player: PlayerSnapshot["players"][number] | undefined;
   /** Exact projected pixel diameter of the native 3D portrait seal on the tabletop. */
   diameter: number;
   size?: "regular" | "compact";
-  /** Hide the name caption (e.g. for your own lower-left seal when you don't need "You" repeated). */
-  hideName?: boolean;
   style: CSSProperties;
   canTarget?: boolean;
   isTargeted?: boolean;
@@ -52,15 +49,13 @@ export interface BoardSeatCrestProps {
  * Lightweight interactive overlay anchored directly over each seat's native 3D
  * Portrait Seal in the WebGL tabletop scene:
  * - Transparent circular hitbox matching the 3D seal (portrait stays 100% unobstructed)
- * - One shared name and life caption beneath the seal
+ * - Life centered over the lower rim
  * - Icon-only player counter chips (Skull, Zap, Sparkles, Radiation, etc. + count)
  */
 export function BoardSeatCrest({
-  name,
   player,
   diameter,
   size = "regular",
-  hideName = false,
   style,
   canTarget = false,
   isTargeted = false,
@@ -70,7 +65,8 @@ export function BoardSeatCrest({
   const counters = collectPlayerCounters(player);
   const showLife = Boolean(player && !player.eliminated);
   const interactive = Boolean(onClick);
-  const hitDiameter = Math.max(40, Math.round(diameter));
+  const hitDiameter = Math.max(30, diameter * 0.74);
+  const showDetails = diameter >= 44;
 
   const inner = (
     <>
@@ -79,18 +75,13 @@ export function BoardSeatCrest({
         className={s.seatCrestHitbox}
         style={{ width: hitDiameter, height: hitDiameter }}
       />
-      {(!hideName || showLife) && (
-        <span className={s.seatCrestCaption}>
-          {!hideName && <span className={s.seatCrestName}>{name}</span>}
-          {showLife && player && (
-            <span className={s.seatCrestLifeBadge} aria-label={`${player.life} life`}>
-              {player.life}
-            </span>
-          )}
+      {showDetails && showLife && player && (
+        <span className={s.seatCrestLifeBadge} aria-label={`${player.life} life`}>
+          {player.life}
         </span>
       )}
       {/* Icon-only player counters flanking neatly to the right of the 3D seal */}
-      {counters.length > 0 && (
+      {showDetails && counters.length > 0 && (
         <span className={s.seatCrestCounters} aria-label="Player counters">
           {counters.map((counter) => (
             <span

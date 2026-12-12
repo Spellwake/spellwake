@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import {
   createDeckStackEdgeNormalMap,
-  createFeltWeaveNormalMap,
   createMatteSleeveMicroMaps,
   createNeopreneRubberNormalMap,
   createTabletopMicroDetailSet,
@@ -47,18 +46,15 @@ describe("tabletop micro-detail PBR maps", () => {
     b.roughnessMap.dispose();
   });
 
-  test("deck stack edge, neoprene rubber, and felt weave normal maps carry valid relief", () => {
+  test("deck stack edge and neoprene rubber normal maps carry valid relief", () => {
     const deck = createDeckStackEdgeNormalMap();
     const rubber = createNeopreneRubberNormalMap();
-    const felt = createFeltWeaveNormalMap();
 
     assertValidTangentNormalMap(deck);
     assertValidTangentNormalMap(rubber);
-    assertValidTangentNormalMap(felt);
 
     deck.dispose();
     rubber.dispose();
-    felt.dispose();
   });
 
   test("createTabletopMicroDetailSet builds and disposes cleanly", () => {
@@ -66,7 +62,6 @@ describe("tabletop micro-detail PBR maps", () => {
     assertValidTangentNormalMap(set.matteSleeveNormal);
     assertValidTangentNormalMap(set.deckStackEdgeNormal);
     assertValidTangentNormalMap(set.neopreneRubberNormal);
-    assertValidTangentNormalMap(set.feltWeaveNormal);
     expect(() => set.dispose()).not.toThrow();
   });
 });

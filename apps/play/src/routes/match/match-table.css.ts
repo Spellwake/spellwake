@@ -163,42 +163,37 @@ export const seatCrestHitbox = style({
   },
 });
 
-export const seatCrestCaption = style({
+// At phone sizes the player strip already shows the name, life and counters.
+// Keep the tabletop seal usable without laying a duplicate label over the deck.
+const collapseSeatDetails = {
+  "(max-width: 540px), (max-height: 480px)": { display: "none" },
+} as const;
+
+export const seatCrestLifeBadge = style({
+  "@media": collapseSeatDetails,
   position: "absolute",
   left: "50%",
-  top: "calc(100% + 4px)",
-  transform: "translateX(-50%)",
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  padding: "6px 14px",
-  borderRadius: t.radius.pill,
+  top: "92%",
+  transform: "translate(-50%, -50%)",
   ...navigationGlass,
-  border: `1px solid ${glassEdge}`,
   boxShadow: t.shadow.card,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  minWidth: "56%",
+  // The WebGL hitbox uses CSS pixels, independent of the shell's display density.
+  padding: "2PX 8PX",
+  textAlign: "center",
+  font: `600 calc(${t.type.lg} / var(--sw-display-scale))/1.1 ${t.font.face}`,
   color: t.ink.ivory,
-  pointerEvents: "auto",
-  cursor: "pointer",
+  fontVariantNumeric: "tabular-nums",
   selectors: {
-    [`${seatCrest}[data-inert="true"] &`]: {
-      cursor: "default",
-      pointerEvents: "none",
+    [`${seatCrest}[data-size="compact"] &`]: {
+      fontSize: `calc(${t.type.sm} / var(--sw-display-scale))`,
+      padding: "1PX 5PX",
     },
     [`${seatCrest}[data-targetable="true"] &`]: { borderColor: combatTeal },
     [`${seatCrest}[data-targeted="true"] &`]: { borderColor: blockTeal },
   },
-});
-
-export const seatCrestName = style({
-  maxWidth: "min(200px, 36vw)",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  font: `500 ${t.type.md}/1.2 ${t.font.display}`,
-});
-
-export const seatCrestLifeBadge = style({
-  font: `600 ${t.type.lg}/1.1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
 });
 
 /** Compact icon-only counter badges flanking cleanly beside the 3D seal. */

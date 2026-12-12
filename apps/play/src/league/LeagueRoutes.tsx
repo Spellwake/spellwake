@@ -89,6 +89,7 @@ export function ReplayRoute(): ReactElement {
   const [game, chooseGame] = useReplayGame();
   return (
     <ReplayPage
+      matchId={matchId}
       source={useConnectedReplay(matchId, game, chooseGame)}
       onBack={() => void navigate("/league/history")}
     />
