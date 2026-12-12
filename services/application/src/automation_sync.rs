@@ -88,13 +88,21 @@ fn sync_daily_prices() -> Result<Option<String>, String> {
     let collector =
         PriceCollector::new(cfg).map_err(|_| "price_collector_init_failed".to_owned())?;
     let today = Utc::now().date_naive();
-    collector
-        .collect_slot(today)
-        .map_err(|_| "price_collect_slot_failed".to_owned())?;
+    // Prune any orphaned `source-*` directories from prior aborted runs before downloading.
+    collector.prune_source_stages();
+    let collect_result = collector.collect_slot(today);
+    collector.prune_source_stages();
+    collect_result.map_err(|err| {
+        let tag = err.safe_tag();
+        tracing::error!(error = %err, tag = %tag, "daily_prices collect_slot failed");
+        format!("price_collect_slot_failed:{tag}")
+    })?;
     for _ in 0..MAX_EXTRACTION_PASSES {
-        let report = collector
-            .extract_slot(today)
-            .map_err(|_| "price_extract_slot_failed".to_owned())?;
+        let report = collector.extract_slot(today).map_err(|err| {
+            let tag = err.safe_tag();
+            tracing::error!(error = %err, tag = %tag, "daily_prices extract_slot failed");
+            format!("price_extract_slot_failed:{tag}")
+        })?;
         if !report.more {
             break;
         }
