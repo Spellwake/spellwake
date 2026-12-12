@@ -37,7 +37,7 @@
   "cosmetics": {
     "schemaVersion": 1,
     "label": "health-cosmetics",
-    "message": "pass \u00b7 36",
+    "message": "pass \u00b7 35",
     "color": "green",
     "isError": false
   },
@@ -79,7 +79,7 @@
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 1948",
+    "message": "pass \u00b7 1947",
     "color": "green",
     "isError": false
   },
