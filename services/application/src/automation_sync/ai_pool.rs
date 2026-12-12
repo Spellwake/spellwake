@@ -21,7 +21,11 @@ const MTGTOP8: &str = "https://www.mtgtop8.com";
 const GOLDFISH: &str = "https://www.mtggoldfish.com";
 const ARCHIDEKT: &str = "https://archidekt.com/api/decks";
 const MAX_HTML_BYTES: usize = 2_000_000;
-const ARCHIDEKT_PACE_MS: u64 = 1_200;
+const ARCHIDEKT_PACE_MS: u64 = 600;
+const MTGTOP8_PACE_MS: u64 = 120;
+const MTGTOP8_BACKFILL_WATERMARK: u32 = 20;
+const GOLDFISH_BACKFILL_WATERMARK: u32 = 28;
+const ARCHIDEKT_WATERMARK: u32 = 14;
 
 /// MTGTop8 format codes mapped to Spellwake format keys.
 const MTGTOP8_FORMATS: &[(&str, &str)] = &[
@@ -36,8 +40,8 @@ const MTGTOP8_FORMATS: &[(&str, &str)] = &[
     ("EDH", "duel"),
 ];
 
-/// MTGGoldfish backup formats used when MTGTop8 yields too few candidates.
-const GOLDFISH_BACKUP_FORMATS: &[&str] = &[
+/// MTGGoldfish constructed formats pulled alongside MTGTop8 for deep metagame coverage.
+const GOLDFISH_FORMATS: &[&str] = &[
     "standard",
     "pioneer",
     "modern",
@@ -54,7 +58,6 @@ const ARCHIDEKT_EXTENDED_FORMATS: &[(u8, &str, &str)] = &[
     (14, "", "oathbreaker"),
     (17, "", "paupercommander"),
     (23, "", "predh"),
-    (9, "", "future"),
     (27, "", "tlr"),
     (5, "old+school+93", "oldschool"),
     (2, "2015+modern", "pre-fire-modern"),
@@ -421,17 +424,28 @@ fn tournament_list(
 fn slug_ok(slug: &str) -> bool {
     !slug.is_empty()
         && slug.len() <= 120
-        && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn decode_utf8_or_latin1(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        // MTGTop8 serves ISO-8859-1 HTML and deck exports (e.g. accented player/card names
+        // like "Lim-Dûl's Vault"); falling back to Latin-1 preserves exact Unicode code points.
+        Err(err) => err.into_bytes().into_iter().map(char::from).collect(),
+    }
 }
 
 fn fetch_bounded_text(client: &Client, url: &str) -> Option<String> {
     let response = client.get(url).send().ok()?.error_for_status().ok()?;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     response
         .take((MAX_HTML_BYTES + 1) as u64)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .ok()?;
-    (text.len() <= MAX_HTML_BYTES).then_some(text)
+    (bytes.len() <= MAX_HTML_BYTES).then(|| decode_utf8_or_latin1(bytes))
 }
 
 fn top_goldfish_archetypes<'a>(page: &'a str, format: &str) -> Vec<&'a str> {
@@ -443,7 +457,7 @@ fn top_goldfish_archetypes<'a>(page: &'a str, format: &str) -> Vec<&'a str> {
             && !slugs.contains(&slug)
         {
             slugs.push(slug);
-            if slugs.len() == 12 {
+            if slugs.len() == 36 {
                 break;
             }
         }
@@ -471,7 +485,7 @@ fn mtgtop8_archetype_links(page: &str) -> Vec<String> {
         let full = format!("archetype?a={clean}");
         if !links.contains(&full) {
             links.push(full);
-            if links.len() == 12 {
+            if links.len() == 32 {
                 break;
             }
         }
@@ -479,8 +493,42 @@ fn mtgtop8_archetype_links(page: &str) -> Vec<String> {
     links
 }
 
-fn mtgtop8_first_deck_id(archetype_html: &str) -> Option<String> {
-    for part in archetype_html.split("event?e=").skip(1) {
+fn mtgtop8_event_links(page: &str) -> Vec<String> {
+    let mut links = Vec::new();
+    for part in page.split("event?e=").skip(1) {
+        let end = part
+            .find(['"', '\'', '>', ' ', '\r', '\n'])
+            .unwrap_or(part.len());
+        let raw = &part[..end];
+        let clean = raw.replace("&amp;", "&");
+        if clean.is_empty() || clean.len() > 80 {
+            continue;
+        }
+        let valid = clean
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'&' | b'=' | b'_' | b'-'));
+        if !valid {
+            continue;
+        }
+        // Only follow event index links (skip deck-specific links that already carry d=).
+        if clean.split('&').any(|seg| seg.starts_with("d=")) {
+            continue;
+        }
+        let full = format!("event?e={clean}");
+        if !links.contains(&full) {
+            links.push(full);
+            if links.len() == 16 {
+                break;
+            }
+        }
+    }
+    links
+}
+
+fn mtgtop8_deck_ids(html: &str, max_ids: usize) -> Vec<String> {
+    let mut ids = Vec::new();
+    // MTGTop8 uses both `event?e=123&d=456` (archetype pages) and relative `?e=123&d=456` (event pages).
+    for part in html.split("?e=").skip(1) {
         let end = part
             .find(['"', '\'', '>', ' ', '\r', '\n'])
             .unwrap_or(part.len());
@@ -491,11 +539,21 @@ fn mtgtop8_first_deck_id(archetype_html: &str) -> Option<String> {
                 && id.len() <= 16
                 && id.bytes().all(|b| b.is_ascii_digit())
             {
-                return Some(id.to_owned());
+                let owned = id.to_owned();
+                if !ids.contains(&owned) {
+                    ids.push(owned);
+                    if ids.len() >= max_ids {
+                        return ids;
+                    }
+                }
             }
         }
     }
-    None
+    ids
+}
+
+fn mtgtop8_first_deck_id(archetype_html: &str) -> Option<String> {
+    mtgtop8_deck_ids(archetype_html, 1).into_iter().next()
 }
 
 fn mtgtop8_feed(
@@ -508,45 +566,98 @@ fn mtgtop8_feed(
     let Some(page) = fetch_bounded_text(client, &format!("{MTGTOP8}/format?f={code}")) else {
         return 0;
     };
-    let archetypes = mtgtop8_archetype_links(&page);
-    if archetypes.is_empty() {
-        return 0;
-    }
+    let active = rules.active_count(format, Some("competitive"), None);
+    let target = if active < MTGTOP8_BACKFILL_WATERMARK {
+        16usize
+    } else {
+        6usize
+    };
     let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
-    let offset = (day * 2) % archetypes.len();
     let mut added = 0usize;
     let mut seen_ids = BTreeSet::new();
-    for arch in archetypes
-        .iter()
-        .cycle()
-        .skip(offset)
-        .take(archetypes.len().min(5))
-    {
-        let Some(arch_html) = fetch_bounded_text(client, &format!("{MTGTOP8}/{arch}")) else {
-            continue;
-        };
-        let Some(deck_id) = mtgtop8_first_deck_id(&arch_html) else {
-            continue;
-        };
-        if !seen_ids.insert(deck_id.clone()) {
-            continue;
+
+    let archetypes = mtgtop8_archetype_links(&page);
+    if !archetypes.is_empty() {
+        let offset = (day * 2) % archetypes.len();
+        for arch in archetypes
+            .iter()
+            .cycle()
+            .skip(offset)
+            .take(archetypes.len().min(target))
+        {
+            std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
+            let Some(arch_html) = fetch_bounded_text(client, &format!("{MTGTOP8}/{arch}")) else {
+                continue;
+            };
+            let Some(deck_id) = mtgtop8_first_deck_id(&arch_html) else {
+                continue;
+            };
+            if !seen_ids.insert(deck_id.clone()) {
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
+            let Some(export_text) =
+                fetch_bounded_text(client, &format!("{MTGTOP8}/mtgo?d={deck_id}"))
+            else {
+                continue;
+            };
+            let title = format!("{format} Meta #{deck_id}");
+            if let Some(candidate) =
+                tournament_list("mtgtop8", format, &title, &deck_id, &export_text, rules)
+            {
+                out.push(candidate);
+                added += 1;
+            }
         }
-        let Some(export_text) = fetch_bounded_text(client, &format!("{MTGTOP8}/mtgo?d={deck_id}"))
+        return added;
+    }
+
+    // Formats like Duel Commander (`EDH`) link directly to `event?e=...` pages instead of
+    // `archetype?a=...` pages; walk recent events and sample top-finishing decks from each.
+    let events = mtgtop8_event_links(&page);
+    if events.is_empty() {
+        return 0;
+    }
+    let offset = day % events.len();
+    for event_link in events.iter().cycle().skip(offset).take(events.len().min(6)) {
+        if added >= target {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
+        let Some(event_html) = fetch_bounded_text(client, &format!("{MTGTOP8}/{event_link}"))
         else {
             continue;
         };
-        let title = format!("{format} Meta #{deck_id}");
-        if let Some(candidate) =
-            tournament_list("mtgtop8", format, &title, &deck_id, &export_text, rules)
-        {
-            out.push(candidate);
-            added += 1;
+        for deck_id in mtgtop8_deck_ids(&event_html, 4) {
+            if added >= target {
+                break;
+            }
+            if !seen_ids.insert(deck_id.clone()) {
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
+            let Some(export_text) =
+                fetch_bounded_text(client, &format!("{MTGTOP8}/mtgo?d={deck_id}"))
+            else {
+                continue;
+            };
+            let title = format!("{format} Meta #{deck_id}");
+            if let Some(candidate) =
+                tournament_list("mtgtop8", format, &title, &deck_id, &export_text, rules)
+            {
+                out.push(candidate);
+                added += 1;
+            }
         }
     }
     added
 }
 
 fn goldfish_feed(client: &Client, format: &str, rules: &BracketRules, out: &mut Vec<Value>) {
+    let active = rules.active_count(format, Some("competitive"), None);
+    if active >= GOLDFISH_BACKFILL_WATERMARK {
+        return;
+    }
     let Some(page) = fetch_bounded_text(client, &format!("{GOLDFISH}/metagame/{format}/full"))
     else {
         return;
@@ -555,13 +666,18 @@ fn goldfish_feed(client: &Client, format: &str, rules: &BracketRules, out: &mut 
     if archetypes.is_empty() {
         return;
     }
+    let target = if active < MTGTOP8_BACKFILL_WATERMARK {
+        14usize
+    } else {
+        4usize
+    };
     let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
     let offset = (day * 2) % archetypes.len();
     for &slug in archetypes
         .iter()
         .cycle()
         .skip(offset)
-        .take(archetypes.len().min(4))
+        .take(archetypes.len().min(target))
     {
         let Some(page) = fetch_bounded_text(client, &format!("{GOLDFISH}/archetype/{slug}")) else {
             continue;
@@ -837,12 +953,12 @@ fn mtgjson_precon_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Valu
                 .cmp(&a.release_date)
                 .then_with(|| a.file_name.cmp(&b.file_name))
         });
-        let cap = if rules.active_count(fmt, Some("starter"), None) < 4 {
-            6
+        let cap = if rules.active_count(fmt, Some("starter"), None) < 8 {
+            10
         } else {
             2
         };
-        let window = list.len().min(30);
+        let window = list.len().min(60);
         if window == 0 {
             continue;
         }
@@ -869,19 +985,19 @@ fn mtgjson_precon_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Valu
         }
     }
 
-    if rules.active_count("pre-fire-modern", None, None) < 6 && !pre_fire_entries.is_empty() {
+    if rules.active_count("pre-fire-modern", None, None) < 12 && !pre_fire_entries.is_empty() {
         pre_fire_entries.sort_by(|a, b| {
             b.release_date
                 .cmp(&a.release_date)
                 .then_with(|| a.file_name.cmp(&b.file_name))
         });
-        let window = pre_fire_entries.len().min(30);
+        let window = pre_fire_entries.len().min(60);
         let offset = (day * 2) % window;
         for entry in pre_fire_entries[..window]
             .iter()
             .cycle()
             .skip(offset)
-            .take(window.min(4))
+            .take(window.min(10))
         {
             let url = format!("{MTGJSON}/decks/{}.json", entry.file_name);
             let Ok(deck_payload) = fetch_json(client, &url) else {
@@ -1039,17 +1155,19 @@ fn archidekt_extended_feed(client: &Client, rules: &BracketRules, out: &mut Vec<
     let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
     let page = (day % 5) + 1;
     for &(format_code, name_query, format_key) in ARCHIDEKT_EXTENDED_FORMATS {
-        if rules.active_count(format_key, None, None) >= 6 {
+        let active = rules.active_count(format_key, None, None);
+        if active >= ARCHIDEKT_WATERMARK {
             continue;
         }
+        let take_n = if active < 8 { 6 } else { 3 };
         std::thread::sleep(Duration::from_millis(ARCHIDEKT_PACE_MS));
         let search_url = if name_query.is_empty() {
             format!(
-                "{ARCHIDEKT}/v3/?deckFormat={format_code}&page={page}&pageSize=3&orderBy=-viewCount"
+                "{ARCHIDEKT}/v3/?deckFormat={format_code}&page={page}&pageSize=8&orderBy=-viewCount"
             )
         } else {
             format!(
-                "{ARCHIDEKT}/v3/?deckFormat={format_code}&name={name_query}&page={page}&pageSize=3&orderBy=-viewCount"
+                "{ARCHIDEKT}/v3/?deckFormat={format_code}&name={name_query}&page={page}&pageSize=8&orderBy=-viewCount"
             )
         };
         let Ok(resp) = client
@@ -1073,7 +1191,7 @@ fn archidekt_extended_feed(client: &Client, rules: &BracketRules, out: &mut Vec<
         let Some(results) = listing.get("results").and_then(Value::as_array) else {
             continue;
         };
-        for item in results.iter().take(2) {
+        for item in results.iter().take(take_n) {
             let Some(deck_id) = item.get("id").and_then(Value::as_u64) else {
                 continue;
             };
@@ -1126,17 +1244,25 @@ pub(super) fn sync(
     commander_feed(client, &rules, &mut candidates);
     mtgjson_precon_feed(client, &rules, &mut candidates);
 
-    let mut competitive_counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for &(code, format) in MTGTOP8_FORMATS {
-        let count = mtgtop8_feed(client, code, format, &rules, &mut candidates);
-        *competitive_counts.entry(format).or_default() += count;
+    // Prioritize the most underrepresented MTGTop8 formats first (e.g., canadian-highlander
+    // and duel at 0 decks) so upstream rate limits never starve sparse formats.
+    let mut mtgtop8_order: Vec<(&str, &str)> = MTGTOP8_FORMATS.to_vec();
+    mtgtop8_order.sort_by_key(|&(_, fmt)| rules.active_count(fmt, Some("competitive"), None));
+    for (code, format) in mtgtop8_order {
+        let _ = mtgtop8_feed(client, code, format, &rules, &mut candidates);
     }
-    for &format in GOLDFISH_BACKUP_FORMATS {
-        if competitive_counts.get(format).copied().unwrap_or(0) < 2 {
-            goldfish_feed(client, format, &rules, &mut candidates);
-        }
+    for &format in GOLDFISH_FORMATS {
+        goldfish_feed(client, format, &rules, &mut candidates);
     }
     archidekt_extended_feed(client, &rules, &mut candidates);
+
+    let mut candidates_by_format: BTreeMap<String, usize> = BTreeMap::new();
+    for candidate in &candidates {
+        if let Some(fmt) = candidate.get("formatKey").and_then(Value::as_str) {
+            *candidates_by_format.entry(fmt.to_owned()).or_default() += 1;
+        }
+    }
+    tracing::info!(?candidates_by_format, "fetched ai_system_pool candidates");
 
     if candidates.is_empty() {
         return Err("ai_system_pool_upstream_empty".to_owned());
@@ -1541,5 +1667,34 @@ mod tests {
         let parsed_sig = parse_archidekt_deck(502, "commander", &arch_sig_in_edh, &empty_rules)
             .expect("stray signature spell category in commander belongs in main");
         assert_eq!(parsed_sig["commanderNames"], json!(["Krenko, Mob Boss"]));
+    }
+
+    #[test]
+    fn mtgtop8_event_links_and_deck_ids_extract_duel_commander_events() {
+        let format_page = r#"
+            <a href="event?e=94911&amp;f=EDH">Event 1</a>
+            <a href="event?e=94911&amp;d=920194&amp;f=EDH">Deck 1</a>
+            <a href="event?e=94910&amp;f=EDH">Event 2</a>
+            <a href="event?e=94911&amp;f=EDH">Event 1 dup</a>
+        "#;
+        let events = mtgtop8_event_links(format_page);
+        assert_eq!(events, vec!["event?e=94911&f=EDH", "event?e=94910&f=EDH"]);
+
+        let event_page = r#"
+            <a href="?e=94911&amp;d=920194&amp;f=EDH">1st</a>
+            <a href=event?e=94911&d=920195&f=EDH>2nd</a>
+            <a href="?e=94911&amp;d=920194&amp;f=EDH">1st dup</a>
+            <a href="?e=94911&amp;d=920196&amp;f=EDH">3rd</a>
+        "#;
+        assert_eq!(
+            mtgtop8_deck_ids(event_page, 2),
+            vec!["920194".to_owned(), "920195".to_owned()]
+        );
+        assert!(slug_ok("duel_commander-phelia-exuberant-shepherd"));
+        // Verify Latin-1 fallback preserves accented MTGTop8 card/player names instead of failing UTF-8.
+        assert_eq!(
+            decode_utf8_or_latin1(b"1 Lim-D\xfbl's Vault\r\n".to_vec()),
+            "1 Lim-Dûl's Vault\r\n"
+        );
     }
 }

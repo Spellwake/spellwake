@@ -1190,8 +1190,22 @@
     ]
   },
   {
+    "name": "publish_canlander_points_manifest",
+    "arguments": "p_source_url text, p_content_digest text, p_entries jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "publish_commander_bracket_manifest",
     "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_dynamic_card_legalities_chunk",
+    "arguments": "p_legality_revision_id uuid, p_source_ref text, p_format_keys text[], p_entries jsonb, p_finalize boolean",
     "roles": [
       "service_role"
     ]
