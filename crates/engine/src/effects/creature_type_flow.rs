@@ -7143,55 +7143,84 @@ impl EffectWindow {
                     if let Some(binding) = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
-                        && let [member] = binding.causes.members()
                     {
-                        match &member.related {
-                            crate::occurrence::TriggerRelated::ZoneChange { before, .. }
-                            | crate::occurrence::TriggerRelated::Discard { before, .. } => {
-                                return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
-                            }
-                            crate::occurrence::TriggerRelated::SpellCast(cast) => {
-                                let x = cast
-                                    .spell()
-                                    .spell_x
-                                    .clone()
-                                    .or_else(|| {
+                        if let [member] = binding.causes.members() {
+                            match &member.related {
+                                crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
+                                    if let Some(x) = before.spell_x.clone().or_else(|| {
                                         self.characteristics
                                             .cast_summaries
-                                            .get(&cast.spell().object.id())
+                                            .get(&after.object.id())
                                             .and_then(|s| s.chosen_x.clone())
-                                    })
-                                    .or_else(|| {
-                                        self.window
-                                            .entries()
-                                            .iter()
-                                            .find(|e| e.id() == cast.entry())
-                                            .and_then(|e| e.chosen_x().cloned())
-                                    });
-                                return Ok(x.unwrap_or_else(|| 0.into()));
-                            }
-                            crate::occurrence::TriggerRelated::ReflexiveTrigger {
-                                chosen_x: Some(x),
-                                ..
-                            } => {
-                                return Ok(x.clone());
-                            }
-                            crate::occurrence::TriggerRelated::StatusChange(sc) => {
-                                if let Some(x) = self
-                                    .characteristics
-                                    .cast_summaries
-                                    .get(&sc.after.id())
-                                    .and_then(|s| s.chosen_x.clone())
-                                {
-                                    return Ok(x);
+                                    }) {
+                                        return Ok(x);
+                                    }
+                                    return Ok(0.into());
                                 }
-                            }
-                            crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
-                                if let Some(x) = self.characteristics.monstrous_x.get(obj) {
+                                crate::occurrence::TriggerRelated::Discard { before, .. } => {
+                                    return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
+                                }
+                                crate::occurrence::TriggerRelated::TokenCreated {
+                                    after, ..
+                                } => {
+                                    return Ok(self
+                                        .characteristics
+                                        .cast_summaries
+                                        .get(&after.object.id())
+                                        .and_then(|s| s.chosen_x.clone())
+                                        .unwrap_or_else(|| 0.into()));
+                                }
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    let x = cast
+                                        .spell()
+                                        .spell_x
+                                        .clone()
+                                        .or_else(|| {
+                                            self.characteristics
+                                                .cast_summaries
+                                                .get(&cast.spell().object.id())
+                                                .and_then(|s| s.chosen_x.clone())
+                                        })
+                                        .or_else(|| {
+                                            self.window
+                                                .entries()
+                                                .iter()
+                                                .find(|e| e.id() == cast.entry())
+                                                .and_then(|e| e.chosen_x().cloned())
+                                        });
+                                    return Ok(x.unwrap_or_else(|| 0.into()));
+                                }
+                                crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                                    chosen_x: Some(x),
+                                    ..
+                                } => {
                                     return Ok(x.clone());
                                 }
+                                crate::occurrence::TriggerRelated::StatusChange(sc) => {
+                                    if let Some(x) = self
+                                        .characteristics
+                                        .cast_summaries
+                                        .get(&sc.after.id())
+                                        .and_then(|s| s.chosen_x.clone())
+                                    {
+                                        return Ok(x);
+                                    }
+                                }
+                                crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
+                                    if let Some(x) = self.characteristics.monstrous_x.get(obj) {
+                                        return Ok(x.clone());
+                                    }
+                                }
+                                _ => {}
                             }
-                            _ => {}
+                        }
+                        if let Some(x) = self
+                            .characteristics
+                            .cast_summaries
+                            .get(&binding.source.object.id())
+                            .and_then(|s| s.chosen_x.clone())
+                        {
+                            return Ok(x);
                         }
                     }
                     Ok(0.into())

@@ -199,10 +199,12 @@ impl EffectWindow {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn eval_target_bound(
         &self,
         bound: &TargetBound,
         actor: SeatId,
+        source_id: Option<ObjectId>,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
@@ -216,6 +218,7 @@ impl EffectWindow {
                 let val = self.eval_announcement_value_expr(
                     expr,
                     actor,
+                    source_id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
@@ -236,16 +239,30 @@ impl EffectWindow {
         &self,
         expr: &crate::program::ValueExpr,
         actor: SeatId,
+        source_id: Option<ObjectId>,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
     ) -> Result<RulesInteger, EffectError> {
-        use crate::program::{EventValueKind, ValueExpr};
+        use crate::program::{CounterSubjectRef, EventValueKind, ValueExpr};
         match expr {
             ValueExpr::Literal(n) => Ok(n.clone()),
             ValueExpr::EventValue(EventValueKind::ChosenX) => {
                 Ok(chosen_x.cloned().unwrap_or_else(|| 0.into()))
             }
+            ValueExpr::CounterCount {
+                subject:
+                    CounterSubjectRef::AbilitySource
+                    | CounterSubjectRef::TriggerSource
+                    | CounterSubjectRef::TriggerSubject,
+                kind,
+            } => Ok(source_id.map_or_else(
+                || 0.into(),
+                |id| match kind {
+                    Some(k) => self.characteristics.permanent_counter_count(id, *k),
+                    None => self.characteristics.total_permanent_counters(id),
+                },
+            )),
             ValueExpr::EventValue(EventValueKind::KickerCount(idx)) => {
                 let fallback = if *idx == 0 && kicker_counts.is_empty() {
                     kicker_count
@@ -256,28 +273,52 @@ impl EffectWindow {
                 Ok(RulesInteger::from(i64::try_from(count).unwrap_or(i64::MAX)))
             }
             ValueExpr::Add(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .eval_announcement_value_expr(
+                    a,
+                    actor,
+                    source_id,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?
                 .plus(&self.eval_announcement_value_expr(
                     b,
                     actor,
+                    source_id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
                 )?)),
             ValueExpr::Sub(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .eval_announcement_value_expr(
+                    a,
+                    actor,
+                    source_id,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?
                 .minus(&self.eval_announcement_value_expr(
                     b,
                     actor,
+                    source_id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
                 )?)),
             ValueExpr::Mul(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .eval_announcement_value_expr(
+                    a,
+                    actor,
+                    source_id,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?
                 .times(&self.eval_announcement_value_expr(
                     b,
                     actor,
+                    source_id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
@@ -292,6 +333,7 @@ impl EffectWindow {
                 let lhs = self.eval_announcement_value_expr(
                     left,
                     actor,
+                    source_id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
@@ -299,6 +341,7 @@ impl EffectWindow {
                 let rhs = self.eval_announcement_value_expr(
                     right,
                     actor,
+                    source_id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
@@ -308,6 +351,7 @@ impl EffectWindow {
                     self.eval_announcement_value_expr(
                         then_value,
                         actor,
+                        source_id,
                         chosen_x,
                         kicker_count,
                         kicker_counts,
@@ -316,22 +360,25 @@ impl EffectWindow {
                     self.eval_announcement_value_expr(
                         else_value,
                         actor,
+                        source_id,
                         chosen_x,
                         kicker_count,
                         kicker_counts,
                     )
                 }
             }
-            _ => self.resolve_value_expr(actor, expr),
+            _ => self.resolve_value_expr_with_source(actor, expr, None, source_id),
         }
     }
 
     /// Expand a [`MultiTargetSpec`] into concrete [`ExpandedSlotClause`]s (expanding `per_player`
     /// into one clause per matching seat in APNAP order).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn expand_multi_target_clauses(
         &self,
         spec: &MultiTargetSpec,
         actor: SeatId,
+        source_id: Option<ObjectId>,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
         kicker_counts: &BTreeMap<usize, usize>,
@@ -344,6 +391,7 @@ impl EffectWindow {
             let min = self.eval_target_bound(
                 &slot.min,
                 actor,
+                source_id,
                 chosen_x,
                 kicker_count,
                 kicker_counts,
@@ -357,6 +405,7 @@ impl EffectWindow {
             let max = self.eval_target_bound(
                 effective_max_bound,
                 actor,
+                source_id,
                 chosen_x,
                 kicker_count,
                 kicker_counts,
@@ -1209,6 +1258,7 @@ impl EffectWindow {
                     let limit = self.eval_announcement_value_expr(
                         expr,
                         actor,
+                        None,
                         chosen_x,
                         0,
                         &BTreeMap::new(),
@@ -1227,6 +1277,7 @@ impl EffectWindow {
                     let limit = self.eval_announcement_value_expr(
                         expr,
                         actor,
+                        None,
                         chosen_x,
                         0,
                         &BTreeMap::new(),
@@ -1620,11 +1671,24 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<Option<Vec<TargetSlotDomain>>, EffectError> {
-        let clauses =
-            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
+        let clauses = self.expand_multi_target_clauses(
+            spec,
+            actor,
+            source_ctx.id,
+            chosen_x,
+            kicker_count,
+            kicker_counts,
+        )?;
         let division_total = if let Some((div_slot, expr)) = &spec.division_slot {
             let total = self
-                .eval_announcement_value_expr(expr, actor, chosen_x, kicker_count, kicker_counts)?
+                .eval_announcement_value_expr(
+                    expr,
+                    actor,
+                    source_ctx.id,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?
                 .max(0.into())
                 .to_usize()
                 .and_then(|n| u16::try_from(n).ok())
@@ -1726,8 +1790,14 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<CapturedMultiTargets, EffectError> {
-        let expanded =
-            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
+        let expanded = self.expand_multi_target_clauses(
+            spec,
+            actor,
+            source_ctx.id,
+            chosen_x,
+            kicker_count,
+            kicker_counts,
+        )?;
 
         // Normalize `slot_targets` to 1 Vec<TargetRef> per expanded clause.
         let per_clause_targets: Vec<Vec<TargetRef>> = if slot_targets.len() == expanded.len() {
@@ -1978,6 +2048,7 @@ impl EffectWindow {
                 .eval_announcement_value_expr(
                     total_expr,
                     actor,
+                    source_ctx.id,
                     chosen_x,
                     kicker_count,
                     kicker_counts,
@@ -2050,8 +2121,14 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<Vec<Vec<TargetRef>>, EffectError> {
-        let expanded =
-            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
+        let expanded = self.expand_multi_target_clauses(
+            spec,
+            actor,
+            source_ctx.id,
+            chosen_x,
+            kicker_count,
+            kicker_counts,
+        )?;
         if expanded.is_empty() {
             if !flat_targets.is_empty() {
                 return Err(EffectError::UnexpectedTarget);

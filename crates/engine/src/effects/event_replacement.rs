@@ -4275,7 +4275,7 @@ impl EffectWindow {
                         && let Some(cid) = card.card_id()
                         && let Some(program) = self.programs.get(&cid)
                     {
-                        let colors = program.defined_colors();
+                        let colors = program.effective_base_colors();
                         filter.any_clause(|clause| {
                             clause.any_types.matches_any(&program.card_types)
                                 && clause.required_types.matches_all(&program.card_types)
@@ -5660,6 +5660,12 @@ impl EffectWindow {
                                     total_paid = total_paid.plus(&cost);
                                 }
                             }
+                            if let Some(src_id) = rep.source
+                                && let Some(n) =
+                                    total_paid.to_usize().and_then(|v| u32::try_from(v).ok())
+                            {
+                                self.characteristics.entry_chosen_numbers.insert(src_id, n);
+                            }
                             if let Some(binding) = spec.bind_amount {
                                 inline_env.int_bindings.insert(binding, total_paid.clone());
                             }
@@ -5954,8 +5960,82 @@ impl EffectWindow {
                                 }
                             }
                         }
-                        crate::toolbox::PlayerMutation::ConjureCards(_) => {
-                            return Err(EffectError::InconsistentProgram);
+                        crate::toolbox::PlayerMutation::ConjureCards(conjure) => {
+                            let raw_count = self.resolve_inline_value_expr_env(
+                                rep,
+                                &conjure.count,
+                                event_amount,
+                                inline_env,
+                            )?;
+                            let count = if raw_count.is_positive() {
+                                raw_count.to_usize().unwrap_or(0)
+                            } else {
+                                0
+                            };
+                            if count > 0 && !seats.is_empty() {
+                                let mut per_seat: Vec<(SeatId, Vec<crate::program::Program>)> =
+                                    Vec::with_capacity(seats.len());
+                                for &seat in &seats {
+                                    let mut progs = Vec::new();
+                                    for name in &conjure.card_names {
+                                        let program = self
+                                            .lookup_conjure_program(name)
+                                            .ok_or(EffectError::UnknownConjureCard)?;
+                                        for _ in 0..count {
+                                            progs.push(program.clone());
+                                        }
+                                    }
+                                    per_seat.push((seat, progs));
+                                }
+                                for (seat, progs) in per_seat {
+                                    for program in progs {
+                                        let is_daybound = program.nightbound_back.is_some();
+                                        let max_prog_id =
+                                            self.programs.keys().next_back().map_or(0, |c| c.0);
+                                        let max_obj_id =
+                                            self.window.cards().max_card_id().map_or(0, |c| c.0);
+                                        let card_id = max_prog_id
+                                            .max(max_obj_id)
+                                            .checked_add(1)
+                                            .map(crate::object_identity::CardId)
+                                            .ok_or(EffectError::InconsistentProgram)?;
+                                        let dest = match conjure.destination {
+                                            crate::toolbox::ConjureDestination::Hand => {
+                                                crate::object_identity::ObjectDestination::Hand
+                                            }
+                                            crate::toolbox::ConjureDestination::Battlefield => {
+                                                crate::object_identity::ObjectDestination::Battlefield {
+                                                    controller: seat,
+                                                }
+                                            }
+                                            crate::toolbox::ConjureDestination::Graveyard => {
+                                                crate::object_identity::ObjectDestination::Graveyard
+                                            }
+                                            crate::toolbox::ConjureDestination::Exile => {
+                                                crate::object_identity::ObjectDestination::Exile
+                                            }
+                                            crate::toolbox::ConjureDestination::LibraryTop => {
+                                                crate::object_identity::ObjectDestination::LibraryTop
+                                            }
+                                            crate::toolbox::ConjureDestination::LibraryBottom => {
+                                                crate::object_identity::ObjectDestination::LibraryBottom
+                                            }
+                                        };
+                                        std::sync::Arc::make_mut(&mut self.programs)
+                                            .insert(card_id, program);
+                                        let conjured = self.window.conjure_card(
+                                            card_id,
+                                            seat,
+                                            dest,
+                                            is_daybound,
+                                        )?;
+                                        if conjured.zone() == ObjectZone::Battlefield {
+                                            self.characteristics
+                                                .register_battlefield_entry(conjured.id())?;
+                                        }
+                                    }
+                                }
+                            }
                         }
                         _ => {}
                     }

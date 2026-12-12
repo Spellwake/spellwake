@@ -1450,22 +1450,40 @@ impl EffectWindow {
                     ZoneReason::ExiledByEffect,
                 ),
                 SubjectDestination::Library(placement) => {
-                    let dest = match placement {
-                        LibraryPlacement::Top => ObjectDestination::LibraryTop,
+                    let (dest, to_top, nth_offset) = match placement {
+                        LibraryPlacement::Top => (ObjectDestination::LibraryTop, true, None),
                         LibraryPlacement::Bottom | LibraryPlacement::BottomRandom => {
-                            ObjectDestination::LibraryBottom
+                            (ObjectDestination::LibraryBottom, false, None)
                         }
-                        LibraryPlacement::FromTop(offset) => {
-                            ObjectDestination::LibraryFromTop(offset)
-                        }
+                        LibraryPlacement::FromTop(offset) => (
+                            ObjectDestination::LibraryFromTop(offset),
+                            true,
+                            Some(usize::from(offset).saturating_add(1)),
+                        ),
                         LibraryPlacement::ChoiceTopOrBottom { .. } => {
                             return Err(EffectError::InconsistentProgram);
                         }
                     };
-                    (
-                        live.iter().map(|id| (*id, dest)).collect(),
-                        ZoneReason::PutIntoOwnersLibrary(placement),
-                    )
+                    let mut same_zone_by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
+                    let mut reordered_ids = Vec::new();
+                    let mut cross_zone = Vec::new();
+                    for &id in &live {
+                        if let Some(card) = self.window.cards().get(id)
+                            && card.zone() == ObjectZone::Library(card.owner())
+                        {
+                            same_zone_by_owner.entry(card.owner()).or_default().push(id);
+                            reordered_ids.push(id);
+                        } else {
+                            cross_zone.push((id, dest));
+                        }
+                    }
+                    for (owner, ids) in same_zone_by_owner {
+                        self.reorder_library_cards(owner, entry.id(), &ids, to_top, nth_offset)?;
+                    }
+                    if cross_zone.is_empty() {
+                        return Ok(reordered_ids);
+                    }
+                    (cross_zone, ZoneReason::PutIntoOwnersLibrary(placement))
                 }
             };
         for (obj_id, dest) in &mut moves {

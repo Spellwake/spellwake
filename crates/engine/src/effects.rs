@@ -5405,6 +5405,14 @@ impl EffectWindow {
                             .and_then(|s| s.chosen_x.clone())
                     })
                 }
+                crate::occurrence::TriggerRelated::TokenCreated { after, .. }
+                    if after.object.id() == trigger.source.object.id() =>
+                {
+                    self.characteristics
+                        .cast_summaries
+                        .get(&after.object.id())
+                        .and_then(|s| s.chosen_x.clone())
+                }
                 _ => None,
             })
             .or_else(|| {

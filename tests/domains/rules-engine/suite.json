@@ -89,6 +89,8 @@
           "--test",
           "phase5_reaudit_fixes",
           "--test",
+          "phase6_systemic_burndown",
+          "--test",
           "stage3_phase_b_systemic_fixes",
           "--test",
           "stage3_phase_b2_non_tier3_fixes",

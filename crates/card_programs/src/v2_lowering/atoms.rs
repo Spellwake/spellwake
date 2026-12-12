@@ -6928,17 +6928,37 @@ pub(crate) fn lower_anaphora_to_query(
             }
         }
         v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject => {
-            if let Some(binding) = ctx.last_moved_binding {
-                if let Some((other_key, other_zone)) = &ctx.delayed_other_tag_key {
-                    Ok(ObjectQuery::Tagged {
-                        key: other_key.clone(),
-                        value: Some(spellwake_engine::toolbox::TagValue::Unit),
-                        zone: other_zone.clone(),
-                        filter: None,
-                    })
-                } else {
-                    Ok(ObjectQuery::Bound(binding))
-                }
+            let has_exile_in_body = acc.instructions.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::Exile { .. }
+                        )
+                )
+            });
+            if let Some((other_key, other_zone)) = &ctx.delayed_other_tag_key
+                && ctx.last_moved_binding.is_some()
+            {
+                Ok(ObjectQuery::Tagged {
+                    key: other_key.clone(),
+                    value: Some(spellwake_engine::toolbox::TagValue::Unit),
+                    zone: other_zone.clone(),
+                    filter: None,
+                })
+            } else if ctx.link_exiles_to_source
+                && !ctx.last_exiled_cost
+                && !has_exile_in_body
+                && ctx.delayed_tag_key.is_none()
+            {
+                // CR 607.2a / 702.75a: When a linked-exile permanent's ability (e.g. Hideaway)
+                // references "the exiled card" without having exiled a card in this same ability
+                // body, resolve via `LinkedExile` even if an earlier non-exile move (e.g. mill)
+                // set `last_moved_binding`.
+                Ok(ObjectQuery::LinkedExile { group: None })
+            } else if let Some(binding) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(binding))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 Ok(ObjectQuery::Tagged {
                     key: tag_key.clone(),
@@ -6946,20 +6966,7 @@ pub(crate) fn lower_anaphora_to_query(
                     zone: tag_zone.clone(),
                     filter: None,
                 })
-            } else if ctx.in_trigger
-                || (ctx.link_exiles_to_source
-                    && !ctx.last_exiled_cost
-                    && !acc.instructions.iter().any(|ins| {
-                        matches!(
-                            ins,
-                            Instruction::ZoneOp(spec)
-                                if matches!(
-                                    spec.destination,
-                                    spellwake_engine::toolbox::ZoneDest::Exile { .. }
-                                )
-                        )
-                    }))
-            {
+            } else if ctx.in_trigger {
                 Ok(ObjectQuery::LinkedExile { group: None })
             } else {
                 Ok(ObjectQuery::LastMoved)

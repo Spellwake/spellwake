@@ -88049,14 +88049,28 @@ fn wave_a41_guff_rewrites_history_per_player_target_shuffle_and_exile_cast() {
     g = pass(&g);
     g = pass(&g);
     let mut safety = 0;
-    while g.pending_decision().is_some() {
+    while let Some(pending) = g.pending_decision() {
         safety += 1;
         assert!(safety < 16, "unexpected decision loop");
-        g = reply(
-            &g,
-            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
-        );
+        let decline = match pending.frame() {
+            RuleFrame::PromptChoice(pf)
+                if matches!(
+                    pf.domain,
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects { min: 0, .. }
+                ) =>
+            {
+                DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::Objects(
+                    Vec::new(),
+                ))
+            }
+            _ => DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        };
+        g = reply(&g, decline);
     }
+    assert!(
+        safety >= 2,
+        "Guff Rewrites History must prompt each player to cast their exiled nonland card (got {safety})"
+    );
 
     assert_ne!(
         object(&g, 2).zone(),

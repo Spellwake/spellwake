@@ -7539,6 +7539,18 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::CantBeBlocked => Some(BlockingRestriction::CannotBeBlocked),
         _ => None,
     } && let Ok(sel) = super::static_ability::lower_subject_to_permanent_selector(subject, ctx)
+        && !sel.exclude_source
+        && !sel.attached_to_source
+        && !matches!(
+            sel.controller,
+            spellwake_engine::characteristics::ControllerSelector::SourceItself
+                | spellwake_engine::characteristics::ControllerSelector::SelfAtMaxSpeed
+                | spellwake_engine::characteristics::ControllerSelector::SourcePair
+                | spellwake_engine::characteristics::ControllerSelector::EnchantedPlayer
+                | spellwake_engine::characteristics::ControllerSelector::ChosenPlayer
+                | spellwake_engine::characteristics::ControllerSelector::ChallengeDeck
+                | spellwake_engine::characteristics::ControllerSelector::ChallengeHeroes
+        )
     {
         // CR 611.2c: Rule-changing continuous effects ("creatures without flying can't block
         // this turn") apply dynamically throughout the duration, including to permanents entering

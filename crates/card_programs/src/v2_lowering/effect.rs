@@ -47139,6 +47139,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     }
                     ObjectQuery::Bound(slot)
                 }
+                None if ctx.link_exiles_to_source => ObjectQuery::LinkedExile { group: None },
                 None => ObjectQuery::LastMoved,
             }
         };

@@ -14845,6 +14845,30 @@ impl Program {
         self.colored_mana_symbols().into_keys().collect()
     }
 
+    /// Effective single-face colors incorporating color-defining abilities (`Devoid` CR 702.114a
+    /// and `CharacteristicDefining` `DefiningPart::Colors` CR 604.3) for contexts that inspect a
+    /// `Program` directly without full layer evaluation. Does NOT alter Commander color identity
+    /// (CR 903.4, which uses mana symbols + indicators).
+    pub fn effective_base_colors(&self) -> BTreeSet<Color> {
+        if self.printed_keywords.contains(&KeywordAbility::Devoid) {
+            return BTreeSet::new();
+        }
+        for ability in self
+            .continuous
+            .iter()
+            .chain(&self.additional_battlefield_abilities)
+        {
+            if let StaticContinuousAbility::CharacteristicDefining { parts, .. } = ability {
+                for part in &parts.0 {
+                    if let crate::characteristics::DefiningPart::Colors(colors) = part {
+                        return colors.clone();
+                    }
+                }
+            }
+        }
+        self.defined_colors()
+    }
+
     /// Number of printed mana symbols of each color, including both sides of colored hybrids.
     pub fn colored_mana_symbols(&self) -> BTreeMap<Color, RulesInteger> {
         let mut colors: BTreeMap<_, _> = self
