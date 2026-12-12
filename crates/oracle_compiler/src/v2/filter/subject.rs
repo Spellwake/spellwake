@@ -3713,7 +3713,8 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     }
                 }
             }
-            if items.len() >= 3
+            if ck == 2
+                || items.len() >= 3
                 || !shared.is_empty()
                 || is_safe_compound_follow(ts)
                 || ts

@@ -334,6 +334,14 @@ impl EffectWindow {
             tapped: obj.tapped(),
             counters,
             intensity: chars.map_or(0, |c| c.intensity),
+            attacking: self
+                .combat
+                .as_ref()
+                .is_some_and(|c| c.attacker(id).is_some()),
+            blocking: self
+                .combat
+                .as_ref()
+                .is_some_and(|c| c.blocker(id).is_some()),
         }
     }
 
@@ -382,6 +390,8 @@ impl EffectWindow {
                 .clone()
                 .unwrap_or_default(),
             intensity: appearance.intensity,
+            attacking: appearance.attacking,
+            blocking: appearance.blocking,
         }
     }
 
@@ -424,6 +434,8 @@ impl EffectWindow {
             tapped: obj.tapped(),
             counters: BTreeMap::new(),
             intensity: program.starting_intensity,
+            attacking: false,
+            blocking: false,
         }
     }
 
@@ -474,6 +486,21 @@ impl EffectWindow {
             if let Some(expected_tapped) = c.tapped
                 && snap.tapped != Some(expected_tapped)
             {
+                return false;
+            }
+            let combat_ok = match c.combat {
+                crate::program::CombatFilter::Attacking => snap.attacking,
+                crate::program::CombatFilter::Blocking => snap.blocking,
+                crate::program::CombatFilter::AttackingOrBlocking => {
+                    snap.attacking || snap.blocking
+                }
+                crate::program::CombatFilter::NotAttacking => !snap.attacking,
+                crate::program::CombatFilter::NotAttackingOrBlocking => {
+                    !snap.attacking && !snap.blocking
+                }
+                _ => true,
+            };
+            if !combat_ok {
                 return false;
             }
             if let Some(keyword) = c.keyword

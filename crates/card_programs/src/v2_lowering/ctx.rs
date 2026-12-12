@@ -400,6 +400,10 @@ pub(crate) struct BindingEnv {
     pub last_chosen_face_down_binding: Option<BindingId>,
     /// Binding holding the card name chosen by `ChooseFilteredCardName` (`Killer Cosplay`).
     pub last_chosen_card_name_binding: Option<BindingId>,
+    /// Most recent mill result binding (survives subsequent moves from milled cards).
+    pub last_milled_binding: Option<BindingId>,
+    /// Most recent draw result binding (survives subsequent moves and isolates drawn cards from prior object choices).
+    pub last_drawn_binding: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so

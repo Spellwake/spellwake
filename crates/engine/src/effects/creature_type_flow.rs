@@ -6947,18 +6947,28 @@ impl EffectWindow {
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
                         let source_id = resolve_ability_source();
-                        binding
-                            .causes
-                            .members()
-                            .first()
-                            .and_then(|m| m.subject_object_id())
-                            .and_then(|id| evaluated.get(id))
-                            .is_some_and(|permanent| {
-                                self.matches_object_filter(
-                                    **filter, permanent, controller, source_id, &excluded,
-                                    &evaluated,
-                                )
-                            })
+                        let first_member = binding.causes.members().first();
+                        // CR 603.10 / 608.2h: for leaves-the-battlefield triggers checking
+                        // battlefield-only states (attacking, blocking, tapped, counters, etc.),
+                        // evaluate against the pre-departure LKI appearance.
+                        if let Some(crate::occurrence::TriggerRelated::ZoneChange { before, after }) =
+                            first_member.map(|m| &m.related)
+                            && before.object.zone() == ObjectZone::Battlefield
+                            && after.object.zone() != ObjectZone::Battlefield
+                        {
+                            let snap = self.snapshot_from_appearance(before);
+                            self.snapshot_matches_filter(&snap, **filter, controller, source_id)
+                        } else {
+                            first_member
+                                .and_then(|m| m.subject_object_id())
+                                .and_then(|id| evaluated.get(id))
+                                .is_some_and(|permanent| {
+                                    self.matches_object_filter(
+                                        **filter, permanent, controller, source_id, &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                        }
                     }
                     MatchObjectRef::AttachedHost => {
                         let source_id =
@@ -7147,12 +7157,22 @@ impl EffectWindow {
                         if let [member] = binding.causes.members() {
                             match &member.related {
                                 crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
-                                    if let Some(x) = before.spell_x.clone().or_else(|| {
-                                        self.characteristics
-                                            .cast_summaries
-                                            .get(&after.object.id())
-                                            .and_then(|s| s.chosen_x.clone())
-                                    }) {
+                                    if let Some(x) = before
+                                        .spell_x
+                                        .clone()
+                                        .or_else(|| {
+                                            self.characteristics
+                                                .cast_summaries
+                                                .get(&after.object.id())
+                                                .and_then(|s| s.chosen_x.clone())
+                                        })
+                                        .or_else(|| {
+                                            self.characteristics
+                                                .cast_summaries
+                                                .get(&before.object.id())
+                                                .and_then(|s| s.chosen_x.clone())
+                                        })
+                                    {
                                         return Ok(x);
                                     }
                                     return Ok(0.into());

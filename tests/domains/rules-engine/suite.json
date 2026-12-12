@@ -91,6 +91,8 @@
           "--test",
           "phase6_systemic_burndown",
           "--test",
+          "systemic_semantic_fixes",
+          "--test",
           "stage3_phase_b_systemic_fixes",
           "--test",
           "stage3_phase_b2_non_tier3_fixes",

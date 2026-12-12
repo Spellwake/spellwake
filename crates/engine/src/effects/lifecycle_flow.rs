@@ -844,6 +844,7 @@ impl EffectWindow {
             next.activated_this_turn.clear();
             next.ability_resolutions_this_turn.clear();
             next.chosen_modal_modes_turn.clear();
+            next.chosen_activated_modal_modes_turn.clear();
             next.source_cast_uses.clear();
             next.source_cast_type_uses.clear();
             next.characteristics

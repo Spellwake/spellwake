@@ -842,7 +842,9 @@ fn lower_triggered_ability_with_engine_guards(
                     ctx.self_antecedent = true;
                 }
             }
-            CondAntecedent::AttachedHost if !ctx.trigger_has_object_subject => {
+            CondAntecedent::AttachedHost
+                if !ctx.trigger_has_object_subject || ctx.self_antecedent =>
+            {
                 ctx.attached_host_antecedent = true;
             }
             CondAntecedent::AttachedHost | CondAntecedent::None | CondAntecedent::Ambiguous => {}
