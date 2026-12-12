@@ -285,9 +285,9 @@ impl EffectWindow {
             PendingWork::LibraryTop(_) => PendingWorkKind::LibraryTop,
             PendingWork::LookTop(_) => PendingWorkKind::LookTop,
             PendingWork::ResolutionSelection(_) => PendingWorkKind::ResolutionSelection,
-            PendingWork::Resolution(_) | PendingWork::ResolutionExit(_) => {
-                PendingWorkKind::Resolution
-            }
+            PendingWork::Resolution(_)
+            | PendingWork::AsEntersBody(_)
+            | PendingWork::ResolutionExit(_) => PendingWorkKind::Resolution,
             PendingWork::OptionalEffect(_) => PendingWorkKind::OptionalEffect,
             PendingWork::ResolutionPayment(_) => PendingWorkKind::ResolutionPayment,
             PendingWork::ManaColor(_) => PendingWorkKind::ManaColor,
@@ -369,6 +369,12 @@ impl EffectWindow {
                     token_offer: work.cursor.tempting_token_offer.clone(),
                 }))
             }
+            Some(PendingWork::AsEntersBody(work)) => {
+                work.pending_prompt.clone().map(|mut frame| {
+                    frame.revision = self.revision;
+                    EffectDecision::PromptChoice(frame)
+                })
+            }
             Some(PendingWork::ResolutionExit(work)) => work
                 .batch
                 .frame(self.revision)
@@ -434,6 +440,7 @@ impl EffectWindow {
                 | PendingWork::Checks(_)
                 | PendingWork::Combat(_)
                 | PendingWork::Damage(_)
+                | PendingWork::AsEntersBody(_)
                 | PendingWork::ResolutionExit(_)
                 | PendingWork::Resolution(_),
             ) => return None,

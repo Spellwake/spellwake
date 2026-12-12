@@ -11506,12 +11506,14 @@ fn try_lower_event_replacement_static(
         v2::TriggerEvent::LifeChanged {
             player,
             gained: true,
+            ..
         } => ReplaceableEvent::LifeGain {
             player: lower_world_affected_players(*player, ctx)?,
         },
         v2::TriggerEvent::LifeChanged {
             player,
             gained: false,
+            ..
         } => ReplaceableEvent::LifeLoss {
             player: lower_world_affected_players(*player, ctx)?,
         },

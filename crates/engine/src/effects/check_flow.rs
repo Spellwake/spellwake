@@ -1501,6 +1501,11 @@ impl EffectWindow {
                 crate::occurrence::TriggerRelated::ReflexiveTrigger {
                     chosen_x: Some(x), ..
                 } => Some(x.clone()),
+                crate::occurrence::TriggerRelated::Discard { before, .. }
+                    if before.spell_x.is_some() =>
+                {
+                    before.spell_x.clone()
+                }
                 _ => None,
             })
             .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
@@ -1532,6 +1537,11 @@ impl EffectWindow {
                                 chosen_x: Some(x),
                                 ..
                             } => Some(x.clone()),
+                            crate::occurrence::TriggerRelated::Discard { before, .. }
+                                if before.spell_x.is_some() =>
+                            {
+                                before.spell_x.clone()
+                            }
                             _ => None,
                         })
                         .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())

@@ -650,22 +650,6 @@ impl GameObjects {
         object.prototype = true;
         Ok(())
     }
-    pub(crate) fn preview_spell_copy(
-        &mut self,
-        id: ObjectId,
-        definition: Program,
-    ) -> Result<(), ObjectIdentityError> {
-        let object = self
-            .current
-            .get_mut(&id)
-            .ok_or(ObjectIdentityError::UnknownObject)?;
-        object.origin = ObjectOrigin::SpellCopy {
-            definition: Box::new(definition),
-        };
-        object.zone = ObjectZone::Stack;
-        object.tapped = None;
-        Ok(())
-    }
     pub(crate) fn enter_transformed(&mut self, id: ObjectId) -> Result<(), ObjectIdentityError> {
         let card = self
             .current

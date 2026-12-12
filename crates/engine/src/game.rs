@@ -431,6 +431,13 @@ pub enum GameCommand {
         ability: ActivatedAbilityId,
         payment: Option<ManaPayment>,
     },
+    /// Activate a cycling ability with `{X}` in its cycling cost (CR 702.29).
+    CycleWithX {
+        source: ObjectId,
+        ability: ActivatedAbilityId,
+        chosen_x: spellwake_contracts::RulesInteger,
+        payment: Option<ManaPayment>,
+    },
     /// Reveal a card from hand and return the selected unblocked attacker.
     Ninjutsu {
         source: ObjectId,
@@ -2753,6 +2760,29 @@ impl GameState {
                     crate::activated::ActivationRequest {
                         granting_effect: None,
                         chosen_x: None,
+                        source,
+                        ability,
+                        origin: crate::activated::ActivationOrigin::Cycling,
+                    },
+                    payment,
+                    &mut facts,
+                )?;
+                None
+            }
+            (
+                None,
+                GameCommand::CycleWithX {
+                    source,
+                    ability,
+                    chosen_x,
+                    payment,
+                },
+            ) => {
+                next.activate_for_input(
+                    input.actor,
+                    crate::activated::ActivationRequest {
+                        granting_effect: None,
+                        chosen_x: Some(chosen_x),
                         source,
                         ability,
                         origin: crate::activated::ActivationOrigin::Cycling,

@@ -1507,6 +1507,7 @@ native!(GameInput, self, {
         | GameCommand::ActivateWithCreatures { .. }
         | GameCommand::ActivateUntargetedAbility { .. }
         | GameCommand::Cycle { .. }
+        | GameCommand::CycleWithX { .. }
         | GameCommand::Ninjutsu { .. }
         | GameCommand::Transmute { .. }
         | GameCommand::Augment { .. } => Err(ApplicabilityError),

@@ -1647,7 +1647,12 @@ fn parse_trigger_event_list_with_cond(
                             filter: Box::new(cause),
                         };
                         return Ok((
-                            vec![TriggerEvent::LifeChanged { player, gained }],
+                            vec![TriggerEvent::LifeChanged {
+                                player,
+                                gained,
+                                exact_amount: None,
+                                one_or_more: false,
+                            }],
                             Some(source_cond),
                         ));
                     }
@@ -1873,16 +1878,11 @@ fn parse_trigger_event_list_with_cond(
         if ts.eat_phrase(&["one", "or", "more", "opponents"]) {
             let _ = ts.eat_word("each");
             if ts.eat_word("lose") {
-                let exact_cond = if ts.eat_word("exactly")
+                let exact_amount = if ts.eat_word("exactly")
                     && let Some(n) = ts.next_number(false)
+                    && let Ok(n16) = u16::try_from(n)
                 {
-                    Some(ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::PriorActionCount(
-                            crate::v2::ir::PriorActionKind::LifeLostThisWay,
-                        )),
-                        op: CompareOp::Eq,
-                        rhs: Box::new(ValueExpr::Const(n)),
-                    })
+                    Some(n16)
                 } else {
                     None
                 };
@@ -1891,8 +1891,10 @@ fn parse_trigger_event_list_with_cond(
                         vec![TriggerEvent::LifeChanged {
                             player: PlayerRef::EachOpponent,
                             gained: false,
+                            exact_amount,
+                            one_or_more: true,
                         }],
-                        exact_cond,
+                        None,
                     ));
                 }
             }
@@ -3502,6 +3504,8 @@ fn try_parse_player_trigger_event(
                 return Ok(Some(vec![TriggerEvent::LifeChanged {
                     player,
                     gained: false,
+                    exact_amount: None,
+                    one_or_more: false,
                 }]));
             }
             if ts.eat_phrase(&["this", "cost"])
@@ -3904,10 +3908,14 @@ fn try_parse_player_trigger_event(
             TriggerEvent::LifeChanged {
                 player,
                 gained: true,
+                exact_amount: None,
+                one_or_more: false,
             },
             TriggerEvent::LifeChanged {
                 player,
                 gained: false,
+                exact_amount: None,
+                one_or_more: false,
             },
         ]));
     }
@@ -4155,6 +4163,8 @@ fn try_parse_player_trigger_event(
         return Ok(Some(vec![TriggerEvent::LifeChanged {
             player,
             gained: true,
+            exact_amount: None,
+            one_or_more: false,
         }]));
     }
     if ts.eat_any_phrase(&[&["lose", "control", "of"], &["loses", "control", "of"]])
@@ -4196,6 +4206,8 @@ fn try_parse_player_trigger_event(
         return Ok(Some(vec![TriggerEvent::LifeChanged {
             player,
             gained: false,
+            exact_amount: None,
+            one_or_more: false,
         }]));
     }
     if ts.eat_any_word(&["play", "plays"]) {

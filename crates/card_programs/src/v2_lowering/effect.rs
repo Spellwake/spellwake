@@ -30374,6 +30374,68 @@ fn lower_bind_variable_inner(
                 )));
                 return lower_effects_into(&body[1..], acc, ctx);
             }
+            // When `v2` wraps `"put/remove/double counters on ~, then ... where X is the number of
+            // counters on ~"` (e.g. Anim Pakal, Thousandth Moon) with `BindVariable` around the
+            // leading counter mutation, execute the independent counter mutation first so `X`
+            // reflects the updated counter count per CR 608.2h.
+            fn expr_reads_object_counters(e: &v2::ValueExpr) -> bool {
+                match e {
+                    v2::ValueExpr::CounterCount { .. } => true,
+                    v2::ValueExpr::Add(a, b)
+                    | v2::ValueExpr::Sub(a, b)
+                    | v2::ValueExpr::Mul(a, b)
+                    | v2::ValueExpr::DifferenceBetween(a, b) => {
+                        expr_reads_object_counters(a) || expr_reads_object_counters(b)
+                    }
+                    v2::ValueExpr::Div { expr, .. } => expr_reads_object_counters(expr),
+                    _ => false,
+                }
+            }
+            fn subject_mentions_var(subject: &v2::SubjectRef, var: v2::VarName) -> bool {
+                match subject {
+                    v2::SubjectRef::TargetObject { count, .. } => match count {
+                        v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
+                            var == v2::VarName::X
+                        }
+                        v2::TargetCount::NamedVariable('Y' | 'y') => var == v2::VarName::Y,
+                        _ => false,
+                    },
+                    v2::SubjectRef::Counted { count, .. } => {
+                        value_expr_mentions_var(&count.count, var)
+                    }
+                    _ => false,
+                }
+            }
+            if body.len() > 1
+                && expr_reads_object_counters(expr)
+                && !(value_expr_mentions_anaphora(expr)
+                    && !acc.target_set
+                    && find_first_direct_target(&body[1..]).is_some())
+                && let Some(
+                    first @ v2::Effect::MutateObject {
+                        subject, mutation, ..
+                    },
+                ) = body.first()
+                && !subject_mentions_var(subject, var)
+                && match mutation {
+                    v2::ObjectMutation::PutCounters { count, .. } => {
+                        !value_expr_mentions_var(count, var)
+                    }
+                    v2::ObjectMutation::RemoveCounters { count, .. } => count
+                        .as_ref()
+                        .is_none_or(|c| !value_expr_mentions_var(c, var)),
+                    v2::ObjectMutation::DoubleCounters { .. } => true,
+                    _ => false,
+                }
+            {
+                lower_step_with_target_dispatch(first, acc, ctx)?;
+                register_value_expr_player_targets(expr, acc, ctx)?;
+                let val = value::lower_value_expr(expr, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(
+                    MutatePlayerSpec::bind_resolution_x(val),
+                )));
+                return lower_effects_into(&body[1..], acc, ctx);
+            }
             // Pre-register a two-target `BlockedBySubjectThisTurn(TargetObject)` relation from
             // `body` when `expr` references the blocked creature via anaphora (e.g. Glyph of
             // Delusion: "Put X glyph counters on target creature that target Wall blocked this
@@ -32492,7 +32554,7 @@ fn lower_delayed_event_trigger(
     ctx.delayed_other_tag_key = prev_other_tag;
     ctx.last_moved_binding = prev_last_moved;
 
-    let (mut specs, _grouping, intervening) = lowered?;
+    let (mut specs, grouping, intervening) = lowered?;
     let mut sub_body = sub_body_res?;
     if let Some(tag_key) = delayed_subject_tag_guard {
         for b_ins in &mut sub_body.instructions {
@@ -32609,26 +32671,31 @@ fn lower_delayed_event_trigger(
         || is_regenerated
         || is_fought_dies
         || is_player_loses_game;
-    if effective_once && specs.len() > 1 {
+    if (effective_once || grouping != spellwake_engine::program::TriggerGrouping::EachOccurrence)
+        && specs.len() > 1
+    {
         let mut iter = specs.into_iter();
-        let first = iter.next().expect("checked non-empty above");
-        let extra_triggers: Vec<_> = iter.collect();
-        acc.push(Instruction::ScheduleDelayedEventTrigger {
-            trigger: Box::new(first),
-            extra_triggers,
-            body: Box::new(sub_body),
-            expires,
-            once: true,
-            bind_target,
-            bind_player_target,
-            bind_objects,
-            bind_env_objects,
-        });
+        if let Some(first) = iter.next() {
+            let extra_triggers: Vec<_> = iter.collect();
+            acc.push(Instruction::ScheduleDelayedEventTrigger {
+                trigger: Box::new(first),
+                extra_triggers,
+                grouping,
+                body: Box::new(sub_body),
+                expires,
+                once: effective_once,
+                bind_target,
+                bind_player_target,
+                bind_objects,
+                bind_env_objects,
+            });
+        }
     } else {
         for spec in specs {
             acc.push(Instruction::ScheduleDelayedEventTrigger {
                 trigger: Box::new(spec),
                 extra_triggers: Vec::new(),
+                grouping,
                 body: Box::new(sub_body.clone()),
                 expires: expires.clone(),
                 once: effective_once,

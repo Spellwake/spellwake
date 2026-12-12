@@ -341,6 +341,40 @@ impl EffectWindow {
                     RulesJournal::default(),
                 )
             }
+            EffectDecision::PromptChoice(bound)
+                if matches!(self.pending_work, Some(PendingWork::AsEntersBody(_))) =>
+            {
+                let revision = self.next_revision(expected)?;
+                let DecisionReply::PromptChoice(prompt_reply) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let Some(PendingWork::AsEntersBody(work)) = &self.pending_work else {
+                    return Err(EffectError::WrongResolutionFrame);
+                };
+                if bound.revision != self.revision
+                    || bound.entry != work.entry.id()
+                    || bound.chooser != actor
+                    || work.pending_prompt.as_ref() != Some(bound)
+                    || work.pending_reply.is_some()
+                {
+                    return Err(EffectError::WrongResolutionFrame);
+                }
+                crate::toolbox::validate_prompt_reply(bound, &prompt_reply)?;
+                let mut next = self.clone();
+                next.revision = revision;
+                let Some(PendingWork::AsEntersBody(next_work)) = &mut next.pending_work else {
+                    return Err(EffectError::WrongResolutionFrame);
+                };
+                next_work.pending_prompt = None;
+                next_work.pending_reply = Some(prompt_reply);
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )
+            }
             EffectDecision::PromptChoice(bound) => {
                 let revision = self.next_revision(expected)?;
                 let DecisionReply::PromptChoice(prompt_reply) = reply else {

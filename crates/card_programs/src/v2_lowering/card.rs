@@ -4990,6 +4990,7 @@ fn lower_face_v2_inner(
                         .map(|ta| Instruction::ScheduleDelayedEventTrigger {
                             trigger: Box::new(ta.condition),
                             extra_triggers: Vec::new(),
+                            grouping: ta.grouping,
                             body: Box::new(ta.body),
                             expires: ResolvedDuration::UntilEndOfTurn,
                             once,

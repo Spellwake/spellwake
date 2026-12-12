@@ -8062,10 +8062,15 @@ fn match_single_trigger_event(
                 }
             }
         }
-        TriggerEvent::LifeChanged { kind, player } => {
+        TriggerEvent::LifeChanged {
+            kind,
+            player,
+            exact_amount,
+        } => {
             if let RulesOccurrence::LifeChanged(change) = value
                 && change.kind == *kind
                 && player_matches(*player, controller, change.player, after)
+                && exact_amount.is_none_or(|n| change.amount == RulesInteger::from(i64::from(n)))
             {
                 members.push(TriggerCauseMember {
                     occurrence: occurrence.id,

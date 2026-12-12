@@ -742,6 +742,14 @@ pub fn input(value: &GameInput) -> Value {
         } => {
             json!({"tag":"ActivateLoyaltyX","source":opaque(source),"ability":ability.0,"target":target(*value),"chosen_x":chosen_x,"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::CycleWithX {
+            source,
+            ability,
+            chosen_x,
+            payment,
+        } => {
+            json!({"tag":"CycleWithX","source":opaque(source),"ability":ability.0,"chosen_x":chosen_x,"payment":payment.as_ref().map(spend)})
+        }
         GameCommand::ActivateAbility {
             source,
             ability,

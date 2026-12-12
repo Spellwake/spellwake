@@ -772,7 +772,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, active.controller, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent(
+                                crate::characteristics::selector_matches_permanent_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -780,6 +780,7 @@ impl EffectWindow {
                                     selector,
                                     source,
                                     &self.name_rules,
+                                    Some(&self.characteristics),
                                 )
                             }
                         }
@@ -811,7 +812,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, active.controller, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent(
+                                crate::characteristics::selector_matches_permanent_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -819,6 +820,7 @@ impl EffectWindow {
                                     selector,
                                     source,
                                     &self.name_rules,
+                                    Some(&self.characteristics),
                                 )
                             }
                         }
@@ -855,7 +857,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, perm_ctrl, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent(
+                                crate::characteristics::selector_matches_permanent_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     permanent.object,
@@ -863,6 +865,7 @@ impl EffectWindow {
                                     selector,
                                     source,
                                     &self.name_rules,
+                                    Some(&self.characteristics),
                                 )
                             }
                         }
@@ -890,7 +893,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, perm_ctrl, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent(
+                                crate::characteristics::selector_matches_permanent_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     permanent.object,
@@ -898,6 +901,7 @@ impl EffectWindow {
                                     selector,
                                     source,
                                     &self.name_rules,
+                                    Some(&self.characteristics),
                                 )
                             }
                         }
@@ -938,7 +942,7 @@ impl EffectWindow {
                                 selector: Some(sel),
                             },
                             ..
-                        } if crate::characteristics::selector_matches_permanent(
+                        } if crate::characteristics::selector_matches_permanent_with_state(
                             self.window.cards(),
                             &evaluated,
                             obj.object,
@@ -946,6 +950,7 @@ impl EffectWindow {
                             sel,
                             source,
                             &self.name_rules,
+                            Some(&self.characteristics),
                         )
                     )
                 })
@@ -967,7 +972,7 @@ impl EffectWindow {
                                         selector: Some(sel),
                                     },
                                 ..
-                            } => crate::characteristics::selector_matches_permanent(
+                            } => crate::characteristics::selector_matches_permanent_with_state(
                                 self.window.cards(),
                                 &evaluated,
                                 active.source_object.unwrap_or(source),
@@ -975,6 +980,7 @@ impl EffectWindow {
                                 sel,
                                 source,
                                 &self.name_rules,
+                                Some(&self.characteristics),
                             ),
                             _ => false,
                         })
@@ -4658,6 +4664,12 @@ impl EffectWindow {
                 );
             }
         }
+        let activation_chosen_x = next
+            .window
+            .entries()
+            .iter()
+            .find(|e| e.id() == entry)
+            .and_then(|e| e.chosen_x().cloned());
         next.emit_from(
             crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
             &cost_before,
@@ -4696,6 +4708,10 @@ impl EffectWindow {
                     ));
                 }
                 if cost.sacrifices_source() || cost.exiles_source() || cost.discards_source() {
+                    let is_cycling = matches!(
+                        cost,
+                        SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                    );
                     let reason = match cost {
                         SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling) => {
                             crate::occurrence::ZoneReason::CycleDiscard { player: actor }
@@ -4709,7 +4725,7 @@ impl EffectWindow {
                         SourceCost::Exile { .. } => crate::occurrence::ZoneReason::ExileCost,
                         _ => crate::occurrence::ZoneReason::SacrificeCost,
                     };
-                    return Ok(vec![occurrence_flow::madness_replaced(
+                    let mut occ = occurrence_flow::madness_replaced(
                         zone_occurrence_at(
                             previous,
                             current,
@@ -4723,7 +4739,14 @@ impl EffectWindow {
                             controllers,
                         )?,
                         madness,
-                    )]);
+                    );
+                    if is_cycling
+                        && let Some(ref x) = activation_chosen_x
+                        && let crate::occurrence::RulesOccurrence::ZoneChange(ref mut zc) = occ
+                    {
+                        zc.before.spell_x = Some(x.clone());
+                    }
+                    return Ok(vec![occ]);
                 }
                 if cost.returns_source_to_hand() {
                     return Ok(vec![zone_occurrence_at(
@@ -5337,7 +5360,7 @@ impl EffectWindow {
                             ..
                         },
                         ..
-                    } if crate::characteristics::selector_matches_permanent(
+                    } if crate::characteristics::selector_matches_permanent_with_state(
                         self.window.cards(),
                         evaluated,
                         perm.object,
@@ -5345,6 +5368,7 @@ impl EffectWindow {
                         sel,
                         source,
                         &self.name_rules,
+                        Some(&self.characteristics),
                     )
                 )
             })
@@ -5358,7 +5382,7 @@ impl EffectWindow {
                             ..
                         },
                         ..
-                    }) if crate::characteristics::selector_matches_permanent(
+                    }) if crate::characteristics::selector_matches_permanent_with_state(
                         self.window.cards(),
                         evaluated,
                         active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -5366,6 +5390,7 @@ impl EffectWindow {
                         sel,
                         source,
                         &self.name_rules,
+                        Some(&self.characteristics),
                     )
                 )
         });

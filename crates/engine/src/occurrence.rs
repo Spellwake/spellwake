@@ -2169,9 +2169,10 @@ impl RulesView<'_> {
             .ok_or(TriggerError::InvalidWorld)?;
         let mut spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
         spell.mana_value = mana_value.clone();
+        let is_cast_spell_copy = spell.object.is_spell_copy();
         if spell.object.zone() != ObjectZone::Stack
             || spell.object.controller() != Some(controller)
-            || spell.object.card_id().is_none()
+            || (spell.object.card_id().is_none() && !is_cast_spell_copy)
             || current.object != *object
             || current.controller != Some(controller)
             || current.abilities.source != *object
@@ -2471,6 +2472,7 @@ struct DelayedEventTrigger {
     controller: SeatId,
     trigger: crate::program::TriggerSpec,
     extra_triggers: Vec<crate::program::TriggerSpec>,
+    grouping: TriggerGrouping,
     body: ExecutableBody,
     expires: crate::characteristics::ResolvedDuration,
     once: bool,
@@ -2930,11 +2932,43 @@ impl TriggerState {
         bound_regen_entry: Option<StackEntryId>,
         bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
     ) {
+        self.delay_event_trigger_grouped(
+            source,
+            controller,
+            trigger,
+            extra_triggers,
+            TriggerGrouping::EachOccurrence,
+            body,
+            expires,
+            once,
+            bound_target,
+            bound_player,
+            bound_regen_entry,
+            bound_env_objects,
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn delay_event_trigger_grouped(
+        &mut self,
+        source: SupportedAppearance,
+        controller: SeatId,
+        trigger: crate::program::TriggerSpec,
+        extra_triggers: Vec<crate::program::TriggerSpec>,
+        grouping: TriggerGrouping,
+        body: ExecutableBody,
+        expires: crate::characteristics::ResolvedDuration,
+        once: bool,
+        bound_target: Option<ObjectId>,
+        bound_player: Option<SeatId>,
+        bound_regen_entry: Option<StackEntryId>,
+        bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
+    ) {
         self.delayed_event_triggers.push(DelayedEventTrigger {
             source,
             controller,
             trigger,
             extra_triggers,
+            grouping,
             body,
             expires,
             once,
@@ -3855,7 +3889,7 @@ impl TriggerState {
                     let synth_ability = crate::program::TriggeredAbility {
                         id: TriggeredAbilityId(0),
                         condition: spec.clone(),
-                        grouping: TriggerGrouping::EachOccurrence,
+                        grouping: delay.grouping,
                         body: delay.body.clone(),
                     };
                     let bound_is_damage_source = delay.bound_target.is_some()
@@ -3913,25 +3947,30 @@ impl TriggerState {
                         }
                     }
                     if !spec_members.is_empty() {
-                        if delay.once {
-                            spec_members.truncate(1);
-                        }
                         let recheck = spec
                             .recheck_on_resolution
                             .then_some(spec.intervening_if.as_ref())
                             .flatten();
-                        matched_batches.push((spec_members, recheck));
-                        if delay.once {
+                        if delay.grouping != crate::program::TriggerGrouping::EachOccurrence
+                            && let Some((existing_members, _)) = matched_batches
+                                .iter_mut()
+                                .find(|(_, existing_recheck)| *existing_recheck == recheck)
+                        {
+                            existing_members.extend(spec_members);
+                        } else {
+                            matched_batches.push((spec_members, recheck));
+                        }
+                        if delay.once
+                            && delay.grouping == crate::program::TriggerGrouping::EachOccurrence
+                        {
                             break;
                         }
                     }
                 }
                 let fired = !matched_batches.is_empty();
                 if fired {
-                    for (members, recheck_cond) in matched_batches {
-                        for causes in
-                            causes::group_matches(id, TriggerGrouping::EachOccurrence, members)?
-                        {
+                    'emit_delay: for (members, recheck_cond) in matched_batches {
+                        for causes in causes::group_matches(id, delay.grouping, members)? {
                             let mut delayed_body = delay.body.clone();
                             if let Some(cond) = recheck_cond {
                                 prepend_intervening_if_recheck(&mut delayed_body, cond);
@@ -3958,6 +3997,9 @@ impl TriggerState {
                                 .ok_or(TriggerError::InstanceIdentityExhausted)?;
                             self.waiting.insert(instance.id, instance.clone());
                             discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                            if delay.once {
+                                break 'emit_delay;
+                            }
                         }
                     }
                 }

@@ -1029,6 +1029,11 @@ fn lower_match_object_ref(
                     Ok(MatchObjectRef::LastAffected)
                 } else if ctx.attached_host_antecedent {
                     Ok(MatchObjectRef::AttachedHost)
+                } else if ctx.in_trigger
+                    && ctx.last_antecedent_is_source
+                    && matches!(anaph, v2::AnaphoraRef::It)
+                {
+                    Ok(MatchObjectRef::AbilitySource)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(MatchObjectRef::TriggerSubject)
                 } else if ctx.in_trigger {
@@ -1086,6 +1091,11 @@ fn try_lower_subject_to_query_for_cond(
                 Some(ObjectQuery::Bound(binding))
             } else if ctx.has_object_target {
                 Some(ObjectQuery::Targets)
+            } else if ctx.in_trigger
+                && ctx.last_antecedent_is_source
+                && matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            {
+                Some(ObjectQuery::Source)
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 Some(ObjectQuery::TriggerSubject)
             } else {
@@ -1151,6 +1161,11 @@ fn lower_counter_subject_ref(
                 Ok(CounterSubjectRef::TargetObject)
             } else if ctx.attached_host_antecedent {
                 Ok(CounterSubjectRef::AttachedHost)
+            } else if ctx.in_trigger
+                && ctx.last_antecedent_is_source
+                && matches!(anaph, v2::AnaphoraRef::It)
+            {
+                Ok(CounterSubjectRef::AbilitySource)
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 Ok(CounterSubjectRef::TriggerSubject)
             } else if ctx.in_trigger {

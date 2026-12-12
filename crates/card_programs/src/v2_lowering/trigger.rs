@@ -896,16 +896,22 @@ fn lower_triggered_ability_with_engine_guards(
             ctx.self_antecedent = true;
         }
     }
-    let exec_body_res =
-        lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
-    // CR 603.4: lower world-evaluable intervening-if while trigger context (`self_antecedent`,
-    // `in_trigger`, etc.) is still active, so it can be attached to `cond_spec.intervening_if`.
+    // CR 603.4: lower world-evaluable intervening-if BEFORE lowering the trigger body and
+    // with `last_antecedent_is_source = false` so `"it"` inside the intervening-if itself
+    // (e.g. "Whenever another creature enters, if it has greater toughness than ~") refers
+    // to the triggering object rather than `~` (whose antecedent applies to the body after
+    // the intervening-if).
     let prev_in_trig = ctx.in_trigger;
+    let body_last_ante = ctx.last_antecedent_is_source;
     ctx.in_trigger = true;
+    ctx.last_antecedent_is_source = false;
     let trigger_time_intervening_if = remaining_cond
         .and_then(|rc_ir| lower_condition_expr(rc_ir, ctx).ok())
         .filter(is_trigger_time_evaluable_condition);
     ctx.in_trigger = prev_in_trig;
+    ctx.last_antecedent_is_source = body_last_ante;
+    let exec_body_res =
+        lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
     ctx.extremum_player_stat = prev_extremum_stat;
     ctx.intervening_if_object_filter = prev_if_filter;
     ctx.intervening_if_linked_exile = prev_if_linked;
@@ -1145,7 +1151,13 @@ fn lower_triggered_body_inner(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ExecutableBody> {
     let parsed_guard = match remaining_cond {
-        Some(cond) => Some(lower_condition_expr(cond, ctx)?),
+        Some(cond) => {
+            let saved_last_ante = ctx.last_antecedent_is_source;
+            ctx.last_antecedent_is_source = false;
+            let res = lower_condition_expr(cond, ctx);
+            ctx.last_antecedent_is_source = saved_last_ante;
+            Some(res?)
+        }
         None => None,
     };
     let guard_cond = match (parsed_guard, extra_guard) {
@@ -4053,16 +4065,30 @@ fn lower_single_trigger_event(
                 .collect();
             Ok((specs, grouping))
         }
-        v2::TriggerEvent::LifeChanged { player, gained } => {
+        v2::TriggerEvent::LifeChanged {
+            player,
+            gained,
+            exact_amount,
+            one_or_more,
+        } => {
             let rel = lower_trigger_player_relation(*player)?;
             let kind = if *gained {
                 LifeChangeKind::Gain
             } else {
                 LifeChangeKind::Loss
             };
+            let grouping = if *one_or_more {
+                TriggerGrouping::OneOrMoreTogether
+            } else {
+                TriggerGrouping::EachOccurrence
+            };
             Ok((
-                vec![EngineTriggerSpec::life_changed(kind, rel)],
-                TriggerGrouping::EachOccurrence,
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::LifeChanged {
+                    kind,
+                    player: rel,
+                    exact_amount: *exact_amount,
+                })],
+                grouping,
             ))
         }
         v2::TriggerEvent::CounterPlaced { subject, kind } => {

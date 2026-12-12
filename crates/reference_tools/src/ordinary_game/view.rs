@@ -696,7 +696,8 @@ pub(super) fn input(
             GameCommand::Ninjutsu { .. }
             | GameCommand::Transmute { .. }
             | GameCommand::Augment { .. }
-            | GameCommand::Cycle { .. } => {
+            | GameCommand::Cycle { .. }
+            | GameCommand::CycleWithX { .. } => {
                 return Err("ordinary predecessor projection excludes cycling".into());
             }
             GameCommand::Concede => {
