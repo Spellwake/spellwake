@@ -429,8 +429,19 @@ impl EffectWindow {
                     })
                     .map(|s| s.id())
                     .collect();
+                let evaluated_before = self.evaluated_characteristics()?;
                 let mut countered_count = 0usize;
+                let mut countered_lki = Vec::new();
                 for target_id in candidates {
+                    let spell_lki = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == target_id)
+                        .and_then(|s| match s.kind() {
+                            StackKind::CardSpell(obj) => evaluated_before.get(*obj).cloned(),
+                            _ => None,
+                        });
                     if self.counter_captured_stack_entry(
                         entry.id(),
                         index,
@@ -438,12 +449,16 @@ impl EffectWindow {
                         ctx.append,
                     )? {
                         countered_count += 1;
+                        if let Some(lki) = spell_lki {
+                            countered_lki.push(lki);
+                        }
                     }
                 }
                 if let Some(cursor) = self.resolution_cursor_mut() {
                     cursor.results.last_action_succeeded = countered_count > 0;
                     cursor.results.last_action_count =
                         Some(RulesInteger::from_usize(countered_count));
+                    cursor.results.last_action_lki = countered_lki;
                 }
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)

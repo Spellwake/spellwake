@@ -5001,17 +5001,35 @@ fn parse_player_cast_trigger(
         .as_ref()
         .is_some_and(|s| s.predicates.contains(&FilterPredicate::FromOutsideHand))
         || ts.eat_any_phrase(FROM_OUTSIDE_HAND);
-    let ate_each_turn = ts.eat_any_phrase(&[
-        &["each", "turn"],
-        &["in", "a", "turn"],
-        &["during", "each", "turn"],
+    let ate_your_turn = ts.eat_any_phrase(&[
         &["during", "each", "of", "your", "turns"],
-        &["during", "each", "of", "their", "turns"],
-        &["during", "each", "opponent's", "turn"],
         &["during", "your", "turn"],
-        &["during", "their", "turn"],
-        &["during", "an", "opponent's", "turn"],
     ]);
+    let ate_opp_turn = !ate_your_turn
+        && ts.eat_any_phrase(&[
+            &["during", "each", "opponent's", "turn"],
+            &["during", "an", "opponent's", "turn"],
+        ]);
+    let ate_each_turn = ate_your_turn
+        || ate_opp_turn
+        || ts.eat_any_phrase(&[
+            &["each", "turn"],
+            &["in", "a", "turn"],
+            &["during", "each", "turn"],
+            &["during", "each", "of", "their", "turns"],
+            &["during", "their", "turn"],
+        ]);
+    if ate_your_turn {
+        extra_cond = Some(merge_cond(
+            extra_cond,
+            ConditionExpr::Flag(ConditionFlag::IsYourTurn),
+        ));
+    } else if ate_opp_turn {
+        extra_cond = Some(merge_cond(
+            extra_cond,
+            ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+        ));
+    }
     // Support trailing `other than your/their first [<inner_flt>] spell ... (each|that) turn` after `during your turn`
     {
         let ocp = ts.checkpoint();

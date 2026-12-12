@@ -18587,7 +18587,10 @@ fn lower_prompt_choice(
         v2::ChoiceKind::ChooseCharacteristic(ck) => {
             let domain = match ck {
                 v2::CharacteristicKind::Color => PromptDomain::color(),
-                v2::CharacteristicKind::CardType => PromptDomain::card_type(Vec::new()),
+                v2::CharacteristicKind::CardType => {
+                    ctx.has_chosen_card_type_in_body = true;
+                    PromptDomain::card_type(Vec::new())
+                }
                 v2::CharacteristicKind::CreatureType => {
                     ctx.has_chosen_creature_type_in_body = true;
                     PromptDomain::Subtype {
@@ -18630,14 +18633,17 @@ fn lower_prompt_choice(
                     excluding: BTreeSet::new(),
                     legacy_slot: None,
                 },
-                v2::CharacteristicKind::PermanentType => PromptDomain::card_type(vec![
-                    CardType::Artifact,
-                    CardType::Battle,
-                    CardType::Creature,
-                    CardType::Enchantment,
-                    CardType::Land,
-                    CardType::Planeswalker,
-                ]),
+                v2::CharacteristicKind::PermanentType => {
+                    ctx.has_chosen_card_type_in_body = true;
+                    PromptDomain::card_type(vec![
+                        CardType::Artifact,
+                        CardType::Battle,
+                        CardType::Creature,
+                        CardType::Enchantment,
+                        CardType::Land,
+                        CardType::Planeswalker,
+                    ])
+                }
                 v2::CharacteristicKind::CreatureCardName
                 | v2::CharacteristicKind::ArtifactCardName
                 | v2::CharacteristicKind::EnchantmentCardName
@@ -34893,7 +34899,7 @@ fn lower_delayed_end_of_combat_zone_op(
                 face_down: is_face_down,
                 viewer: is_face_down
                     .then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
-                link_to_source: false,
+                link_to_source: ctx.link_exiles_to_source,
                 delayed_return: None,
                 link_group: None,
             }
@@ -37176,7 +37182,7 @@ fn try_lower_repeat_exile_until_hand_or_duplicate_name(
         EngineZoneDest::Exile {
             face_down: *face_down,
             viewer: face_down.then_some(you_sel.clone()),
-            link_to_source: false,
+            link_to_source: ctx.link_exiles_to_source,
             delayed_return: None,
             link_group: None,
         },
@@ -47142,7 +47148,8 @@ fn try_lower_create_copy_of_card_with_name_pair(
             | v2::SubjectRef::Anaphora(
                 v2::AnaphoraRef::ExiledObject
                 | v2::AnaphoraRef::TheExiledCard
-                | v2::AnaphoraRef::ThatCard,
+                | v2::AnaphoraRef::ThatCard
+                | v2::AnaphoraRef::It,
             )),
         count: v2::ValueExpr::Const(1),
         modifiers,
@@ -47150,13 +47157,22 @@ fn try_lower_create_copy_of_card_with_name_pair(
     } = &effects[i]
         && is_empty_entry_modifiers(modifiers)
         && exceptions.is_empty()
+        && (!matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            || ctx.last_moved_binding.is_some()
+            || matches!(
+                acc.instructions.last(),
+                Some(Instruction::ZoneOp(z)) if matches!(z.destination, EngineZoneDest::Exile { .. })
+            ))
     {
         let query = if matches!(subject, v2::SubjectRef::SelfObject) {
             ObjectQuery::Source
         } else {
             match ctx.last_moved_binding {
                 Some(slot) => {
-                    if matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)) {
+                    if matches!(
+                        subject,
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::It)
+                    ) {
                         ctx.last_moved_binding = None;
                     }
                     ObjectQuery::Bound(slot)
@@ -47721,7 +47737,7 @@ fn try_fuse_tie_break_exile_duel(
             EngineZoneDest::Exile {
                 face_down: *face_down,
                 viewer: None,
-                link_to_source: false,
+                link_to_source: ctx.link_exiles_to_source,
                 delayed_return: None,
                 link_group: None,
             },

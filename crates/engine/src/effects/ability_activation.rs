@@ -1246,6 +1246,12 @@ impl EffectWindow {
             match (&origin, &selected.body.target) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
                 (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
+                (ActivationOrigin::PermanentTargets(_), _)
+                    if selected
+                        .body
+                        .permanent_target_bounds()
+                        .or_else(|| selected.body.graveyard_target_bounds())
+                        .is_some() => {}
                 (ActivationOrigin::SelectedCost { target, objects }, body_target)
                     if !extra_activation_costs.is_empty() =>
                 {
@@ -1281,6 +1287,12 @@ impl EffectWindow {
             match (&origin, &selected.body.target) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
                 (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
+                (ActivationOrigin::PermanentTargets(_), _)
+                    if selected
+                        .body
+                        .permanent_target_bounds()
+                        .or_else(|| selected.body.graveyard_target_bounds())
+                        .is_some() => {}
                 (ActivationOrigin::SelectedCost { target, objects }, body_target)
                     if !extra_activation_costs.is_empty() =>
                 {
@@ -1927,7 +1939,12 @@ impl EffectWindow {
                     ActivationOrigin::PermanentTargets(targets)
                     | ActivationOrigin::SelectedCostWithTargets { targets, .. },
                     _,
-                ) if selected.body.permanent_target_bounds().is_some() => {
+                ) if selected
+                    .body
+                    .permanent_target_bounds()
+                    .or_else(|| selected.body.graveyard_target_bounds())
+                    .is_some() =>
+                {
                     if selected.body.has_x_target_count()
                         && chosen_x.clone().unwrap_or_else(|| 0.into())
                             != RulesInteger::from_usize(targets.len())
@@ -1943,6 +1960,7 @@ impl EffectWindow {
                     let (min, max) = selected
                         .body
                         .permanent_target_bounds()
+                        .or_else(|| selected.body.graveyard_target_bounds())
                         .ok_or(EffectError::InconsistentProgram)?;
                     let mut bound_target = selected.body.target.clone().with_ability_source(source);
                     if let Some(ref x_val) = chosen_x
@@ -2014,7 +2032,13 @@ impl EffectWindow {
                         &evaluated,
                     )?;
                 }
-                (_, _) if selected.body.permanent_target_bounds().is_some() => {
+                (_, _)
+                    if selected
+                        .body
+                        .permanent_target_bounds()
+                        .or_else(|| selected.body.graveyard_target_bounds())
+                        .is_some() =>
+                {
                     return Err(EffectError::TargetRequired);
                 }
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
@@ -3480,6 +3504,7 @@ impl EffectWindow {
                     selected
                         .body
                         .permanent_target_bounds()
+                        .or_else(|| selected.body.graveyard_target_bounds())
                         .ok_or(EffectError::InconsistentProgram)?
                 };
             let choices = targets
@@ -3686,6 +3711,12 @@ impl EffectWindow {
             }
             value.spell_target_mana_value = spell_target_mana_value;
             value.source_lki = Some(Box::new(current.clone()));
+            if !next.window.cards().get(source).is_some_and(|card| {
+                matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Command)
+            }) {
+                value.departed_source_counters =
+                    self.characteristics.all_permanent_counters(source);
+            }
             value.is_cycling_ability = matches!(
                 selected.source_cost,
                 SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
@@ -5153,6 +5184,12 @@ impl EffectWindow {
                 }
             }
             ActivationRestriction::Condition(cond) => {
+                let defending_player = self.combat.as_ref().and_then(|combat| {
+                    combat
+                        .attacker(source)
+                        .map(|a| a.defender())
+                        .or_else(|| combat.attackers().next().map(|a| a.defender()))
+                });
                 let met = if cond.is_world_evaluable() {
                     let ctx = crate::characteristics::WorldEvalCtx {
                         active_player: self.window.active_player(),
@@ -5169,7 +5206,7 @@ impl EffectWindow {
                         name_rules: &self.name_rules,
                         trigger_subject: None,
                         related_player: None,
-                        defending_player: None,
+                        defending_player,
                         mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition_expr(&ctx, cond)

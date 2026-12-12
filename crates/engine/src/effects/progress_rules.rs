@@ -3544,7 +3544,8 @@ impl EffectWindow {
             let bound_target = self
                 .instruction_target(entry)
                 .ok()
-                .map(|t| t.choice().target);
+                .map(|t| t.choice().target)
+                .or_else(|| entry.targets().targets().first().map(|t| t.choice().target));
             let second_bound_target = entry.targets().targets().get(1).map(|t| t.choice().target);
             let source_damage = self.resolution_damage_source(entry).ok();
             let source_entry = Some(entry.id());
@@ -6038,7 +6039,7 @@ impl EffectWindow {
                 .window
                 .cards()
                 .get(object)
-                .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                .is_some_and(|c| matches!(c.zone(), ObjectZone::Battlefield | ObjectZone::Exile))
             {
                 continue;
             }

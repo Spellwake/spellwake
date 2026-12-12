@@ -2426,7 +2426,10 @@ pub(crate) fn lower_object_mutation(
                     return Ok(());
                 }
             }
+            let prev_target_set = acc.target_set;
+            let prev_has_obj_target = ctx.has_object_target;
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            let subject_just_registered_target = !prev_target_set && acc.target_set;
             let attach_op = match host_subject.as_ref() {
                 v2::SubjectRef::Player(player_ref) => AttachOp::ToPlayer {
                     player: lower_player_ref_or_choose_opponent(*player_ref, acc, ctx)?,
@@ -2448,10 +2451,27 @@ pub(crate) fn lower_object_mutation(
                 other if atoms::is_player_subject(other) => AttachOp::ToPlayer {
                     player: atoms::lower_subject_to_player_selector(other, acc, ctx)?,
                 },
-                other => AttachOp::ToObject {
-                    host: Box::new(lower_mutation_subject_query(other, acc, ctx)?),
-                    ability: None,
-                },
+                other => {
+                    // When `subject` (e.g. `target Equipment`) just registered this ability's sole
+                    // target, an anaphoric `host_subject` (`it` / `that Cat` / `enchanted creature`)
+                    // refers to the prior antecedent (`Source`/`AttachedHost`/`TriggerSubject`),
+                    // NOT the Equipment itself.
+                    let saved_ts = acc.target_set;
+                    let saved_hot = ctx.has_object_target;
+                    if subject_just_registered_target
+                        && matches!(other, v2::SubjectRef::Anaphora(_))
+                    {
+                        acc.target_set = prev_target_set;
+                        ctx.has_object_target = prev_has_obj_target;
+                    }
+                    let host_res = lower_mutation_subject_query(other, acc, ctx);
+                    acc.target_set = saved_ts;
+                    ctx.has_object_target = saved_hot;
+                    AttachOp::ToObject {
+                        host: Box::new(host_res?),
+                        ability: None,
+                    }
+                }
             };
             emit_object_mutation_selected(
                 source,
@@ -6646,21 +6666,25 @@ pub(crate) fn lower_grant_play_permission(
         // card-copy cast (`ImmediateCast { query: LastMoved, copy_card: true }`).
         if matches!(cast_query, ObjectQuery::CreatedTokens)
             && acc.instructions.len() >= 2
-            && matches!(
-                acc.instructions.last(),
+            && let Some(copy_source) = match acc.instructions.last() {
                 Some(Instruction::MutateObject(m))
-                    if matches!(m.source, ObjectQuery::LastMoved)
+                    if matches!(m.source, ObjectQuery::LastMoved | ObjectQuery::Bound(_))
                         && matches!(
                             m.op,
                             EngineObjectMutation::TokenAttach(
                                 spellwake_engine::toolbox::TokenAttachOp::CreateCopy(_)
                             )
-                        )
-            )
+                        ) =>
+                {
+                    Some(m.source.clone())
+                }
+                _ => None,
+            }
             && matches!(
                 &acc.instructions[acc.instructions.len() - 2],
                 Instruction::ZoneOp(z)
-                    if matches!(&z.source, ObjectQuery::LinkedExile { .. })
+                    if matches!(z.destination, EngineZoneDest::Exile { .. })
+                        || matches!(&z.source, ObjectQuery::LinkedExile { .. })
                         || matches!(
                             &z.source,
                             ObjectQuery::Filtered { source, .. }
@@ -6669,7 +6693,7 @@ pub(crate) fn lower_grant_play_permission(
             )
         {
             acc.instructions.pop();
-            cast_query = ObjectQuery::LastMoved;
+            cast_query = copy_source;
             copy_card = true;
         }
         let cast_queries = match cast_query {

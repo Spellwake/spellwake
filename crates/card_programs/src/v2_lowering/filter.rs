@@ -3158,7 +3158,7 @@ fn apply_predicates_to_clause(
                 }
             }
             v2::FilterPredicate::OfChosenCreatureType => {
-                if ctx.chooses_entry_card_type {
+                if ctx.chooses_entry_card_type || ctx.has_chosen_card_type_in_body {
                     clause.flags = clause
                         .flags
                         .union(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE);

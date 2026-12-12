@@ -7633,7 +7633,7 @@ pub(crate) fn lower_exile_all_but_bottom(
         EngineZoneDest::Exile {
             face_down,
             viewer: None,
-            link_to_source: false,
+            link_to_source: ctx.link_exiles_to_source,
             delayed_return: None,
             link_group: None,
         },
@@ -7704,7 +7704,7 @@ pub(crate) fn lower_exile_or_reveal_until(
         EngineZoneDest::Exile {
             face_down: false,
             viewer: None,
-            link_to_source: false,
+            link_to_source: ctx.link_exiles_to_source,
             delayed_return: None,
             link_group: None,
         }

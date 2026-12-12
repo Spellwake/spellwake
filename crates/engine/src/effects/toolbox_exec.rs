@@ -732,108 +732,113 @@ impl EffectWindow {
                 impulse_duration,
                 exile_if_would_go_to_graveyard,
             } => {
-                let grantee = self
-                    .eval_player_selector_at(
-                        controller,
-                        Some(entry),
-                        player,
-                        self.resolution_cursor(),
-                    )?
-                    .into_iter()
-                    .next()
-                    .unwrap_or(controller);
+                let resolved_grantees = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    player,
+                    self.resolution_cursor(),
+                )?;
+                let grantees = if resolved_grantees.is_empty() {
+                    vec![controller]
+                } else {
+                    resolved_grantees
+                };
                 let exile_source = match entry.kind() {
                     StackKind::TriggeredAbility { source }
                     | StackKind::ActivatedAbility { source } => Some(source.id()),
                     _ => None,
                 };
-                let fallback_duration = match spec.duration {
-                    crate::characteristics::ResolvedDuration::UntilEndOfTurn
-                    | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
-                        CardPlayDuration::ThroughTurn
-                    }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
-                        CardPlayDuration::ThroughNextOwnTurn(grantee)
-                    }
-                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
-                        player, ..
-                    } => CardPlayDuration::ThroughNextOwnTurn(player),
-                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
-                        CardPlayDuration::UntilControllerNextTurn(grantee)
-                    }
-                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
-                        player,
-                        ..
-                    } => CardPlayDuration::UntilControllerNextTurn(player),
-                    _ => CardPlayDuration::WhileInZone,
-                };
                 let one_shot_group = spec.one_shot.then(|| self.alloc_play_permission_group());
-                for obj in locked_objects.unwrap_or_default() {
-                    let Some(card) = self.window.cards().get(obj) else {
-                        continue;
+                let objs = locked_objects.unwrap_or_default();
+                for grantee in grantees {
+                    let fallback_duration = match spec.duration {
+                        crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                        | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
+                            CardPlayDuration::ThroughTurn
+                        }
+                        crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                            CardPlayDuration::ThroughNextOwnTurn(grantee)
+                        }
+                        crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                            player,
+                            ..
+                        } => CardPlayDuration::ThroughNextOwnTurn(player),
+                        crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                            CardPlayDuration::UntilControllerNextTurn(grantee)
+                        }
+                        crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                            player,
+                            ..
+                        } => CardPlayDuration::UntilControllerNextTurn(player),
+                        _ => CardPlayDuration::WhileInZone,
                     };
-                    if card.card_id().is_none() {
-                        continue;
-                    }
-                    let zone = match card.zone() {
-                        ObjectZone::Exile => CardPlayZone::Exile,
-                        ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
-                        ObjectZone::Hand(_) => CardPlayZone::Hand,
-                        _ => continue,
-                    };
-                    if *cast_only
-                        && self
-                            .copiable_program(obj)
-                            .is_some_and(|program| program.has_type(CardType::Land))
-                    {
-                        continue;
-                    }
-                    let permission = (obj, grantee);
-                    if let Some(imp_dur) = impulse_duration.as_ref() {
-                        if *imp_dur == crate::program::ImpulsePlayDuration::UntilNextFromSource
-                            && zone == CardPlayZone::Exile
-                            && let Some(source) = exile_source
-                        {
-                            self.exile_play_until_next.insert(source, permission);
-                            if *free {
-                                self.free_exiled_cards.insert(permission);
-                            }
+                    for &obj in &objs {
+                        let Some(card) = self.window.cards().get(obj) else {
+                            continue;
+                        };
+                        if card.card_id().is_none() {
                             continue;
                         }
-                        let play_duration =
-                            self.map_impulse_play_duration(imp_dur.clone(), grantee);
-                        self.grant_card_play_permission(CardPlayPermission {
-                            zone,
-                            object: obj,
-                            player: grantee,
-                            duration: play_duration,
-                            any_color: *any_color,
-                            any_type: *any_type,
-                            free: *free,
-                            cast_only: *cast_only,
-                            one_shot_group,
-                            alt_cost: None,
-                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
-                        });
-                        if *free && zone == CardPlayZone::Exile {
-                            self.free_exiled_cards.insert(permission);
+                        let zone = match card.zone() {
+                            ObjectZone::Exile => CardPlayZone::Exile,
+                            ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
+                            ObjectZone::Hand(_) => CardPlayZone::Hand,
+                            _ => continue,
+                        };
+                        if *cast_only
+                            && self
+                                .copiable_program(obj)
+                                .is_some_and(|program| program.has_type(CardType::Land))
+                        {
+                            continue;
                         }
-                    } else {
-                        self.grant_card_play_permission(CardPlayPermission {
-                            zone,
-                            object: obj,
-                            player: grantee,
-                            duration: fallback_duration.clone(),
-                            any_color: *any_color,
-                            any_type: *any_type,
-                            free: *free,
-                            cast_only: *cast_only,
-                            one_shot_group,
-                            alt_cost: None,
-                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
-                        });
-                        if *free && zone == CardPlayZone::Exile {
-                            self.free_exiled_cards.insert(permission);
+                        let permission = (obj, grantee);
+                        if let Some(imp_dur) = impulse_duration.as_ref() {
+                            if *imp_dur == crate::program::ImpulsePlayDuration::UntilNextFromSource
+                                && zone == CardPlayZone::Exile
+                                && let Some(source) = exile_source
+                            {
+                                self.exile_play_until_next.insert(source, permission);
+                                if *free {
+                                    self.free_exiled_cards.insert(permission);
+                                }
+                                continue;
+                            }
+                            let play_duration =
+                                self.map_impulse_play_duration(imp_dur.clone(), grantee);
+                            self.grant_card_play_permission(CardPlayPermission {
+                                zone,
+                                object: obj,
+                                player: grantee,
+                                duration: play_duration,
+                                any_color: *any_color,
+                                any_type: *any_type,
+                                free: *free,
+                                cast_only: *cast_only,
+                                one_shot_group,
+                                alt_cost: None,
+                                exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
+                            });
+                            if *free && zone == CardPlayZone::Exile {
+                                self.free_exiled_cards.insert(permission);
+                            }
+                        } else {
+                            self.grant_card_play_permission(CardPlayPermission {
+                                zone,
+                                object: obj,
+                                player: grantee,
+                                duration: fallback_duration.clone(),
+                                any_color: *any_color,
+                                any_type: *any_type,
+                                free: *free,
+                                cast_only: *cast_only,
+                                one_shot_group,
+                                alt_cost: None,
+                                exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
+                            });
+                            if *free && zone == CardPlayZone::Exile {
+                                self.free_exiled_cards.insert(permission);
+                            }
                         }
                     }
                 }

@@ -18030,29 +18030,67 @@ impl EffectWindow {
                 return false;
             }
         }
+        let resolving_payload = self.window.resolving().and_then(|e| {
+            let StackPayload::Instructions(p) = self.payloads.get(&e.id())? else {
+                return None;
+            };
+            Some(p)
+        });
         let eval_anchor = |anchor: crate::program::DynamicStatAnchor| -> Option<RulesInteger> {
             use crate::program::DynamicStatAnchor as A;
             match anchor {
                 A::ChosenX => self.window.resolving().and_then(|e| e.chosen_x().cloned()),
                 A::SourcePower => ability_source
-                    .and_then(|src| evaluated.get(src))
+                    .and_then(|src| {
+                        evaluated
+                            .get(src)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .or_else(|| {
+                                resolving_payload
+                                    .and_then(|p| p.source_lki.as_deref())
+                                    .filter(|lki| lki.object == src)
+                            })
+                            .or_else(|| evaluated.get(src))
+                    })
                     .and_then(|o| {
                         o.power_toughness
                             .as_ref()
                             .map(|pt| pt.derived.power.clone())
                     }),
-                A::SourceToughness => {
-                    ability_source
-                        .and_then(|src| evaluated.get(src))
-                        .and_then(|o| {
-                            o.power_toughness
-                                .as_ref()
-                                .map(|pt| pt.derived.toughness.clone())
-                        })
-                }
+                A::SourceToughness => ability_source
+                    .and_then(|src| {
+                        evaluated
+                            .get(src)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .or_else(|| {
+                                resolving_payload
+                                    .and_then(|p| p.source_lki.as_deref())
+                                    .filter(|lki| lki.object == src)
+                            })
+                            .or_else(|| evaluated.get(src))
+                    })
+                    .and_then(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.toughness.clone())
+                    }),
                 A::SourceManaValue => ability_source.and_then(|src| self.permanent_mana_value(src)),
-                A::SourceCounters(kind) => ability_source
-                    .map(|src| self.characteristics.permanent_counter_count(src, kind)),
+                A::SourceCounters(kind) => ability_source.map(|src| {
+                    if let Some(payload) = resolving_payload
+                        && !payload.departed_source_counters.is_empty()
+                        && !self.window.cards().get(src).is_some_and(|c| {
+                            matches!(c.zone(), ObjectZone::Battlefield | ObjectZone::Command)
+                        })
+                    {
+                        payload
+                            .departed_source_counters
+                            .get(&kind)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into())
+                    } else {
+                        self.characteristics.permanent_counter_count(src, kind)
+                    }
+                }),
                 A::ControllerLife => self.life.get(controller).cloned(),
                 A::ControllerHandSize => Some(RulesInteger::from_usize(
                     self.window

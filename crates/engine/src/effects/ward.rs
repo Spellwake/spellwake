@@ -49,65 +49,100 @@ impl EffectWindow {
                                 .filter(|ability| watcher.abilities.triggered.contains(&ability.id))
                                 .chain(watcher.granted_triggers.values().flatten())
                                 .any(|ability| {
-                                    if matches!(
-                                        ability.condition.event,
-                                        TriggerEvent::PlayerAction {
-                                            action:
-                                                crate::program::PlayerTriggerAction::CommittedCrime,
-                                            ..
-                                        }
-                                    ) && controller != entry.controller()
-                                    {
-                                        return true;
+                                    struct TargetedMatchCtx<'a> {
+                                        this: &'a EffectWindow,
+                                        watcher: &'a crate::characteristics::ObjectCharacteristics,
+                                        controller: SeatId,
+                                        entry: &'a crate::stack_window::StackEntry,
+                                        is_spell: bool,
+                                        instant_or_sorcery: bool,
+                                        object: ObjectId,
+                                        sheet: &'a crate::characteristics::ObjectCharacteristics,
+                                        excluded: &'a BTreeSet<CreatureTypeId>,
+                                        current: &'a crate::characteristics::EvaluatedCharacteristics,
                                     }
-                                    let TriggerEvent::Targeted {
-                                        subject,
-                                        by_opponent,
-                                        source_kind,
-                                        ..
-                                    } = ability.condition.event
-                                    else {
-                                        return false;
+                                    fn matches_targeted_event(
+                                        ctx: &TargetedMatchCtx<'_>,
+                                        event: &TriggerEvent,
+                                    ) -> bool {
+                                        match event {
+                                            TriggerEvent::AnyOf(events) => events
+                                                .iter()
+                                                .any(|sub| matches_targeted_event(ctx, sub)),
+                                            TriggerEvent::PlayerAction {
+                                                action:
+                                                    crate::program::PlayerTriggerAction::CommittedCrime,
+                                                ..
+                                            } => ctx.controller != ctx.entry.controller(),
+                                            TriggerEvent::Targeted {
+                                                subject,
+                                                by_opponent,
+                                                source_kind,
+                                                ..
+                                            } => {
+                                                if *by_opponent
+                                                    && ctx.controller == ctx.entry.controller()
+                                                {
+                                                    return false;
+                                                }
+                                                match source_kind {
+                                                    crate::program::TargetSourceKind::Any => {}
+                                                    crate::program::TargetSourceKind::SpellOnly
+                                                    | crate::program::TargetSourceKind::AuraSpell => {
+                                                        if !ctx.is_spell {
+                                                            return false;
+                                                        }
+                                                    }
+                                                    crate::program::TargetSourceKind::InstantOrSorcery => {
+                                                        if !ctx.instant_or_sorcery {
+                                                            return false;
+                                                        }
+                                                    }
+                                                    crate::program::TargetSourceKind::AbilityOnly
+                                                    | crate::program::TargetSourceKind::BackupAbility => {
+                                                        if ctx.is_spell {
+                                                            return false;
+                                                        }
+                                                    }
+                                                }
+                                                if *subject == ObjectFilter::self_object() {
+                                                    ctx.watcher.object == ctx.object
+                                                } else if *subject
+                                                    == ObjectFilter::any().attached_to_self()
+                                                {
+                                                    ctx.watcher.attached_to
+                                                        == Some(TargetRef::Object(ctx.object))
+                                                } else if let Some(watcher_ctrl) =
+                                                    ctx.watcher.controller
+                                                {
+                                                    ctx.this.matches_object_filter(
+                                                        *subject,
+                                                        ctx.sheet,
+                                                        watcher_ctrl,
+                                                        Some(ctx.watcher.object),
+                                                        ctx.excluded,
+                                                        ctx.current,
+                                                    )
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                            _ => false,
+                                        }
+                                    }
+                                    let ctx = TargetedMatchCtx {
+                                        this: self,
+                                        watcher,
+                                        controller,
+                                        entry,
+                                        is_spell,
+                                        instant_or_sorcery,
+                                        object,
+                                        sheet,
+                                        excluded: &excluded,
+                                        current,
                                     };
-                                    if by_opponent && controller == entry.controller() {
-                                        return false;
-                                    }
-                                    match source_kind {
-                                        crate::program::TargetSourceKind::Any => {}
-                                        crate::program::TargetSourceKind::SpellOnly
-                                        | crate::program::TargetSourceKind::AuraSpell => {
-                                            if !is_spell {
-                                                return false;
-                                            }
-                                        }
-                                        crate::program::TargetSourceKind::InstantOrSorcery => {
-                                            if !instant_or_sorcery {
-                                                return false;
-                                            }
-                                        }
-                                        crate::program::TargetSourceKind::AbilityOnly
-                                        | crate::program::TargetSourceKind::BackupAbility => {
-                                            if is_spell {
-                                                return false;
-                                            }
-                                        }
-                                    }
-                                    if subject == ObjectFilter::self_object() {
-                                        watcher.object == object
-                                    } else if subject == ObjectFilter::any().attached_to_self() {
-                                        watcher.attached_to == Some(TargetRef::Object(object))
-                                    } else if let Some(watcher_ctrl) = watcher.controller {
-                                        self.matches_object_filter(
-                                            subject,
-                                            sheet,
-                                            watcher_ctrl,
-                                            Some(watcher.object),
-                                            &excluded,
-                                            current,
-                                        )
-                                    } else {
-                                        false
-                                    }
+                                    matches_targeted_event(&ctx, &ability.condition.event)
                                 })
                     });
                     if has_targeted_watcher {
