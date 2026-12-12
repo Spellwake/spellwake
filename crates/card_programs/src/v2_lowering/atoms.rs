@@ -4444,7 +4444,7 @@ pub(crate) fn lower_zone_dest(
             Ok(EngineZoneDest::Exile {
                 face_down: mods.face_down,
                 viewer: None,
-                link_to_source: false,
+                link_to_source: ctx.link_exiles_to_source,
                 delayed_return: None,
                 link_group: None,
             })

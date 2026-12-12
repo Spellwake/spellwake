@@ -54,6 +54,7 @@ impl EffectWindow {
             .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
         {
             self.attached_to(source)
+                .or_else(|| self.departed_attachment_host(source))
         } else {
             self.departed_attachment_host(source)
         }
@@ -68,7 +69,12 @@ impl EffectWindow {
             .get(source)
             .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
         {
-            self.characteristics.all_attached_hosts(source)
+            let live = self.characteristics.all_attached_hosts(source);
+            if live.is_empty() {
+                self.departed_attachment_host(source).into_iter().collect()
+            } else {
+                live
+            }
         } else {
             self.departed_attachment_host(source).into_iter().collect()
         }

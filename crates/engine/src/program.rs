@@ -6194,6 +6194,12 @@ impl ExecutableBody {
         self
     }
 
+    /// Inclusive `(minimum, maximum)` card count bounds for a multi-target graveyard clause.
+    #[must_use]
+    pub fn graveyard_target_bounds(&self) -> Option<(usize, usize)> {
+        self.graveyard_target_bounds
+    }
+
     pub fn with_triggered_modes(modes: TriggeredModes) -> Self {
         let mut body = Self::new(BodyTarget::None, Vec::new());
         body.triggered_modes = Some(modes);

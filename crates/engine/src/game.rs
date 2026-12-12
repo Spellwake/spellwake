@@ -3244,7 +3244,10 @@ impl GameState {
                     && frame.position().additional_damage == additional
             }),
             (
-                RuleFrame::Damage(_) | RuleFrame::ZoneReplacement(_) | RuleFrame::RevealedPiles(_),
+                RuleFrame::Damage(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::RevealedPiles(_)
+                | RuleFrame::Proliferate(_),
                 TurnWork::CombatDamage { additional },
             ) => {
                 matches!(self.execution.original_damage_origin(), Some(DamageOrigin::Combat { position })

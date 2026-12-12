@@ -2318,11 +2318,53 @@ impl EffectWindow {
                 (ValueObjectRef::AttachedHost, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    let Some(TargetRef::Object(host_id)) =
-                        self.attachment_host_for_ability(source_id)
-                    else {
+                    let resolving_trigger = self.window.resolving().and_then(|e| {
+                        let StackPayload::Instructions(payload) = self.payloads.get(&e.id())?
+                        else {
+                            return None;
+                        };
+                        payload.bindings.trigger.as_ref()
+                    });
+                    let host_id = match self.attachment_host_for_ability(source_id) {
+                        Some(TargetRef::Object(id)) => Some(id),
+                        _ => resolving_trigger.and_then(|trig| {
+                            trig.causes.members().iter().find_map(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::ZoneChange {
+                                    before, ..
+                                } => Some(before.object.id()),
+                                _ => None,
+                            })
+                        }),
+                    };
+                    let Some(host_id) = host_id else {
                         return Ok(0.into());
                     };
+                    if let Some(v) = self
+                        .current_characteristics(host_id)?
+                        .filter(|c| c.zone == ObjectZone::Battlefield)
+                        && let Some(val) = self.read_live_object_stat(host_id, &v, *stat)
+                    {
+                        return Ok(val);
+                    }
+                    // LKI fallback when the attached host has already left the battlefield (CR 608.2h).
+                    if let Some(trigger) = resolving_trigger {
+                        let evaluated = self.evaluated_characteristics()?;
+                        for member in trigger.causes.members() {
+                            if let crate::occurrence::TriggerRelated::ZoneChange { before, .. } =
+                                &member.related
+                                && before.object.id() == host_id
+                                && let Some(val) = self.read_appearance_stat(
+                                    before,
+                                    Some(host_id),
+                                    None,
+                                    *stat,
+                                    &evaluated,
+                                )
+                            {
+                                return Ok(val);
+                            }
+                        }
+                    }
                     Ok(self
                         .current_characteristics(host_id)?
                         .and_then(|v| self.read_live_object_stat(host_id, &v, *stat))

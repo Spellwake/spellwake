@@ -157,19 +157,21 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::SetPrepared) => {
-                let src = match entry.kind() {
-                    StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => Some(source.id()),
-                    _ => None,
-                };
-                if let Some(id) = src
-                    && self
+                let targets = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    &spec.source,
+                    self.resolution_cursor(),
+                )?;
+                for id in targets {
+                    if self
                         .window
                         .cards()
                         .get(id)
                         .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
-                {
-                    self.characteristics.prepared.insert(id);
+                    {
+                        self.characteristics.prepared.insert(id);
+                    }
                 }
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
@@ -2901,28 +2903,81 @@ impl EffectWindow {
                 duration,
             }) => {
                 if let Some(resolved_dur) = self.resolve_duration(entry, duration.clone())? {
-                    let seat = self
-                        .eval_player_selector_at(
-                            controller,
-                            Some(entry),
-                            new_ctrl,
-                            self.resolution_cursor(),
-                        )?
-                        .into_iter()
-                        .next()
-                        .unwrap_or(controller);
-                    let affected: BTreeSet<ObjectId> = selected.iter().copied().collect();
-                    if !affected.is_empty() {
-                        self.modify_objects_for_duration(
-                            entry,
-                            index,
-                            affected,
-                            ResolvedParts(vec![ResolvedPart::Control(seat)]),
-                            resolved_dur,
-                            ctx.append,
-                        )?;
-                        mutated = selected;
-                        succeeded = true;
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        new_ctrl,
+                        self.resolution_cursor(),
+                    )?;
+                    if seats.len() > 1 {
+                        // Multi-player control gain (e.g. Homeward Path: "Each player gains control
+                        // of all creatures they own"): grant each resolved seat control of the
+                        // objects in `selected` (or matching `spec.source`) that they own.
+                        let mut any_mutated = Vec::new();
+                        let mut pool = selected.clone();
+                        if pool.is_empty()
+                            && let crate::toolbox::ObjectQuery::ZoneScan {
+                                zone: crate::toolbox::QueryZone::Battlefield,
+                                filter,
+                                ..
+                            } = &spec.source
+                        {
+                            let mut owner_any = **filter;
+                            owner_any.clear_owner_filters();
+                            let scan = crate::toolbox::ObjectQuery::ZoneScan {
+                                zone: crate::toolbox::QueryZone::Battlefield,
+                                filter: Box::new(owner_any),
+                                slice: crate::toolbox::QuerySlice::All,
+                            };
+                            pool = self.eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                &scan,
+                                self.resolution_cursor(),
+                            )?;
+                        }
+                        for seat in seats {
+                            let affected: BTreeSet<ObjectId> = pool
+                                .iter()
+                                .copied()
+                                .filter(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.owner() == seat)
+                                })
+                                .collect();
+                            if !affected.is_empty() {
+                                self.modify_objects_for_duration(
+                                    entry,
+                                    index,
+                                    affected.clone(),
+                                    ResolvedParts(vec![ResolvedPart::Control(seat)]),
+                                    resolved_dur.clone(),
+                                    ctx.append,
+                                )?;
+                                any_mutated.extend(affected);
+                            }
+                        }
+                        if !any_mutated.is_empty() {
+                            mutated = any_mutated;
+                            succeeded = true;
+                        }
+                    } else {
+                        let seat = seats.into_iter().next().unwrap_or(controller);
+                        let affected: BTreeSet<ObjectId> = selected.iter().copied().collect();
+                        if !affected.is_empty() {
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                affected,
+                                ResolvedParts(vec![ResolvedPart::Control(seat)]),
+                                resolved_dur,
+                                ctx.append,
+                            )?;
+                            mutated = selected;
+                            succeeded = true;
+                        }
                     }
                 }
             }

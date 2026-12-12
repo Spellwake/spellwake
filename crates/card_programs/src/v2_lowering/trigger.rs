@@ -6000,11 +6000,7 @@ fn lower_dies_trigger(
         let mut stripped = f.as_ref().clone();
         stripped.flags.0 &= !v2::FilterFlags::DEALT_DAMAGE_THIS_TURN.0;
         let ef = lower_object_filter(&stripped, ctx)?;
-        let grouping = if matches!(subject, v2::SubjectRef::Group(_)) {
-            TriggerGrouping::OneOrMoreTogether
-        } else {
-            TriggerGrouping::EachOccurrence
-        };
+        let grouping = TriggerGrouping::EachOccurrence;
         return Ok((
             vec![EngineTriggerSpec::new(EngineTriggerEvent::Dies {
                 subject: ef,
@@ -6029,11 +6025,7 @@ fn lower_dies_trigger(
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::DealtDamageBySelfThisTurn));
         let ef = lower_object_filter(&stripped, ctx)?;
-        let grouping = if matches!(subject, v2::SubjectRef::Group(_)) {
-            TriggerGrouping::OneOrMoreTogether
-        } else {
-            TriggerGrouping::EachOccurrence
-        };
+        let grouping = TriggerGrouping::EachOccurrence;
         return Ok((
             vec![EngineTriggerSpec::new(EngineTriggerEvent::Dies {
                 subject: ef,

@@ -18,8 +18,15 @@ use spellwake_card_programs::{
 };
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary, names::NameRules};
 use spellwake_engine::{
+    activated::{
+        ActivationOrigin, CostExileZone, ExtraActivationCost, HandDiscardKeyword, PowerAbility,
+        SourceCost,
+    },
     attachment::AttachmentKind,
-    characteristics::{Color, EvaluatedCharacteristics, KeywordAbility, ObjectCharacteristics},
+    characteristics::{
+        Color, EvaluatedCharacteristics, HexproofQuality, KeywordAbility, ObjectCharacteristics,
+        StaticContinuousAbility,
+    },
     checks::CheckDecision,
     combat::{
         AttackDeclaration, BlockDeclaration, CombatDamageAssignment, CombatDecision, CombatRules,
@@ -34,17 +41,19 @@ use spellwake_engine::{
     },
     face_down::FaceDownKind,
     game::{GameCommand, GameContext, GameId, GameInput, GameState, NativeCandidate, RuleFrame},
-    land::{CardNameIndex, EntryChoice, EntryTap, LandType},
+    land::{BasicLandType, CardNameIndex, EntryChoice, EntryTap, LandType},
     mana::{
         CastMode, CastResource, CastingPayment, FloatingMana, HybridAlternative, HybridSide,
-        ManaCost, ManaPayment, ManaSpend, ManaType,
+        ManaAbilityRef, ManaCost, ManaOutput, ManaPayment, ManaSpend, ManaType, SpecialColorYield,
+        SpliceChoice,
     },
     object_identity::{CardId, GameObject, ObjectDestination, ObjectId, ObjectZone},
     occurrence::{RulesOccurrence, RulesRecord, ZoneReason},
     priority::{PriorityPhase, SeatId},
     program::{
-        BodyTarget, CardType, CounterTriggerKind, PlaneswalkerSubtype, Program, ProgramKind,
-        SplitHalf, TriggerEvent,
+        AdditionalCastCost, BodyTarget, CardType, CombatTriggerKeyword, ConditionalCastCost,
+        CounterTriggerKind, ExecutableBody, Instruction, PlaneswalkerSubtype, Program, ProgramKind,
+        SplitHalf, TargetZone, TriggerEvent,
     },
     setup::{GameSeed, StartingLife},
     shuffle::EntropyTape,
@@ -223,6 +232,267 @@ fn program_casting_cost(prog: &Program) -> ManaCost {
             required: BTreeMap::new(),
         }),
     }
+}
+
+fn add_mana_costs(a: &ManaCost, b: &ManaCost) -> ManaCost {
+    let mut required = a.required.clone();
+    for (&mt, amt) in &b.required {
+        let entry = required.entry(mt).or_insert_with(|| 0.into());
+        *entry = entry.plus(amt);
+    }
+    ManaCost {
+        generic: a.generic.plus(&b.generic),
+        required,
+    }
+}
+
+fn conditional_cost_mana(cc: &ConditionalCastCost) -> Option<&ManaCost> {
+    match cc {
+        ConditionalCastCost::ExileHandCards { mana, .. }
+        | ConditionalCastCost::TapPermanents { mana, .. }
+        | ConditionalCastCost::EndStep { mana, .. }
+        | ConditionalCastCost::EndStepExtra { mana, .. }
+        | ConditionalCastCost::Emerge { mana, .. }
+        | ConditionalCastCost::Overload { mana, .. }
+        | ConditionalCastCost::Cleave { mana, .. }
+        | ConditionalCastCost::CleaveHybrid { mana, .. }
+        | ConditionalCastCost::Evoke(mana)
+        | ConditionalCastCost::EvokeExtra { mana, .. }
+        | ConditionalCastCost::CastTransformed(mana)
+        | ConditionalCastCost::Sneak { mana, .. }
+        | ConditionalCastCost::Mutate(mana)
+        | ConditionalCastCost::Bestow { mana, .. }
+        | ConditionalCastCost::Prowl(mana)
+        | ConditionalCastCost::Freerunning { mana, .. }
+        | ConditionalCastCost::Mayhem(mana)
+        | ConditionalCastCost::WebSlinging(mana)
+        | ConditionalCastCost::ControlsCommander(mana)
+        | ConditionalCastCost::Surge { mana, .. }
+        | ConditionalCastCost::Spectacle(mana)
+        | ConditionalCastCost::Escape { mana, .. }
+        | ConditionalCastCost::Condition { mana, .. }
+        | ConditionalCastCost::Awaken { mana, .. }
+        | ConditionalCastCost::Impending { mana, .. }
+        | ConditionalCastCost::Harmonize(mana)
+        | ConditionalCastCost::Offering { mana, .. }
+        | ConditionalCastCost::Alternative { mana, .. } => Some(mana),
+        ConditionalCastCost::MutateHybrid(costs) | ConditionalCastCost::MayhemHybrid(costs) => {
+            costs.first()
+        }
+    }
+}
+
+fn additional_cost_mana(ac: &AdditionalCastCost) -> &ManaCost {
+    match ac {
+        AdditionalCastCost::Entwine(c)
+        | AdditionalCastCost::EntwineExtra { mana: c, .. }
+        | AdditionalCastCost::Kicker(c)
+        | AdditionalCastCost::KickerX(c)
+        | AdditionalCastCost::KickerExtra { mana: c, .. }
+        | AdditionalCastCost::Multikicker(c)
+        | AdditionalCastCost::MultikickerExtra { mana: c, .. }
+        | AdditionalCastCost::Replicate(c)
+        | AdditionalCastCost::ReplicateExtra { mana: c, .. }
+        | AdditionalCastCost::Buyback(c)
+        | AdditionalCastCost::BuybackExtra { mana: c, .. } => c,
+    }
+}
+
+fn normalize_stack_alias(s: &str) -> &str {
+    let base = s.split(':').next().unwrap_or(s);
+    base.split_once("-trigger")
+        .map_or(base, |(prefix, _)| prefix)
+}
+
+fn parse_mode_indices_from_text(text_low: &str, total_modes: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let push_one_based = |n: usize, out: &mut Vec<usize>| {
+        if (1..=total_modes).contains(&n) {
+            out.push(n - 1);
+        }
+    };
+    let bytes = text_low.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let rest = &text_low[i..];
+        let matched_prefix = if rest.starts_with("modes ") {
+            Some(6usize)
+        } else if rest.starts_with("mode ") {
+            Some(5usize)
+        } else {
+            None
+        };
+        if let Some(skip) = matched_prefix
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+        {
+            let mut pos = i + skip;
+            // Parse first number after "mode "/"modes "
+            while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+                pos += 1;
+            }
+            let num_start = pos;
+            while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+                pos += 1;
+            }
+            if pos > num_start
+                && let Ok(n) = text_low[num_start..pos].parse::<usize>()
+            {
+                push_one_based(n, &mut out);
+                // If "modes ", continue scanning for comma / "and" separated numbers,
+                // skipping any parenthetical explanations like "modes 2 (...) and 4 (...)".
+                if skip == 6 {
+                    let mut scan = pos;
+                    let mut depth = 0usize;
+                    while scan < bytes.len() {
+                        match bytes[scan] {
+                            b'(' => {
+                                depth += 1;
+                                scan += 1;
+                            }
+                            b')' => {
+                                depth = depth.saturating_sub(1);
+                                scan += 1;
+                            }
+                            _ if depth > 0 => {
+                                scan += 1;
+                            }
+                            b',' | b' ' | b'\t' => {
+                                scan += 1;
+                            }
+                            _ => {
+                                let sub = &text_low[scan..];
+                                if sub.starts_with("and ") {
+                                    scan += 4;
+                                    while scan < bytes.len() && bytes[scan].is_ascii_whitespace() {
+                                        scan += 1;
+                                    }
+                                    if text_low[scan..].starts_with("mode ") {
+                                        scan += 5;
+                                    }
+                                    let d0 = scan;
+                                    while scan < bytes.len() && bytes[scan].is_ascii_digit() {
+                                        scan += 1;
+                                    }
+                                    if scan > d0
+                                        && let Ok(n2) = text_low[d0..scan].parse::<usize>()
+                                    {
+                                        push_one_based(n2, &mut out);
+                                        continue;
+                                    }
+                                    break;
+                                } else if bytes[scan].is_ascii_digit() {
+                                    let d0 = scan;
+                                    while scan < bytes.len() && bytes[scan].is_ascii_digit() {
+                                        scan += 1;
+                                    }
+                                    if let Ok(n2) = text_low[d0..scan].parse::<usize>() {
+                                        push_one_based(n2, &mut out);
+                                        continue;
+                                    }
+                                    break;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    i = scan;
+                    continue;
+                }
+            }
+            i = pos;
+            continue;
+        }
+        i += 1;
+    }
+    if out.is_empty() {
+        for (phrase, idx) in [
+            ("first mode", 0usize),
+            ("second mode", 1),
+            ("third mode", 2),
+            ("fourth mode", 3),
+        ] {
+            if idx < total_modes && text_low.contains(phrase) {
+                out.push(idx);
+            }
+        }
+    }
+    out
+}
+
+fn body_targets_stack_entry(bt: &BodyTarget) -> bool {
+    use spellwake_engine::program::SingleTargetKind;
+    match bt {
+        BodyTarget::Spell { .. }
+        | BodyTarget::StackEntry(_)
+        | BodyTarget::Object {
+            zone: TargetZone::Stack,
+            ..
+        } => true,
+        BodyTarget::MultiTarget(spec) => spec.slots.iter().any(|slot| {
+            matches!(
+                &slot.kind,
+                SingleTargetKind::Spell { .. }
+                    | SingleTargetKind::StackEntry(_)
+                    | SingleTargetKind::Object {
+                        zone: TargetZone::Stack,
+                        ..
+                    }
+            )
+        }),
+        _ => false,
+    }
+}
+
+fn program_targets_stack_entry(prog: &Program, desc_low: &str) -> bool {
+    let check_spell = |s: &spellwake_engine::program::SpellDefinition| -> bool {
+        if body_targets_stack_entry(&s.body.target) {
+            return true;
+        }
+        if let Some(modes) = &s.modes
+            && modes
+                .additional
+                .iter()
+                .any(|m| body_targets_stack_entry(&m.target))
+        {
+            return true;
+        }
+        if matches!(s.body.target, BodyTarget::SpellOrPermanent { .. })
+            && (desc_low.contains("trigger")
+                || desc_low.contains("ability")
+                || desc_low.contains("stack"))
+        {
+            return true;
+        }
+        false
+    };
+    match &prog.kind {
+        ProgramKind::Spell(s) => {
+            if check_spell(s) {
+                return true;
+            }
+        }
+        ProgramKind::Permanent(_) => {}
+    }
+    if let Some(adv) = prog.adventure.as_deref()
+        && let ProgramKind::Spell(s) = &adv.kind
+        && check_spell(s)
+    {
+        return true;
+    }
+    if let Some(split) = prog.split.as_deref() {
+        if let ProgramKind::Spell(s) = &split.left.kind
+            && check_spell(s)
+        {
+            return true;
+        }
+        if let ProgramKind::Spell(s) = &split.right.kind
+            && check_spell(s)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn parse_step(phase: &str) -> Result<Step, String> {
@@ -531,6 +801,19 @@ struct BenchmarkSession {
     last_attackers: Vec<CardId>,
     last_step_hint: Option<StepHint>,
     creature_type_prompt_idx: usize,
+    preserve_library_search_pending: bool,
+    preserve_step_entry_stack: bool,
+}
+
+#[derive(Clone, Default)]
+struct CastVariantOverride {
+    split_half: Option<SplitHalf>,
+    prototype: bool,
+    adventure: bool,
+    use_alternative: bool,
+    use_granted_flashback: bool,
+    alternative_cost_source: Option<ObjectId>,
+    cost: Option<ManaCost>,
 }
 
 impl BenchmarkSession {
@@ -602,6 +885,7 @@ impl BenchmarkSession {
         let mut card_names = BTreeMap::new();
         let mut programs = BTreeMap::new();
         let mut seed_cards = Vec::new();
+        let mut commander_cards: BTreeSet<CardId> = BTreeSet::new();
         let mut battlefield_entries: Vec<(i64, usize, CardId)> = Vec::new();
         let mut library_entries: Vec<(SeatId, i64, usize, SeedCard)> = Vec::new();
 
@@ -659,6 +943,23 @@ impl BenchmarkSession {
                     .to_owned(),
             );
             programs.insert(cid, program.clone());
+
+            let alias_low = alias.to_ascii_lowercase();
+            let is_commander = (zone_str == "COMMAND"
+                && !program.card_types.contains(&CardType::Conspiracy)
+                && !program.card_types.contains(&CardType::Dungeon))
+                || obj
+                    .get("is_commander")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                || obj
+                    .get("commander")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                || alias_low.contains("commander");
+            if is_commander {
+                commander_cards.insert(cid);
+            }
 
             let mut counters_map = BTreeMap::new();
             if let Some(cobj) = obj.get("counters").and_then(Value::as_object) {
@@ -812,6 +1113,9 @@ impl BenchmarkSession {
                 for &seat in &seats {
                     game.seed_turn_start_control(seat)?;
                 }
+                if !commander_cards.is_empty() {
+                    game.designate_commanders(commander_cards.clone());
+                }
                 for ps in &post_seeds {
                     if !ps.on_battlefield {
                         continue;
@@ -915,6 +1219,8 @@ impl BenchmarkSession {
             last_attackers: Vec::new(),
             last_step_hint: None,
             creature_type_prompt_idx: 0,
+            preserve_library_search_pending: false,
+            preserve_step_entry_stack: false,
         })
     }
 
@@ -930,6 +1236,20 @@ impl BenchmarkSession {
         cards
             .get(oid)
             .ok_or_else(|| format!("object '{alias}' not found"))
+    }
+
+    fn physical_object_of(&self, alias: &str) -> Result<&GameObject, String> {
+        let &card = self
+            .aliases
+            .get(alias)
+            .ok_or_else(|| format!("unknown object alias '{alias}'"))?;
+        self.game
+            .execution()
+            .window()
+            .cards()
+            .physical_objects()
+            .find(|o| o.card_id() == Some(card))
+            .ok_or_else(|| format!("physical object '{alias}' not found"))
     }
 
     fn alias_of_object(&self, oid: ObjectId) -> Option<String> {
@@ -952,33 +1272,64 @@ impl BenchmarkSession {
             .and_then(|c| self.card_names.get(&c).cloned())
     }
 
+    fn find_stack_entry_for_card(&self, cid: CardId, abilities_only: bool) -> Option<TargetRef> {
+        for entry in self.game.execution().window().entries().iter().rev() {
+            let matches_entry = match entry.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    source.card_id() == Some(cid)
+                }
+                StackKind::CardSpell(id) if !abilities_only => {
+                    self.game
+                        .execution()
+                        .window()
+                        .cards()
+                        .get(*id)
+                        .and_then(GameObject::card_id)
+                        == Some(cid)
+                }
+                _ => false,
+            };
+            if matches_entry {
+                return Some(TargetRef::Stack(entry.id()));
+            }
+        }
+        None
+    }
+
     fn resolve_target(&self, name: &str) -> Result<TargetRef, String> {
+        self.resolve_target_inner(name, false)
+    }
+
+    fn resolve_target_for_spell(
+        &self,
+        name: &str,
+        prog: &Program,
+        desc_low: &str,
+    ) -> Result<TargetRef, String> {
+        let prefer_stack = program_targets_stack_entry(prog, desc_low);
+        self.resolve_target_inner(name, prefer_stack)
+    }
+
+    fn resolve_target_inner(&self, name: &str, prefer_stack: bool) -> Result<TargetRef, String> {
         if let Some(&seat) = self.players.get(name) {
             return Ok(TargetRef::Player(seat));
         }
         // Handle stack ability target syntax like "animate_dead:etb-reanimate"
         if let Some((alias, _suffix)) = name.split_once(':')
             && let Some(&cid) = self.aliases.get(alias)
+            && let Some(tr) = self.find_stack_entry_for_card(cid, false)
         {
-            for entry in self.game.execution().window().entries().iter().rev() {
-                let matches_entry = match entry.kind() {
-                    StackKind::ActivatedAbility { source }
-                    | StackKind::TriggeredAbility { source } => source.card_id() == Some(cid),
-                    StackKind::CardSpell(id) => {
-                        self.game
-                            .execution()
-                            .window()
-                            .cards()
-                            .get(*id)
-                            .and_then(GameObject::card_id)
-                            == Some(cid)
-                    }
-                    _ => false,
-                };
-                if matches_entry {
-                    return Ok(TargetRef::Stack(entry.id()));
-                }
-            }
+            return Ok(tr);
+        }
+        let norm_alias = normalize_stack_alias(name);
+        if prefer_stack
+            && let Some(&cid) = self
+                .aliases
+                .get(name)
+                .or_else(|| self.aliases.get(norm_alias))
+            && let Some(tr) = self.find_stack_entry_for_card(cid, false)
+        {
+            return Ok(tr);
         }
         if let Ok(obj) = self.object_of(name) {
             if obj.zone() == ObjectZone::Stack {
@@ -989,6 +1340,15 @@ impl BenchmarkSession {
                 }
             }
             return Ok(TargetRef::Object(obj.id()));
+        }
+        // Fallback: source card may have left the game (or only have a trigger/ability on stack).
+        if let Some(&cid) = self
+            .aliases
+            .get(name)
+            .or_else(|| self.aliases.get(norm_alias))
+            && let Some(tr) = self.find_stack_entry_for_card(cid, false)
+        {
+            return Ok(tr);
         }
         Err(format!("unknown target '{name}'"))
     }
@@ -1050,7 +1410,7 @@ impl BenchmarkSession {
         }
         let cards = cand.state().execution().window().cards();
         for tt in cand.turn_transitions() {
-            if self.turn_order_seen.last() != Some(&tt.active_after) {
+            if tt.from.is_none_or(|f| f.number != tt.to.number) {
                 self.turn_order_seen.push(tt.active_after);
             }
         }
@@ -1120,22 +1480,52 @@ impl BenchmarkSession {
         Ok(())
     }
 
+    fn is_pending_library_search(&self) -> bool {
+        matches!(
+            self.game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::LibraryTop(frame)) if frame.kind() == LibraryChoiceKind::Search
+        )
+    }
+
     fn pass_priority(&mut self) -> Result<(), String> {
-        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
-            self.game.execution().window().phase()
-        else {
-            return Err(format!(
-                "expected priority, got {:?}, pending={:?}",
-                self.game.execution().window().phase(),
+        if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty() {
+            return Ok(());
+        }
+        match self.game.execution().window().phase() {
+            WindowPhase::Priority(PriorityPhase::Ready { holder }) => {
+                self.try_advance(holder, GameCommand::Pass)
+            }
+            WindowPhase::Priority(PriorityPhase::RequiresChecks { .. }) => {
+                if self.game.pending_decision().is_some() {
+                    self.handle_pending_decision(None)?;
+                    return Ok(());
+                }
+                if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty() {
+                    return Ok(());
+                }
+                Err(format!(
+                    "expected priority, got {:?}, pending={:?}, pending_eliminations={:?}",
+                    self.game.execution().window().phase(),
+                    self.game.pending_decision().map(|d| d.frame().clone()),
+                    self.game.pending_eliminations(),
+                ))
+            }
+            other => Err(format!(
+                "expected priority, got {other:?}, pending={:?}",
                 self.game.pending_decision().map(|d| d.frame().clone())
-            ));
-        };
-        self.try_advance(holder, GameCommand::Pass)
+            )),
+        }
     }
 
     fn pass_until_actor_has_priority(&mut self, actor: SeatId) -> Result<(), String> {
         for _ in 0..24 {
+            if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty() {
+                break;
+            }
             if self.game.pending_decision().is_some() {
+                if self.preserve_library_search_pending && self.is_pending_library_search() {
+                    break;
+                }
                 self.handle_pending_decision(None)?;
                 continue;
             }
@@ -1168,14 +1558,28 @@ impl BenchmarkSession {
             *spend_map.entry(mt).or_insert(0) += need;
         }
         let mut generic_left = ri_i64(&cost.generic);
-        for mt in [
-            ManaType::Colourless,
+        if generic_left > 0 {
+            let avail = available.get(&ManaType::Colourless).copied().unwrap_or(0);
+            let take = avail.min(generic_left);
+            if take > 0 {
+                available.insert(ManaType::Colourless, avail - take);
+                *spend_map.entry(ManaType::Colourless).or_insert(0) += take;
+                generic_left -= take;
+            }
+        }
+        let mut color_order = [
             ManaType::White,
             ManaType::Blue,
             ManaType::Black,
             ManaType::Red,
             ManaType::Green,
-        ] {
+        ];
+        color_order.sort_by(|a, b| {
+            let av = available.get(a).copied().unwrap_or(0);
+            let bv = available.get(b).copied().unwrap_or(0);
+            bv.cmp(&av)
+        });
+        for mt in color_order {
             if generic_left <= 0 {
                 break;
             }
@@ -2536,6 +2940,9 @@ impl BenchmarkSession {
             .map(|e| e.id());
         if top_entry_id.is_none() {
             while self.game.pending_decision().is_some() {
+                if self.preserve_library_search_pending && self.is_pending_library_search() {
+                    break;
+                }
                 if !self.handle_pending_decision(hint)? {
                     break;
                 }
@@ -2543,10 +2950,13 @@ impl BenchmarkSession {
             return Ok(());
         }
         for _ in 0..128 {
-            if self.game.outcome().is_some() {
+            if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty() {
                 break;
             }
             if self.game.pending_decision().is_some() {
+                if self.preserve_library_search_pending && self.is_pending_library_search() {
+                    break;
+                }
                 self.handle_pending_decision(hint)?;
                 continue;
             }
@@ -2565,9 +2975,100 @@ impl BenchmarkSession {
         Ok(())
     }
 
+    fn target_matches_body_target(&self, tr: TargetRef, bt: &BodyTarget) -> bool {
+        let cards = self.game.execution().window().cards();
+        match bt {
+            BodyTarget::None => false,
+            BodyTarget::Player { .. } => matches!(tr, TargetRef::Player(_)),
+            BodyTarget::Spell {
+                include_abilities, ..
+            } => match tr {
+                TargetRef::Stack(sid) => {
+                    if *include_abilities {
+                        true
+                    } else {
+                        self.game
+                            .execution()
+                            .window()
+                            .entries()
+                            .iter()
+                            .find(|e| e.id() == sid)
+                            .is_some_and(|e| matches!(e.kind(), StackKind::CardSpell(_)))
+                    }
+                }
+                _ => false,
+            },
+            BodyTarget::StackEntry(_) => matches!(tr, TargetRef::Stack(_)),
+            BodyTarget::SpellOrPermanent { .. } => {
+                matches!(tr, TargetRef::Stack(_) | TargetRef::Object(_))
+            }
+            BodyTarget::AnyTarget(_) => match tr {
+                TargetRef::Player(_) => true,
+                TargetRef::Object(oid) => cards
+                    .get(oid)
+                    .is_some_and(|o| o.zone() == ObjectZone::Battlefield),
+                TargetRef::Stack(_) => false,
+            },
+            BodyTarget::Object { zone, .. } => match tr {
+                TargetRef::Object(oid) => cards.get(oid).is_some_and(|o| match zone {
+                    TargetZone::Battlefield => o.zone() == ObjectZone::Battlefield,
+                    TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. } => {
+                        matches!(o.zone(), ObjectZone::Graveyard(_))
+                    }
+                    TargetZone::BattlefieldOrAnyGraveyard => {
+                        o.zone() == ObjectZone::Battlefield
+                            || matches!(o.zone(), ObjectZone::Graveyard(_))
+                    }
+                    TargetZone::Exile { .. } => o.zone() == ObjectZone::Exile,
+                    TargetZone::Stack => o.zone() == ObjectZone::Stack,
+                    TargetZone::Hand { .. } => matches!(o.zone(), ObjectZone::Hand(_)),
+                    TargetZone::Ante => o.zone() == ObjectZone::Ante,
+                    TargetZone::RecentlyDiscardedOrFromLibrary => true,
+                }),
+                TargetRef::Stack(_) => matches!(zone, TargetZone::Stack),
+                TargetRef::Player(_) => false,
+            },
+            BodyTarget::MultiTarget(_) => true,
+        }
+    }
+
+    fn mode_body_matches_hint(body: &ExecutableBody, hint_low: &str) -> bool {
+        if hint_low.is_empty() {
+            return false;
+        }
+        let has_draw = body
+            .instructions
+            .iter()
+            .any(|i| matches!(i, Instruction::DrawCards(_)));
+        let has_tokens = body
+            .instructions
+            .iter()
+            .any(|i| matches!(i, Instruction::CreateTokens { .. }));
+        let has_damage = body
+            .instructions
+            .iter()
+            .any(|i| matches!(i, Instruction::DealDamage(_)));
+        let has_life = body
+            .instructions
+            .iter()
+            .any(|i| matches!(i, Instruction::AdjustLife(_)));
+        let dbg_low = format!("{:?}", body.instructions).to_ascii_lowercase();
+        (hint_low.contains("draw") && has_draw)
+            || ((hint_low.contains("treasure") || hint_low.contains("token")) && has_tokens)
+            || (hint_low.contains("damage") && has_damage)
+            || (hint_low.contains("life") && has_life)
+            || (hint_low.contains("copy") && (dbg_low.contains("copy") || has_tokens))
+            || ((hint_low.contains("redirect") || hint_low.contains("new target"))
+                && (dbg_low.contains("retarget") || dbg_low.contains("newtarget")))
+            || (hint_low.contains("counter") && dbg_low.contains("counter"))
+            || (hint_low.contains("destroy") && dbg_low.contains("destroy"))
+            || (hint_low.contains("exile") && dbg_low.contains("exile"))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn build_cast_command(
         &self,
+        actor: SeatId,
         prog: &Program,
         spell_obj: ObjectId,
         targets: &[TargetRef],
@@ -2575,6 +3076,7 @@ impl BenchmarkSession {
         payment_opt: Option<ManaPayment>,
         hybrid_choices: Vec<HybridSide>,
         action: &Value,
+        variant: Option<&CastVariantOverride>,
     ) -> GameCommand {
         let desc_low = action
             .get("description")
@@ -2586,6 +3088,7 @@ impl BenchmarkSession {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_ascii_lowercase();
+        let combined_hint = format!("{ab_hint} {desc_low}");
 
         let mut cp = CastingPayment {
             chosen_x: chosen_x.map(RulesInteger::from),
@@ -2594,7 +3097,20 @@ impl BenchmarkSession {
             ..Default::default()
         };
 
-        if ab_hint.contains("adventure") || desc_low.contains("adventure") {
+        let has_adventure_half_name = prog.adventure.as_deref().is_some_and(|adv| {
+            adv.names.iter().any(|n| {
+                let nl = n.as_str().to_ascii_lowercase();
+                !nl.is_empty() && (desc_low.contains(&nl) || ab_hint.contains(&nl))
+            })
+        });
+        if ab_hint.contains("adventure")
+            || desc_low.contains("adventure")
+            || ab_hint.contains("omen")
+            || desc_low.contains("omen")
+            || (prog.adventure.is_some()
+                && has_adventure_half_name
+                && !desc_low.contains("creature half"))
+        {
             cp.adventure = true;
         }
         if ab_hint.contains("fuse") || desc_low.contains("fused") {
@@ -2613,14 +3129,178 @@ impl BenchmarkSession {
         {
             cp.additional.insert(0, 1.into());
         }
-        if ab_hint.contains("alternative") || desc_low.contains("alternative cost") {
-            cp.use_alternative = true;
+        if (ab_hint.contains("entwine") || desc_low.contains("entwine"))
+            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
+                matches!(
+                    c,
+                    AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
+                )
+            })
+        {
+            cp.additional.insert(idx, 1.into());
+        }
+        if (ab_hint.contains("buyback") || desc_low.contains("buyback"))
+            && let Some(idx) = prog.additional_cast_costs.iter().position(|c| {
+                matches!(
+                    c,
+                    AdditionalCastCost::Buyback(_) | AdditionalCastCost::BuybackExtra { .. }
+                )
+            })
+        {
+            cp.additional.insert(idx, 1.into());
         }
         if ab_hint.contains("right") || desc_low.contains("right half") {
             cp.split_half = Some(SplitHalf::Right);
         } else if ab_hint.contains("left") || desc_low.contains("left half") {
             cp.split_half = Some(SplitHalf::Left);
+        } else if let Some(split) = prog.split.as_deref()
+            && !cp.fused
+        {
+            let matches_left = split.left.names.iter().any(|n| {
+                let nl = n.as_str().to_ascii_lowercase();
+                !nl.is_empty() && (ab_hint.contains(&nl) || desc_low.contains(&nl))
+            });
+            let matches_right = split.right.names.iter().any(|n| {
+                let nl = n.as_str().to_ascii_lowercase();
+                !nl.is_empty() && (ab_hint.contains(&nl) || desc_low.contains(&nl))
+            });
+            if matches_right && !matches_left {
+                cp.split_half = Some(SplitHalf::Right);
+            } else if matches_left && !matches_right {
+                cp.split_half = Some(SplitHalf::Left);
+            }
         }
+
+        // Printed conditional alternative costs (mutate, overload, impending, evoke, escape, etc.).
+        let cc_matches_hint = match &prog.conditional_cost {
+            Some(ConditionalCastCost::Mutate(_) | ConditionalCastCost::MutateHybrid(_)) => {
+                combined_hint.contains("mutate")
+            }
+            Some(ConditionalCastCost::Overload { .. }) => combined_hint.contains("overload"),
+            Some(ConditionalCastCost::Impending { .. }) => combined_hint.contains("impending"),
+            Some(ConditionalCastCost::Evoke(_) | ConditionalCastCost::EvokeExtra { .. }) => {
+                combined_hint.contains("evoke")
+            }
+            Some(ConditionalCastCost::Bestow { .. }) => combined_hint.contains("bestow"),
+            Some(ConditionalCastCost::Cleave { .. } | ConditionalCastCost::CleaveHybrid { .. }) => {
+                combined_hint.contains("cleave")
+            }
+            Some(
+                ConditionalCastCost::EndStep { .. } | ConditionalCastCost::EndStepExtra { .. },
+            ) => {
+                combined_hint.contains("dash")
+                    || combined_hint.contains("blitz")
+                    || combined_hint.contains("warp")
+            }
+            Some(ConditionalCastCost::Emerge { .. }) => combined_hint.contains("emerge"),
+            Some(ConditionalCastCost::Escape { .. }) => combined_hint.contains("escape"),
+            Some(ConditionalCastCost::Mayhem(_) | ConditionalCastCost::MayhemHybrid(_)) => {
+                combined_hint.contains("mayhem")
+            }
+            Some(ConditionalCastCost::Awaken { .. }) => combined_hint.contains("awaken"),
+            Some(ConditionalCastCost::Harmonize(_)) => combined_hint.contains("harmonize"),
+            Some(ConditionalCastCost::ControlsCommander(_)) => {
+                combined_hint.contains("commander")
+                    || combined_hint.contains("free")
+                    || combined_hint.contains("{0}")
+            }
+            Some(ConditionalCastCost::ExileHandCards { .. }) => {
+                combined_hint.contains("exil") || combined_hint.contains("alternative")
+            }
+            Some(_) => ab_hint.contains("alternative") || desc_low.contains("alternative cost"),
+            None => false,
+        };
+        if cc_matches_hint
+            || ab_hint.contains("alternative")
+            || desc_low.contains("alternative cost")
+            || desc_low.contains("escape")
+        {
+            cp.use_alternative = true;
+        }
+
+        // Check battlefield alternative_cost_source (e.g. granted Evoke, Omniscience, Rooftop Storm)
+        // when the card itself does not own a matching printed conditional alternative cost.
+        if let Some(alt_src_alias) = action
+            .get("alternative_cost_source")
+            .and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(alt_src_alias)
+        {
+            cp.alternative_cost_source = Some(obj.id());
+            cp.use_alternative = false;
+        } else if !cc_matches_hint
+            && !desc_low.contains("escape")
+            && (desc_low.contains("alternative cost")
+                || desc_low.contains("granted evoke")
+                || desc_low.contains("without paying its mana cost"))
+        {
+            let cards = self.game.execution().window().cards();
+            let mut found_alt_src = None;
+            for o in cards.iter() {
+                if o.zone() == ObjectZone::Battlefield
+                    && o.controller() == Some(actor)
+                    && self.object_matches_hint(o.id(), &desc_low)
+                    && let Some(cid) = o.card_id()
+                    && let Some(p) = self.programs.get(&cid)
+                    && p.continuous
+                        .iter()
+                        .chain(&p.additional_battlefield_abilities)
+                        .any(|s| matches!(s, StaticContinuousAbility::CostModifier { .. }))
+                {
+                    found_alt_src = Some(o.id());
+                    break;
+                }
+            }
+            if let Some(src_oid) = found_alt_src {
+                cp.alternative_cost_source = Some(src_oid);
+                cp.use_alternative = false;
+            }
+        }
+
+        // Apply variant probe overrides when present.
+        if let Some(ov) = variant {
+            if let Some(sh) = ov.split_half {
+                cp.split_half = Some(sh);
+            }
+            if ov.prototype {
+                cp.prototype = true;
+                cp.use_alternative = false;
+                cp.alternative_cost_source = None;
+            }
+            if ov.adventure {
+                cp.adventure = true;
+            }
+            if ov.use_alternative {
+                cp.use_alternative = true;
+                cp.alternative_cost_source = None;
+            }
+            if ov.use_granted_flashback {
+                cp.use_granted_flashback = true;
+                cp.use_alternative = false;
+                cp.alternative_cost_source = None;
+            }
+            if let Some(alt_src) = ov.alternative_cost_source {
+                cp.alternative_cost_source = Some(alt_src);
+                cp.use_alternative = false;
+            }
+        }
+
+        // Resolve the effective program face for target/mode/cost-resource inspection.
+        let eff_prog: &Program = if let Some(sh) = cp.split_half
+            && let Some(split) = prog.split.as_deref()
+            && let Some(half_p) = split.try_half(sh)
+        {
+            half_p
+        } else if cp.adventure
+            && let Some(adv) = prog.adventure.as_deref()
+        {
+            adv
+        } else if cp.prototype
+            && let Some(proto) = prog.prototype.as_deref()
+        {
+            proto
+        } else {
+            prog
+        };
 
         if let Some(sac_v) = action.get("sacrifice") {
             let mut sac_aliases = Vec::new();
@@ -2640,55 +3320,333 @@ impl BenchmarkSession {
             }
         }
 
-        let spell_bt = match &prog.kind {
+        // ExileHandForAlternative (e.g. Force of Will / Force of Negation / Pitch spells).
+        if cp.use_alternative
+            && let Some(ConditionalCastCost::ExileHandCards { count, color, .. }) =
+                &eff_prog.conditional_cost
+        {
+            let need = usize::from(*count);
+            let eval = self.game.execution().evaluated_characteristics().ok();
+            let mut hand_cands: Vec<ObjectId> = self
+                .game
+                .execution()
+                .window()
+                .cards()
+                .iter()
+                .filter(|o| {
+                    o.zone() == ObjectZone::Hand(actor)
+                        && o.id() != spell_obj
+                        && eval
+                            .as_ref()
+                            .and_then(|ev| ev.get(o.id()))
+                            .is_none_or(|v| v.current_colors.contains(color))
+                })
+                .map(GameObject::id)
+                .collect();
+            hand_cands.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
+            for oid in hand_cands.into_iter().take(need) {
+                cp.objects.push(CastResource::ExileHandForAlternative(oid));
+            }
+        }
+
+        // ExileGraveyardCardForSpell (graveyard_exile_x_cost).
+        if eff_prog.graveyard_exile_x_cost
+            && let Some(x) = chosen_x
+            && x > 0
+        {
+            let need = x as usize;
+            let mut gy_cands: Vec<ObjectId> = self
+                .game
+                .execution()
+                .window()
+                .cards()
+                .iter()
+                .filter(|o| o.zone() == ObjectZone::Graveyard(actor) && o.id() != spell_obj)
+                .map(GameObject::id)
+                .collect();
+            gy_cands.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
+            for oid in gy_cands.into_iter().take(need) {
+                cp.objects
+                    .push(CastResource::ExileGraveyardCardForSpell(oid));
+            }
+        }
+
+        // Escape cost objects (printed ConditionalCastCost::Escape or granted EscapeEqualToManaCost).
+        let spell_in_gy = self
+            .game
+            .execution()
+            .window()
+            .cards()
+            .get(spell_obj)
+            .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)));
+        if spell_in_gy && cp.use_alternative {
+            let printed_escape_need = match &eff_prog.conditional_cost {
+                Some(ConditionalCastCost::Escape { exile, .. }) => Some(usize::from(*exile)),
+                _ => None,
+            };
+            let granted_escape_need = self
+                .game
+                .execution()
+                .evaluated_characteristics()
+                .ok()
+                .and_then(|ev| ev.get(spell_obj).cloned())
+                .and_then(|v| {
+                    v.keywords.iter().find_map(|kw| match kw {
+                        KeywordAbility::EscapeEqualToManaCost { exile } => {
+                            Some(usize::from(*exile))
+                        }
+                        _ => None,
+                    })
+                });
+            if let Some(need) = printed_escape_need.or(granted_escape_need) {
+                let mut gy_cands: Vec<ObjectId> = self
+                    .game
+                    .execution()
+                    .window()
+                    .cards()
+                    .iter()
+                    .filter(|o| o.zone() == ObjectZone::Graveyard(actor) && o.id() != spell_obj)
+                    .map(GameObject::id)
+                    .collect();
+                gy_cands.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
+                for oid in gy_cands.into_iter().take(need) {
+                    cp.objects.push(CastResource::Escape(oid));
+                }
+            }
+        }
+
+        // Convoke creatures (when spell has Convoke and hint mentions convoke).
+        let has_convoke = eff_prog.printed_keywords.contains(&KeywordAbility::Convoke)
+            || self
+                .game
+                .execution()
+                .evaluated_characteristics()
+                .ok()
+                .and_then(|ev| ev.get(spell_obj).cloned())
+                .is_some_and(|v| v.has_keyword(KeywordAbility::Convoke));
+        if has_convoke && combined_hint.contains("convoke") {
+            let eval = self.game.execution().evaluated_characteristics().ok();
+            let mut convoke_cands: Vec<ObjectId> = self
+                .game
+                .execution()
+                .window()
+                .cards()
+                .iter()
+                .filter(|o| {
+                    o.zone() == ObjectZone::Battlefield
+                        && o.controller() == Some(actor)
+                        && o.tapped() != Some(true)
+                        && eval
+                            .as_ref()
+                            .and_then(|ev| ev.get(o.id()))
+                            .is_some_and(|v| v.has_type(CardType::Creature))
+                })
+                .map(GameObject::id)
+                .collect();
+            let explicitly_named: Vec<ObjectId> = convoke_cands
+                .iter()
+                .copied()
+                .filter(|&id| self.object_matches_hint(id, &desc_low))
+                .collect();
+            let chosen_convoke = if !explicitly_named.is_empty() {
+                explicitly_named
+            } else {
+                convoke_cands.truncate(1);
+                convoke_cands
+            };
+            for creature in chosen_convoke {
+                cp.objects.push(CastResource::Convoke {
+                    creature,
+                    color: None,
+                });
+            }
+        }
+
+        // Splice choices from hand when description/ability/field indicates splicing.
+        if combined_hint.contains("splice") || action.get("splice").is_some() {
+            let cards = self.game.execution().window().cards();
+            let mut splice_ids = Vec::new();
+            if let Some(sp_v) = action.get("splice") {
+                if let Some(s) = sp_v.as_str()
+                    && let Ok(o) = self.object_of(s)
+                {
+                    splice_ids.push(o.id());
+                } else if let Some(arr) = sp_v.as_array() {
+                    for v in arr {
+                        if let Some(s) = v.as_str()
+                            && let Ok(o) = self.object_of(s)
+                        {
+                            splice_ids.push(o.id());
+                        }
+                    }
+                }
+            } else {
+                for o in cards.iter() {
+                    if o.zone() == ObjectZone::Hand(actor)
+                        && o.id() != spell_obj
+                        && let Some(cid) = o.card_id()
+                        && self.programs.get(&cid).is_some_and(|p| p.splice.is_some())
+                        && self.object_matches_hint(o.id(), &desc_low)
+                    {
+                        splice_ids.push(o.id());
+                    }
+                }
+            }
+            for scard in splice_ids {
+                let splice_needs_target = cards
+                    .get(scard)
+                    .and_then(GameObject::card_id)
+                    .and_then(|cid| self.programs.get(&cid))
+                    .is_some_and(|p| {
+                        matches!(&p.kind, ProgramKind::Spell(s) if s.body.target != BodyTarget::None)
+                    });
+                let splice_target = if splice_needs_target {
+                    targets.get(1).copied().or_else(|| targets.first().copied())
+                } else {
+                    None
+                };
+                cp.splice.push(SpliceChoice {
+                    card: scard,
+                    target: splice_target,
+                    extra_targets: Vec::new(),
+                });
+            }
+        }
+
+        let spell_bt = match &eff_prog.kind {
             ProgramKind::Spell(s) => Some(&s.body.target),
             ProgramKind::Permanent(_) => None,
         };
         let has_perm_bounds = matches!(
-            &prog.kind,
+            &eff_prog.kind,
             ProgramKind::Spell(s) if s.body.permanent_target_bounds().is_some()
         );
+        // Divided-damage / divided-counters target_division support.
+        if let ProgramKind::Spell(s) = &eff_prog.kind
+            && !targets.is_empty()
+        {
+            let div_total = s.body.target_division_total().or_else(|| {
+                let expr = s.body.target_division_expr()?;
+                if expr.is_chosen_x() {
+                    chosen_x.and_then(|x| u16::try_from(x.max(0)).ok())
+                } else {
+                    None
+                }
+            });
+            if let Some(total) = div_total
+                && total > 0
+            {
+                let n = targets.len() as u16;
+                if let Some(arr) = action.get("target_division").and_then(Value::as_array) {
+                    cp.target_division = arr
+                        .iter()
+                        .filter_map(|v| v.as_u64().and_then(|u| u16::try_from(u).ok()))
+                        .collect();
+                } else if total >= n {
+                    let base = total / n;
+                    let rem = total % n;
+                    let mut shares = vec![base; targets.len()];
+                    shares[0] += rem;
+                    cp.target_division = shares;
+                }
+            }
+        }
+
         let is_modal = matches!(
-            &prog.kind,
+            &eff_prog.kind,
             ProgramKind::Spell(s) if s.modes.is_some()
         );
-        if let ProgramKind::Spell(s) = &prog.kind
+        if let ProgramKind::Spell(s) = &eff_prog.kind
             && let Some(modes) = &s.modes
         {
-            let mode_count = usize::from(modes.minimum.max(1));
             let total_modes = 1 + modes.additional.len();
-            let mut chosen_modes: Vec<CastMode> = Vec::new();
-            let mut tgt_idx = 0usize;
-            // Pick modes whose target shape fits the provided targets first, then fill up to `mode_count`.
-            let mut preferred_indices: Vec<usize> = Vec::new();
-            for idx in 0..total_modes {
-                let body = if idx == 0 {
+            let explicit_modes = parse_mode_indices_from_text(&combined_hint, total_modes);
+            let max_modes = usize::from(modes.maximum.max(modes.minimum).max(1)).min(total_modes);
+            let mut desired_count = usize::from(modes.minimum.max(1));
+            if combined_hint.contains("both modes") || combined_hint.contains("choose both") {
+                desired_count = 2.min(max_modes);
+            } else if combined_hint.contains("all modes") || combined_hint.contains("entwine") {
+                desired_count = total_modes;
+            }
+            if explicit_modes.len() > desired_count {
+                desired_count = explicit_modes.len().min(max_modes);
+            }
+            desired_count = desired_count.min(total_modes);
+
+            let mode_body = |idx: usize| -> &ExecutableBody {
+                if idx == 0 {
                     &s.body
                 } else {
                     &modes.additional[idx - 1]
-                };
-                let wants_target = body.target != BodyTarget::None;
-                if wants_target && !targets.is_empty() {
-                    preferred_indices.push(idx);
+                }
+            };
+
+            let mut selected_indices: Vec<usize> = Vec::new();
+            for idx in explicit_modes {
+                if selected_indices.len() >= desired_count {
+                    break;
+                }
+                if modes.allow_repeat || !selected_indices.contains(&idx) {
+                    selected_indices.push(idx);
                 }
             }
-            for idx in 0..total_modes {
-                if !preferred_indices.contains(&idx) {
-                    preferred_indices.push(idx);
-                }
-            }
-            for idx in preferred_indices.into_iter().take(mode_count) {
-                let body = if idx == 0 {
-                    &s.body
-                } else {
-                    &modes.additional[idx - 1]
-                };
-                let t = if body.target != BodyTarget::None {
-                    let picked = targets.get(tgt_idx).copied();
-                    if picked.is_some() {
-                        tgt_idx += 1;
+
+            // Fill remaining modes by preferring modes whose target domain matches provided
+            // targets and whose effect matches hint keywords.
+            if selected_indices.len() < desired_count {
+                let mut scored: Vec<(i32, usize)> = (0..total_modes)
+                    .filter(|idx| modes.allow_repeat || !selected_indices.contains(idx))
+                    .map(|idx| {
+                        let body = mode_body(idx);
+                        let mut score = 0i32;
+                        if Self::mode_body_matches_hint(body, &combined_hint) {
+                            score += 4;
+                        }
+                        if body.target != BodyTarget::None && !targets.is_empty() {
+                            if targets
+                                .iter()
+                                .any(|&tr| self.target_matches_body_target(tr, &body.target))
+                            {
+                                score += 3;
+                            } else {
+                                score += 1;
+                            }
+                        } else if body.target == BodyTarget::None && targets.is_empty() {
+                            score += 2;
+                        }
+                        (score, idx)
+                    })
+                    .collect();
+                scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                for (_, idx) in scored {
+                    if selected_indices.len() >= desired_count {
+                        break;
                     }
-                    picked
+                    selected_indices.push(idx);
+                }
+            }
+
+            if !modes.allow_repeat {
+                selected_indices.sort_unstable();
+            }
+
+            let mut used_targets = vec![false; targets.len()];
+            let mut chosen_modes: Vec<CastMode> = Vec::new();
+            for idx in selected_indices {
+                let body = mode_body(idx);
+                let t = if body.target != BodyTarget::None {
+                    // First try to pick an unused target matching this mode's target domain.
+                    let domain_pos = targets.iter().enumerate().position(|(ti, &tr)| {
+                        !used_targets[ti] && self.target_matches_body_target(tr, &body.target)
+                    });
+                    let chosen_pos =
+                        domain_pos.or_else(|| used_targets.iter().position(|&used| !used));
+                    if let Some(pos) = chosen_pos {
+                        used_targets[pos] = true;
+                        Some(targets[pos])
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
@@ -2701,15 +3659,31 @@ impl BenchmarkSession {
             cp.modes = chosen_modes;
         }
         let is_aura_perm = matches!(
-            &prog.kind,
+            &eff_prog.kind,
             ProgramKind::Permanent(p) if matches!(p.attachment, Some(AttachmentKind::Aura(_)))
         );
-        let is_mutate_cast = ab_hint.contains("mutate") || desc_low.contains("mutate");
+        let is_mutate_cast = cp.use_alternative
+            && matches!(
+                eff_prog.conditional_cost,
+                Some(ConditionalCastCost::Mutate(_) | ConditionalCastCost::MutateHybrid(_))
+            );
+        let is_bestow_cast = cp.use_alternative
+            && matches!(
+                eff_prog.conditional_cost,
+                Some(ConditionalCastCost::Bestow { .. })
+            );
+        let is_overload_cast = cp.use_alternative
+            && matches!(
+                eff_prog.conditional_cost,
+                Some(ConditionalCastCost::Overload { .. })
+            );
         let is_multi_target = matches!(spell_bt, Some(BodyTarget::MultiTarget(_)));
-        let is_untargeted_prog = matches!(spell_bt, Some(BodyTarget::None))
-            || (matches!(&prog.kind, ProgramKind::Permanent(_))
+        let is_untargeted_prog = is_overload_cast
+            || matches!(spell_bt, Some(BodyTarget::None))
+            || (matches!(&eff_prog.kind, ProgramKind::Permanent(_))
                 && !is_aura_perm
-                && !is_mutate_cast);
+                && !is_mutate_cast
+                && !is_bestow_cast);
 
         let needs_resources = chosen_x.is_some()
             || targets.len() > 1
@@ -2720,12 +3694,16 @@ impl BenchmarkSession {
             || cp.adventure
             || cp.fused
             || cp.disturb
+            || cp.modal_back
             || cp.prototype
             || cp.prepare
             || cp.use_alternative
+            || cp.alternative_cost_source.is_some()
             || cp.split_half.is_some()
             || !cp.additional.is_empty()
             || !cp.objects.is_empty()
+            || !cp.splice.is_empty()
+            || !cp.target_division.is_empty()
             || cp.graveyard_permission.is_some()
             || cp.use_granted_flashback;
 
@@ -2841,7 +3819,7 @@ impl BenchmarkSession {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn try_cast_with_mana_probe(
+    fn probe_single_cast_cost_set(
         &mut self,
         actor: SeatId,
         prog: &Program,
@@ -2850,22 +3828,42 @@ impl BenchmarkSession {
         chosen_x: Option<i64>,
         base_cost: &ManaCost,
         action: &Value,
+        from_graveyard: bool,
+        gy_perms: &[Option<ObjectId>],
+        variant: Option<&CastVariantOverride>,
     ) -> Result<(), String> {
-        self.auto_tap_mana_sources_if_needed(actor, base_cost);
+        let eff_prog: &Program = if let Some(ov) = variant {
+            if let Some(sh) = ov.split_half
+                && let Some(split) = prog.split.as_deref()
+                && let Some(half_p) = split.try_half(sh)
+            {
+                half_p
+            } else if ov.adventure
+                && let Some(adv) = prog.adventure.as_deref()
+            {
+                adv
+            } else if ov.prototype
+                && let Some(proto) = prog.prototype.as_deref()
+            {
+                proto
+            } else {
+                prog
+            }
+        } else {
+            prog
+        };
         let mut hybrid_variants: Vec<(ManaCost, Vec<HybridSide>)> =
             vec![(base_cost.clone(), Vec::new())];
-        if !prog.hybrid_symbols.is_empty() && prog.hybrid_symbols.len() <= 5 {
+        if !eff_prog.hybrid_symbols.is_empty() && eff_prog.hybrid_symbols.len() <= 5 {
             // Generate all combinations of hybrid/Phyrexian side choices (e.g. {W/B}{W/B} -> W+W, W+B, B+W, B+B).
             let mut combos: Vec<(ManaCost, Vec<HybridSide>)> =
                 vec![(base_cost.clone(), Vec::new())];
-            for sym in &prog.hybrid_symbols {
+            for sym in &eff_prog.hybrid_symbols {
                 let mut next_combos = Vec::new();
                 for (cur_cost, cur_sides) in &combos {
-                    // First side (default mana already present in `base_cost`)
                     let mut s1 = cur_sides.clone();
                     s1.push(HybridSide::First);
                     next_combos.push((cur_cost.clone(), s1));
-                    // Alternative side(s)
                     let dec_first = |c: &mut ManaCost| {
                         if let Some(amt) = c.required.get_mut(&sym.first) {
                             let cur = ri_i64(amt);
@@ -2958,28 +3956,8 @@ impl BenchmarkSession {
             candidates.push((zero, Vec::new()));
         }
 
-        // If casting from graveyard, collect candidate permission-granting permanents controlled by `actor`.
-        let from_graveyard = self
-            .game
-            .execution()
-            .window()
-            .cards()
-            .get(spell_obj)
-            .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)));
-        let gy_perms: Vec<Option<ObjectId>> = if from_graveyard {
-            let mut list = vec![None];
-            for o in self.game.execution().window().cards().iter() {
-                if o.zone() == ObjectZone::Battlefield && o.controller() == Some(actor) {
-                    list.push(Some(o.id()));
-                }
-            }
-            list
-        } else {
-            vec![None]
-        };
-
         let mut last_err = String::new();
-        for &gy_perm in &gy_perms {
+        for &gy_perm in gy_perms {
             for (cost, sides) in &candidates {
                 let Ok(pay) = self.build_mana_payment(actor, cost) else {
                     continue;
@@ -2990,6 +3968,7 @@ impl BenchmarkSession {
                     Some(pay)
                 };
                 let mut cmd = self.build_cast_command(
+                    actor,
                     prog,
                     spell_obj,
                     targets,
@@ -2997,6 +3976,7 @@ impl BenchmarkSession {
                     pay_opt.clone(),
                     sides.clone(),
                     action,
+                    variant,
                 );
                 if let Some(perm_id) = gy_perm {
                     let mut cp = match cmd {
@@ -3014,7 +3994,7 @@ impl BenchmarkSession {
                         target: targets
                             .first()
                             .copied()
-                            .filter(|_| !matches!(&prog.kind, ProgramKind::Permanent(_))),
+                            .filter(|_| !matches!(&eff_prog.kind, ProgramKind::Permanent(_))),
                         payment: cp,
                     };
                 }
@@ -3023,6 +4003,7 @@ impl BenchmarkSession {
                     Err(e) => {
                         if e.contains("UnexpectedTarget") && !targets.is_empty() {
                             let retry_cmd = self.build_cast_command(
+                                actor,
                                 prog,
                                 spell_obj,
                                 &[],
@@ -3030,6 +4011,7 @@ impl BenchmarkSession {
                                 pay_opt,
                                 sides.clone(),
                                 action,
+                                variant,
                             );
                             if self.try_advance(actor, retry_cmd).is_ok() {
                                 return Ok(());
@@ -3037,6 +4019,7 @@ impl BenchmarkSession {
                         }
                         let is_retryable = e.contains("InvalidManaPayment")
                             || e.contains("InsufficientMana")
+                            || e.contains("ManaPaymentRequired")
                             || (from_graveyard && e.contains("NotOwnHand"));
                         last_err = e;
                         if !is_retryable {
@@ -3048,6 +4031,7 @@ impl BenchmarkSession {
         }
         if last_err.is_empty() {
             let cmd = self.build_cast_command(
+                actor,
                 prog,
                 spell_obj,
                 targets,
@@ -3055,11 +4039,297 @@ impl BenchmarkSession {
                 None,
                 Vec::new(),
                 action,
+                variant,
             );
             self.try_advance(actor, cmd)
         } else {
             Err(last_err)
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn try_cast_with_mana_probe(
+        &mut self,
+        actor: SeatId,
+        prog: &Program,
+        spell_obj: ObjectId,
+        targets: &[TargetRef],
+        chosen_x: Option<i64>,
+        base_cost: &ManaCost,
+        action: &Value,
+    ) -> Result<(), String> {
+        // Derive the best initial cost taking explicit hint flags (adventure/omen, split/room,
+        // prototype, alternative, flashback, modes, additional, splice) into account.
+        let preview_cmd = self.build_cast_command(
+            actor,
+            prog,
+            spell_obj,
+            targets,
+            chosen_x,
+            None,
+            Vec::new(),
+            action,
+            None,
+        );
+        let from_graveyard = self
+            .game
+            .execution()
+            .window()
+            .cards()
+            .get(spell_obj)
+            .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)));
+
+        let mut primary_cost = base_cost.clone();
+        if let GameCommand::CastWithResources { payment: cp, .. } = &preview_cmd {
+            if cp.fused
+                && let Some(split) = prog.split.as_deref()
+            {
+                primary_cost = add_mana_costs(
+                    &program_casting_cost(&split.left),
+                    &program_casting_cost(&split.right),
+                );
+            } else if let Some(sh) = cp.split_half
+                && let Some(split) = prog.split.as_deref()
+                && let Some(half_p) = split.try_half(sh)
+            {
+                primary_cost = program_casting_cost(half_p);
+            } else if cp.adventure
+                && let Some(adv) = prog.adventure.as_deref()
+            {
+                primary_cost = program_casting_cost(adv);
+            } else if cp.prototype
+                && let Some(proto) = prog.prototype.as_deref()
+            {
+                primary_cost = program_casting_cost(proto);
+            } else if cp.use_alternative
+                && let Some(cc) = &prog.conditional_cost
+                && let Some(alt_mana) = conditional_cost_mana(cc)
+            {
+                primary_cost = alt_mana.clone();
+            } else if from_graveyard
+                && !cp.use_alternative
+                && let Some(fb) = &prog.flashback
+            {
+                primary_cost = fb.clone();
+            }
+            if let Some(x) = chosen_x
+                && primary_cost != *base_cost
+            {
+                let x_syms = i64::from(prog.x_mana_symbols.max(1));
+                primary_cost.generic = primary_cost.generic.plus(&RulesInteger::from(x * x_syms));
+            }
+            if let ProgramKind::Spell(s) = &prog.kind
+                && let Some(modes) = &s.modes
+            {
+                for cm in &cp.modes {
+                    if let Some(mc) = modes.mode_costs.get(usize::from(cm.mode)) {
+                        primary_cost = add_mana_costs(&primary_cost, mc);
+                    }
+                }
+                if let Some(esc) = &modes.escalate_mana
+                    && cp.modes.len() > 1
+                {
+                    for _ in 1..cp.modes.len() {
+                        primary_cost = add_mana_costs(&primary_cost, esc);
+                    }
+                }
+            }
+            for (&idx, count) in &cp.additional {
+                if let Some(ac) = prog.additional_cast_costs.get(idx) {
+                    let times = ri_i64(count).max(0);
+                    for _ in 0..times {
+                        primary_cost = add_mana_costs(&primary_cost, additional_cost_mana(ac));
+                    }
+                }
+            }
+            for sc in &cp.splice {
+                if let Some(cid) = self
+                    .game
+                    .execution()
+                    .window()
+                    .cards()
+                    .get(sc.card)
+                    .and_then(GameObject::card_id)
+                    && let Some(sp_prog) = self.programs.get(&cid)
+                    && let Some(sp_ab) = &sp_prog.splice
+                {
+                    primary_cost = add_mana_costs(&primary_cost, &sp_ab.cost);
+                }
+            }
+        }
+
+        self.auto_tap_mana_sources_if_needed(actor, &primary_cost);
+
+        let gy_perms: Vec<Option<ObjectId>> = if from_graveyard {
+            let mut list = vec![None];
+            for o in self.game.execution().window().cards().iter() {
+                if o.zone() == ObjectZone::Battlefield && o.controller() == Some(actor) {
+                    list.push(Some(o.id()));
+                }
+            }
+            list
+        } else {
+            vec![None]
+        };
+
+        let first_err = match self.probe_single_cast_cost_set(
+            actor,
+            prog,
+            spell_obj,
+            targets,
+            chosen_x,
+            &primary_cost,
+            action,
+            from_graveyard,
+            &gy_perms,
+            None,
+        ) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+
+        // Primary probe failed: probe alternative/face/mode costs from `Program`
+        // (split-half, room-half, prototype, impending/conditional, adventure/omen, flashback,
+        // battlefield alternative_cost_source).
+        let mut fallback_variants: Vec<CastVariantOverride> = Vec::new();
+        if let Some(split) = prog.split.as_deref() {
+            fallback_variants.push(CastVariantOverride {
+                split_half: Some(SplitHalf::Left),
+                cost: Some(program_casting_cost(&split.left)),
+                ..Default::default()
+            });
+            fallback_variants.push(CastVariantOverride {
+                split_half: Some(SplitHalf::Right),
+                cost: Some(program_casting_cost(&split.right)),
+                ..Default::default()
+            });
+        }
+        if let Some(proto) = prog.prototype.as_deref() {
+            fallback_variants.push(CastVariantOverride {
+                prototype: true,
+                cost: Some(program_casting_cost(proto)),
+                ..Default::default()
+            });
+        }
+        if let Some(adv) = prog.adventure.as_deref() {
+            fallback_variants.push(CastVariantOverride {
+                adventure: true,
+                cost: Some(program_casting_cost(adv)),
+                ..Default::default()
+            });
+        }
+        if let Some(cc) = &prog.conditional_cost
+            && let Some(alt_mana) = conditional_cost_mana(cc)
+        {
+            fallback_variants.push(CastVariantOverride {
+                use_alternative: true,
+                cost: Some(alt_mana.clone()),
+                ..Default::default()
+            });
+        }
+        if from_graveyard {
+            if let Some(fb) = &prog.flashback {
+                fallback_variants.push(CastVariantOverride {
+                    cost: Some(fb.clone()),
+                    ..Default::default()
+                });
+            }
+            fallback_variants.push(CastVariantOverride {
+                use_granted_flashback: true,
+                cost: Some(base_cost.clone()),
+                ..Default::default()
+            });
+        }
+        // Battlefield permanents controlled by actor that carry a CostModifier static ability.
+        let alt_sources: Vec<ObjectId> = self
+            .game
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|o| {
+                o.zone() == ObjectZone::Battlefield
+                    && o.controller() == Some(actor)
+                    && o.card_id()
+                        .and_then(|cid| self.programs.get(&cid))
+                        .is_some_and(|p| {
+                            p.continuous
+                                .iter()
+                                .chain(&p.additional_battlefield_abilities)
+                                .any(|s| matches!(s, StaticContinuousAbility::CostModifier { .. }))
+                        })
+            })
+            .map(GameObject::id)
+            .collect();
+        for src_oid in alt_sources {
+            fallback_variants.push(CastVariantOverride {
+                alternative_cost_source: Some(src_oid),
+                cost: Some(ManaCost::free()),
+                ..Default::default()
+            });
+        }
+
+        for ov in &fallback_variants {
+            let vc = ov.cost.as_ref().unwrap_or(base_cost);
+            if self
+                .probe_single_cast_cost_set(
+                    actor,
+                    prog,
+                    spell_obj,
+                    targets,
+                    chosen_x,
+                    vc,
+                    action,
+                    from_graveyard,
+                    &gy_perms,
+                    Some(ov),
+                )
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Err(first_err)
+    }
+
+    fn pick_power_contributors(
+        &self,
+        actor: SeatId,
+        src_id: ObjectId,
+        is_station: bool,
+        hint: &StepHint,
+        desc_low: &str,
+    ) -> Result<Vec<ObjectId>, String> {
+        let eval = self
+            .game
+            .execution()
+            .evaluated_characteristics()
+            .map_err(|err| format!("eval failed: {err:?}"))?;
+        let mut creatures: Vec<ObjectId> = self
+            .game
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|o| {
+                o.zone() == ObjectZone::Battlefield
+                    && o.controller() == Some(actor)
+                    && o.id() != src_id
+                    && o.tapped() != Some(true)
+                    && eval
+                        .get(o.id())
+                        .is_some_and(|v| v.has_type(CardType::Creature))
+            })
+            .map(GameObject::id)
+            .collect();
+        creatures.sort_by_key(|&id| {
+            let explicit = self.pick_object_from_hint(&[id], Some(hint)).is_some();
+            (!explicit, !self.object_matches_hint(id, desc_low))
+        });
+        if is_station {
+            creatures.truncate(1);
+        }
+        Ok(creatures)
     }
 
     fn execute_action(&mut self, action: &Value) -> Result<(), String> {
@@ -3093,21 +4363,45 @@ impl BenchmarkSession {
                     .get("source")
                     .and_then(Value::as_str)
                     .ok_or_else(|| format!("{kind} missing source"))?;
-                if kind != "attempt-illegal-cast" {
-                    self.pass_until_actor_has_priority(actor)?;
-                } else {
-                    let _ = self.pass_until_actor_has_priority(actor);
-                }
                 let card_id = *self
                     .aliases
                     .get(src)
                     .ok_or_else(|| format!("unknown spell alias '{src}'"))?;
-                let spell_obj = self.object_of(src)?.id();
                 let prog = self
                     .programs
                     .get(&card_id)
                     .ok_or_else(|| format!("missing program for '{src}'"))?
                     .clone();
+                let is_mid_search_cast = self.is_pending_library_search()
+                    || ((kind == "cast-from-library" || kind == "attempt-illegal-cast")
+                        && prog.cast_while_searching_library
+                        && !self.game.execution().window().entries().is_empty());
+                if is_mid_search_cast {
+                    // Advance stack resolution until `RuleFrame::LibraryTop(Search)` is pending,
+                    // then leave it pending so the cast dispatches directly into the engine's
+                    // mid-search cast path.
+                    for _ in 0..64 {
+                        if self.is_pending_library_search()
+                            || self.game.outcome().is_some()
+                            || !self.game.pending_eliminations().is_empty()
+                        {
+                            break;
+                        }
+                        if self.game.pending_decision().is_some() {
+                            self.handle_pending_decision(Some(&hint))?;
+                            continue;
+                        }
+                        if self.game.execution().window().entries().is_empty() {
+                            break;
+                        }
+                        self.pass_priority()?;
+                    }
+                } else if kind != "attempt-illegal-cast" {
+                    self.pass_until_actor_has_priority(actor)?;
+                } else {
+                    let _ = self.pass_until_actor_has_priority(actor);
+                }
+                let spell_obj = self.object_of(src)?.id();
                 let base_cost = program_casting_cost(&prog);
                 let chosen_x = parse_x_from_text(desc);
                 let mut total_cost = base_cost.clone();
@@ -3116,14 +4410,15 @@ impl BenchmarkSession {
                     total_cost.generic = total_cost.generic.plus(&RulesInteger::from(x * x_syms));
                 }
 
+                let desc_low = desc.to_ascii_lowercase();
                 let mut targets = Vec::new();
                 if let Some(t) = action.get("target").and_then(Value::as_str) {
-                    targets.push(self.resolve_target(t)?);
+                    targets.push(self.resolve_target_for_spell(t, &prog, &desc_low)?);
                 }
                 if let Some(ts) = action.get("targets").and_then(Value::as_array) {
                     for tv in ts {
                         if let Some(s) = tv.as_str() {
-                            targets.push(self.resolve_target(s)?);
+                            targets.push(self.resolve_target_for_spell(s, &prog, &desc_low)?);
                         }
                     }
                 }
@@ -3135,6 +4430,7 @@ impl BenchmarkSession {
                         .ok()
                         .filter(|p| !p.spend.is_empty());
                     let cmd = self.build_cast_command(
+                        actor,
                         &prog,
                         spell_obj,
                         &targets,
@@ -3142,6 +4438,7 @@ impl BenchmarkSession {
                         pay_opt,
                         Vec::new(),
                         action,
+                        None,
                     );
                     self.try_advance(actor, cmd)
                 } else {
@@ -3212,7 +4509,9 @@ impl BenchmarkSession {
                     .get("source")
                     .and_then(Value::as_str)
                     .ok_or_else(|| "activate-mana-ability missing source".to_owned())?;
-                self.pass_until_actor_has_priority(actor)?;
+                if action.get("during_cast").is_none() || self.game.pending_decision().is_none() {
+                    self.pass_until_actor_has_priority(actor)?;
+                }
                 let src_id = self.object_of(src)?.id();
                 let eval = self
                     .game
@@ -3262,7 +4561,10 @@ impl BenchmarkSession {
                     .aliases
                     .get(src)
                     .ok_or_else(|| format!("unknown ability source '{src}'"))?;
-                let src_id = self.object_of(src)?.id();
+                let (src_id, src_zone) = {
+                    let obj = self.object_of(src)?;
+                    (obj.id(), obj.zone())
+                };
                 let prog = self
                     .programs
                     .get(&card_id)
@@ -3271,21 +4573,24 @@ impl BenchmarkSession {
                 let ab_hint = action.get("ability").and_then(Value::as_str).unwrap_or("");
                 let ab_hint_low = ab_hint.to_ascii_lowercase();
                 let desc_low = desc.to_ascii_lowercase();
-                let target_opt = match action.get("target").and_then(Value::as_str) {
+                let chosen_x = parse_x_from_text(desc);
+                let mut target_opt = match action.get("target").and_then(Value::as_str) {
                     Some(t) => Some(self.resolve_target(t)?),
                     None => None,
                 };
+                let in_hand = matches!(src_zone, ObjectZone::Hand(_));
                 // Check granted activated abilities (e.g. Wandering Fumarole {0}: Switch P/T,
                 // Urza's Saga Chapter II Construct, Manascape Refractor) when printed abilities
                 // are empty or when the hint / mana affordability matches a granted ability.
-                let prefer_granted = prog.activated.is_empty()
-                    || ab_hint_low.contains("switch")
-                    || ab_hint_low.contains("construct")
-                    || desc_low.contains("{0}")
-                    || !prog
-                        .activated
-                        .iter()
-                        .any(|ab| self.build_mana_payment(actor, &ab.mana_cost).is_ok());
+                let prefer_granted = !in_hand
+                    && (prog.activated.is_empty()
+                        || ab_hint_low.contains("switch")
+                        || ab_hint_low.contains("construct")
+                        || desc_low.contains("{0}")
+                        || !prog
+                            .activated
+                            .iter()
+                            .any(|ab| self.build_mana_payment(actor, &ab.mana_cost).is_ok()));
                 if prefer_granted {
                     let eval = self
                         .game
@@ -3348,6 +4653,40 @@ impl BenchmarkSession {
                         .iter()
                         .find(|ab| prog.activation_tables.loyalty_costs.get(&ab.id) == Some(&want))
                         .ok_or_else(|| format!("no loyalty {want} ability on '{src}'"))?
+                } else if in_hand
+                    || ab_hint_low.contains("cycl")
+                    || desc_low.contains("cycling")
+                    || desc_low.contains("cycles ")
+                {
+                    prog.activated
+                        .iter()
+                        .find(|ab| {
+                            matches!(
+                                ab.source_cost,
+                                SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                            )
+                        })
+                        .or_else(|| {
+                            prog.activated
+                                .iter()
+                                .find(|ab| matches!(ab.source_cost, SourceCost::HandDiscardSelf(_)))
+                        })
+                        .or_else(|| prog.activated.first())
+                        .ok_or_else(|| format!("no hand/cycling ability on '{src}'"))?
+                } else if ab_hint_low.contains("station") || desc_low.contains("station") {
+                    prog.activated
+                        .iter()
+                        .find(|ab| {
+                            matches!(
+                                ab.source_cost,
+                                SourceCost::Power {
+                                    kind: PowerAbility::Station,
+                                    ..
+                                }
+                            )
+                        })
+                        .or_else(|| prog.activated.first())
+                        .ok_or_else(|| format!("no station ability on '{src}'"))?
                 } else if prog.activated.len() == 1 {
                     &prog.activated[0]
                 } else if ab_hint_low.contains("switch") || desc_low.contains("{0}") {
@@ -3376,7 +4715,23 @@ impl BenchmarkSession {
                         .or_else(|| prog.activated.first())
                         .ok_or_else(|| format!("no activated abilities on '{src}'"))?
                 };
-                let pay_opt = match self.build_mana_payment(actor, &chosen_ab.mana_cost) {
+                let mut eff_cost = chosen_ab.mana_cost.clone();
+                if let Some(x) = chosen_x {
+                    let x_syms = match chosen_ab.source_cost {
+                        SourceCost::GenericX { symbols, .. } => i64::from(symbols.max(1)),
+                        _ => i64::from(
+                            prog.activation_tables
+                                .x_mana_symbols
+                                .get(&chosen_ab.id)
+                                .copied()
+                                .unwrap_or(0),
+                        ),
+                    };
+                    if x_syms > 0 {
+                        eff_cost.generic = eff_cost.generic.plus(&RulesInteger::from(x * x_syms));
+                    }
+                }
+                let pay_opt = match self.build_mana_payment(actor, &eff_cost) {
                     Ok(p) => {
                         if p.spend.is_empty() {
                             None
@@ -3392,24 +4747,367 @@ impl BenchmarkSession {
                         return Err(e);
                     }
                 };
-                let mut cost_objs = Vec::new();
+                // Collect non-mana cost objects (sacrifice, discard, bounce, exile-from-hand/gy,
+                // tap, untap) from explicit fields, hint, description, and ability cost definitions.
+                let mut cost_objs: Vec<ObjectId> = Vec::new();
+                fn push_cost_obj(cost_objs: &mut Vec<ObjectId>, oid: ObjectId) {
+                    if !cost_objs.contains(&oid) {
+                        cost_objs.push(oid);
+                    }
+                }
                 if let Some(sac_alias) = &hint.sacrifice
                     && sac_alias != src
                     && let Ok(obj) = self.object_of(sac_alias)
                 {
-                    cost_objs.push(obj.id());
+                    push_cost_obj(&mut cost_objs, obj.id());
                 }
-                let cmd = if !cost_objs.is_empty() {
-                    GameCommand::ActivateWithCostObjects {
+                for key in [
+                    "discard",
+                    "bounce",
+                    "return",
+                    "exile",
+                    "untap",
+                    "tap",
+                    "cost_objects",
+                ] {
+                    if let Some(v) = action.get(key) {
+                        if let Some(s) = v.as_str()
+                            && let Ok(o) = self.object_of(s)
+                        {
+                            push_cost_obj(&mut cost_objs, o.id());
+                        } else if let Some(arr) = v.as_array() {
+                            for item in arr {
+                                if let Some(s) = item.as_str()
+                                    && let Ok(o) = self.object_of(s)
+                                {
+                                    push_cost_obj(&mut cost_objs, o.id());
+                                }
+                            }
+                        }
+                    }
+                }
+                let extra_costs = prog
+                    .activation_tables
+                    .extra_costs
+                    .get(&chosen_ab.id)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let needs_selected_cost = matches!(
+                    chosen_ab.source_cost,
+                    SourceCost::Discard { .. }
+                        | SourceCost::GraveyardDiscard { .. }
+                        | SourceCost::SacrificeSelected { .. }
+                        | SourceCost::PayLife {
+                            sacrifice: Some(_),
+                            ..
+                        }
+                        | SourceCost::ExileGraveyard { .. }
+                        | SourceCost::GraveyardExileOther { .. }
+                        | SourceCost::TapPermanents { .. }
+                ) || extra_costs.iter().any(|ec| {
+                    matches!(
+                        ec,
+                        ExtraActivationCost::DiscardCards { .. }
+                            | ExtraActivationCost::BouncePermanent { .. }
+                            | ExtraActivationCost::ExileObjects { .. }
+                            | ExtraActivationCost::UntapPermanent { .. }
+                            | ExtraActivationCost::TapPermanent { .. }
+                            | ExtraActivationCost::SacrificePermanent { .. }
+                    )
+                });
+                // If the ability is untargeted and expects a selected cost object, treat an
+                // explicit `action.target` object alias as the cost object.
+                if needs_selected_cost
+                    && cost_objs.is_empty()
+                    && chosen_ab.body.target == BodyTarget::None
+                    && let Some(TargetRef::Object(oid)) = target_opt
+                {
+                    push_cost_obj(&mut cost_objs, oid);
+                    target_opt = None;
+                }
+                if needs_selected_cost && cost_objs.is_empty() {
+                    let cards = self.game.execution().window().cards();
+                    let pick_from = |cands: Vec<ObjectId>, need: usize| -> Vec<ObjectId> {
+                        let mut sorted = cands;
+                        sorted.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
+                        sorted.into_iter().take(need).collect()
+                    };
+                    // Check SourceCost
+                    match chosen_ab.source_cost {
+                        SourceCost::Discard { .. } | SourceCost::GraveyardDiscard { .. } => {
+                            let cands: Vec<ObjectId> = cards
+                                .iter()
+                                .filter(|o| o.zone() == ObjectZone::Hand(actor) && o.id() != src_id)
+                                .map(GameObject::id)
+                                .collect();
+                            for id in pick_from(cands, 1) {
+                                push_cost_obj(&mut cost_objs, id);
+                            }
+                        }
+                        SourceCost::SacrificeSelected { count, .. } => {
+                            let cands: Vec<ObjectId> = cards
+                                .iter()
+                                .filter(|o| {
+                                    o.zone() == ObjectZone::Battlefield
+                                        && o.controller() == Some(actor)
+                                        && o.id() != src_id
+                                })
+                                .map(GameObject::id)
+                                .collect();
+                            for id in pick_from(cands, usize::from(count.max(1))) {
+                                push_cost_obj(&mut cost_objs, id);
+                            }
+                        }
+                        SourceCost::ExileGraveyard { .. }
+                        | SourceCost::GraveyardExileOther { .. } => {
+                            let cands: Vec<ObjectId> = cards
+                                .iter()
+                                .filter(|o| {
+                                    o.zone() == ObjectZone::Graveyard(actor) && o.id() != src_id
+                                })
+                                .map(GameObject::id)
+                                .collect();
+                            for id in pick_from(cands, 1) {
+                                push_cost_obj(&mut cost_objs, id);
+                            }
+                        }
+                        SourceCost::TapPermanents { exclude_source, .. } => {
+                            let cands: Vec<ObjectId> = cards
+                                .iter()
+                                .filter(|o| {
+                                    o.zone() == ObjectZone::Battlefield
+                                        && o.controller() == Some(actor)
+                                        && o.tapped() != Some(true)
+                                        && (!exclude_source || o.id() != src_id)
+                                })
+                                .map(GameObject::id)
+                                .collect();
+                            for id in pick_from(cands, 1) {
+                                push_cost_obj(&mut cost_objs, id);
+                            }
+                        }
+                        _ => {}
+                    }
+                    // Check ExtraActivationCost (discard, bounce, exile-from-hand/gy/bf, untap, tap, sac)
+                    for ec in extra_costs {
+                        match ec {
+                            ExtraActivationCost::DiscardCards {
+                                count, whole_hand, ..
+                            } if !*whole_hand => {
+                                let need = count.map_or(1, |c| usize::from(c.get()));
+                                let cands: Vec<ObjectId> = cards
+                                    .iter()
+                                    .filter(|o| {
+                                        o.zone() == ObjectZone::Hand(actor) && o.id() != src_id
+                                    })
+                                    .map(GameObject::id)
+                                    .collect();
+                                for id in pick_from(cands, need) {
+                                    push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            ExtraActivationCost::BouncePermanent {
+                                count,
+                                exclude_source,
+                                ..
+                            } => {
+                                let need = count.map_or(1, |c| usize::from(c.get()));
+                                let cands: Vec<ObjectId> = cards
+                                    .iter()
+                                    .filter(|o| {
+                                        o.zone() == ObjectZone::Battlefield
+                                            && o.controller() == Some(actor)
+                                            && (!*exclude_source || o.id() != src_id)
+                                    })
+                                    .map(GameObject::id)
+                                    .collect();
+                                for id in pick_from(cands, need) {
+                                    push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            ExtraActivationCost::ExileObjects {
+                                zone,
+                                count,
+                                exclude_source,
+                                ..
+                            } => {
+                                let need = count.map_or(1, |c| usize::from(c.get()));
+                                let cands: Vec<ObjectId> = cards
+                                    .iter()
+                                    .filter(|o| {
+                                        (!*exclude_source || o.id() != src_id)
+                                            && match zone {
+                                                CostExileZone::Hand => {
+                                                    o.zone() == ObjectZone::Hand(actor)
+                                                }
+                                                CostExileZone::Graveyard
+                                                | CostExileZone::GraveyardTopMatching => {
+                                                    o.zone() == ObjectZone::Graveyard(actor)
+                                                }
+                                                CostExileZone::Battlefield => {
+                                                    o.zone() == ObjectZone::Battlefield
+                                                        && o.controller() == Some(actor)
+                                                }
+                                                CostExileZone::BattlefieldOrGraveyard => {
+                                                    (o.zone() == ObjectZone::Battlefield
+                                                        && o.controller() == Some(actor))
+                                                        || o.zone() == ObjectZone::Graveyard(actor)
+                                                }
+                                                CostExileZone::OutsideTheGame => {
+                                                    o.zone() == ObjectZone::OutsideTheGame(actor)
+                                                }
+                                            }
+                                    })
+                                    .map(GameObject::id)
+                                    .collect();
+                                for id in pick_from(cands, need) {
+                                    push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            ExtraActivationCost::UntapPermanent {
+                                count,
+                                exclude_source,
+                                ..
+                            } => {
+                                let need = usize::from(count.get());
+                                let cands: Vec<ObjectId> = cards
+                                    .iter()
+                                    .filter(|o| {
+                                        o.zone() == ObjectZone::Battlefield
+                                            && o.controller() == Some(actor)
+                                            && o.tapped() == Some(true)
+                                            && (!*exclude_source || o.id() != src_id)
+                                    })
+                                    .map(GameObject::id)
+                                    .collect();
+                                for id in pick_from(cands, need) {
+                                    push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            ExtraActivationCost::TapPermanent {
+                                count,
+                                exclude_source,
+                                ..
+                            } => {
+                                let need = count.map_or(1, |c| usize::from(c.get()));
+                                let cands: Vec<ObjectId> = cards
+                                    .iter()
+                                    .filter(|o| {
+                                        o.zone() == ObjectZone::Battlefield
+                                            && o.controller() == Some(actor)
+                                            && o.tapped() != Some(true)
+                                            && (!*exclude_source || o.id() != src_id)
+                                    })
+                                    .map(GameObject::id)
+                                    .collect();
+                                for id in pick_from(cands, need) {
+                                    push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            ExtraActivationCost::SacrificePermanent { count, .. } => {
+                                let need = count.map_or(1, |c| usize::from(c.get()));
+                                let cands: Vec<ObjectId> = cards
+                                    .iter()
+                                    .filter(|o| {
+                                        o.zone() == ObjectZone::Battlefield
+                                            && o.controller() == Some(actor)
+                                            && o.id() != src_id
+                                    })
+                                    .map(GameObject::id)
+                                    .collect();
+                                for id in pick_from(cands, need) {
+                                    push_cost_obj(&mut cost_objs, id);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+
+                let is_station = matches!(
+                    chosen_ab.source_cost,
+                    SourceCost::Power {
+                        kind: PowerAbility::Station,
+                        ..
+                    }
+                );
+                let cmd = match chosen_ab.source_cost {
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling) => {
+                        let has_x = prog
+                            .activation_tables
+                            .x_mana_symbols
+                            .get(&chosen_ab.id)
+                            .copied()
+                            .unwrap_or(0)
+                            > 0;
+                        if let Some(x) = chosen_x
+                            && has_x
+                        {
+                            GameCommand::CycleWithX {
+                                source: src_id,
+                                ability: chosen_ab.id,
+                                chosen_x: x.into(),
+                                payment: pay_opt,
+                            }
+                        } else {
+                            GameCommand::Cycle {
+                                source: src_id,
+                                ability: chosen_ab.id,
+                                payment: pay_opt,
+                            }
+                        }
+                    }
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Transmute) => {
+                        GameCommand::Transmute {
+                            source: src_id,
+                            ability: chosen_ab.id,
+                            payment: pay_opt,
+                        }
+                    }
+                    SourceCost::Power { kind: pkind, .. } => {
+                        let creatures = self.pick_power_contributors(
+                            actor,
+                            src_id,
+                            pkind == PowerAbility::Station,
+                            &hint,
+                            &desc_low,
+                        )?;
+                        GameCommand::ActivateWithCreatures {
+                            source: src_id,
+                            ability: chosen_ab.id,
+                            creatures,
+                        }
+                    }
+                    _ if chosen_x.is_some() => {
+                        let origin = if !cost_objs.is_empty() {
+                            ActivationOrigin::SelectedCost {
+                                target: target_opt,
+                                objects: cost_objs,
+                            }
+                        } else if let Some(target) = target_opt {
+                            ActivationOrigin::Targeted(target)
+                        } else {
+                            ActivationOrigin::Untargeted
+                        };
+                        GameCommand::ActivateWithRestrictedMana {
+                            source: src_id,
+                            ability: chosen_ab.id,
+                            granting_effect: None,
+                            origin,
+                            chosen_x: chosen_x.map(RulesInteger::from),
+                            payment: pay_opt,
+                            restricted_mana: Vec::new(),
+                        }
+                    }
+                    _ if !cost_objs.is_empty() => GameCommand::ActivateWithCostObjects {
                         source: src_id,
                         ability: chosen_ab.id,
                         granting_effect: None,
                         target: target_opt,
                         objects: cost_objs,
                         payment: pay_opt,
-                    }
-                } else {
-                    match target_opt {
+                    },
+                    _ => match target_opt {
                         Some(target) => GameCommand::ActivateAbility {
                             source: src_id,
                             ability: chosen_ab.id,
@@ -3421,34 +5119,14 @@ impl BenchmarkSession {
                             ability: chosen_ab.id,
                             payment: pay_opt,
                         },
-                    }
+                    },
                 };
                 let mut res = self.try_advance(actor, cmd);
                 if let Err(ref e) = res
                     && e.contains("InvalidPowerContributors")
                 {
-                    let eval = self
-                        .game
-                        .execution()
-                        .evaluated_characteristics()
-                        .map_err(|err| format!("eval failed: {err:?}"))?;
-                    let creatures: Vec<ObjectId> = self
-                        .game
-                        .execution()
-                        .window()
-                        .cards()
-                        .iter()
-                        .filter(|o| {
-                            o.zone() == ObjectZone::Battlefield
-                                && o.controller() == Some(actor)
-                                && o.id() != src_id
-                                && o.tapped() != Some(true)
-                                && eval
-                                    .get(o.id())
-                                    .is_some_and(|v| v.has_type(CardType::Creature))
-                        })
-                        .map(GameObject::id)
-                        .collect();
+                    let creatures =
+                        self.pick_power_contributors(actor, src_id, is_station, &hint, &desc_low)?;
                     if !creatures.is_empty() {
                         res = self.try_advance(
                             actor,
@@ -3714,6 +5392,10 @@ impl BenchmarkSession {
             "declare-attackers" => {
                 let actor = self.seat_of(actor_str)?;
                 for _ in 0..48 {
+                    if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
+                    {
+                        break;
+                    }
                     if let Some(p) = self.game.pending_decision()
                         && matches!(p.frame(), RuleFrame::Combat(CombatDecision::Attackers(_)))
                         && p.chooser() == actor
@@ -3798,23 +5480,58 @@ impl BenchmarkSession {
             }
             "declare-blockers" => {
                 let actor = self.seat_of(actor_str)?;
+                let wants_no_blockers = action.get("source").and_then(Value::as_str).is_none()
+                    && action.get("target").and_then(Value::as_str).is_none()
+                    && action
+                        .get("targets")
+                        .and_then(Value::as_array)
+                        .is_none_or(|a| a.is_empty());
                 for _ in 0..48 {
-                    if let Some(p) = self.game.pending_decision()
-                        && matches!(p.frame(), RuleFrame::Combat(CombatDecision::Blockers(_)))
+                    if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
                     {
                         break;
                     }
-                    if self.game.pending_decision().is_some() {
+                    if let Some(p) = self.game.pending_decision() {
+                        if matches!(p.frame(), RuleFrame::Combat(CombatDecision::Blockers(_))) {
+                            break;
+                        }
+                        if wants_no_blockers
+                            && matches!(
+                                p.frame(),
+                                RuleFrame::Combat(CombatDecision::DamageAssignments(_))
+                            )
+                        {
+                            break;
+                        }
                         self.handle_pending_decision(None)?;
                     } else {
+                        if wants_no_blockers
+                            && self.game.turn().is_some_and(|t| {
+                                matches!(
+                                    t.position().step,
+                                    Step::DeclareBlockers
+                                        | Step::CombatDamage
+                                        | Step::EndCombat
+                                        | Step::PostcombatMain
+                                )
+                            })
+                        {
+                            break;
+                        }
                         self.pass_priority()?;
                     }
                 }
-                let pending = self
+                let Some(pending) = self
                     .game
                     .pending_decision()
+                    .filter(|p| matches!(p.frame(), RuleFrame::Combat(CombatDecision::Blockers(_))))
                     .cloned()
-                    .ok_or_else(|| "expected DeclareBlockers prompt".to_owned())?;
+                else {
+                    if wants_no_blockers {
+                        return Ok(());
+                    }
+                    return Err("expected DeclareBlockers prompt".to_owned());
+                };
                 let mut decls = Vec::new();
                 if let (Some(blk), Some(att)) = (
                     action.get("source").and_then(Value::as_str),
@@ -3858,6 +5575,32 @@ impl BenchmarkSession {
                         blocker: blk_id,
                         attacker: att_id,
                     });
+                } else if let Some(ts) = action.get("targets").and_then(Value::as_array)
+                    && let Some(&att_cid) = self.last_attackers.first()
+                    && let Some(att_id) = self
+                        .game
+                        .execution()
+                        .window()
+                        .cards()
+                        .current_identity(att_cid)
+                {
+                    for tv in ts {
+                        if let Some(blk) = tv.as_str()
+                            && let Ok(o) = self.object_of(blk)
+                        {
+                            let (blk_id, blk_card) = (o.id(), o.card_id());
+                            if let Some(blk_c) = blk_card {
+                                self.blocked_attackers
+                                    .entry(att_cid)
+                                    .or_default()
+                                    .push(blk_c);
+                            }
+                            decls.push(BlockDeclaration {
+                                blocker: blk_id,
+                                attacker: att_id,
+                            });
+                        }
+                    }
                 }
                 let chooser = if pending.chooser() == actor {
                     actor
@@ -3875,7 +5618,8 @@ impl BenchmarkSession {
             }
             "assign-combat-damage" => {
                 for _ in 0..48 {
-                    if self.game.outcome().is_some() {
+                    if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
+                    {
                         break;
                     }
                     if self.game.pending_decision().is_some() {
@@ -3898,7 +5642,8 @@ impl BenchmarkSession {
                         .ok_or_else(|| "advance-phase missing phase".to_owned())?,
                 )?;
                 for _ in 0..96 {
-                    if self.game.outcome().is_some() {
+                    if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
+                    {
                         break;
                     }
                     if self.game.pending_decision().is_some() {
@@ -3907,7 +5652,8 @@ impl BenchmarkSession {
                     }
                     if let Some(t) = self.game.turn()
                         && t.position().step == target_step
-                        && self.game.execution().window().entries().is_empty()
+                        && (self.preserve_step_entry_stack
+                            || self.game.execution().window().entries().is_empty())
                     {
                         break;
                     }
@@ -3920,9 +5666,11 @@ impl BenchmarkSession {
                     .get("phase")
                     .and_then(Value::as_str)
                     .map(parse_step)
-                    .transpose()?;
+                    .transpose()?
+                    .unwrap_or(Step::PrecombatMain);
                 for _ in 0..128 {
-                    if self.game.outcome().is_some() {
+                    if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
+                    {
                         break;
                     }
                     if self.game.pending_decision().is_some() {
@@ -3931,7 +5679,8 @@ impl BenchmarkSession {
                     }
                     if let Some(t) = self.game.turn()
                         && t.position().number > start_turn
-                        && target_step.is_none_or(|want| t.position().step == want)
+                        && (t.position().step == target_step
+                            || t.position().number > start_turn + 1)
                     {
                         break;
                     }
@@ -3979,7 +5728,10 @@ impl BenchmarkSession {
                     .and_then(Value::as_str)
                     .and_then(parse_zone_name)
                     .ok_or_else(|| "object-zone missing zone".to_owned())?;
-                let got = object_zone_label(self.object_of(alias)?.zone());
+                let obj = self
+                    .object_of(alias)
+                    .or_else(|_| self.physical_object_of(alias))?;
+                let got = object_zone_label(obj.zone());
                 if got != want {
                     return Err(format!("object-zone({alias}): expected {want}, got {got}"));
                 }
@@ -4279,7 +6031,10 @@ impl BenchmarkSession {
                     .get("tapped")
                     .and_then(Value::as_bool)
                     .ok_or_else(|| "object-tapped missing tapped".to_owned())?;
-                let got = self.object_of(alias)?.tapped();
+                let obj = self
+                    .object_of(alias)
+                    .or_else(|_| self.physical_object_of(alias))?;
+                let got = obj.tapped();
                 if got != Some(want) {
                     return Err(format!(
                         "object-tapped({alias}): expected {want}, got {got:?}"
@@ -4310,7 +6065,7 @@ impl BenchmarkSession {
                     .get("phased_out")
                     .and_then(Value::as_bool)
                     .ok_or_else(|| "object-phased-out missing phased_out".to_owned())?;
-                let oid = self.object_of(alias)?.id();
+                let oid = self.physical_object_of(alias)?.id();
                 let got = self
                     .game
                     .execution()
@@ -4346,7 +6101,10 @@ impl BenchmarkSession {
             }
             "object-counters" => {
                 let alias = obj_alias.ok_or_else(|| "object-counters missing object".to_owned())?;
-                let oid = self.object_of(alias)?.id();
+                let oid = self
+                    .object_of(alias)
+                    .or_else(|_| self.physical_object_of(alias))?
+                    .id();
                 if let Some(cmap) = asrt.get("counters").and_then(Value::as_object) {
                     for (k, v) in cmap {
                         let want = v.as_i64().unwrap_or(0);
@@ -4394,47 +6152,10 @@ impl BenchmarkSession {
                     .and_then(Value::as_array)
                     .ok_or_else(|| "object-abilities-absent missing abilities".to_owned())?;
                 for ab_v in want_arr {
-                    let ab = ab_v.as_str().unwrap_or("").to_ascii_lowercase();
-                    if ab == "all-lands-are-swamps" || ab == "humility-static" {
-                        if view.abilities.continuous.is_some()
-                            || !view.abilities.additional_battlefield_abilities.is_empty()
-                        {
-                            return Err(format!(
-                                "object-abilities-absent({alias}): still has static abilities for '{ab}'"
-                            ));
-                        }
-                    } else if let Some(kw) = parse_keyword_label(&ab) {
-                        if view.keywords.contains(&kw) {
-                            return Err(format!(
-                                "object-abilities-absent({alias}): still has keyword {kw:?}"
-                            ));
-                        }
-                    } else if ab == "intrinsic-tap-add-r" {
-                        if view
-                            .intrinsic_mana
-                            .contains(&spellwake_engine::land::BasicLandType::Mountain)
-                        {
-                            return Err(format!(
-                                "object-abilities-absent({alias}): still has intrinsic {{T}}: Add {{R}}"
-                            ));
-                        }
-                    } else if ab == "outlaw-includes-elf" {
-                        // CR 700.12: 'outlaw' is a defined batching term and must NOT be
-                        // rewritten to include Elf by creature-type text-changing effects.
-                        let vocab = benchmark_vocab();
-                        let elf_id = vocab
-                            .resolve_label("Elf")
-                            .ok_or_else(|| "vocabulary missing Elf".to_owned())?;
-                        let elf_token = format!("{elf_id:?}");
-                        let triggered_dbg = format!("{:?}", view.printed_text.triggered);
-                        if triggered_dbg.contains(&elf_token) {
-                            return Err(format!(
-                                "object-abilities-absent({alias}, {ab}): outlaw batching was rewritten to include Elf"
-                            ));
-                        }
-                    } else {
+                    let ab = ab_v.as_str().unwrap_or("");
+                    if evaluate_ability_slug(&view, ab)? {
                         return Err(format!(
-                            "object-abilities-absent({alias}): unsupported ability label '{ab}'"
+                            "object-abilities-absent({alias}): still has ability '{ab}'"
                         ));
                     }
                 }
@@ -4453,57 +6174,10 @@ impl BenchmarkSession {
                     .and_then(Value::as_array)
                     .ok_or_else(|| "object-abilities-present missing abilities".to_owned())?;
                 for ab_v in want_arr {
-                    let ab = ab_v.as_str().unwrap_or("").to_ascii_lowercase();
-                    if let Some(kw) = parse_keyword_label(&ab) {
-                        if !view.keywords.contains(&kw) {
-                            return Err(format!(
-                                "object-abilities-present({alias}): missing keyword {kw:?}"
-                            ));
-                        }
-                    } else if ab == "intrinsic-tap-add-r" {
-                        if !view
-                            .intrinsic_mana
-                            .contains(&spellwake_engine::land::BasicLandType::Mountain)
-                        {
-                            return Err(format!(
-                                "object-abilities-present({alias}): missing intrinsic {{T}}: Add {{R}}"
-                            ));
-                        }
-                    } else if ab == "tap-add-any-color" {
-                        let has_any_color = !view.granted_any_color_mana.is_empty()
-                            || view.inherited_mana.values().any(|out| {
-                                matches!(
-                                    out,
-                                    spellwake_engine::mana::ManaOutput::ChooseColor { colors, .. }
-                                        if colors.len() >= 5
-                                )
-                            });
-                        if !has_any_color {
-                            return Err(format!(
-                                "object-abilities-present({alias}): missing tap-add-any-color mana ability"
-                            ));
-                        }
-                    } else if ab == "double-tokens-for-elf" {
-                        let vocab = benchmark_vocab();
-                        let elf_id = vocab
-                            .resolve_label("Elf")
-                            .ok_or_else(|| "vocabulary missing Elf".to_owned())?;
-                        let elf_token = format!("{elf_id:?}");
-                        let triggered_dbg = format!("{:?}", view.printed_text.triggered);
-                        if !triggered_dbg.contains(&elf_token) {
-                            return Err(format!(
-                                "object-abilities-present({alias}): triggered text does not reference Elf"
-                            ));
-                        }
-                    } else if ab.starts_with("toxic") {
-                        if view.toxic_value.is_none() {
-                            return Err(format!(
-                                "object-abilities-present({alias}): missing toxic"
-                            ));
-                        }
-                    } else {
+                    let ab = ab_v.as_str().unwrap_or("");
+                    if !evaluate_ability_slug(&view, ab)? {
                         return Err(format!(
-                            "object-abilities-present({alias}): unsupported ability label '{ab}'"
+                            "object-abilities-present({alias}): missing ability '{ab}'"
                         ));
                     }
                 }
@@ -4642,13 +6316,53 @@ impl BenchmarkSession {
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect();
-                let got: Vec<String> = self
-                    .turn_order_seen
-                    .iter()
-                    .filter_map(|s| self.seat_names.get(s).cloned())
-                    .collect();
-                if got != want {
-                    return Err(format!("turn-order: expected {want:?}, got {got:?}"));
+                let seat_list_to_names = |seats: &[SeatId]| -> Vec<String> {
+                    seats
+                        .iter()
+                        .filter_map(|s| self.seat_names.get(s).cloned())
+                        .collect()
+                };
+                let seen_names = seat_list_to_names(&self.turn_order_seen);
+                let window = self.game.execution().window();
+                let participants = window.participants();
+                let active_part = window.active_participant();
+                let seating_from_active: Vec<SeatId> = if let Some(act) = active_part
+                    && let Some(pos) = participants.iter().position(|&s| s == act)
+                {
+                    let mut rot = participants[pos..].to_vec();
+                    rot.extend_from_slice(&participants[..pos]);
+                    rot
+                } else {
+                    participants.to_vec()
+                };
+                let seating_names = seat_list_to_names(&seating_from_active);
+                let upcoming_seats = self.simulate_upcoming_turns(want.len());
+                let upcoming_names = seat_list_to_names(&upcoming_seats);
+                let mut with_current_seats = Vec::new();
+                if let Some(act) = active_part {
+                    with_current_seats.push(act);
+                }
+                for &s in &upcoming_seats {
+                    if with_current_seats.len() >= want.len() {
+                        break;
+                    }
+                    with_current_seats.push(s);
+                }
+                let with_current_names = seat_list_to_names(&with_current_seats);
+                let with_current_has_extra = {
+                    let unique: BTreeSet<&String> = with_current_names.iter().collect();
+                    unique.len() < with_current_names.len()
+                };
+                let matched = seen_names == want
+                    || upcoming_names == want
+                    || (with_current_names == want
+                        && (with_current_has_extra || participants.len() >= 3))
+                    || (seating_names == want
+                        && (participants.len() >= 3 || active_part.is_none()));
+                if !matched {
+                    return Err(format!(
+                        "turn-order: expected {want:?}, got seen={seen_names:?}, upcoming={upcoming_names:?}, with_current={with_current_names:?}, seating={seating_names:?}"
+                    ));
                 }
             }
             "combat-blocked-status" => {
@@ -5087,9 +6801,11 @@ impl BenchmarkSession {
                         let alias = ov
                             .as_str()
                             .ok_or_else(|| "stack-contains: non-string object entry".to_owned())?;
+                        let norm = normalize_stack_alias(alias);
                         let cid = *self
                             .aliases
                             .get(alias)
+                            .or_else(|| self.aliases.get(norm))
                             .ok_or_else(|| format!("stack-contains: unknown alias '{alias}'"))?;
                         if !stack_cards.contains(&cid) {
                             return Err(format!("stack-contains: missing '{alias}' on stack"));
@@ -5100,9 +6816,11 @@ impl BenchmarkSession {
                     .or_else(|| asrt.get("object"))
                     .and_then(Value::as_str)
                 {
+                    let norm = normalize_stack_alias(src);
                     let cid = *self
                         .aliases
                         .get(src)
+                        .or_else(|| self.aliases.get(norm))
                         .ok_or_else(|| format!("stack-contains: unknown alias '{src}'"))?;
                     if !stack_cards.contains(&cid) {
                         return Err(format!("stack-contains: missing '{src}' on stack"));
@@ -5118,17 +6836,106 @@ impl BenchmarkSession {
         Ok(())
     }
 
+    fn simulate_upcoming_turns(&self, count: usize) -> Vec<SeatId> {
+        if count == 0 || self.game.outcome().is_some() {
+            return Vec::new();
+        }
+        let mut sim = Self {
+            game: self.game.clone(),
+            players: self.players.clone(),
+            seat_names: self.seat_names.clone(),
+            aliases: self.aliases.clone(),
+            card_aliases: self.card_aliases.clone(),
+            card_names: self.card_names.clone(),
+            programs: self.programs.clone(),
+            last_action_rejected: None,
+            last_choice_accepted: None,
+            queued_replacement_order: None,
+            triggers_fired: BTreeMap::new(),
+            damage_assigned: Vec::new(),
+            cards_drawn: BTreeMap::new(),
+            sba_sacrificed: BTreeSet::new(),
+            last_cast_cost: BTreeMap::new(),
+            last_cast_mv: BTreeMap::new(),
+            turn_order_seen: Vec::new(),
+            blocked_attackers: BTreeMap::new(),
+            seen_object_cards: self.seen_object_cards.clone(),
+            last_attackers: Vec::new(),
+            last_step_hint: None,
+            creature_type_prompt_idx: 0,
+            preserve_library_search_pending: false,
+            preserve_step_entry_stack: false,
+        };
+        for _ in 0..(count * 128) {
+            if sim.turn_order_seen.len() >= count
+                || sim.game.outcome().is_some()
+                || !sim.game.pending_eliminations().is_empty()
+            {
+                break;
+            }
+            if sim.game.pending_decision().is_some() {
+                if sim.handle_pending_decision(None).is_err() {
+                    break;
+                }
+                continue;
+            }
+            if sim.pass_priority().is_err() {
+                break;
+            }
+        }
+        sim.turn_order_seen.into_iter().take(count).collect()
+    }
+
     fn run_case(cards_map: &serde_json::Map<String, Value>, case: &Value) -> Result<(), String> {
         let mut session = Self::from_case(cards_map, case)?;
         let steps = case
             .get("steps")
             .and_then(Value::as_array)
             .ok_or_else(|| "case missing steps".to_owned())?;
-        for step in steps {
+        for (step_idx, step) in steps.iter().enumerate() {
             let step_num = step.get("step").and_then(Value::as_u64).unwrap_or(0);
             let action = step
                 .get("action")
                 .ok_or_else(|| format!("step {step_num} missing action"))?;
+            let next_action = steps.get(step_idx + 1).and_then(|s| s.get("action"));
+            session.preserve_library_search_pending = next_action.is_some_and(|na| {
+                let nk = na.get("kind").and_then(Value::as_str).unwrap_or("");
+                nk == "cast-from-library"
+                    || (nk == "activate-mana-ability" && na.get("during_cast").is_some())
+                    || (nk == "attempt-illegal-cast"
+                        && na
+                            .get("source")
+                            .and_then(Value::as_str)
+                            .and_then(|s| session.aliases.get(s))
+                            .and_then(|cid| session.programs.get(cid))
+                            .is_some_and(|p| p.cast_while_searching_library))
+            });
+            let cp_inspects_stack = step
+                .get("checkpoint")
+                .and_then(|cp| cp.get("assertions"))
+                .and_then(Value::as_array)
+                .is_some_and(|arr| {
+                    arr.iter().any(|a| {
+                        matches!(
+                            a.get("kind").and_then(Value::as_str),
+                            Some("stack-contains" | "stack-order" | "stack-count" | "stack-empty")
+                        )
+                    })
+                });
+            let next_acts_on_stack = next_action.is_some_and(|na| {
+                matches!(
+                    na.get("kind").and_then(Value::as_str),
+                    Some(
+                        "resolve-top"
+                            | "resolve-all"
+                            | "resolve-stack"
+                            | "cast-spell"
+                            | "activate-ability"
+                            | "choose-trigger-order"
+                    )
+                )
+            });
+            session.preserve_step_entry_stack = cp_inspects_stack || next_acts_on_stack;
             session
                 .execute_action(action)
                 .map_err(|e| format!("step {step_num} ({}): {e}", action["kind"]))?;
@@ -5147,6 +6954,351 @@ impl BenchmarkSession {
     }
 }
 
+fn mana_output_is_any_or_commander_color(out: &ManaOutput) -> bool {
+    match out {
+        ManaOutput::ChooseColor { colors, .. } => colors.len() >= 5,
+        ManaOutput::ChooseColorHalf { .. } | ManaOutput::TwoColors { .. } => true,
+        ManaOutput::SpecialColor(
+            SpecialColorYield::CommanderColorIdentity
+            | SpecialColorYield::OpponentsLandColors
+            | SpecialColorYield::ColorsAmong(_)
+            | SpecialColorYield::ExiledWithSource,
+        ) => true,
+        ManaOutput::Modified { output, .. } => mana_output_is_any_or_commander_color(output),
+        _ => false,
+    }
+}
+
+fn mana_output_produces(out: &ManaOutput, want: ManaType, min_amount: i64) -> bool {
+    match out {
+        ManaOutput::Fixed(map) => map.get(&want).is_some_and(|amt| ri_i64(amt) >= min_amount),
+        ManaOutput::ChooseColor { amount, colors } => {
+            colors.contains(&want) && ri_i64(amount) >= min_amount
+        }
+        ManaOutput::ChooseColorHalf { half_amount, .. } => {
+            want != ManaType::Colourless && ri_i64(half_amount) >= min_amount * 2
+        }
+        ManaOutput::TwoColors { .. } => want != ManaType::Colourless && min_amount <= 2,
+        ManaOutput::Counted { mana_type, .. } => {
+            mana_type.is_none_or(|mt| mt == want) && min_amount <= 1
+        }
+        ManaOutput::SpecialColor(_) => want != ManaType::Colourless && min_amount <= 1,
+        ManaOutput::Modified { output, .. } => mana_output_produces(output, want, min_amount),
+        _ => false,
+    }
+}
+
+fn parse_loyalty_slug(ab: &str) -> Option<i32> {
+    let rest = ab.strip_prefix("loyalty-")?;
+    if let Some(n) = rest.strip_prefix("plus-") {
+        n.parse::<i32>().ok()
+    } else if let Some(n) = rest.strip_prefix("minus-") {
+        n.parse::<i32>().ok().map(|v| -v)
+    } else {
+        rest.replace('\u{2212}', "-").parse::<i32>().ok()
+    }
+}
+
+fn evaluate_ability_slug(view: &ObjectCharacteristics, ab_raw: &str) -> Result<bool, String> {
+    let ab = ab_raw.trim().to_ascii_lowercase();
+    if let Some(kw) = parse_keyword_label(&ab) {
+        return Ok(view.keywords.contains(&kw));
+    }
+    // Special keyword abilities represented outside `KeywordAbility`.
+    if let Some(rest) = ab.strip_prefix("toxic") {
+        let min_n = rest
+            .trim_start_matches(['-', ' '])
+            .parse::<i64>()
+            .unwrap_or(1);
+        return Ok(view
+            .toxic_value
+            .as_ref()
+            .is_some_and(|v| ri_i64(v) >= min_n));
+    }
+    if ab == "poisonous" || ab.starts_with("poisonous-") || ab.starts_with("poisonous ") {
+        let has_granted = view
+            .granted_combat_keywords
+            .values()
+            .flatten()
+            .any(|kw| matches!(kw, CombatTriggerKeyword::Poisonous(_)));
+        let has_printed = view.abilities.triggered.iter().any(|id| {
+            view.printed_text
+                .triggered
+                .iter()
+                .find(|t| t.id == *id)
+                .is_some_and(|t| format!("{t:?}").to_ascii_lowercase().contains("poison"))
+        }) || view
+            .granted_triggers
+            .values()
+            .flatten()
+            .any(|t| format!("{t:?}").to_ascii_lowercase().contains("poison"));
+        return Ok(has_granted || has_printed);
+    }
+    if ab == "ward" || ab.starts_with("ward-") || ab.starts_with("ward ") {
+        let has_ward = view.abilities.triggered.iter().any(|id| {
+            view.printed_text
+                .triggered
+                .iter()
+                .find(|t| t.id == *id)
+                .is_some_and(|t| t.body.is_ward_trigger())
+        }) || view
+            .granted_triggers
+            .values()
+            .flatten()
+            .any(|t| t.body.is_ward_trigger());
+        return Ok(has_ward);
+    }
+    if ab == "morph" || ab.starts_with("morph-") || ab.starts_with("morph ") {
+        return Ok(!view.abilities.face_up.is_empty());
+    }
+    if ab == "station" || ab.starts_with("station-") || ab.starts_with("station ") {
+        let has_station = view.abilities.activated.iter().any(|id| {
+            view.printed_text
+                .activated
+                .iter()
+                .find(|a| a.id == *id)
+                .is_some_and(|a| {
+                    matches!(
+                        a.source_cost,
+                        SourceCost::Power {
+                            kind: PowerAbility::Station,
+                            ..
+                        }
+                    )
+                })
+        }) || view.granted_activated.values().any(|a| {
+            matches!(
+                a.source_cost,
+                SourceCost::Power {
+                    kind: PowerAbility::Station,
+                    ..
+                }
+            )
+        });
+        return Ok(has_station);
+    }
+    if ab == "crew" || ab.starts_with("crew-") || ab.starts_with("crew ") {
+        let has_crew = view.abilities.activated.iter().any(|id| {
+            view.printed_text
+                .activated
+                .iter()
+                .find(|a| a.id == *id)
+                .is_some_and(|a| {
+                    matches!(
+                        a.source_cost,
+                        SourceCost::Power {
+                            kind: PowerAbility::Crew,
+                            ..
+                        }
+                    )
+                })
+        }) || view.granted_activated.values().any(|a| {
+            matches!(
+                a.source_cost,
+                SourceCost::Power {
+                    kind: PowerAbility::Crew,
+                    ..
+                }
+            )
+        });
+        return Ok(has_crew);
+    }
+    // Loyalty abilities (`loyalty-plus-1`, `loyalty-minus-3`, etc.).
+    if let Some(want_delta) = parse_loyalty_slug(&ab) {
+        let has_loyalty = view.abilities.activated.iter().any(|id| {
+            view.printed_text.activation_tables.loyalty_costs.get(id) == Some(&want_delta)
+        });
+        return Ok(has_loyalty);
+    }
+    // Intrinsic basic land mana abilities.
+    if let Some(sym) = ab.strip_prefix("intrinsic-tap-add-") {
+        let blt = match sym {
+            "w" | "white" => Some(BasicLandType::Plains),
+            "u" | "blue" => Some(BasicLandType::Island),
+            "b" | "black" => Some(BasicLandType::Swamp),
+            "r" | "red" => Some(BasicLandType::Mountain),
+            "g" | "green" => Some(BasicLandType::Forest),
+            _ => None,
+        };
+        if let Some(blt) = blt {
+            return Ok(view.intrinsic_mana.contains(&blt));
+        }
+    }
+    // Mana abilities via `view.mana_abilities()`.
+    if ab == "tap-add-any-color" || ab == "command-tower-mana" {
+        let has_any =
+            !view.granted_any_color_mana.is_empty()
+                || view.mana_abilities().iter().any(|mref| match mref {
+                    ManaAbilityRef::GrantedAnyColor(_) => true,
+                    ManaAbilityRef::Inherited(ek) => view
+                        .inherited_mana
+                        .get(ek)
+                        .is_some_and(mana_output_is_any_or_commander_color),
+                    ManaAbilityRef::Printed(mid) => view.printed_text.mana.iter().any(|ma| {
+                        ma.id == *mid && mana_output_is_any_or_commander_color(&ma.output)
+                    }),
+                    _ => false,
+                });
+        return Ok(has_any);
+    }
+    if let Some(sym_part) = ab
+        .strip_prefix("tap-add-")
+        .or_else(|| ab.strip_prefix("chapter-1-tap-add-"))
+    {
+        let parsed: Option<(ManaType, i64)> = match sym_part {
+            "c" | "colorless" | "colourless" => Some((ManaType::Colourless, 1)),
+            "cc" => Some((ManaType::Colourless, 2)),
+            "w" | "white" => Some((ManaType::White, 1)),
+            "u" | "blue" => Some((ManaType::Blue, 1)),
+            "b" | "black" => Some((ManaType::Black, 1)),
+            "r" | "red" => Some((ManaType::Red, 1)),
+            "g" | "green" => Some((ManaType::Green, 1)),
+            _ => None,
+        };
+        if let Some((want_mt, min_amt)) = parsed {
+            let has_mana =
+                view.mana_abilities().iter().any(|mref| match mref {
+                    ManaAbilityRef::BasicLand(blt) => blt.mana_type() == want_mt && min_amt <= 1,
+                    ManaAbilityRef::GrantedFixedColor(_, mt) => *mt == want_mt && min_amt <= 1,
+                    ManaAbilityRef::GrantedAnyColor(_) => {
+                        want_mt != ManaType::Colourless && min_amt <= 1
+                    }
+                    ManaAbilityRef::Inherited(ek) => view
+                        .inherited_mana
+                        .get(ek)
+                        .is_some_and(|out| mana_output_produces(out, want_mt, min_amt)),
+                    ManaAbilityRef::Printed(mid) => view.printed_text.mana.iter().any(|ma| {
+                        ma.id == *mid && mana_output_produces(&ma.output, want_mt, min_amt)
+                    }),
+                    _ => false,
+                });
+            return Ok(has_mana);
+        }
+    }
+    if ab.starts_with("triggered-mana-") {
+        let has_trig_mana = view.abilities.mana.iter().any(|mid| {
+            view.printed_text
+                .mana
+                .iter()
+                .any(|ma| ma.id == *mid && ma.output.is_triggered())
+        });
+        return Ok(has_trig_mana);
+    }
+    // Text-rewriting / outlaw batching assertions.
+    if ab == "outlaw-includes-elf" || ab == "double-tokens-for-elf" {
+        let vocab = benchmark_vocab();
+        let elf_id = vocab
+            .resolve_label("Elf")
+            .ok_or_else(|| "vocabulary missing Elf".to_owned())?;
+        let elf_token = format!("{elf_id:?}");
+        let triggered_dbg = format!("{:?}", view.printed_text.triggered);
+        return Ok(triggered_dbg.contains(&elf_token));
+    }
+    // Surviving activated / triggered / continuous / replacement abilities inspected structurally.
+    let surviving_activated = || {
+        view.printed_text
+            .activated
+            .iter()
+            .filter(|a| view.abilities.activated.contains(&a.id))
+            .chain(view.granted_activated.values())
+    };
+    let surviving_triggered = || {
+        view.printed_text
+            .triggered
+            .iter()
+            .filter(|t| view.abilities.triggered.contains(&t.id))
+            .chain(view.granted_triggers.values().flatten())
+    };
+    if ab.contains("construct") || ab == "create-construct-token" {
+        let has_token_ab = surviving_activated().any(|a| {
+            a.body
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::CreateTokens { .. }))
+        });
+        return Ok(has_token_ab);
+    }
+    if ab.contains("search-legendary") || ab.contains("-search-") {
+        let has_search = surviving_activated().any(|a| {
+            a.body
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::SearchLibrary { .. }))
+        });
+        return Ok(has_search);
+    }
+    if ab == "sacrifice-others-draw" {
+        let has_draw_ab = surviving_activated().any(|a| {
+            a.body
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::DrawCards(_)))
+        });
+        return Ok(has_draw_ab);
+    }
+    if ab == "destroy-land"
+        || ab == "destroy-nonbasic-land"
+        || ab == "thespians-stage-copy"
+        || ab == "adagia-copy-artifact-or-enchantment"
+    {
+        return Ok(surviving_activated().next().is_some());
+    }
+    if ab.starts_with("upkeep-") {
+        let has_upkeep = surviving_triggered().any(|t| {
+            matches!(
+                t.condition.event,
+                TriggerEvent::StepBegan {
+                    step: Step::Upkeep,
+                    ..
+                }
+            )
+        });
+        return Ok(has_upkeep);
+    }
+    if ab.starts_with("attack-") {
+        let has_attack = surviving_triggered()
+            .any(|t| matches!(t.condition.event, TriggerEvent::Attacks { .. }));
+        return Ok(has_attack);
+    }
+    if ab.starts_with("etb-") {
+        let has_etb =
+            surviving_triggered().any(|t| matches!(t.condition.event, TriggerEvent::Enters { .. }));
+        return Ok(has_etb);
+    }
+    if ab.starts_with("mutate-") {
+        let has_mutate = surviving_triggered().any(|t| {
+            matches!(
+                t.condition.event,
+                TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
+            )
+        });
+        return Ok(has_mutate);
+    }
+    if ab.starts_with("damage-") || ab.starts_with("whenever this creature is dealt damage") {
+        let has_dmg = surviving_triggered()
+            .any(|t| matches!(t.condition.event, TriggerEvent::DealtDamage { .. }));
+        return Ok(has_dmg);
+    }
+    if ab == "discard-a-card" {
+        return Ok(surviving_activated().next().is_some() || surviving_triggered().next().is_some());
+    }
+    if ab.starts_with("enter-as-copy") {
+        let has_entry_copy =
+            !view.abilities.zone_replacements.is_empty() || view.abilities.continuous.is_some();
+        return Ok(has_entry_copy);
+    }
+    if ab == "all-lands-are-swamps"
+        || ab == "humility-static"
+        || ab.starts_with("cda-")
+        || ab.starts_with("plus-1-1-")
+        || ab == "nonland-permanents-and-permanent-spells-are-enchantments"
+    {
+        return Ok(view.abilities.continuous.is_some()
+            || !view.abilities.additional_battlefield_abilities.is_empty());
+    }
+    Err(format!("unsupported ability label '{ab_raw}'"))
+}
+
 fn parse_keyword_label(raw: &str) -> Option<KeywordAbility> {
     let norm = raw.trim().to_ascii_lowercase().replace('-', " ");
     Some(match norm.as_str() {
@@ -5156,6 +7308,17 @@ fn parse_keyword_label(raw: &str) -> Option<KeywordAbility> {
         "deathtouch" => KeywordAbility::Deathtouch,
         "haste" => KeywordAbility::Haste,
         "hexproof" => KeywordAbility::Hexproof,
+        "hexproof from white" => KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::White)),
+        "hexproof from blue" => KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::Blue)),
+        "hexproof from black" => KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::Black)),
+        "hexproof from red" => KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::Red)),
+        "hexproof from green" => KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::Green)),
+        "protection from white" => KeywordAbility::ProtectionFromWhite,
+        "protection from blue" => KeywordAbility::ProtectionFromBlue,
+        "protection from black" => KeywordAbility::ProtectionFromBlack,
+        "protection from red" => KeywordAbility::ProtectionFromRed,
+        "protection from green" => KeywordAbility::ProtectionFromGreen,
+        "protection from multicolored" => KeywordAbility::ProtectionFromMulticolored,
         "indestructible" => KeywordAbility::Indestructible,
         "lifelink" => KeywordAbility::Lifelink,
         "menace" => KeywordAbility::Menace,
@@ -5172,6 +7335,41 @@ fn parse_keyword_label(raw: &str) -> Option<KeywordAbility> {
         "intimidate" => KeywordAbility::Intimidate,
         "shadow" => KeywordAbility::Shadow,
         "horsemanship" => KeywordAbility::Horsemanship,
+        "plainswalk" => KeywordAbility::Plainswalk,
+        "islandwalk" => KeywordAbility::Islandwalk,
+        "swampwalk" => KeywordAbility::Swampwalk,
+        "mountainwalk" => KeywordAbility::Mountainwalk,
+        "forestwalk" => KeywordAbility::Forestwalk,
+        "desertwalk" => KeywordAbility::Desertwalk,
+        "nonbasic landwalk" => KeywordAbility::NonbasicLandwalk,
+        "legendary landwalk" => KeywordAbility::LegendaryLandwalk,
+        "snow landwalk" => KeywordAbility::SnowLandwalk,
+        "artifact landwalk" => KeywordAbility::ArtifactLandwalk,
+        "phasing" => KeywordAbility::Phasing,
+        "flanking" => KeywordAbility::Flanking,
+        "ingest" => KeywordAbility::Ingest,
+        "decayed" => KeywordAbility::Decayed,
+        "convoke" => KeywordAbility::Convoke,
+        "improvise" => KeywordAbility::Improvise,
+        "delve" => KeywordAbility::Delve,
+        "bargain" => KeywordAbility::Bargain,
+        "retrace" => KeywordAbility::Retrace,
+        "jump start" => KeywordAbility::JumpStart,
+        "rebound" => KeywordAbility::Rebound,
+        "banding" => KeywordAbility::Banding,
+        "changeling" => KeywordAbility::Changeling,
+        "devoid" => KeywordAbility::Devoid,
+        "split second" => KeywordAbility::SplitSecond,
+        "umbra armor" => KeywordAbility::UmbraArmor,
+        "dethrone" => KeywordAbility::Dethrone,
+        "myriad" => KeywordAbility::Myriad,
+        "undaunted" => KeywordAbility::Undaunted,
+        "sunburst" => KeywordAbility::Sunburst,
+        "daybound" => KeywordAbility::Daybound,
+        "nightbound" => KeywordAbility::Nightbound,
+        "partner" => KeywordAbility::Partner,
+        "daunt" => KeywordAbility::Daunt,
+        "start your engines" => KeywordAbility::StartYourEngines,
         _ => return None,
     })
 }

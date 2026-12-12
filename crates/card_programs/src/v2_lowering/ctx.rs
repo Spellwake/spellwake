@@ -240,6 +240,8 @@ pub(crate) struct LowerCtx<'a> {
     pub last_prevented_damage: bool,
     /// True after a creature-type choice instruction ran in the current body (including inside loops).
     pub has_chosen_creature_type_in_body: bool,
+    /// True after a card-type or permanent-type choice instruction ran in the current body.
+    pub has_chosen_card_type_in_body: bool,
     /// High-level event family of the enclosing trigger, if any.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
     pub trigger_event_kind: Option<TriggerEventKind>,
@@ -549,6 +551,7 @@ impl<'a> LowerCtx<'a> {
             had_counters_target: false,
             last_prevented_damage: false,
             has_chosen_creature_type_in_body: false,
+            has_chosen_card_type_in_body: false,
             trigger_event_kind: None,
             entry_choice_labels: Vec::new(),
             entry_chosen_ability_combos: Vec::new(),
@@ -637,6 +640,7 @@ impl<'a> LowerCtx<'a> {
         self.had_counters_target = false;
         self.last_prevented_damage = false;
         self.has_chosen_creature_type_in_body = false;
+        self.has_chosen_card_type_in_body = false;
         self.trigger_event_kind = None;
         self.color_loop_binding = None;
         self.counter_kind_binding = None;

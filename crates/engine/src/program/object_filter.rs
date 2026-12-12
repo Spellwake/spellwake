@@ -4525,6 +4525,22 @@ impl Default for ObjectFilter {
 }
 
 impl ObjectFilter {
+    /// Clear per-clause owner predicates (`ControllerFilter::Any`) when partitioning across players.
+    pub(crate) fn clear_owner_filters(&mut self) {
+        match self {
+            Self::Clause(c) => c.owner = ControllerFilter::Any,
+            Self::Either(a, b) => {
+                a.owner = ControllerFilter::Any;
+                b.owner = ControllerFilter::Any;
+            }
+            Self::AnyOf { clauses, len } => {
+                for c in clauses.iter_mut().take(usize::from(*len).min(4)) {
+                    c.owner = ControllerFilter::Any;
+                }
+            }
+        }
+    }
+
     /// Whether this filter depends on the ability or trigger source permanent.
     #[must_use]
     pub fn references_source(self) -> bool {
