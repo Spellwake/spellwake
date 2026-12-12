@@ -359,10 +359,13 @@ const DYNAMIC_LEGALITY_FORMATS: &[&str] = &[
     "canadian-highlander",
 ];
 const SCRYFALL_NATIVE_LEGALITY_COUNT: usize = 15;
+const VINTAGE_SLOT: usize = 4;
+const COMMANDER_SLOT: usize = 6;
+const OLDSCHOOL_SLOT: usize = 12;
+const PAUPERCOMMANDER_SLOT: usize = 13;
 const PRE_FIRE_MODERN_SLOT: usize = 15;
 const CANLANDER_SLOT: usize = 16;
-const VINTAGE_SLOT: usize = 4;
-const DYNAMIC_LEGALITY_SCHEMA_VERSION: &str = "v2";
+const DYNAMIC_LEGALITY_SCHEMA_VERSION: &str = "v3";
 
 fn encode_legality_byte(status: Option<&str>) -> u8 {
     match status {
@@ -371,6 +374,26 @@ fn encode_legality_byte(status: Option<&str>) -> u8 {
         Some("banned") => b'B',
         _ => b'N',
     }
+}
+
+/// Merge Scryfall's per-printing `oldschool` legality across all collectible printings of an
+/// Oracle card so a 1993 Alpha/Beta/Unlimited printing (`legal`/`restricted`/`banned`) is never
+/// overwritten by a later reprint's `not_legal`.
+fn merge_oldschool_legality(current: u8, incoming: u8) -> u8 {
+    if current == b'B' || incoming == b'B' {
+        b'B'
+    } else if current == b'R' || incoming == b'R' {
+        b'R'
+    } else if current == b'L' || incoming == b'L' {
+        b'L'
+    } else {
+        b'N'
+    }
+}
+
+fn is_pauper_commander_eligible_type(type_line: &str) -> bool {
+    let front = type_line.split("//").next().unwrap_or(type_line);
+    front.contains("Creature") || front.contains("Background")
 }
 
 fn normalize_pre_fire_name(name: &str) -> String {
@@ -548,19 +571,6 @@ impl ScryfallStreamEvaluator {
             }));
         }
 
-        if crate::formats::is_pre_fire_modern_set(set_code)
-            && let Some(statuses) = self.oracle_legalities.get_mut(&oracle_ref)
-        {
-            statuses[PRE_FIRE_MODERN_SLOT] = if self
-                .pre_fire_banlist
-                .contains(&normalize_pre_fire_name(name))
-            {
-                b'B'
-            } else {
-                b'L'
-            };
-        }
-
         let rarity = raw
             .get("rarity")
             .and_then(Value::as_str)
@@ -571,6 +581,45 @@ impl ScryfallStreamEvaluator {
                 )
             })
             .unwrap_or("common");
+
+        if let Some(statuses) = self.oracle_legalities.get_mut(&oracle_ref) {
+            if crate::formats::is_pre_fire_modern_set(set_code) {
+                statuses[PRE_FIRE_MODERN_SLOT] = if self
+                    .pre_fire_banlist
+                    .contains(&normalize_pre_fire_name(name))
+                {
+                    b'B'
+                } else {
+                    b'L'
+                };
+            }
+            let printing_oldschool = encode_legality_byte(
+                raw.get("legalities")
+                    .and_then(|m| m.get("oldschool"))
+                    .and_then(Value::as_str),
+            );
+            statuses[OLDSCHOOL_SLOT] =
+                merge_oldschool_legality(statuses[OLDSCHOOL_SLOT], printing_oldschool);
+
+            // Pauper Commander (PDH) allows any uncommon creature or Background as commander
+            // (represented canonically as `restricted` = commander-only), while Scryfall's
+            // `legalities.paupercommander` marks non-common cards `not_legal`.
+            if rarity == "uncommon"
+                && statuses[COMMANDER_SLOT] == b'L'
+                && statuses[PAUPERCOMMANDER_SLOT] == b'N'
+            {
+                let front_type_line = raw
+                    .get("card_faces")
+                    .and_then(Value::as_array)
+                    .and_then(|faces| faces.first())
+                    .and_then(|f| f.get("type_line"))
+                    .and_then(Value::as_str)
+                    .or_else(|| raw.get("type_line").and_then(Value::as_str));
+                if front_type_line.is_some_and(is_pauper_commander_eligible_type) {
+                    statuses[PAUPERCOMMANDER_SLOT] = b'R';
+                }
+            }
+        }
         let image_ref = raw
             .get("image_uris")
             .and_then(|u| u.get("normal"))
@@ -3347,5 +3396,111 @@ mod tests {
         );
         assert_eq!(batch.supported_count, 4);
         assert_eq!(batch.unsupported_count, 0);
+    }
+
+    #[test]
+    fn dynamic_legality_merges_oldschool_printings_and_marks_uncommon_pdh_commanders() {
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let cards = vec![
+            // 1. Reprint of Sol Ring arrives BEFORE Alpha printing: must still merge to `R` in oldschool.
+            json!({
+                "id": "c1111111-1111-4111-8111-111111111111",
+                "oracle_id": "d1111111-1111-4111-8111-111111111111",
+                "name": "Sol Ring",
+                "set": "fdn",
+                "set_name": "Foundations",
+                "set_type": "core",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Artifact",
+                "mana_cost": "{1}",
+                "cmc": 1.0,
+                "oracle_text": "{T}: Add {C}{C}.",
+                "colors": [],
+                "color_identity": [],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"],
+                "legalities": {
+                    "commander": "legal",
+                    "vintage": "restricted",
+                    "oldschool": "not_legal",
+                    "paupercommander": "not_legal"
+                }
+            }),
+            json!({
+                "id": "c1111111-1111-4111-8111-111111111112",
+                "oracle_id": "d1111111-1111-4111-8111-111111111111",
+                "name": "Sol Ring",
+                "set": "lea",
+                "set_name": "Limited Edition Alpha",
+                "set_type": "core",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Artifact",
+                "mana_cost": "{1}",
+                "cmc": 1.0,
+                "oracle_text": "{T}: Add {C}{C}.",
+                "colors": [],
+                "color_identity": [],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"],
+                "legalities": {
+                    "commander": "legal",
+                    "vintage": "restricted",
+                    "oldschool": "restricted",
+                    "paupercommander": "not_legal"
+                }
+            }),
+            // 2. Uncommon creature commander (Tatyova): Scryfall marks paupercommander=not_legal,
+            //    evaluator must promote to `R` (commander-only) without affecting non-creatures like Sol Ring.
+            json!({
+                "id": "c2222222-2222-4222-8222-222222222222",
+                "oracle_id": "d2222222-2222-4222-8222-222222222222",
+                "name": "Tatyova, Benthic Druid",
+                "set": "dom",
+                "set_name": "Dominaria",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Creature \u{2014} Merfolk Druid",
+                "mana_cost": "{3}{G}{U}",
+                "cmc": 5.0,
+                "oracle_text": "Landfall \u{2014} Whenever a land you control enters, you gain 1 life and draw a card.",
+                "power": "3",
+                "toughness": "3",
+                "colors": ["G", "U"],
+                "color_identity": ["G", "U"],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"],
+                "legalities": {
+                    "commander": "legal",
+                    "vintage": "legal",
+                    "oldschool": "not_legal",
+                    "paupercommander": "not_legal"
+                }
+            }),
+        ];
+
+        let mut evaluator = ScryfallStreamEvaluator::new(&vocabulary, false);
+        for card in &cards {
+            evaluator.evaluate_card(card);
+        }
+
+        let sol_ring = evaluator
+            .oracle_legalities
+            .get("scryfall:oracle:d1111111-1111-4111-8111-111111111111")
+            .expect("Sol Ring legalities recorded");
+        assert_eq!(sol_ring[OLDSCHOOL_SLOT], b'R');
+        assert_eq!(sol_ring[PAUPERCOMMANDER_SLOT], b'N');
+
+        let tatyova = evaluator
+            .oracle_legalities
+            .get("scryfall:oracle:d2222222-2222-4222-8222-222222222222")
+            .expect("Tatyova legalities recorded");
+        assert_eq!(tatyova[PAUPERCOMMANDER_SLOT], b'R');
+        assert_eq!(tatyova[OLDSCHOOL_SLOT], b'N');
     }
 }
