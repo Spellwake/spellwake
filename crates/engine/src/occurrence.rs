@@ -136,7 +136,9 @@ pub struct SupportedAppearance {
     pub abilities: PrintedAbilityRoster,
     /// Layer-3 printed definitions at this exact cut, including removed printed
     /// abilities; the separate roster determines which ones actually exist.
-    pub printed_text: PrintedText,
+    /// Keep this owned snapshot out of line. A zone change holds two appearances,
+    /// and the unoptimized trigger matcher reserves space for every match arm.
+    pub printed_text: Box<PrintedText>,
     /// Surviving printed and granted keywords at this appearance.
     pub keywords: BTreeSet<KeywordAbility>,
     /// Boundary preceding the captured upkeep for an echo source. The acquired control epoch is on its physical appearance.
@@ -236,7 +238,7 @@ impl SupportedAppearance {
             intrinsic_mana: BTreeSet::new(),
             colors: BTreeSet::new(),
             abilities: PrintedAbilityRoster::empty_emblem(ObjectId::SENTINEL),
-            printed_text: PrintedText::from_program(&empty),
+            printed_text: Box::new(PrintedText::from_program(&empty)),
             keywords: BTreeSet::new(),
             previous_upkeep: None,
             time_counters: None,
@@ -2303,7 +2305,7 @@ impl RulesView<'_> {
             intrinsic_mana: current.intrinsic_mana.clone(),
             colors: current.current_colors.clone(),
             abilities: current.abilities.clone(),
-            printed_text: current.printed_text.clone(),
+            printed_text: Box::new(current.printed_text.clone()),
             saddled: current.saddled,
             attacking: self
                 .combat
