@@ -160,7 +160,7 @@ class HealthChecksTests(unittest.TestCase):
     def test_cosmetics_implemented_subdomains_pass_cleanly(self) -> None:
         cosmetics_spec = next(d for d in health_checks.DOMAINS if d.slug == "cosmetics")
         sub_slugs = [s.slug for s in cosmetics_spec.subdomains]
-        self.assertEqual(sub_slugs, ["card-backs", "sleeves", "dice", "playmats"])
+        self.assertEqual(sub_slugs, ["card-backs", "sleeves", "dice", "playmats", "pets"])
         self.assertTrue(all(s.unqualified_reason is None for s in cosmetics_spec.subdomains))
 
         synth = health_checks.DomainSpec(
