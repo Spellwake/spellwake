@@ -1135,6 +1135,9 @@ impl EffectWindow {
                             ),
                             instruction: 0,
                             values: BTreeMap::new(),
+                            chosen_creature_types: BTreeSet::new(),
+                            current_loop_creature_type: None,
+                            prompt_chosen_objects: BTreeSet::new(),
                         },
                     };
                     bound

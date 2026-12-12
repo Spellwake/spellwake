@@ -23,7 +23,7 @@ tests/
     rendering/suite.json           # Active: 3d-tabletop (WebGL2 benchmark), ui-responsive (12x3), component-gallery
     oracle-parser/suite.json       # Automated daily Scryfall polling + real-card semantic suite
     rules-engine/
-      suite.json                   # Hold full suite until engine completes; regression checks + benchmarks
+      suite.json                   # Active: unit/layer tests, Stage 3 E2E suites, soak fuzz, and interaction benchmarks
       benchmarks/
         schema.json                # JSON Schema for declarative MTG rules interaction benchmarks
         casting-and-costs/

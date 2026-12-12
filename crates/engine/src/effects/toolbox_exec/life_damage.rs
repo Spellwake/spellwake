@@ -53,27 +53,47 @@ impl EffectWindow {
             LifeOp::Gain(expr) => {
                 let amt = self.resolve_value_expr(controller, expr)?;
                 if amt.is_positive() && !seats.is_empty() {
+                    let before_life: BTreeMap<SeatId, RulesInteger> = seats
+                        .iter()
+                        .filter_map(|&p| self.life.get(p).cloned().map(|l| (p, l)))
+                        .collect();
                     let adjustments: BTreeMap<SeatId, LifeAdjustment> = seats
                         .iter()
                         .copied()
                         .map(|p| (p, LifeAdjustment::Gain(amt.clone())))
                         .collect();
-                    let count = RulesInteger::from_usize(adjustments.len());
                     self.adjust_players_at_cut(entry.id(), index, adjustments, ctx.append)?;
-                    total_changed = amt.times(&count);
+                    total_changed = before_life
+                        .iter()
+                        .filter_map(|(&p, before)| {
+                            self.life
+                                .get(p)
+                                .map(|after| after.minus(before).max(0.into()))
+                        })
+                        .fold(RulesInteger::from(0), |acc, v| acc.plus(&v));
                 }
             }
             LifeOp::Lose(expr) => {
                 let amt = self.resolve_value_expr(controller, expr)?;
                 if amt.is_positive() && !seats.is_empty() {
+                    let before_life: BTreeMap<SeatId, RulesInteger> = seats
+                        .iter()
+                        .filter_map(|&p| self.life.get(p).cloned().map(|l| (p, l)))
+                        .collect();
                     let adjustments: BTreeMap<SeatId, LifeAdjustment> = seats
                         .iter()
                         .copied()
                         .map(|p| (p, LifeAdjustment::Lose(amt.clone())))
                         .collect();
-                    let count = RulesInteger::from_usize(adjustments.len());
                     self.adjust_players_at_cut(entry.id(), index, adjustments, ctx.append)?;
-                    total_changed = amt.times(&count);
+                    total_changed = before_life
+                        .iter()
+                        .filter_map(|(&p, before)| {
+                            self.life
+                                .get(p)
+                                .map(|after| before.minus(after).max(0.into()))
+                        })
+                        .fold(RulesInteger::from(0), |acc, v| acc.plus(&v));
                 }
             }
             LifeOp::GainHalfUnits(expr) => {
@@ -404,7 +424,16 @@ impl EffectWindow {
             }
         }
         if let Some(cursor) = self.resolution_cursor_mut() {
-            if !matches!(spec.op, LifeOp::Pay(_)) && total_changed.is_positive() {
+            if matches!(
+                spec.op,
+                LifeOp::Gain(_)
+                    | LifeOp::Lose(_)
+                    | LifeOp::GainHalfUnits(_)
+                    | LifeOp::LoseHalfUnits(_)
+                    | LifeOp::Drain { .. }
+                    | LifeOp::LoseHalf { .. }
+            ) || (!matches!(spec.op, LifeOp::Pay(_)) && total_changed.is_positive())
+            {
                 cursor.results.last_action_count = Some(total_changed.clone());
             }
             if let Some(binding) = spec.bind_amount {

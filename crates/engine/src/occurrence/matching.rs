@@ -6523,7 +6523,12 @@ fn match_single_trigger_event(
                         related_player: host_player
                             .or_else(|| att_app.object.controller())
                             .or(Some(controller)),
-                        related: TriggerRelated::ManaSource(*att_id),
+                        related: match prev_host {
+                            crate::targets::TargetRef::Object(hid) => {
+                                TriggerRelated::ManaSource(*hid)
+                            }
+                            _ => TriggerRelated::ManaSource(*att_id),
+                        },
                     });
                 }
             }

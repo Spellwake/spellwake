@@ -3272,8 +3272,14 @@ fn lower_prior_action_count(
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             }
         }
-        v2::PriorActionKind::ExiledThisWay
-        | v2::PriorActionKind::SacrificedThisWay
+        v2::PriorActionKind::ExiledThisWay => {
+            if ctx.last_exiled_cost && ctx.last_moved_binding.is_none() {
+                Ok(EngineValueExpr::chosen_x())
+            } else {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+            }
+        }
+        v2::PriorActionKind::SacrificedThisWay
         | v2::PriorActionKind::DiscardedThisWay
         | v2::PriorActionKind::RevealedThisWay
         | v2::PriorActionKind::ReturnedThisWay
@@ -3425,15 +3431,14 @@ fn lower_prior_action_count(
         }),
         v2::PriorActionKind::LifeGainedThisWay => {
             if ctx.in_trigger
-                && !ctx.trigger_is_spell_cast
-                && ctx.trigger_damage_event.is_none()
+                && matches!(ctx.trigger_event_kind, Some(TriggerEventKind::LifeChange))
                 && ctx.last_moved_binding.is_none()
             {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::TriggeringLifeChange,
                 ))
             } else {
-                Err(LoweringError::Unsupported("v2:value:life-gained-this-way"))
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             }
         }
         v2::PriorActionKind::LifeLostThisWay => {
@@ -3451,15 +3456,14 @@ fn lower_prior_action_count(
                     },
                 )))
             } else if ctx.in_trigger
-                && !ctx.trigger_is_spell_cast
-                && ctx.trigger_damage_event.is_none()
+                && matches!(ctx.trigger_event_kind, Some(TriggerEventKind::LifeChange))
                 && ctx.last_moved_binding.is_none()
             {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::TriggeringLifeChange,
                 ))
             } else {
-                Err(LoweringError::Unsupported("v2:value:life-lost-this-way"))
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             }
         }
         v2::PriorActionKind::DifferenceThisWay => {
@@ -4861,6 +4865,20 @@ fn lower_count_expr(
             });
         }
         if prior.had_affected {
+            if ctx.last_exiled_cost
+                && ctx.last_moved_binding.is_none()
+                && ef == EngineObjectFilter::any()
+                && filter.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::ExiledThisWay
+                        )
+                    )
+                })
+            {
+                return Ok(EngineValueExpr::EventValue(EventValueKind::ChosenX));
+            }
             return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(ef)));
         }
         return Err(LoweringError::Unsupported(
@@ -4910,6 +4928,18 @@ fn lower_count_expr(
         } else {
             lower_object_filter(&stripped, ctx)?
         };
+        if ctx.last_exiled_cost
+            && ctx.last_moved_binding.is_none()
+            && obj == EngineObjectFilter::any()
+            && filter.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+                )
+            })
+        {
+            return Ok(EngineValueExpr::EventValue(EventValueKind::ChosenX));
+        }
         return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(obj)));
     }
 

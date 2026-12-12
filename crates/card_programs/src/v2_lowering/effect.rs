@@ -18566,13 +18566,16 @@ fn lower_prompt_choice(
             let domain = match ck {
                 v2::CharacteristicKind::Color => PromptDomain::color(),
                 v2::CharacteristicKind::CardType => PromptDomain::card_type(Vec::new()),
-                v2::CharacteristicKind::CreatureType => PromptDomain::Subtype {
-                    kind: SubtypeChoiceKind::Creature,
-                    excluding: BTreeSet::new(),
-                    legacy_slot: Some(CreatureTypeSlot::new(
-                        mutation::next_free_creature_type_slot_ordinal(acc),
-                    )),
-                },
+                v2::CharacteristicKind::CreatureType => {
+                    ctx.has_chosen_creature_type_in_body = true;
+                    PromptDomain::Subtype {
+                        kind: SubtypeChoiceKind::Creature,
+                        excluding: BTreeSet::new(),
+                        legacy_slot: Some(CreatureTypeSlot::new(
+                            mutation::next_free_creature_type_slot_ordinal(acc),
+                        )),
+                    }
+                }
                 v2::CharacteristicKind::BasicLandType => PromptDomain::basic_land_type(),
                 v2::CharacteristicKind::CardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonlandCardName => PromptDomain::card_name(true),

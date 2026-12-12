@@ -4280,8 +4280,10 @@ pub(crate) fn lower_resolution_condition(
                 if filter.is_empty() =>
             {
                 if ctx.in_trigger
-                    && !ctx.trigger_is_spell_cast
-                    && ctx.trigger_damage_event.is_none()
+                    && matches!(
+                        ctx.trigger_event_kind,
+                        Some(crate::v2_lowering::ctx::TriggerEventKind::LifeChange)
+                    )
                     && ctx.last_moved_binding.is_none()
                 {
                     Ok(rc_ge_one(EngineValueExpr::EventValue(
@@ -4289,7 +4291,7 @@ pub(crate) fn lower_resolution_condition(
                     )))
                 } else {
                     Ok(rc_ge_one(EngineValueExpr::EventValue(
-                        EventValueKind::LastActionSucceeded,
+                        EventValueKind::LastActionCount,
                     )))
                 }
             }

@@ -5639,6 +5639,32 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        crate::toolbox::LifeOp::Pay(expr) => {
+                            let cost = self
+                                .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
+                                .max(0.into());
+                            let evaluated = self.evaluated_characteristics()?;
+                            let mut total_paid = RulesInteger::from(0);
+                            for seat in seats {
+                                if cost.is_positive()
+                                    && !evaluated.life_and_creature_costs_prohibited()
+                                    && self.can_pay_life_at(&evaluated, seat, &cost)
+                                {
+                                    self.pay_life_at_cut(
+                                        seat,
+                                        cost.clone(),
+                                        cause.clone(),
+                                        None,
+                                        append,
+                                    )?;
+                                    total_paid = total_paid.plus(&cost);
+                                }
+                            }
+                            if let Some(binding) = spec.bind_amount {
+                                inline_env.int_bindings.insert(binding, total_paid.clone());
+                            }
+                            inline_env.last_action_count = total_paid.to_usize();
+                        }
                         crate::toolbox::LifeOp::GainHalfUnits(_)
                         | crate::toolbox::LifeOp::LoseHalfUnits(_) => {
                             return Err(EffectError::InconsistentProgram);

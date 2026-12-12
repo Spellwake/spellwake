@@ -352,7 +352,7 @@ impl EffectWindow {
                     return Err(EffectError::WrongResolutionFrame);
                 };
                 if bound.revision != self.revision
-                    || bound.entry != work.entry.id()
+                    || bound.entry != work.entry_id()
                     || bound.chooser != actor
                     || work.pending_prompt.as_ref() != Some(bound)
                     || work.pending_reply.is_some()
@@ -1168,6 +1168,19 @@ impl EffectWindow {
                 let primary_is_pay_life = match &next.pending_work {
                     Some(PendingWork::LandPlay(w)) => next
                         .prospective_definition(w.land)
+                        .map(|front| {
+                            if front.has_type(CardType::Land) {
+                                front
+                            } else if let Some(back) = front
+                                .modal_back
+                                .as_deref()
+                                .filter(|back| back.has_type(CardType::Land))
+                            {
+                                back
+                            } else {
+                                front
+                            }
+                        })
                         .and_then(Program::permanent)
                         .and_then(|p| p.entry_tap)
                         .is_some_and(|t| matches!(t, crate::land::EntryTap::UnlessPayLife(_))),
