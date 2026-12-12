@@ -48,6 +48,24 @@ export const siteBrandAssets = [
 
 /** Application UI artwork packaged under `app/` in the pinned runtime asset snapshot. */
 export const appAssets = [
+  "cosmetics/sleeves/clear.svg",
+  "cosmetics/sleeves/clear.webp",
+  ...(
+    [
+      "ruby_mirror_gloss",
+      "emerald_dual_matte",
+      "gunmetal_brass",
+      "prismatic_holo",
+      "gilded_foil_obsidian",
+    ] as const
+  ).flatMap(
+    (id) =>
+      [
+        `cosmetics/sleeves/${id}.svg`,
+        `cosmetics/sleeves/${id}.png`,
+        `cosmetics/sleeves/${id}.webp`,
+      ] as const,
+  ),
   "cosmetics/foils/confetti.bin",
   "cosmetics/foils/double_rainbow.bin",
   "cosmetics/foils/etched.bin",
