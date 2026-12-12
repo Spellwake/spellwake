@@ -53,6 +53,9 @@ export const LOCAL_FREE_COSMETICS = {
 /** Deterministic 32-byte base64url (no-pad) dev key for local room invitations. */
 export const LOCAL_DEV_INVITATION_KEY =
   "c3BlbGx3YWtlLWxvY2FsLWRldi1pbnZpdGUta2V5LTA";
+/** Deterministic loopback-only secret enabling local /v1/internal/reconcile automation syncs. */
+export const LOCAL_DEV_RECONCILE_SECRET =
+  "spellwake-local-dev-reconcile-secret";
 export const NATIVE_ARTIFACT_BUCKET = "native-game-artifacts";
 export const NATIVE_VIEWS_POOL = "dynamic-catalog-current";
 
@@ -450,6 +453,12 @@ export function buildApiEnvironment(params: {
   setDefault("SPELLWAKE_FREE_DICE_ID", LOCAL_FREE_COSMETICS.diceId);
   setDefault("SPELLWAKE_API_ORIGINS", LOCAL_API_ORIGINS);
   setDefault("SPELLWAKE_ROOM_INVITATION_KEY", LOCAL_DEV_INVITATION_KEY);
+  if (
+    env["SPELLWAKE_SUPABASE_URL"] === LOCAL_SUPABASE_URL &&
+    env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
+  ) {
+    setDefault("SPELLWAKE_RECONCILE_SECRET", LOCAL_DEV_RECONCILE_SECRET);
+  }
   setDefault("RUST_LOG", "spellwake_application=info,application_api=info");
 
   let hasNativeRuntime = false;
@@ -898,6 +907,124 @@ function buildApiBinary(): Promise<number> {
   return proc.exited;
 }
 
+export type LocalAiPoolEnsureResult =
+  | { status: "ready"; formatCount: number }
+  | { status: "in-progress" }
+  | { status: "triggered" }
+  | { status: "error"; message: string };
+
+/**
+ * Ensures local dev has a populated multi-format AI deck pool after a fresh DB
+ * reset or seed by checking `automation_sync_state` + `ai_system_pool_entry`
+ * and triggering `/v1/internal/reconcile` only when the pool has not been
+ * synced yet (keeping ordinary restarts fast).
+ */
+export async function ensureLocalAiDeckPool(params: {
+  supabaseUrl: string;
+  secretKey: string;
+  apiUrl: string;
+  reconcileSecret: string;
+  fetchImpl?: typeof fetch;
+}): Promise<LocalAiPoolEnsureResult> {
+  const { supabaseUrl, secretKey, apiUrl, reconcileSecret } = params;
+  const doFetch = params.fetchImpl ?? fetch;
+  const base = supabaseUrl.replace(/\/$/, "");
+  const headers = {
+    apikey: secretKey,
+    Authorization: `Bearer ${secretKey}`,
+    "Accept-Profile": "app",
+  };
+
+  try {
+    const stateRes = await doFetch(
+      `${base}/rest/v1/automation_sync_state?domain=eq.ai_system_pool&select=last_success_at,lease_owner`,
+      { headers },
+    );
+    if (!stateRes.ok) {
+      return {
+        status: "error",
+        message: `automation_sync_state HTTP ${stateRes.status}`,
+      };
+    }
+    const stateRows = (await stateRes.json()) as Array<{
+      last_success_at?: string | null;
+      lease_owner?: string | null;
+    }>;
+    const syncState = stateRows[0];
+    if (syncState?.lease_owner) {
+      return { status: "in-progress" };
+    }
+
+    const poolRes = await doFetch(
+      `${base}/rest/v1/ai_system_pool_entry?active=eq.true&select=format_key&limit=500`,
+      { headers },
+    );
+    if (!poolRes.ok) {
+      return {
+        status: "error",
+        message: `ai_system_pool_entry HTTP ${poolRes.status}`,
+      };
+    }
+    const poolRows = (await poolRes.json()) as Array<{ format_key?: string }>;
+    const formats = new Set(
+      poolRows
+        .map((r) => r.format_key)
+        .filter((k): k is string => typeof k === "string" && k.length > 0),
+    );
+    if (syncState?.last_success_at && formats.size >= 2) {
+      return { status: "ready", formatCount: formats.size };
+    }
+
+    // Ensure local catalog has stage2_playable cards before importing AI decks
+    // (fresh local DB resets start with 0 stage2_playable rows until scryfall_catalog runs).
+    const cardRes = await doFetch(
+      `${base}/rest/v1/card_definition?stage2_playable=eq.true&select=id&limit=1`,
+      { headers },
+    );
+    const cardRows = cardRes.ok
+      ? ((await cardRes.json()) as Array<{ id?: string }>)
+      : [];
+    const reconcileUrl = `${apiUrl.replace(/\/$/, "")}/v1/internal/reconcile`;
+    const reconcileHeaders = {
+      "Content-Type": "application/json",
+      "x-spellwake-reconcile": reconcileSecret,
+    };
+    if (cardRes.ok && cardRows.length === 0) {
+      const catRes = await doFetch(reconcileUrl, {
+        method: "POST",
+        headers: reconcileHeaders,
+        body: JSON.stringify({ domains: ["scryfall_catalog"] }),
+      });
+      if (!catRes.ok) {
+        return {
+          status: "error",
+          message: `scryfall_catalog reconcile HTTP ${catRes.status}`,
+        };
+      }
+    }
+
+    const recRes = await doFetch(reconcileUrl, {
+      method: "POST",
+      headers: reconcileHeaders,
+      body: JSON.stringify({
+        domains: ["commander_brackets", "canlander_points", "ai_system_pool"],
+      }),
+    });
+    if (!recRes.ok) {
+      return {
+        status: "error",
+        message: `reconcile HTTP ${recRes.status}`,
+      };
+    }
+    return { status: "triggered" };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 function printHealthTable(services: readonly ServiceHealth[]): void {
   console.log("\nSpellwake Local Stack Status:");
   for (const service of services) {
@@ -1116,6 +1243,30 @@ async function main(): Promise<number> {
       );
     }
     console.log(`[api] Ready at ${LOCAL_API_URL} (${apiReady.data.detail})`);
+
+    const reconcileSecret = apiEnv.env["SPELLWAKE_RECONCILE_SECRET"];
+    if (
+      reconcileSecret &&
+      apiEnv.env["SPELLWAKE_SUPABASE_URL"] === LOCAL_SUPABASE_URL &&
+      apiEnv.env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
+    ) {
+      void ensureLocalAiDeckPool({
+        supabaseUrl: LOCAL_SUPABASE_URL,
+        secretKey: keysResult.data.secretKey,
+        apiUrl: LOCAL_API_URL,
+        reconcileSecret,
+      }).then((outcome) => {
+        if (outcome.status === "triggered") {
+          console.log(
+            "[api] Local AI deck pool was empty/incomplete; triggered background sync (commander_brackets, canlander_points, ai_system_pool).",
+          );
+        } else if (outcome.status === "error") {
+          console.warn(
+            `[api] Local AI deck pool check skipped: ${outcome.message}`,
+          );
+        }
+      });
+    }
   }
 
   // 3. Frontend .env.local check + Vite dev server (apps/play)

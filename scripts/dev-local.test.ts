@@ -11,7 +11,9 @@ import { join } from "node:path";
 import {
   buildApiEnvironment,
   discoverNativeRuntimeAssets,
+  ensureLocalAiDeckPool,
   LOCAL_API_BIND,
+  LOCAL_DEV_RECONCILE_SECRET,
   LOCAL_FREE_COSMETICS,
   LOCAL_SUPABASE_URL,
   NATIVE_ARTIFACT_BUCKET,
@@ -279,5 +281,99 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasAiRuntime).toBe(false);
     expect(result.env["SPELLWAKE_NATIVE_VIEWS_POOL"]).toBeUndefined();
     expect(result.env["SPELLWAKE_AI_ENABLED"]).toBe("false");
+    expect(result.env["SPELLWAKE_RECONCILE_SECRET"]).toBe(
+      LOCAL_DEV_RECONCILE_SECRET,
+    );
+  });
+
+  test("does not set default local reconcile secret for non-loopback Supabase", () => {
+    const result = buildApiEnvironment({
+      baseEnv: { SPELLWAKE_SUPABASE_URL: "https://example.supabase.co" },
+      dotEnv: {},
+      supabaseKeys: SAMPLE_KEYS,
+      nativeAssets: null,
+      codexCliPath: null,
+      codexHomePath: null,
+      options: { isNativeEnabled: false, isAiEnabled: false },
+    });
+
+    expect(result.env["SPELLWAKE_RECONCILE_SECRET"]).toBeUndefined();
+  });
+});
+
+describe("dev-local AI deck pool auto-sync", () => {
+  test("skips reconcile when ai_system_pool already succeeded with multi-format decks", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("automation_sync_state")) {
+        return new Response(
+          JSON.stringify([
+            { last_success_at: "2026-12-12T17:00:00Z", lease_owner: null },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { format_key: "commander" },
+          { format_key: "standard" },
+          { format_key: "modern" },
+        ]),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const result = await ensureLocalAiDeckPool({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: "sec",
+      apiUrl: "http://127.0.0.1:58080",
+      reconcileSecret: LOCAL_DEV_RECONCILE_SECRET,
+      fetchImpl,
+    });
+    expect(result).toEqual({ status: "ready", formatCount: 3 });
+    expect(calls.some((u) => u.includes("/v1/internal/reconcile"))).toBe(false);
+  });
+
+  test("triggers scryfall_catalog then ai_system_pool when local catalog has 0 stage2_playable cards", async () => {
+    const reconcileBodies: unknown[] = [];
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url.includes("automation_sync_state")) {
+        return new Response(
+          JSON.stringify([{ last_success_at: null, lease_owner: null }]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("ai_system_pool_entry")) {
+        return new Response(JSON.stringify([{ format_key: "commander" }]), {
+          status: 200,
+        });
+      }
+      if (url.includes("card_definition")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      reconcileBodies.push(JSON.parse(String(init?.body ?? "{}")));
+      return new Response(JSON.stringify({ status: "success" }), {
+        status: 202,
+      });
+    }) as typeof fetch;
+
+    const result = await ensureLocalAiDeckPool({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: "sec",
+      apiUrl: "http://127.0.0.1:58080",
+      reconcileSecret: LOCAL_DEV_RECONCILE_SECRET,
+      fetchImpl,
+    });
+    expect(result).toEqual({ status: "triggered" });
+    expect(reconcileBodies).toEqual([
+      { domains: ["scryfall_catalog"] },
+      { domains: ["commander_brackets", "canlander_points", "ai_system_pool"] },
+    ]);
   });
 });
