@@ -1,3 +1,5 @@
+import { sleeveAssets } from "./sleeve-assets";
+
 export const portraitSealIds = [
   "default-unbadged",
   "ranked-bronze-4",
@@ -48,7 +50,43 @@ export const siteBrandAssets = [
 ] as const;
 
 /** Application UI artwork packaged under `app/` in the pinned runtime asset snapshot. */
+const playmatMaterials = [
+  "pm_neoprene_jersey", "pm_casino_felt", "pm_marble_slab",
+  "pm_basalt_stone", "pm_pebble_leather", "pm_woven_linen", "pm_vellum_washi",
+  "pm_edge_merrowed", "pm_edge_saddle",
+] as const;
+
 export const appAssets = [
+  ...sleeveAssets,
+  ...playmatMaterials.flatMap((surface) =>
+    (["normal", "roughness", "ao"] as const).map(
+      (map) => `materials/playmats/${surface}_${map}.png` as const,
+    ),
+  ),
+  ...(["albedo", "normal", "metallic", "roughness", "ao"] as const).map(
+    (map) => `materials/playmats/obsidian_and_gold_marble_${map}.png` as const,
+  ),
+  ...(["W", "U", "B", "R", "G", "C"] as const).map(
+    (color) => `mana-symbols/${color}.svg` as const,
+  ),
+  "models/sealed/booster_ao_baked.png",
+  "models/sealed/booster_box.glb",
+  "models/sealed/booster_normal_baked.png",
+  "models/sealed/booster_openable.glb",
+  "models/sealed/bundle_box.glb",
+  "models/sealed/collector_display_box.glb",
+  "models/sealed/collector_vault_box.glb",
+  "models/sealed/commander_precon_box.glb",
+  "models/sealed/master_carton.glb",
+  "models/sealed/multiplayer_board_box.glb",
+  "models/sealed/planeswalker_window_box.glb",
+  "models/sealed/prerelease_pack.glb",
+  "models/sealed/scene_box.glb",
+  "models/sealed/secret_lair_sleeve.glb",
+  "models/sealed/spellbook_vault.glb",
+  "models/sealed/starter_kit_box.glb",
+  "models/sealed/theme_booster.glb",
+  "models/sealed/vintage_deck_box.glb",
   "cosmetics/sleeves/clear.svg",
   "cosmetics/sleeves/clear.webp",
   ...(

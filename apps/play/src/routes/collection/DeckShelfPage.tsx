@@ -42,7 +42,7 @@ export type PlayProps = {
   onCreateTable: () => void;
   onClose: () => void;
 };
-const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 
 /**
  * A mode's deck shelf. Collection and Open Play share this body inside

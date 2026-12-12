@@ -1,9 +1,7 @@
 // Artwork coordinates run from the top. Share the printed edge with both masks.
 export const SERIAL_TOP = 0.478;
 
-export const FOIL_FRAGMENT_SHADER = /* glsl */ `
-  precision highp float;
-
+const PRINT_INPUTS = /* glsl */ `
   uniform sampler2D uCardTex;
   uniform sampler2D uMaskTex;
   uniform sampler2D uNormalTex;
@@ -19,13 +17,16 @@ export const FOIL_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uBorderTint;
   uniform float uHasSerial;
 
-  varying vec2 vUv;
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
   varying vec3 vWorldTangent;
   varying vec3 vWorldBitangent;
 
   const float serialTop = ${SERIAL_TOP};
+`;
+
+const PAPER = /* glsl */ `
+  varying vec2 vUv;
   const float PI = 3.14159265359;
   const float TAU = 6.28318530718;
 
@@ -152,6 +153,10 @@ export const FOIL_FRAGMENT_SHADER = /* glsl */ `
     #include <colorspace_fragment>
   }
 
+`;
+
+/** The same linear print response feeds the inspection stage and table lighting. */
+export const FOIL_PRINT_GLSL = PRINT_INPUTS + /* glsl */ `
   // Packed linear microstructure and the visible spectrum LUT.
   uniform sampler2D uField;
   uniform sampler2D uSpectrum;
@@ -216,9 +221,7 @@ export const FOIL_FRAGMENT_SHADER = /* glsl */ `
       return max(max(texture2D(uPatternTex,st+offset).a, texture2D(uPatternTex,st-offset).a),
                  max(texture2D(uPatternTex,st+offset.yx).a, texture2D(uPatternTex,st-offset.yx).a));
   }
-  void main() {
-      if (uFinish == 0) { renderPaper(); return; }
-      vec2 uv = vUv;
+  vec3 foilPrint(vec2 uv) {
       vec2 p = (uv-.5)*vec2(1.,1.396);
       vec3 base = texture2D(uCardTex,uv).rgb;
       vec3 ink = sRGBTransferEOTF(vec4(base,1.)).rgb;
@@ -666,7 +669,17 @@ export const FOIL_FRAGMENT_SHADER = /* glsl */ `
           result = mix(result, ink*(.97+.055*sheen),plaque);
       }
 
-      gl_FragColor = vec4(result,1.);
+      return result;
+  }
+`;
+
+export const FOIL_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+  ${FOIL_PRINT_GLSL}
+  ${PAPER}
+  void main() {
+      if (uFinish == 0) { renderPaper(); return; }
+      gl_FragColor = vec4(foilPrint(vUv),1.);
       #include <colorspace_fragment>
   }
 `;

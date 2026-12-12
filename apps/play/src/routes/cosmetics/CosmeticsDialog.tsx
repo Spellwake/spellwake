@@ -48,6 +48,7 @@ import {
 } from "./CosmeticPicker";
 import * as s from "./cosmetics.css";
 import * as pets from "./pets.css";
+import { previewFrame } from "./preview-layout.css";
 
 const PLAYMAT_GROUP_ORDER: Readonly<Record<string, number>> = {
   brand: 0,
@@ -262,8 +263,7 @@ export function CosmeticsDialog({
   const previewContext = useMemo<CosmeticPreviewContextValue>(
     () => ({
       cardFaceUrl: isAppearance ? (showcaseCardFaceUrl ?? null) : null,
-      backId: isAppearance ? (effectiveSelection?.back ?? null) : null,
-      sleeveId: isAppearance ? (effectiveSelection?.sleeve ?? null) : null,
+      ...(effectiveSelection ? { backId: effectiveSelection.back, sleeveId: effectiveSelection.sleeve } : {}),
       playmatId: isAppearance ? (effectiveSelection?.playmat ?? null) : null,
     }),
     [
@@ -515,7 +515,7 @@ export function CosmeticsDialog({
           <div className={s.splitShowcase}>
             {!isAppearance && <WearSeedControls item={selected} />}
             <div
-              className={s.splitPreviewFrame}
+              className={previewFrame}
               {...(stageTiltHandlers ?? {})}
             >
               <div className={s.stageTiltInner}>

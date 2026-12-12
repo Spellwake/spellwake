@@ -35,6 +35,7 @@ import {
   type PortraitSealId,
 } from "@spellwake/rank-emblem";
 import { sealGlbBaseUrl } from "../../account/seal-assets";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import {
   CARD_RATIO,
   layoutTable,
@@ -42,18 +43,14 @@ import {
   type TableView,
 } from "../../match/table-model";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
-import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
-import { MAGIC_CARD_BACK_URL, cardBackUrl, resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
+import { MAGIC_CARD_BACK_URL, resolveSleeveFinish } from "../../cosmetics/card-backs";
 import {
   useActiveDiceId,
   useActivePlaymat,
   useActivePlaymatEffect,
 } from "../../cosmetics/use-active-playmat";
-import {
-  useCardBackUrl,
-  useEquippedSleeveSpec,
-  useSleeveFinish,
-} from "../../cosmetics/use-card-back-url";
+import { useAccountSummary } from "../../data/account";
 import { useActiveWearEffects } from "../../cosmetics/use-wear-effects";
 import { notifyAnchorsChanged } from "./anchors";
 import { BoardSeatCrest } from "./BoardSeatCrest";
@@ -138,6 +135,7 @@ export function MatchTable({
   seatPets,
   seatAppearances,
   faceOf,
+  prints,
   isPlayable,
   isOffered,
   marks,
@@ -179,6 +177,7 @@ export function MatchTable({
   seatAppearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
+  prints: MatchPrints;
   /** A card in hand the viewer may play now. */
   isPlayable?: (object: PlayerObject) => boolean;
   /** Rims for a declaration in progress, by card handle. */
@@ -303,9 +302,7 @@ export function MatchTable({
     suppressNextClick: boolean;
   } | null>(null);
   const reduced = Boolean(useReducedMotion());
-  const defaultSleeveUrl = useCardBackUrl();
-  const defaultSleeveFinish = useSleeveFinish();
-  const defaultSleeveSpec = useEquippedSleeveSpec();
+  const account = useAccountSummary().data?.defaults;
   const defaultPlaymatId = useActivePlaymat();
   const defaultPlaymatEffect = useActivePlaymatEffect();
   const defaultDiceStyle = useActiveDiceId();
@@ -314,14 +311,20 @@ export function MatchTable({
   // In a game these are the entitlement-checked selections from the accepted
   // deck. A null playmat is meaningful, even if the viewer owns another mat.
   const deck = seatAppearances?.get(snapshot.viewerSeatId);
-  const deckSleeve = resolveSleeve3DSpec(deck?.sleeveId);
-  const sleeveUrl = cosmeticsOverride?.sleeveUrl ??
-    (deck ? cardBackUrl(deck.backId) : defaultSleeveUrl);
-  const sleeveFinish = cosmeticsOverride?.sleeveFinish ??
-    (deck ? resolveSleeveFinish(deckSleeve?.id ?? deck.sleeveId) : defaultSleeveFinish);
+  const appearance = seatAppearances ? deck : account;
   const sleeveSpec = cosmeticsOverride?.sleeveSpec !== undefined
     ? cosmeticsOverride.sleeveSpec
-    : deck ? deckSleeve : defaultSleeveSpec;
+    : resolveSleeve3DSpec(appearance?.sleeveId);
+  const backSpec = cosmeticsOverride?.backSpec !== undefined
+    ? cosmeticsOverride.backSpec
+    : resolveDeckSleeve({
+        sleeveId: cosmeticsOverride?.sleeveSpec !== undefined
+          ? cosmeticsOverride.sleeveSpec?.id ?? null
+          : appearance?.sleeveId ?? null,
+        backId: appearance?.backId ?? null,
+      });
+  const sleeveFinish = cosmeticsOverride?.sleeveFinish ??
+    resolveSleeveFinish(sleeveSpec?.id);
   const playmatId = cosmeticsOverride?.playmatId !== undefined
     ? cosmeticsOverride.playmatId
     : deck ? deck.playmatId : defaultPlaymatId;
@@ -331,7 +334,7 @@ export function MatchTable({
   const diceStyle = cosmeticsOverride?.diceStyle ?? deck?.diceId ?? defaultDiceStyle ?? undefined;
 
   const initialCosmeticsRef = useRef({
-    sleeveUrl,
+    backSpec,
     sleeveFinish,
     sleeveSpec,
     playmatId,
@@ -340,7 +343,7 @@ export function MatchTable({
     diceStyle,
   });
   initialCosmeticsRef.current = {
-    sleeveUrl,
+    backSpec,
     sleeveFinish,
     sleeveSpec,
     playmatId,
@@ -390,8 +393,8 @@ export function MatchTable({
         const initial = initialCosmeticsRef.current;
         try {
           handle = mountLiveMatchScene(canvas, {
-            sleeveUrl: initial.sleeveUrl,
-            sleeveFallbackUrl: MAGIC_CARD_BACK_URL,
+            backSpec: initial.backSpec,
+            magicBackUrl: MAGIC_CARD_BACK_URL,
             sleeveFinish: initial.sleeveFinish,
             sleeveSpec: initial.sleeveSpec,
             cardEffect,
@@ -443,8 +446,7 @@ export function MatchTable({
   // Incremental cosmetics hot-swap (zero WebGL teardown when changing sleeves, playmats, deck box, or dice).
   useEffect(() => {
     mountedScene?.setCosmetics({
-      sleeveUrl,
-      sleeveFallbackUrl: MAGIC_CARD_BACK_URL,
+      backSpec,
       sleeveFinish,
       sleeveSpec,
       playmatId,
@@ -455,7 +457,7 @@ export function MatchTable({
     });
   }, [
     mountedScene,
-    sleeveUrl,
+    backSpec,
     sleeveFinish,
     sleeveSpec?.id,
     playmatId,
@@ -584,10 +586,7 @@ export function MatchTable({
   const seatBacks = useMemo(() => {
     const backs = new Map<string, ReturnType<typeof resolveSleeve3DSpec>>();
     for (const [seatId, appearance] of seatAppearances ?? []) {
-      const sleeve = resolveSleeve3DSpec(appearance.sleeveId);
-      backs.set(seatId, sleeve && sleeve.finishKind !== "clear-rigid-toploader"
-        ? sleeve
-        : resolveSleeve3DSpec(appearance.backId) ?? resolveSleeve3DSpec("preview-back-classic"));
+      backs.set(seatId, resolveDeckSleeve(appearance));
     }
     return backs;
   }, [seatAppearances]);
@@ -595,6 +594,7 @@ export function MatchTable({
   const sceneCards = useMemo((): LiveSceneCard[] => {
     return visiblePlacements.map((placement) => {
       const { object, kind, zone } = placement;
+      const owner = object?.ownerSeatId ?? placement.seatId;
       const y =
         placement.y +
         (handTucked && zone === "hand"
@@ -610,9 +610,11 @@ export function MatchTable({
           : undefined;
       return {
         key: placement.key,
-        backSpec: cosmeticsOverride
+        clearHolder: resolveSleeve3DSpec(seatAppearances?.get(owner)?.sleeveId)?.finishKind
+          === "clear-rigid-toploader",
+        backSpec: owner === snapshot.viewerSeatId || !seatAppearances
           ? undefined
-          : seatBacks.get(object?.ownerSeatId ?? placement.seatId),
+          : seatBacks.get(owner) ?? null,
         kind: kind === "exile" ? "graveyard" : kind,
         zone: zone === "command" ? "battlefield" : zone,
         x: placement.x,
@@ -634,17 +636,17 @@ export function MatchTable({
             }
           : undefined,
         rim: resolveRim(placement, marks, isOffered, isPlayable),
-        foil: Boolean(
-          object?.publicProperties?.supertypes?.includes("legendary"),
-        ),
+        print: faceUrl ? visiblePrint(prints, object)?.treatment : undefined,
       };
     });
   }, [
     visiblePlacements,
     seatBacks,
-    cosmeticsOverride,
+    seatAppearances,
+    snapshot.viewerSeatId,
     handTucked,
     faceOf,
+    prints,
     marks,
     isOffered,
     isPlayable,

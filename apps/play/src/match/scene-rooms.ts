@@ -11,7 +11,7 @@ export function resolveSceneAssetBaseUrl(): string {
   if (typeof configured === "string" && configured.trim().length > 0) {
     return configured.trim();
   }
-  return import.meta.env.DEV ? "/__rooms" : "";
+  return import.meta.env.DEV ? "/__rooms" : `${import.meta.env.BASE_URL}rooms`;
 }
 
 /** Match identifiers stay on the local developer host, never the public asset CDN. */

@@ -5,6 +5,8 @@ import type {
 } from "@spellwake/application-contracts";
 import { ActionButton } from "@spellwake/ui";
 import type { ReadyMatch } from "../../match/match-sources";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { MatchCardFace } from "./MatchCardFace";
 import * as s from "./opening.css";
 
 type Answer = Extract<
@@ -16,6 +18,7 @@ type Answer = Extract<
 export function OpeningHand({
   decision,
   cards,
+  prints,
   pending,
   faceOf,
   inspect,
@@ -25,6 +28,7 @@ export function OpeningHand({
 }: {
   decision: PlayerDecision;
   cards: readonly PlayerObject[];
+  prints: MatchPrints;
   pending: boolean;
   faceOf: (card: PlayerObject) => string | undefined;
   inspect: (card: PlayerObject) => void;
@@ -153,7 +157,12 @@ export function OpeningHand({
                 }}
               >
                 {url ? (
-                  <img className={s.image} src={url} alt="" draggable={false} />
+                  <MatchCardFace
+                    url={url}
+                    name={name}
+                    print={visiblePrint(prints, card)}
+                    className={s.image}
+                  />
                 ) : (
                   name
                 )}

@@ -15,7 +15,6 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { caseStatus, draftCase, draftTabs } from "./cube-case.css";
 import * as s from "./cube-draft-rules.css";
 
-const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 const WILDCARD_TAG = "__any__";
 
 const SPRING_PLATE = {
@@ -220,7 +219,7 @@ export function CubeDraftRulesDialog({
             <CubeBox
               name={cubeName || "Untitled Cube"}
               faceArt={showcaseFaceArt}
-              modelUrl={CUBE_MODEL_URL}
+              assetBaseUrl={import.meta.env.BASE_URL}
               className={`${s.cubeBoxCanvas} ${draftCase}`}
               stageClassName={s.cubeBoxCanvas}
               statusClassName={caseStatus}

@@ -794,8 +794,21 @@ function buildDebossToolingMaps(
 }
 
 /** Module-level cache of decoded face-card artwork across mounts and tab switches. */
-const faceImagePromises = new Map<string, Promise<HTMLImageElement | null>>();
-const faceImageLoaded = new Map<string, HTMLImageElement | null>();
+const faceImagePromises = new Map<string, Promise<HTMLImageElement>>();
+const faceImageLoaded = new Map<string, HTMLImageElement>();
+
+function loadFaceArt(url: string): Promise<HTMLImageElement> {
+  const pending = faceImagePromises.get(url);
+  if (pending) return pending;
+  const request = boxImage(url)
+    .then((image) => {
+      faceImageLoaded.set(url, image);
+      return image;
+    })
+    .finally(() => faceImagePromises.delete(url));
+  faceImagePromises.set(url, request);
+  return request;
+}
 
 /** Module-level cache of baked front-apron deboss tooling canvases keyed by mana-symbol combo. */
 const frontToolingCache = new Map<
@@ -889,7 +902,7 @@ function linerMaps(): LinerMaps {
 }
 
 export type BoxTextures = {
-  frameState: () => "ready" | "pending" | "fallback";
+  frameState: () => "ready" | "pending";
   /** Returns true when the appearance changed and textures were repainted. */
   repaint: (appearance: BoxAppearance) => boolean;
   /** Updates dynamic closed-flap contact shadow attenuation (`0` = closed, `1` = open). */
@@ -919,42 +932,15 @@ export async function createBoxTextures(
   signal?: AbortSignal,
   onRepaint?: () => void,
   initialAppearance?: BoxAppearance,
+  onArtworkError?: (error: unknown) => void,
 ): Promise<BoxTextures> {
   signal?.throwIfAborted();
   const initialFaceArt = initialAppearance?.faceArt ?? null;
-  const preloadInitialFace =
-    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
-      ? (() => {
-          let pending = faceImagePromises.get(initialFaceArt);
-          if (!pending) {
-            pending = boxImage(initialFaceArt)
-              .catch((error: unknown) => {
-                console.warn(
-                  "Showing plain leather without the face card.",
-                  error,
-                );
-                return null;
-              })
-              .then((art) => {
-                faceImageLoaded.set(initialFaceArt, art);
-                return art;
-              });
-            faceImagePromises.set(initialFaceArt, pending);
-          }
-          // Wait up to 1.5s for initial face art in parallel with shared leather maps
-          // so the first rendered frame already has the artwork (zero emblem-to-art flicker).
-          return Promise.race([
-            pending,
-            new Promise<null>((resolve) =>
-              window.setTimeout(() => resolve(null), 1500),
-            ),
-          ]);
-        })()
-      : Promise.resolve(null);
-
   const [inputs] = await Promise.all([
     sharedInputs(artworkUrl),
-    preloadInitialFace,
+    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
+      ? loadFaceArt(initialFaceArt)
+      : undefined,
   ]);
   signal?.throwIfAborted();
   const { glyphs, leather, inkMask } = inputs;
@@ -1200,49 +1186,24 @@ export async function createBoxTextures(
   function appearanceSignature(appearance: BoxAppearance): string {
     const ordered = MANA_ORDER.filter((c) => appearance.colors.includes(c));
     const faceUrl = appearance.faceArt ?? "";
-    const artState = !faceUrl
-      ? "none"
-      : faceImageLoaded.has(faceUrl)
-        ? faceImageLoaded.get(faceUrl)
-          ? "ready"
-          : "failed"
-        : "pending";
-    return `${ordered.join(",")}|${faceUrl}|${artState}`;
+    return `${ordered.join(",")}|${faceUrl}`;
   }
 
   function repaint(appearance: BoxAppearance): boolean {
     latest = appearance;
     const { faceArt } = appearance;
-    if (
-      faceArt &&
-      !faceImageLoaded.has(faceArt) &&
-      !faceImagePromises.has(faceArt)
-    ) {
-      faceImagePromises.set(
-        faceArt,
-        boxImage(faceArt)
-          .catch((error: unknown) => {
-            console.warn("Showing plain leather without the face card.", error);
-            return null;
-          })
-          .then((art) => {
-            faceImageLoaded.set(faceArt, art);
-            return art;
-          }),
-      );
-    }
     if (faceArt && !faceImageLoaded.has(faceArt)) {
-      const pending = faceImagePromises.get(faceArt);
-      void pending?.then(() => {
-        if (!disposed && latest.faceArt === faceArt) {
-          const sig = appearanceSignature(latest);
-          if (sig !== lastPaintSignature) {
-            lastPaintSignature = sig;
-            paint(latest);
-            onRepaint?.();
-          }
-        }
-      });
+      void loadFaceArt(faceArt).then(
+        () => {
+          if (disposed || latest.faceArt !== faceArt) return;
+          repaint(latest);
+          onRepaint?.();
+        },
+        (error: unknown) => {
+          if (!disposed && latest.faceArt === faceArt) onArtworkError?.(error);
+        },
+      );
+      return false;
     }
     const sig = appearanceSignature(appearance);
     if (sig === lastPaintSignature) return false;
@@ -1511,7 +1472,7 @@ export async function createBoxTextures(
     frameState: () => {
       const url = latest.faceArt;
       if (!url || faceImageLoaded.get(url)) return "ready";
-      return faceImageLoaded.has(url) ? "fallback" : "pending";
+      return "pending";
     },
     setOpenProgress(openProgress: number): void {
       uFlapOpen.value = THREE.MathUtils.clamp(openProgress, 0, 1);

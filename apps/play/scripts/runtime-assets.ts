@@ -28,6 +28,9 @@ export const playmatRuntimeAssets = [
 
 /** Exact tabletop artwork shipped from the pinned runtime asset package. */
 export const runtimeAssets = [
-  "cards/spellwake-sleeve-midnight.svg",
+  "rooms/catalog.json",
+  "rooms/window-seat/manifest.json",
+  "rooms/window-seat/table.glb",
+  "rooms/window-seat/window.hdr",
   ...playmatRuntimeAssets,
 ] as const;

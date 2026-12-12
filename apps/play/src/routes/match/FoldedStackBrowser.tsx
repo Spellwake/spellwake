@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { RangeSlider } from "@spellwake/ui";
-import type { PlayerObject } from "@spellwake/application-contracts";
+import type { AppearanceSelection, PlayerObject } from "@spellwake/application-contracts";
 import { foldedFan } from "@spellwake/game-scene";
-import { useCardBackUrl } from "../../cosmetics/use-card-back-url";
+import { useAccountSummary } from "../../data/account";
+import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
+import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { MatchCardFace } from "./MatchCardFace";
 import * as s from "./card-overlays.css";
 
 export interface StackBrowserCard {
@@ -25,6 +29,12 @@ function labelForCard(card: StackBrowserCard, index: number): string {
   return `Face-down card ${index + 1}`;
 }
 
+/** A mixed zone can contain face-down objects from different decks. */
+function ObjectBack({ appearance }: { appearance: AppearanceSelection | null | undefined }): ReactElement | null {
+  const url = usePaintedSleeveDataUrl(appearance ? resolveDeckSleeve(appearance) : null, true, 512);
+  return url ? <img src={url} alt="" className={s.fanCardImg} /> : null;
+}
+
 /**
  * Universal Folded-Fan Stack Browser (S1-06 Rev 2):
  * Shared continuous folded-fan browser for Library (mixed face-down and face-up),
@@ -34,6 +44,9 @@ export function FoldedStackBrowser({
   open,
   title,
   cards,
+  prints,
+  seatId,
+  appearances,
   faceOf,
   onSelectCard,
   onClose,
@@ -41,11 +54,22 @@ export function FoldedStackBrowser({
   open: boolean;
   title: string;
   cards: readonly StackBrowserCard[];
+  prints: MatchPrints;
+  seatId?: string | undefined;
+  appearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
   onSelectCard: (object: PlayerObject) => void;
   onClose: () => void;
 }): ReactElement | null {
-  const sleeveUrl = useCardBackUrl();
+  // Replays and spectator snapshots carry no presentation. They share the
+  // viewer's equipped choices with MatchTable. A live seat always owns its art.
+  const account = useAccountSummary().data?.defaults;
+  const appearance = appearances ? (seatId ? appearances.get(seatId) : null) : account;
+  const sleeveUrl = usePaintedSleeveDataUrl(
+    appearance ? resolveDeckSleeve(appearance) : null,
+    open && cards.some((card) => !card.faceUp),
+    512,
+  );
   const backdropRef = useRef<HTMLDivElement>(null);
   const [targetFocus, setTargetFocus] = useState(0);
   const [displayFocus, setDisplayFocus] = useState(0);
@@ -200,15 +224,16 @@ export function FoldedStackBrowser({
                   }}
                 >
                   {!known ? (
-                    <img
-                      src={sleeveUrl}
-                      alt=""
-                      className={s.fanCardImg}
-                    />
+                    seatId || !appearances ? (
+                      sleeveUrl && <img src={sleeveUrl} alt="" className={s.fanCardImg} />
+                    ) : (
+                      <ObjectBack appearance={card.object && appearances?.get(card.object.ownerSeatId)} />
+                    )
                   ) : artUrl ? (
-                    <img
-                      src={artUrl}
-                      alt={labelForCard(card, index)}
+                    <MatchCardFace
+                      url={artUrl}
+                      name={labelForCard(card, index)}
+                      print={visiblePrint(prints, card.object)}
                       className={s.fanCardImg}
                     />
                   ) : (

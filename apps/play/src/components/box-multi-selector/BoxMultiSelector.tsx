@@ -8,9 +8,8 @@ import {
 } from "@spellwake/deck-box";
 import * as s from "./box-multi-selector.css";
 
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
-const CUBE_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 export interface BoxMultiOption {
   id: string;
@@ -258,7 +257,7 @@ export function CubeMultiSelector({
         leading: (
           <CubeBoxStill
             faceArt={cube.faceArtUrl ?? null}
-            modelUrl={CUBE_BOX_MODEL_URL}
+            assetBaseUrl={import.meta.env.BASE_URL}
             className={s.boxStill}
           />
         ),

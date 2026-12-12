@@ -48,10 +48,11 @@ const STANDARD = { id: makeUuid(10), key: "standard", name: "Standard" };
 const MATCH_ID = makeUuid(510);
 const OWNER_TOKEN = "stand-in-qualify-3d-token";
 const APPEARANCE = {
-  backId: makeUuid(53),
-  sleeveId: makeUuid(54),
-  diceId: makeUuid(55),
-  playmatId: null,
+  backId: "00000000-0000-4000-8000-000000000001",
+  sleeveId: "e0000005-0001-4000-8000-000000000030",
+  diceId: "00000000-0000-4000-8000-000000000015",
+  playmatId: "e0000003-0001-4000-8000-000000000023",
+  petId: "e0000007-0007-4000-8000-000000000001",
 };
 
 const SNAPSHOT = previewSnapshot();
@@ -59,7 +60,9 @@ const GAME_ID = SNAPSHOT.basis.gameId;
 const CONTEXT_ID = SNAPSHOT.basis.contextId;
 
 async function waitForTabletopDraw(page: Page): Promise<void> {
-  await page.locator("[data-match-table][data-room-id]").waitFor({ timeout: 60_000 });
+  await page.locator("[data-match-table][data-room-id]:not([inert])").waitFor({ timeout: 60_000 });
+  const room = await page.locator("[data-match-table]").getAttribute("data-room-id");
+  assertCondition(room === "window-seat", "Expected Window Seat, received " + room);
   await page.waitForFunction(
     () => {
       const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
@@ -162,7 +165,9 @@ const cursorPayload = {
 const presentationPayload = {
   seats: SNAPSHOT.players.map((p) => ({
     seatId: p.seatId,
-    appearance: APPEARANCE,
+    appearance: p.seatId === SNAPSHOT.viewerSeatId
+      ? APPEARANCE
+      : { ...APPEARANCE, playmatId: null, petId: null, sleeveId: null },
   })),
 };
 
@@ -355,10 +360,10 @@ await withPlayE2eRuntime(
             await page.route(
               "**/catalog.json*",
               (route) => route.fulfill({ json: { version: 1, rooms: [] } }),
-              { times: 1 },
             );
             await page.goto(matchUrl(runtime.origin));
-            await page.getByRole("region", { name: "Room unavailable" }).waitFor();
+            await page.getByRole("region", { name: "Room unavailable" }).waitFor({ timeout: 45_000 });
+            await page.unroute("**/catalog.json*");
             assertCondition(
               (await page.locator("[data-match-table]").count()) === 0,
               "An unavailable room should not mount a playable table",

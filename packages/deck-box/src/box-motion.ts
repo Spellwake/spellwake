@@ -37,6 +37,7 @@ export async function mountBoxMotion(
     signal?: AbortSignal;
     /** Called after the 2D canvas receives a freshly rendered 3D frame. */
     onDraw?: (cacheable: boolean) => void;
+    onArtworkError?: (error: unknown) => void;
   },
 ): Promise<BoxMotion> {
   options.signal?.throwIfAborted();
@@ -111,10 +112,12 @@ export async function mountBoxMotion(
   const guides: THREE.Object3D[] = [];
   let frame = 0;
   const renderFrame = (): void => {
-    surface.render(scene, camera);
     const state = textures?.frameState();
-    if (body && canvas.width > 0 && canvas.height > 0 && state !== "pending") {
-      options.onDraw?.(state === "ready" && progress === 0);
+    if (state !== "ready") return;
+    canvas.style.visibility = "visible";
+    surface.render(scene, camera);
+    if (body && canvas.width > 0 && canvas.height > 0) {
+      options.onDraw?.(progress === 0);
     }
   };
   const draw = (): void => {
@@ -203,7 +206,10 @@ export async function mountBoxMotion(
   };
   const setAppearance = (appearance: BoxAppearance): void => {
     if (disposed) return;
-    if (textures?.repaint(appearance)) {
+    textures?.repaint(appearance);
+    if (textures?.frameState() === "pending") {
+      canvas.style.visibility = "hidden";
+    } else {
       draw();
     }
   };
@@ -390,6 +396,7 @@ export async function mountBoxMotion(
       options.signal,
       draw,
       options.appearance,
+      options.onArtworkError,
     );
     if (disposed) {
       options.signal?.throwIfAborted();

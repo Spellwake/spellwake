@@ -427,12 +427,20 @@ function paintOilStained(
         0,
         gr,
       );
-      sheen.addColorStop(0, "rgba(148, 134, 106, 0.14)");
-      sheen.addColorStop(0.65, "rgba(96, 86, 68, 0.08)");
+      sheen.addColorStop(0, "rgba(172, 154, 116, 0.32)");
+      sheen.addColorStop(0.65, "rgba(120, 104, 78, 0.13)");
       sheen.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = sheen;
       traceBlot(ctx, 0.96);
       ctx.fill();
+      // The upper rim catches light where grease saturates the weave.
+      ctx.filter = "none";
+      const rim = ctx.createLinearGradient(0, -gr, 0, gr * 0.33);
+      rim.addColorStop(0, "rgba(214, 192, 138, 0.42)");
+      rim.addColorStop(1, "rgba(200, 156, 98, 0)");
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -547,13 +555,14 @@ function drawCoffeeRing(
 
   ctx.save();
   ctx.strokeStyle = isDark
-    ? `rgba(168, 124, 76, ${(0.34 * intensity).toFixed(3)})`
+    ? `rgba(188, 132, 72, ${(0.56 * intensity).toFixed(3)})`
     : `rgba(122, 72, 30, ${(0.18 * intensity).toFixed(3)})`;
-  ctx.lineWidth = isDark ? 2.6 : 1.8;
+  ctx.lineWidth = isDark ? 3.8 : 1.8;
   if ("filter" in ctx) ctx.filter = "blur(0.7px)";
   ctx.beginPath();
+  const arcStart = gapStart + gapSpan * 0.5;
   for (let i = 0; i <= 96; i++) {
-    const a = (i / 96) * Math.PI * 2;
+    const a = arcStart + (i / 96) * (Math.PI * 2 - gapSpan);
     const rr =
       radius + Math.sin(a * 3 + wobA) * 1.9 + Math.cos(a * 7 + wobB) * 0.85;
     const x = cx + Math.cos(a) * rr;
@@ -630,11 +639,28 @@ function paintDrinkSpill(
     ctx.save();
     if ("filter" in ctx) ctx.filter = "blur(2px)";
     tracePuddle(ctx, 0.98);
-    ctx.strokeStyle = "rgba(164, 122, 74, 0.22)";
-    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = "rgba(192, 134, 76, 0.50)";
+    ctx.lineWidth = 4.5;
     ctx.stroke();
     ctx.restore();
   }
+
+  // Smaller drops between the cup and spill dry with a darker outer rim.
+  ctx.save();
+  ctx.fillStyle = isDark ? "rgba(176, 116, 68, 0.22)" : "rgba(98, 48, 14, 0.24)";
+  ctx.strokeStyle = isDark ? "rgba(216, 161, 98, 0.40)" : "rgba(66, 34, 12, 0.42)";
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 18; i++) {
+    const t = rng();
+    const x = cx1 + (sx - cx1) * t + (rng() - 0.5) * 92;
+    const y = cy1 + (sy - cy1) * t;
+    const radius = 1 + rng() ** 3 * 6.5;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, radius * 1.25, -0.4, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -912,9 +938,9 @@ function paintLgsGrime(
         Math.max(0, (wristBand * 0.46 + corner * 0.48) * (0.58 + blotch * 0.85)),
       );
       const idx = (py * sw + px) * 4;
-      d[idx] = 74;
-      d[idx + 1] = 60;
-      d[idx + 2] = 44;
+      d[idx] = isDark ? 155 : 74;
+      d[idx + 1] = isDark ? 118 : 60;
+      d[idx + 2] = isDark ? 72 : 44;
       d[idx + 3] = Math.round(grime * 255);
     }
   }
@@ -926,7 +952,7 @@ function paintLgsGrime(
   ctx.restore();
 
   ctx.save();
-  ctx.globalAlpha = isDark ? 0.34 : 0.16;
+  ctx.globalAlpha = isDark ? 0.51 : 0.16;
   ctx.drawImage(small, 0, 0, w, h);
   ctx.restore();
 
@@ -938,10 +964,12 @@ function paintLgsGrime(
   const lw = w * 0.145;
   const lh = h * 0.345;
   ctx.strokeStyle = isDark
-    ? "rgba(180, 166, 144, 0.2)"
+    ? "rgba(186, 162, 126, 0.36)"
     : "rgba(72, 58, 42, 0.26)";
   ctx.lineWidth = 7;
-  ctx.strokeRect(lx, ly, lw, lh);
+  ctx.beginPath();
+  ctx.roundRect(lx, ly, lw, lh, 10);
+  ctx.stroke();
   ctx.restore();
 
   ctx.save();

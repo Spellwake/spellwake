@@ -33,55 +33,29 @@ export type CubeBoxMotion = {
 };
 
 type SharedCubeMaterials = {
-  leather: LeatherMaps | null;
-  logoImage: HTMLImageElement | null;
+  leather: LeatherMaps;
+  logoImage: HTMLImageElement;
 };
 
 const sharedAssetsCache = new Map<string, Promise<SharedCubeMaterials>>();
 
-/** Resolves the public asset root (e.g. `/`) from `modelUrl` (`.../models/cube_fatpack_box.glb`). */
-function resolveAssetRoot(modelUrl: string): string {
-  try {
-    const resolved = new URL(modelUrl, document.baseURI);
-    const idx = resolved.pathname.lastIndexOf("/models/");
-    if (idx >= 0) {
-      resolved.pathname = `${resolved.pathname.slice(0, idx + 1)}`;
-      resolved.search = "";
-      resolved.hash = "";
-      return resolved.href;
-    }
-    return new URL("./", resolved).href;
-  } catch {
-    return document.baseURI;
-  }
-}
-
-function loadSharedCubeMaterials(
-  assetRoot: string,
-): Promise<SharedCubeMaterials> {
-  let pending = sharedAssetsCache.get(assetRoot);
+function loadSharedCubeMaterials(base: string): Promise<SharedCubeMaterials> {
+  const root = new URL(base, document.baseURI).href;
+  let pending = sharedAssetsCache.get(root);
   if (!pending) {
     pending = Promise.all([
-      loadLeatherMaps(assetRoot).catch((error: unknown) => {
-        console.warn("Showing the Cube without leather maps.", error);
-        return null;
-      }),
-      boxImage(new URL("logo.svg", assetRoot).href).catch((error: unknown) => {
-        console.warn("Unable to load the Cube crest.", error);
-        return null;
-      }),
-    ]).then(([leather, logoImage]) => {
-      if (!leather || !logoImage) sharedAssetsCache.delete(assetRoot);
-      return { leather, logoImage };
-    });
-    sharedAssetsCache.set(assetRoot, pending);
+      loadLeatherMaps(root),
+      boxImage(new URL("logo.svg", root).href),
+    ]).then(([leather, logoImage]) => ({ leather, logoImage }));
+    sharedAssetsCache.set(root, pending);
+    void pending.catch(() => sharedAssetsCache.delete(root));
   }
   return pending;
 }
 
 /** Eagerly downloads and caches the shared leather PBR maps and Spellwake crest. */
-export async function preloadCubeBoxModel(modelUrl: string): Promise<void> {
-  await loadSharedCubeMaterials(resolveAssetRoot(modelUrl));
+export async function preloadCubeBoxAssets(assetBaseUrl: string): Promise<void> {
+  await loadSharedCubeMaterials(assetBaseUrl);
 }
 
 /** Fetches external card artwork via CORS into an ImageBitmap so WebGL textures never taint. */
@@ -210,13 +184,14 @@ function frameCase(
 /** Mount the hinged case using the shared box renderer. */
 export async function mountCubeBoxMotion(
   host: HTMLElement,
-  modelUrl: string,
+  assetBaseUrl: string,
   options: {
     faceArt?: string | null;
     trimMode?: CubeTrimMode;
     signal?: AbortSignal;
-    /** A temporary crest during a failed or pending art request must not be cached. */
+    /** Only complete artwork can be cached. */
     onDraw?: (cacheable: boolean) => void;
+    onArtworkError?: (error: unknown) => void;
   } = {},
 ): Promise<CubeBoxMotion> {
   options.signal?.throwIfAborted();
@@ -265,7 +240,7 @@ export async function mountCubeBoxMotion(
   const frame = frameCase(rig, camera);
 
   let disposed = false;
-  let sharedAssets: SharedCubeMaterials | null = null;
+  let sharedAssets: SharedCubeMaterials;
   let activeDynamicTexture: THREE.CanvasTexture | null = null;
   let defaultFlapTexture: THREE.CanvasTexture | null = null;
 
@@ -290,7 +265,7 @@ export async function mountCubeBoxMotion(
       drawFrame = 0;
       if (!disposed) {
         surface.render(scene, camera);
-        if (canvas.width > 0 && canvas.height > 0) {
+        if (cacheable && canvas.width > 0 && canvas.height > 0) {
           options.onDraw?.(cacheable);
         }
       }
@@ -330,7 +305,7 @@ export async function mountCubeBoxMotion(
     }
     applyPose(false);
     surface.render(scene, camera);
-    if (liftProgress === 0) options.onDraw?.(cacheable);
+    if (cacheable && liftProgress === 0) options.onDraw?.(cacheable);
     if (liftProgress !== target || velocity !== 0) {
       animationFrame = requestAnimationFrame(animate);
     }
@@ -355,10 +330,10 @@ export async function mountCubeBoxMotion(
     rig.setFinish(dye, goldDefault);
     if (!defaultFlapTexture) {
       defaultFlapTexture = createFlapTexture(
-        sharedAssets?.leather?.grain.canvas ?? null,
+        sharedAssets.leather.grain.canvas,
         dye,
         {
-          logo: sharedAssets?.logoImage ?? null,
+          logo: sharedAssets.logoImage,
         },
       );
     }
@@ -376,15 +351,14 @@ export async function mountCubeBoxMotion(
     const requestId = ++artRequestId;
     if (disposed) return;
 
-    // Retry missing materials on the next mount. A flat fallback should not
-    // become the saved shelf thumbnail for a fully textured case.
-    cacheable =
-      !activeFaceArt && !!sharedAssets?.leather && !!sharedAssets.logoImage;
+    cacheable = !activeFaceArt;
     if (!activeFaceArt) {
+      canvas.style.visibility = "visible";
       restoreDefaultArt();
       return;
     }
 
+    canvas.style.visibility = "hidden";
     const controller = new AbortController();
     artAbort = controller;
     const loaded = await loadArtBitmap(activeFaceArt, controller.signal);
@@ -392,10 +366,7 @@ export async function mountCubeBoxMotion(
       loaded?.close();
       return;
     }
-    if (!loaded) {
-      restoreDefaultArt();
-      return;
-    }
+    if (!loaded) throw new Error("Unable to load the selected Cube artwork.");
 
     try {
       const { palette, dye, alignment } = sampleCubeArtwork(
@@ -404,7 +375,7 @@ export async function mountCubeBoxMotion(
       );
       rig.setFinish(dye, palette[activeTrimMode]);
       const nextTexture = createFlapTexture(
-        sharedAssets?.leather?.grain.canvas ?? null,
+        sharedAssets.leather.grain.canvas,
         dye,
         {
           image: loaded,
@@ -417,11 +388,9 @@ export async function mountCubeBoxMotion(
       rig.frontArtMaterial.map = nextTexture;
       rig.frontArtMaterial.needsUpdate = true;
       previousTexture?.dispose();
-      cacheable = !!sharedAssets?.leather;
+      cacheable = true;
+      canvas.style.visibility = "visible";
       draw();
-    } catch (error) {
-      console.warn("Unable to print cube artwork.", error);
-      restoreDefaultArt();
     } finally {
       loaded.close();
     }
@@ -461,13 +430,13 @@ export async function mountCubeBoxMotion(
   options.signal?.addEventListener("abort", dispose, { once: true });
 
   try {
-    sharedAssets = await loadSharedCubeMaterials(resolveAssetRoot(modelUrl));
+    sharedAssets = await loadSharedCubeMaterials(assetBaseUrl);
     if (disposed) {
       options.signal?.throwIfAborted();
       throw new Error("Cube box was disposed while loading.");
     }
 
-    if (sharedAssets.leather) rig.setLeather(sharedAssets.leather);
+    rig.setLeather(sharedAssets.leather);
     await refreshArtwork();
     if (disposed) {
       options.signal?.throwIfAborted();
@@ -526,12 +495,12 @@ export async function mountCubeBoxMotion(
     setFaceArt(faceArtUrl) {
       if (disposed || activeFaceArt === faceArtUrl) return;
       activeFaceArt = faceArtUrl;
-      void refreshArtwork();
+      void refreshArtwork().catch((error: unknown) => options.onArtworkError?.(error));
     },
     setTrimMode(mode) {
       if (disposed || activeTrimMode === mode) return;
       activeTrimMode = mode;
-      void refreshArtwork();
+      void refreshArtwork().catch((error: unknown) => options.onArtworkError?.(error));
     },
     setOpen(open) {
       if (disposed || wantOpen === open) return;

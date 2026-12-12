@@ -377,7 +377,7 @@ const SPEC_BY_ID = new Map<string, CosmeticSleeve3DSpec>(
   ALL_RESOLVABLE_SLEEVE_AND_BACK_SPECS.map((spec) => [spec.id, spec]),
 );
 
-/** Canonical DB UUIDs for all 37 paid store sleeves and card backs (matching 20261205010000 migration). */
+/** Canonical DB UUIDs for all 37 paid store sleeves and card backs (matching 20261206000500 migration). */
 export const STORE_SLEEVE_AND_BACK_CANONICAL_IDS: Readonly<
   Record<string, string>
 > = Object.fromEntries(
@@ -390,6 +390,7 @@ export const STORE_SLEEVE_AND_BACK_CANONICAL_IDS: Readonly<
 );
 
 const LEGACY_ID_ALIASES: Readonly<Record<string, string>> = {
+  "00000000-0000-4000-8000-000000000001": "preview-back-classic",
   "store-sleeve-blood-red-orig-gloss": "store-solid-blood-red-gloss",
   "00000000-0000-4000-8000-000000000002": "preview-sleeve-classic",
   "00000000-0000-4000-8000-000000000012": "default-sleeve-midnight-gloss",
@@ -423,18 +424,22 @@ export function resolveSleeve3DSpec(
   if (!idOrAssetRef) return null;
   const trimmed = idOrAssetRef.trim();
   if (!trimmed) return null;
-  const direct = SPEC_BY_ID.get(trimmed);
-  if (direct) return direct;
-  const aliased = LEGACY_ID_ALIASES[trimmed];
-  if (aliased) return SPEC_BY_ID.get(aliased) ?? null;
+  const key = trimmed.toLowerCase();
+  return SPEC_BY_ID.get(LEGACY_ID_ALIASES[key] ?? key) ?? null;
+}
 
-  const lower = trimmed.toLowerCase();
-  for (const spec of ALL_RESOLVABLE_SLEEVE_AND_BACK_SPECS) {
-    if (lower === spec.id || lower.includes(spec.id)) {
-      return spec;
-    }
+/** Resolve the visible reverse. An opaque sleeve covers the back. A clear holder exposes it. */
+export function resolveDeckSleeve(deck: {
+  sleeveId: string | null;
+  backId: string | null;
+}): CosmeticSleeve3DSpec | null {
+  if (deck.sleeveId !== null) {
+    const sleeve = resolveSleeve3DSpec(deck.sleeveId);
+    if (!sleeve || sleeve.finishKind === "bare-card") return null;
+    if (sleeve.finishKind !== "clear-rigid-toploader") return sleeve;
   }
-  return null;
+  const back = resolveSleeve3DSpec(deck.backId);
+  return back?.finishKind === "bare-card" ? back : null;
 }
 
 /** Shop catalog items generated directly from the 53 locked 3D sleeve and card back specs. */

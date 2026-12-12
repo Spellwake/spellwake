@@ -9,6 +9,7 @@ import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
+import type { MatchPrints } from "./match-prints";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
 
@@ -110,7 +111,7 @@ export type MatchSource =
       seatNames: ReadonlyMap<string, string>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
-      artByPrintingId: ReadonlyMap<string, string>;
+      prints: MatchPrints;
       /** Rendered 300-DPI card face blob URLs for revealed Open Play custom cards, keyed by revision ID. */
       customFaceByRevisionId?: ReadonlyMap<string, string>;
       /** Card pictures by card name, for a table whose cards have no printing. */

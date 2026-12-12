@@ -1,5 +1,9 @@
 import * as THREE from "three";
+import { SLEEVE_BACK_WEAR_GLSL, type SleeveWearUniforms } from "spellwake-renderer-benchmark/wear-effects";
 import type { PremiumSleeveSlug } from "./cosmetic-sleeve-3d";
+
+export const sleeveAssetBase =
+  (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
 
 const finishes: Partial<Record<PremiumSleeveSlug, number>> = {
   ruby_mirror_gloss: 0,
@@ -14,7 +18,7 @@ export function specialtyFinish(slug?: PremiumSleeveSlug) {
   if (!slug) return null;
   const mode = finishes[slug];
   if (mode === undefined) return null;
-  return { mode, path: "/cosmetics/sleeves/" + slug };
+  return { mode, path: `${sleeveAssetBase}cosmetics/sleeves/${slug}` };
 }
 
 // The light is fixed in camera space. A stationary foil always reflects the same glints.
@@ -180,6 +184,7 @@ export function specialtyMaterial(
   mode: number,
   lines: THREE.Texture,
   relief: THREE.Texture,
+  wear?: SleeveWearUniforms | null,
 ) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -187,9 +192,18 @@ export function specialtyMaterial(
       mode: { value: mode },
       lines: { value: lines },
       relief: { value: relief },
+      ...(wear ? { uBend: wear.bend, uGrime: wear.grime, uMask: wear.maskBack } : {}),
     },
     vertexShader: shaderV,
-    fragmentShader: shaderF,
+    fragmentShader: wear
+      ? "uniform float uBend, uGrime; uniform sampler2D uMask;\n" +
+        shaderF.replace("gl_FragColor=vec4(col,1.);", `
+          vec4 diffuseColor = vec4(col,1.);
+          vec2 vWearUv = st;
+          ${SLEEVE_BACK_WEAR_GLSL}
+          gl_FragColor = diffuseColor;
+        `)
+      : shaderF,
   });
 }
 

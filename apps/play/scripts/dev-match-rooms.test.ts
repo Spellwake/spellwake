@@ -31,6 +31,8 @@ test("local selection is shared by match, survives reconnects and rejects invali
     expect(await set("missing")).toBe(400);
     expect(await set("attic", "https://other.example")).toBe(403);
     expect(await read("m1")).toEqual({ ...catalog, matchRoom: "cafe" });
+    catalog.rooms.pop();
+    expect(await read("m1")).toEqual({ ...catalog, matchRoom: "auto" });
     expect(changes).toBe(1);
     expect(await set("auto")).toBe(204);
     expect(await read("m1")).toEqual({ ...catalog, matchRoom: "auto" });

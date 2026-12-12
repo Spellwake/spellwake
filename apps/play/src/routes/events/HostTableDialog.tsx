@@ -72,7 +72,6 @@ export interface LimitedPackOption {
   entryEligibility?: "draft_and_sealed" | "sealed_only" | "prize_only";
 }
 
-const CUBE_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 export interface LimitedCubeOption {
   id: string;
@@ -834,7 +833,7 @@ export function HostTableDialog({
             leading: (
               <CubeBoxStill
                 faceArt={c.faceArtUrl ?? null}
-                modelUrl={CUBE_BOX_MODEL_URL}
+                assetBaseUrl={import.meta.env.BASE_URL}
                 className={s.boxOptionStill}
               />
             ),
@@ -1560,7 +1559,7 @@ export function HostTableDialog({
                     <div className={s.cubeShowcaseArt} aria-hidden="true">
                       <CubeBoxStill
                         faceArt={selectedCube.faceArtUrl ?? null}
-                        modelUrl={CUBE_BOX_MODEL_URL}
+                        assetBaseUrl={import.meta.env.BASE_URL}
                         className={s.cubeShowcaseStill}
                       />
                     </div>

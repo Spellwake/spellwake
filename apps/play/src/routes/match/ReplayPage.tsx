@@ -375,6 +375,7 @@ function ReadyReplay({
       >
         {snapshot && shownView ? (
           <MatchTable
+            prints={source.prints}
             // Nothing on a replayed table can be played.
             snapshot={{
               ...snapshot,
@@ -407,6 +408,7 @@ function ReadyReplay({
         )}
       </ImmersiveFrame>
       <CardInspectOverlay
+        prints={source.prints}
         object={inspectedCard}
         artUrl={inspectedCard ? source.faceOf(inspectedCard) : undefined}
         hasPriority={false}
@@ -418,6 +420,7 @@ function ReadyReplay({
         open={pileCards !== null}
         title={pileCards?.title ?? ""}
         cards={pileCards?.cards ?? []}
+        prints={source.prints}
         faceOf={source.faceOf}
         onSelectCard={(obj) => {
           setBrowsedPile(null);

@@ -142,6 +142,8 @@ export type WearSeedMap = Readonly<Record<string, number>>;
 const wearSeedsAtom = atomWithStorage<WearSeedMap>(
   "spellwake:cosmetics:wear-seeds:v1",
   {},
+  undefined,
+  { getOnInit: true },
 );
 
 export type ConnectedWearDefaults = {
@@ -155,6 +157,8 @@ export const connectedWearDefaultsAtom = atomWithStorage<ConnectedWearDefaults>(
     cardEffectId: CARD_EFFECT_CANONICAL_IDS.nm,
     sleeveEffectId: SLEEVE_EFFECT_CANONICAL_IDS.nm,
   },
+  undefined,
+  { getOnInit: true },
 );
 
 const seedKey = (target: WearTarget, tier: WearTierId): string =>

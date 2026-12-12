@@ -37,7 +37,8 @@ export function devMatchRooms(directory: string, changed: () => void) {
       return;
     }
     if (request.method !== "GET") return fail(405);
-    const matchRoom = existsSync(path) ? readFileSync(path, "utf8") : "auto";
+    const saved = existsSync(path) ? readFileSync(path, "utf8") : null;
+    const matchRoom = catalog.rooms.some((room) => room.id === saved) ? saved : "auto";
     response.end(JSON.stringify({ ...catalog, matchRoom }));
   };
 }

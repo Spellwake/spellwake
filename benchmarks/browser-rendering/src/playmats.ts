@@ -1,13 +1,14 @@
 /**
- * Canonical 53-playmat catalogue and deterministic 2D/3D playmat renderer.
+ * Canonical 60-playmat catalogue and deterministic 2D/3D playmat renderer.
  *
- * Covers three approved lines (zero free starter playmats; all priced $0.99 to $3.99):
+ * The collection contains four groups of designs.
  * 1. Brand & Ornamental (18): Official Spellwake logo SVGs with color-matched merrowed
  *    edges or clean stitchless edges, zero wordmark, zero fixed card zones.
  * 2. Tactile Materials (14): Procedural felts, neoprene, marble, basalt, saddle-stitched
  *    framed leathers, linen, vellum, indigo canvas, and washi paper.
  * 3. Locked Artwork (21): Commissioned Windswept Castle plus 20 verified CC0 public-domain
  *    museum paintings served from the pinned Spellwake asset package (`playmats/<slug>.jpg`).
+ * 4. Collector finishes for Patreon (5) and the featured store (2).
  *
  * Surface texture overlays are intentionally disabled across all playmats.
  */
@@ -1343,6 +1344,9 @@ export function drawPlaymatEdge(
 // ---------------------------------------------------------------------------
 // Brand SVG Generator (Official Spellwake Flame Paths)
 // ---------------------------------------------------------------------------
+// Geometry is injected from the approved 60 × 70 runtime SVG at build time.
+declare const __SPELLWAKE_PATHS__: readonly [string, string, string, string] | null;
+
 function officialSpellwakeLogoSvg(
   uid: string,
   cx: number,
@@ -1352,6 +1356,8 @@ function officialSpellwakeLogoSvg(
   mode: "gold" | "silver" | "tinted",
   tintColor = "#d9b772",
 ): string {
+  if (typeof __SPELLWAKE_PATHS__ === "undefined" || !__SPELLWAKE_PATHS__) return "";
+  const [upper, upperEdge, lower, lowerEdge] = __SPELLWAKE_PATHS__;
   const tx = (cx - 30 * scale).toFixed(1);
   const ty = (cy - 35 * scale).toFixed(1);
   if (mode === "gold") {
@@ -1369,11 +1375,10 @@ function officialSpellwakeLogoSvg(
       </linearGradient>
     </defs>
     <g transform="translate(${tx},${ty}) scale(${scale})" opacity="${opacity}">
-      <path fill="url(#${uid}-ur)" fill-rule="evenodd" d="M35.7 4.3 C32.5 9.3 30.8 12.5 31.6 17 C31.7 22.1 37.8 25.3 44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C41.2 51.9 43.6 46.7 41.3 41.7 C39.7 38.3 35.8 36.3 29.8 33.2 C23.9 29.7 20.2 26.2 20.3 20.8 C20.2 14.5 25.5 10 35.7 4.3 Z"/>
-      <path fill="url(#${uid}-uh)" d="M35.7 4.3 C25.5 10 20.2 14.5 20.3 20.8 C20.2 26.2 23.9 29.7 29.8 33.2 L33.7 35.1 C26.1 29.6 21.7 26.4 21.5 21.1 C21.2 15.2 26.9 10.2 35.7 4.3 Z"/>
-      <path fill="#ffd47f" fill-opacity=".5" d="M44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C45.6 50.7 50.2 45.9 50.7 40.1 C51.1 34.7 48.7 32.1 44 28.7 Z"/>
-      <path fill="url(#${uid}-ll)" fill-rule="evenodd" d="M18.1 16.9 C12.9 21.3 5.8 28.2 6.1 34 C6.1 40.6 13.4 43.4 20.5 46.8 C27.1 50.3 29.4 53.5 22.2 65.1 C29.7 61 36.7 55.8 36.2 48.4 C35.8 42.3 30 39.9 23.4 36 C14.7 30.9 12.4 26.8 18.1 16.9 Z"/>
-      <path fill="#ffe9ab" opacity=".55" d="M18.1 16.9 C12.7 23.2 8.5 28.4 7.7 33.5 C6.7 37.8 8.8 40.5 12.6 42.7 C7.4 40.2 5.6 37.4 6.1 34 C5.8 28.2 12.9 21.3 18.1 16.9 Z"/>
+      <path fill="url(#${uid}-ur)" fill-rule="evenodd" d="${upper}"/>
+      <path fill="url(#${uid}-uh)" d="${upperEdge}"/>
+      <path fill="url(#${uid}-ll)" fill-rule="evenodd" d="${lower}"/>
+      <path fill="#ffe9ab" opacity=".55" d="${lowerEdge}"/>
     </g>`;
   }
   if (mode === "silver") {
@@ -1388,15 +1393,15 @@ function officialSpellwakeLogoSvg(
       </linearGradient>
     </defs>
     <g transform="translate(${tx},${ty}) scale(${scale})" opacity="${opacity}">
-      <path fill="url(#${uid}-sr)" fill-rule="evenodd" d="M35.7 4.3 C32.5 9.3 30.8 12.5 31.6 17 C31.7 22.1 37.8 25.3 44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C41.2 51.9 43.6 46.7 41.3 41.7 C39.7 38.3 35.8 36.3 29.8 33.2 C23.9 29.7 20.2 26.2 20.3 20.8 C20.2 14.5 25.5 10 35.7 4.3 Z"/>
-      <path fill="#ffffff" fill-opacity=".42" d="M35.7 4.3 C25.5 10 20.2 14.5 20.3 20.8 C20.2 26.2 23.9 29.7 29.8 33.2 L33.7 35.1 C26.1 29.6 21.7 26.4 21.5 21.1 C21.2 15.2 26.9 10.2 35.7 4.3 Z"/>
-      <path fill="url(#${uid}-sl)" fill-rule="evenodd" d="M18.1 16.9 C12.9 21.3 5.8 28.2 6.1 34 C6.1 40.6 13.4 43.4 20.5 46.8 C27.1 50.3 29.4 53.5 22.2 65.1 C29.7 61 36.7 55.8 36.2 48.4 C35.8 42.3 30 39.9 23.4 36 C14.7 30.9 12.4 26.8 18.1 16.9 Z"/>
-      <path fill="#ffffff" opacity=".4" d="M18.1 16.9 C12.7 23.2 8.5 28.4 7.7 33.5 C6.7 37.8 8.8 40.5 12.6 42.7 C7.4 40.2 5.6 37.4 6.1 34 C5.8 28.2 12.9 21.3 18.1 16.9 Z"/>
+      <path fill="url(#${uid}-sr)" fill-rule="evenodd" d="${upper}"/>
+      <path fill="#ffffff" fill-opacity=".42" d="${upperEdge}"/>
+      <path fill="url(#${uid}-sl)" fill-rule="evenodd" d="${lower}"/>
+      <path fill="#ffffff" opacity=".4" d="${lowerEdge}"/>
     </g>`;
   }
   return `<g transform="translate(${tx},${ty}) scale(${scale})" opacity="${opacity}">
-    <path fill="${tintColor}" fill-rule="evenodd" d="M35.7 4.3 C32.5 9.3 30.8 12.5 31.6 17 C31.7 22.1 37.8 25.3 44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C41.2 51.9 43.6 46.7 41.3 41.7 C39.7 38.3 35.8 36.3 29.8 33.2 C23.9 29.7 20.2 26.2 20.3 20.8 C20.2 14.5 25.5 10 35.7 4.3 Z"/>
-    <path fill="${tintColor}" opacity="0.88" fill-rule="evenodd" d="M18.1 16.9 C12.9 21.3 5.8 28.2 6.1 34 C6.1 40.6 13.4 43.4 20.5 46.8 C27.1 50.3 29.4 53.5 22.2 65.1 C29.7 61 36.7 55.8 36.2 48.4 C35.8 42.3 30 39.9 23.4 36 C14.7 30.9 12.4 26.8 18.1 16.9 Z"/>
+    <path fill="${tintColor}" fill-rule="evenodd" d="${upper}"/>
+    <path fill="${tintColor}" opacity="0.88" fill-rule="evenodd" d="${lower}"/>
   </g>`;
 }
 
@@ -1439,7 +1444,7 @@ function makeBrandSvg(opts: {
   const tLen = 26;
   const dotOff = pad + 13;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="1280" height="800">
   <defs>
     <radialGradient id="${uid}" cx="50%" cy="46%" r="68%">
       <stop offset="0%" stop-color="${opts.bgA}"/>
@@ -2043,8 +2048,15 @@ function paintPixelMat(
   ctx.putImageData(img, 0, 0);
 }
 
-/** Paint any of the 14 procedural tactile material surfaces onto a 2D canvas. */
-export function paintMaterialPlaymat(
+/** Model the recessed seams and raised grain of tumbled leather in mat UVs. */
+function leatherGrain(noise: ReturnType<typeof makeNoise>, u: number, v: number): number {
+  const grain = noise.sample(u * 156 + v * 12, v * 118);
+  const valley = Math.max(0, 1 - Math.abs(grain - 0.5) * 9);
+  const pores = noise.sample(u * 412, v * 264);
+  return (grain - 0.5) * 13 + (pores - 0.5) * 8 - valley * 17 + 3;
+}
+
+function paintMaterialPlaymat(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
@@ -2055,7 +2067,8 @@ export function paintMaterialPlaymat(
       const n = makeNoise(201);
       paintPixelMat(ctx, w, h, (u, v, px, py) => {
         const g =
-          (n.sample(px * 0.72, py * 0.72) - 0.5) * 18 +
+          (n.sample(px * 0.72, py * 0.72) - 0.5) * 17 +
+          (n.sample(u * 196 + v * 23, v * 26) - 0.5) * 10 +
           (n.fbm(u * 8, v * 5, 3) - 0.5) * 12;
         return [56 + g, 90 + g * 1.05, 66 + g * 0.9];
       });
@@ -2065,7 +2078,8 @@ export function paintMaterialPlaymat(
       const n = makeNoise(202);
       paintPixelMat(ctx, w, h, (u, v, px, py) => {
         const g =
-          (n.sample(px * 0.68, py * 0.68) - 0.5) * 18 +
+          (n.sample(px * 0.72, py * 0.72) - 0.5) * 17 +
+          (n.sample(u * 196 + v * 23, v * 26) - 0.5) * 10 +
           (n.fbm(u * 7, v * 5, 3) - 0.5) * 14;
         return [102 + g * 1.1, 34 + g * 0.58, 44 + g * 0.62];
       });
@@ -2089,34 +2103,6 @@ export function paintMaterialPlaymat(
           (fleck > 0.74 ? 14 : fleck < 0.24 ? -8 : 0) +
           (n.fbm(u * 10, v * 7, 2) - 0.5) * 7;
         return [46 + h1, 49 + h1, 54 + h1];
-      });
-      return true;
-    }
-    case "obsidian-and-gold-marble": {
-      const n = makeNoise(209);
-      paintPixelMat(ctx, w, h, (u, v) => {
-        const w1 = n.fbm(u * 5.2, v * 3.6, 4);
-        const w2 = n.fbm(u * 9 + w1 * 3.2, v * 6.5 + w1 * 2.6, 4);
-        const vein = Math.pow(
-          Math.max(
-            0,
-            1 - Math.abs(Math.sin((u * 4.5 + v * 3.2 + w2 * 3.6) * Math.PI)) * 6.5,
-          ),
-          2.4,
-        );
-        const fine = Math.pow(
-          Math.max(
-            0,
-            1 - Math.abs(Math.sin((u * 9 - v * 6 + w1 * 4) * Math.PI)) * 10,
-          ),
-          2.8,
-        );
-        const base = 22 + w1 * 14;
-        return [
-          base + vein * 176 + fine * 68,
-          base + vein * 144 + fine * 60,
-          base + 3 + vein * 70 + fine * 42,
-        ];
       });
       return true;
     }
@@ -2157,9 +2143,8 @@ export function paintMaterialPlaymat(
     }
     case "saddle-espresso-leather": {
       const n = makeNoise(211);
-      paintPixelMat(ctx, w, h, (u, v, px, py) => {
-        const peb = n.sample(px * 0.52, py * 0.52);
-        const cre = Math.abs(peb - 0.5) < 0.08 ? -11 : (peb - 0.5) * 15;
+      paintPixelMat(ctx, w, h, (u, v) => {
+        const cre = leatherGrain(n, u, v);
         const pat = (n.fbm(u * 4, v * 3, 3) - 0.5) * 20;
         return [
           68 + pat + cre,
@@ -2171,8 +2156,8 @@ export function paintMaterialPlaymat(
     }
     case "oxblood-library-leather": {
       const n = makeNoise(212);
-      paintPixelMat(ctx, w, h, (u, v, px, py) => {
-        const peb = (n.sample(px * 0.5, py * 0.5) - 0.5) * 14;
+      paintPixelMat(ctx, w, h, (u, v) => {
+        const peb = leatherGrain(n, u, v);
         const pat = (n.fbm(u * 3.5, v * 2.8, 3) - 0.5) * 22;
         return [
           84 + pat + peb,
@@ -2184,8 +2169,8 @@ export function paintMaterialPlaymat(
     }
     case "obsidian-grain-leather": {
       const n = makeNoise(223);
-      paintPixelMat(ctx, w, h, (u, v, px, py) => {
-        const peb = (n.sample(px * 0.54, py * 0.54) - 0.5) * 12;
+      paintPixelMat(ctx, w, h, (u, v) => {
+        const peb = leatherGrain(n, u, v);
         const sheen =
           Math.exp(
             -Math.pow((u - 0.46) / 0.45, 2) - Math.pow((v - 0.4) / 0.45, 2),
@@ -2201,11 +2186,15 @@ export function paintMaterialPlaymat(
         ctx,
         w,
         h,
-        (u, v, px, py) => {
-          const warp = Math.sin(px * 1.55) * 5;
-          const weft = Math.sin(py * 1.55) * 5;
-          const slub = (n.fbm(u * 14, v * 10, 3) - 0.5) * 15;
-          const g = warp + weft + slub;
+        (u, v) => {
+          // Long slubs run with the individual yarns. Crossings alternate over and under.
+          const x = u * 126;
+          const y = v * 79;
+          const warp = Math.sin(x * Math.PI);
+          const weft = Math.sin(y * Math.PI);
+          const yarn = n.sample(x, v * 7) + n.sample(u * 12, y) - 1;
+          const slub = (n.fbm(u * 14, v * 10, 3) - 0.5) * 18;
+          const g = warp * weft * 9 + yarn * 16 + slub;
           return [196 + g, 183 + g * 0.96, 160 + g * 0.9];
         },
         0.25,
@@ -2627,6 +2616,7 @@ export type PlaymatRenderOptions = {
   effect?: PlaymatEffectSelection | undefined;
   /** Optional callback fired once an async SVG or raster artwork finishes painting. */
   onReady?: () => void;
+  onError?: (error: Error) => void;
 };
 
 const LIGHT_SURFACE_SLUGS = new Set([
@@ -2678,36 +2668,29 @@ function drawCoverImage(
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 }
 
-function paintArtFallback(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  spec: PlaymatSpec,
-): void {
-  const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, "#1d2633");
-  grad.addColorStop(1, "#0f151e");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-  drawPlaymatEdge(ctx, w, h, spec.edge);
-}
-
 function loadCachedImage(
   url: string,
   onLoad: (img: HTMLImageElement) => void,
+  onError: () => void,
 ): (() => void) | null {
   const cached = LOADED_IMAGE_CACHE.get(url);
   if (cached && cached.complete && cached.naturalWidth > 0) {
     onLoad(cached);
     return null;
   }
-  if (typeof Image === "undefined") return null;
+  if (typeof Image === "undefined") {
+    onError();
+    return null;
+  }
   let cancelled = false;
   const img = new Image();
   if (!url.startsWith("data:")) img.crossOrigin = "anonymous";
   img.onload = () => {
     LOADED_IMAGE_CACHE.set(url, img);
     if (!cancelled) onLoad(img);
+  };
+  img.onerror = () => {
+    if (!cancelled) onError();
   };
   img.src = url;
   return () => {
@@ -2716,7 +2699,7 @@ function loadCachedImage(
 }
 
 /**
- * Paint any of the 53 locked playmats (surface + custom edge treatment, zero surface
+ * Paint any of the 60 approved playmats (surface + custom edge treatment, zero surface
  * texture overlay) onto a 2D canvas. Returns a cleanup function that cancels pending
  * async image callbacks if the host unmounts.
  */
@@ -2727,69 +2710,61 @@ export function paintPlaymatCanvas(
   spec: PlaymatSpec,
   options: PlaymatRenderOptions = {},
 ): () => void {
-  const applyEffect = () => {
-    if (options.effect && options.effect.id !== "clean") {
-      paintPlaymatEffectOverlay(
-        ctx,
-        w,
-        h,
-        options.effect.id,
-        options.effect.seed,
-        isDarkPlaymatSurface(spec),
-      );
-    }
+  const finish = () => {
+    drawPlaymatEdge(ctx, w, h, spec.edge);
+    applyPlaymatEffect(ctx, w, h, spec, options.effect);
+    options.onReady?.();
   };
-
-  if (spec.group === "material") {
-    paintMaterialPlaymat(ctx, w, h, spec.slug);
-    drawPlaymatEdge(ctx, w, h, spec.edge);
-    applyEffect();
-    options.onReady?.();
+  const fail = () => {
+    const error = new Error(`Unable to paint playmat ${spec.slug}`);
+    if (options.onError) options.onError(error);
+    else console.error(error);
+  };
+  ctx.clearRect(0, 0, w, h);
+  const isMarble = spec.slug === "obsidian-and-gold-marble";
+  if (spec.group === "material" && !isMarble) {
+    if (paintMaterialPlaymat(ctx, w, h, spec.slug)) finish();
+    else fail();
     return () => undefined;
   }
-
   if (spec.group === "patreon" || spec.group === "store") {
-    paintCollectorPlaymat(ctx, w, h, spec.slug);
-    drawPlaymatEdge(ctx, w, h, spec.edge);
-    applyEffect();
-    options.onReady?.();
+    if (paintCollectorPlaymat(ctx, w, h, spec.slug)) finish();
+    else fail();
     return () => undefined;
   }
 
-  if (spec.group === "brand") {
-    const svg = buildBrandPlaymatSvg(spec.slug);
-    if (!svg) {
-      paintArtFallback(ctx, w, h, spec);
-      applyEffect();
-      return () => undefined;
-    }
-    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-    paintArtFallback(ctx, w, h, spec);
-    const cancel = loadCachedImage(url, (img) => {
-      ctx.clearRect(0, 0, w, h);
-      drawCoverImage(ctx, img, w, h);
-      drawPlaymatEdge(ctx, w, h, spec.edge);
-      applyEffect();
-      options.onReady?.();
-    });
-    return cancel ?? (() => undefined);
-  }
-
-  // Raster artwork playmat served from the Spellwake asset package
   const base = options.assetBaseUrl ?? "/";
   const normalizedBase = base.endsWith("/") ? base : `${base}/`;
-  const url = spec.artAssetPath ? `${normalizedBase}${spec.artAssetPath}` : "";
-  paintArtFallback(ctx, w, h, spec);
-  if (!url) return () => undefined;
-
+  const svg = spec.group === "brand" ? buildBrandPlaymatSvg(spec.slug) : null;
+  const path = isMarble
+    ? "materials/playmats/obsidian_and_gold_marble_albedo.png"
+    : spec.artAssetPath;
+  const url = svg
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+    : path ? normalizedBase + path : null;
+  if (!url) {
+    fail();
+    return () => undefined;
+  }
   const cancel = loadCachedImage(url, (img) => {
-    ctx.clearRect(0, 0, w, h);
-    drawCoverImage(ctx, img, w, h);
-    drawPlaymatEdge(ctx, w, h, spec.edge);
-    applyEffect();
-    options.onReady?.();
-  });
+    // Match baked UV coordinates across the entire normal/roughness/metallic set.
+    if (isMarble) ctx.drawImage(img, 0, 0, w, h);
+    else drawCoverImage(ctx, img, w, h);
+    finish();
+  }, fail);
   return cancel ?? (() => undefined);
+}
+
+function applyPlaymatEffect(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  spec: PlaymatSpec,
+  effect: PlaymatEffectSelection | undefined,
+): void {
+  if (effect && effect.id !== "clean") {
+    paintPlaymatEffectOverlay(ctx, w, h, effect.id, effect.seed, isDarkPlaymatSurface(spec));
+  }
 }
 
 export type PlaymatPbrSurfaceFamily =
@@ -2832,7 +2807,7 @@ const COPPER_BRAND_SLUGS = new Set([
 ]);
 
 /**
- * Resolve the Blackwell 2K Universal PBR material profile for any of the 53 locked playmats.
+ * Resolve the Blackwell 2K Universal PBR material profile for any of the 60 approved playmats.
  */
 export function resolvePlaymatPbrProfile(spec: PlaymatSpec): PlaymatPbrProfile {
   if (spec.group === "art") {
@@ -3196,7 +3171,10 @@ export function createPlaymatThreeTexture(
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return { texture, cancel: () => undefined };
+  if (!ctx) {
+    options.onError?.(new Error("Unable to create playmat canvas"));
+    return { texture, cancel: () => undefined };
+  }
 
   let metallicCanvas: HTMLCanvasElement | null = null;
   let metallicTexture: THREE.CanvasTexture | undefined;
@@ -3212,22 +3190,20 @@ export function createPlaymatThreeTexture(
     metallicTexture.colorSpace = THREE.NoColorSpace;
   }
 
-  const refreshMetallic = () => {
-    if (!metallicCanvas || !metallicTexture) return;
-    paintBrandMetallicMask(canvas, metallicCanvas, isDarkPlaymatSurface(spec));
-    metallicTexture.needsUpdate = true;
-  };
-
+  const { effect, ...paintOptions } = options;
   const cancel = paintPlaymatCanvas(ctx, width, height, spec, {
-    ...options,
+    ...paintOptions,
     onReady: () => {
+      // Only the printed foil is metallic. Dust and stains sit above the print.
+      if (metallicCanvas && metallicTexture) {
+        paintBrandMetallicMask(canvas, metallicCanvas, isDarkPlaymatSurface(spec));
+        metallicTexture.needsUpdate = true;
+      }
+      applyPlaymatEffect(ctx, width, height, spec, effect);
       texture.needsUpdate = true;
-      refreshMetallic();
       options.onReady?.();
     },
   });
-  texture.needsUpdate = true;
-  refreshMetallic();
   return metallicTexture
     ? { texture, metallicTexture, cancel }
     : { texture, cancel };

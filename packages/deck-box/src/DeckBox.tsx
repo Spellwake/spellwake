@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -34,7 +33,15 @@ export type DeckBoxProps = {
 };
 
 /** Accessible collection trigger around the approved, viewport-bounded 3D renderer. */
-export function DeckBox({
+export function DeckBox(props: DeckBoxProps): ReactElement {
+  // Bind each drawing surface to one appearance. A late frame from a previous
+  // request can never populate the selected artwork's snapshot.
+  const snapshotKey = deckBoxSnapshotKey(props.modelUrl, props.appearance, props.view);
+  return <MountedDeckBox key={snapshotKey} {...props} snapshotKey={snapshotKey} />;
+}
+
+function MountedDeckBox({
+  snapshotKey,
   name,
   appearance,
   modelUrl,
@@ -44,28 +51,18 @@ export function DeckBox({
   className,
   stageClassName,
   statusClassName,
-}: DeckBoxProps): ReactElement {
+}: DeckBoxProps & { snapshotKey: string }): ReactElement {
   const statusId = useId();
   const host = useRef<HTMLSpanElement>(null);
   const lifetime = useRef<ViewportResource<BoxMotion> | null>(null);
   const hoverMountTimer = useRef<number | null>(null);
   const isOpen = useRef(false);
-  const appearanceRef = useRef(appearance);
-  appearanceRef.current = appearance;
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
   const [hasPainted, setHasPainted] = useState(false);
   const azimuth = view?.azimuth;
   const elevation = view?.elevation;
-  const appearanceKey = useMemo(() => JSON.stringify(appearance), [appearance]);
-  const lastAppliedAppearanceKey = useRef<string | null>(null);
-  const snapshotKey = useMemo(
-    () => deckBoxSnapshotKey(modelUrl, appearance, view),
-    [modelUrl, appearance, view],
-  );
-  const snapshotKeyRef = useRef(snapshotKey);
-  snapshotKeyRef.current = snapshotKey;
   const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
     getBoxSnapshot(snapshotKey),
   );
@@ -75,12 +72,6 @@ export function DeckBox({
     () => !getBoxSnapshot(snapshotKey),
   );
   useEffect(() => {
-    const snap = getBoxSnapshot(snapshotKey);
-    setCachedSnapshot(snap);
-    if (!snap) setWants3D(true);
-  }, [snapshotKey]);
-
-  useEffect(() => {
     if (!wants3D) {
       setHasPainted(false);
       setStatus("ready");
@@ -89,26 +80,24 @@ export function DeckBox({
     setHasPainted(false);
     const element = host.current;
     if (!element) return;
-    let initialAppearanceKey = "";
     const resource = createViewportResource<BoxMotion>({
       parallel: false,
       load: async (signal) => {
         const { mountBoxMotion } = await import("./box-motion");
         signal.throwIfAborted();
-        const initialAppearance = appearanceRef.current;
-        initialAppearanceKey = JSON.stringify(initialAppearance);
         return mountBoxMotion(element, modelUrl, {
           artworkUrl,
           collection: true,
-          appearance: initialAppearance,
+          appearance,
           view:
             azimuth !== undefined && elevation !== undefined
               ? { azimuth, elevation }
               : undefined,
           signal,
           onDraw: (cacheable) => {
+            if (signal.aborted) return;
             setHasPainted(true);
-            const key = snapshotKeyRef.current;
+            const key = snapshotKey;
             if (!cacheable || isOpen.current || getBoxSnapshot(key)) return;
             const url = captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
             if (url) {
@@ -123,12 +112,6 @@ export function DeckBox({
         setHasPainted(false);
       },
       onReady: (handle) => {
-        // Avoid a redundant full 1024x2048 texture repaint if appearance did not change during load.
-        const currentKey = JSON.stringify(appearanceRef.current);
-        lastAppliedAppearanceKey.current = currentKey;
-        if (currentKey !== initialAppearanceKey) {
-          handle.setAppearance(appearanceRef.current);
-        }
         if (isOpen.current) handle.setOpen(true);
         setStatus("ready");
       },
@@ -152,14 +135,6 @@ export function DeckBox({
       lifetime.current = null;
     };
   }, [wants3D, modelUrl, artworkUrl, azimuth, elevation]);
-
-  useEffect(() => {
-    if (lastAppliedAppearanceKey.current === appearanceKey) return;
-    const handle = lifetime.current?.current();
-    if (!handle) return;
-    lastAppliedAppearanceKey.current = appearanceKey;
-    handle.setAppearance(appearanceRef.current);
-  }, [appearanceKey]);
 
   useEffect(() => {
     return () => {

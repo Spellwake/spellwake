@@ -1,11 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { devMatchRooms } from "./scripts/dev-match-rooms";
-import { defineConfig, loadEnv, type Plugin } from "vite";
-import { designPixels } from "./scripts/design-pixels";
+import runtimeHashes from "./runtime-hashes.json" with { type: "json" };
+import { devMatchRooms } from "./scripts/dev-match-rooms.ts";
+import { defineConfig, type Plugin } from "vite";
+import { designPixels } from "./scripts/design-pixels.ts";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
@@ -68,77 +69,17 @@ const MIME_BY_EXT: Record<string, string> = {
   ".wasm": "application/wasm",
 };
 
-/**
- * Dev-only middleware serving external local 3D room bundles (never bundled into Git or prod).
- * Looks for baked room folders in `SPELLWAKE_LOCAL_ROOMS_DIR` or the local dev cache.
- */
+/** Local match overrides use the same room pack as production. */
 function localSceneRoomsDevPlugin(): Plugin {
   return {
     name: "spellwake-local-scene-rooms-dev",
     apply: "serve",
     configureServer(server) {
       const dracoDir = resolveThreeDracoDir();
-      const envRoomsDir = process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim();
-      const cozyCacheDir = join(homedir(), ".cache", "sw-bl", "cozy_baked");
-      const localTexturesDir = process.env.SPELLWAKE_LOCAL_TEXTURES_DIR?.trim();
-      const devRefsDir =
-        process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
+      const roomsDir = process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim() ||
+        join(devAppRuntimeDir, "rooms");
+      const devRefsDir = process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
         join(homedir(), ".cache", "sw-ui-refs");
-
-      const roomDirs = new Map<string, { name: string; dir: string }>();
-      let externalCatalogFile: string | null = null;
-      if (envRoomsDir && existsSync(envRoomsDir)) {
-        const rootCatalog = join(envRoomsDir, "catalog.json");
-        if (existsSync(rootCatalog) && statSync(rootCatalog).isFile()) {
-          externalCatalogFile = rootCatalog;
-        }
-        const manifestFile = join(envRoomsDir, "manifest.json");
-        if (existsSync(manifestFile)) {
-          roomDirs.set("local-room", { name: "Local Room", dir: envRoomsDir });
-        } else {
-          for (const entry of readdirSync(envRoomsDir, { withFileTypes: true })) {
-            if (!entry.isDirectory()) continue;
-            const subDir = join(envRoomsDir, entry.name);
-            const subManifest = join(subDir, "manifest.json");
-            if (!existsSync(subManifest)) continue;
-            let roomName = entry.name
-              .split(/[-_]+/)
-              .filter(Boolean)
-              .map((part) => part[0]!.toUpperCase() + part.slice(1))
-              .join(" ");
-            try {
-              const parsed = JSON.parse(readFileSync(subManifest, "utf8")) as {
-                name?: unknown;
-              };
-              if (typeof parsed.name === "string" && parsed.name.trim()) {
-                roomName = parsed.name.trim();
-              }
-            } catch {
-              // Keep derived folder name.
-            }
-            roomDirs.set(entry.name, { name: roomName, dir: subDir });
-          }
-        }
-      }
-      if (
-        !envRoomsDir &&
-        existsSync(join(cozyCacheDir, "manifest.json"))
-      ) {
-        roomDirs.set("cozy-attic", {
-          name: "Cozy Attic Lounge",
-          dir: cozyCacheDir,
-        });
-      }
-
-      const extra = loadEnv(server.config.mode, server.config.envDir, "SPELLWAKE_")
-        .SPELLWAKE_DEV_ROOM_PACK?.trim();
-      if (extra && !envRoomsDir && server.config.mode === "development") {
-        const manifest = JSON.parse(readFileSync(join(extra, "manifest.json"), "utf8"));
-        if (!manifest.id || !manifest.name || roomDirs.has(manifest.id)) {
-          throw new Error("Expected a uniquely named local room pack");
-        }
-        roomDirs.set(manifest.id, { name: manifest.name, dir: extra });
-      }
       const matchRooms = devMatchRooms(
         join(server.config.cacheDir, "match-rooms"),
         () => server.ws.send({ type: "custom", event: "spellwake:room-change", data: null }),
@@ -150,37 +91,18 @@ function localSceneRoomsDevPlugin(): Plugin {
         if (cleanPath === "catalog.json") {
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.setHeader("Cache-Control", "no-store");
-          if (externalCatalogFile) {
-            if (!existsSync(externalCatalogFile)) {
-              res.statusCode = 404;
-              res.end();
-              return;
-            }
-            matchRooms(req, res, JSON.parse(readFileSync(externalCatalogFile, "utf8")));
+          const catalog = join(roomsDir, "catalog.json");
+          if (!existsSync(catalog)) {
+            res.statusCode = 404;
+            res.end();
             return;
           }
-          const rooms = Array.from(roomDirs.entries()).map(([id, info]) => ({
-            id,
-            name: info.name,
-            maxSeats: 6,
-            tableMode: "native",
-            manifestPath: `${id}/manifest.json`,
-          }));
-          matchRooms(req, res, {
-            version: 1,
-            defaultRoomId: rooms[0]?.id,
-            dracoPath: "draco/",
-            ...(localTexturesDir && existsSync(localTexturesDir)
-              ? { texturesBasePath: "textures/" }
-              : {}),
-            rooms,
-          });
+          matchRooms(req, res, JSON.parse(readFileSync(catalog, "utf8")));
           return;
         }
-
         const serveSafeFile = (baseDir: string, rel: string): boolean => {
           const full = resolve(baseDir, rel);
-          if (!full.startsWith(resolve(baseDir))) return false;
+          if (!full.startsWith(resolve(baseDir) + sep)) return false;
           if (!existsSync(full) || !statSync(full).isFile()) return false;
           const mime =
             MIME_BY_EXT[extname(full).toLowerCase()] ??
@@ -195,27 +117,7 @@ function localSceneRoomsDevPlugin(): Plugin {
           if (serveSafeFile(dracoDir, cleanPath.slice("draco/".length))) return;
         }
 
-        if (
-          cleanPath.startsWith("textures/") &&
-          localTexturesDir &&
-          existsSync(localTexturesDir)
-        ) {
-          if (
-            serveSafeFile(localTexturesDir, cleanPath.slice("textures/".length))
-          ) {
-            return;
-          }
-        }
-
-        const slashIdx = cleanPath.indexOf("/");
-        if (slashIdx > 0) {
-          const roomId = cleanPath.slice(0, slashIdx);
-          const rel = cleanPath.slice(slashIdx + 1);
-          const entry = roomDirs.get(roomId);
-          if (entry && serveSafeFile(entry.dir, rel)) return;
-        }
-
-        next();
+        if (!serveSafeFile(roomsDir, cleanPath)) next();
       });
 
       server.middlewares.use("/__dev-refs", (req, res, next) => {
@@ -224,62 +126,32 @@ function localSceneRoomsDevPlugin(): Plugin {
         const cleanPath = rawUrl.replace(/^\/+/, "");
         if (!cleanPath) return next();
         const full = resolve(devRefsDir, cleanPath);
-        if (!full.startsWith(resolve(devRefsDir))) return next();
+        if (!full.startsWith(resolve(devRefsDir) + sep)) return next();
         if (!existsSync(full) || !statSync(full).isFile()) return next();
         const mime =
           MIME_BY_EXT[extname(full).toLowerCase()] ??
           "application/octet-stream";
         res.setHeader("Content-Type", mime);
-        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.setHeader("Cache-Control", "no-cache");
         res.end(readFileSync(full));
       });
 
-      // Dev-only middleware serving the 27 locked portrait seals (baked 512px 2D WebPs
-      // and 3D GLBs) directly from work/portrait-seals-{2d,glb} without copying private binaries into git.
-      const devSeal2dDir = resolve(repoRoot, "work/portrait-seals-2d");
-      const devSealGlbDir = resolve(repoRoot, "work/portrait-seals-glb");
-      server.middlewares.use((req, res, next) => {
-        const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
-        const stripped = rawUrl.replace(/^\/play\//, "/");
-        let targetDir: string | null = null;
-        let rel: string | null = null;
-        if (stripped.startsWith("/seals/2d/")) {
-          targetDir = devSeal2dDir;
-          rel = stripped.slice("/seals/2d/".length);
-        } else if (stripped.startsWith("/seals/glb/")) {
-          targetDir = devSealGlbDir;
-          rel = stripped.slice("/seals/glb/".length);
-        }
-        if (!targetDir || !rel || !existsSync(targetDir)) return next();
-        const full = resolve(targetDir, rel);
-        if (!full.startsWith(resolve(targetDir))) return next();
-        if (!existsSync(full) || !statSync(full).isFile()) return next();
-        const mime =
-          MIME_BY_EXT[extname(full).toLowerCase()] ??
-          "application/octet-stream";
-        res.setHeader("Content-Type", mime);
-        res.setHeader("Cache-Control", "public, max-age=3600");
-        res.end(readFileSync(full));
-      });
-
-      // Dev-only fallback serving approved runtime assets (logo.svg, coin.svg,
-      // 3D deck-box GLB + PBR maps, mana symbols, ranks, fonts) from local cache
-      // without placing private spellwake-assets files into the public code repo.
+      // Only the application runtime cache supplies private artwork in development.
       server.middlewares.use((req, res, next) => {
         if (!existsSync(devAppRuntimeDir)) return next();
         const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
         const stripped = rawUrl.replace(/^\/play\//, "/").replace(/^\/+/, "");
-        if (!stripped || stripped.startsWith("src/") || stripped.startsWith("@")) {
+        if (!Object.hasOwn(runtimeHashes, stripped) && !/^(?:card-frames|fonts\/cards|builder-preview)\//.test(stripped)) {
           return next();
         }
         const full = resolve(devAppRuntimeDir, stripped);
-        if (!full.startsWith(resolve(devAppRuntimeDir))) return next();
+        if (!full.startsWith(resolve(devAppRuntimeDir) + sep)) return next();
         if (!existsSync(full) || !statSync(full).isFile()) return next();
         const mime =
           MIME_BY_EXT[extname(full).toLowerCase()] ??
           "application/octet-stream";
         res.setHeader("Content-Type", mime);
-        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.setHeader("Cache-Control", "no-cache");
         res.end(readFileSync(full));
       });
     },

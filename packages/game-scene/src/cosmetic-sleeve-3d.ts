@@ -1,5 +1,6 @@
 import {
   holderMaterial,
+  sleeveAssetBase,
   specialtyFinish,
   specialtyMaterial,
 } from "./specialty-sleeve";
@@ -227,7 +228,7 @@ function loadApprovedSleevePbrMaps(
   trackTex: <T extends THREE.Texture>(tex: T) => T,
 ): ApprovedSleevePbrMaps {
   const loadLinear = (filename: string): THREE.Texture => {
-    const tex = loader.load(`/materials/sleeves/${filename}`);
+    const tex = loader.load(`${sleeveAssetBase}materials/sleeves/${filename}`);
     tex.colorSpace = THREE.NoColorSpace;
     tex.anisotropy = 8;
     tex.generateMipmaps = true;
@@ -405,7 +406,7 @@ function patchPremiumSleeveOpticalShader(
   material: THREE.MeshPhysicalMaterial,
   slug: string,
   fxMode: PremiumSleeveFxMode,
-  dynUniforms: DynamicFoilUniforms,
+  dynUniforms: Pick<DynamicFoilUniforms, "uTime">,
 ): void {
   material.customProgramCacheKey = () => `spellwake-premium-sleeve-${slug}-v1`;
   material.onBeforeCompile = (shader) => {
@@ -714,7 +715,7 @@ function createSpellwakeMidnightDefaultTexture(): {
  * - Continuous single-piece extruded U-channel casing curving around bottom & top shoulders
  * - Wide straight open top card-insertion slot cleanly cut between `-ix` and `+ix`
  */
-function createSeamlessRigidToploaderGroup(
+export function createSeamlessRigidToploaderGroup(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
 ): THREE.Group {
@@ -960,9 +961,9 @@ export function paintCosmeticSleeve2D(
       options?.onReady?.();
     };
     img.onerror = () => {
-      if (!cancelled) options?.onReady?.();
+      if (!cancelled) console.error("Unable to load cosmetic", spec.id, img.src);
     };
-    img.src = (pressed?.path ?? "/cosmetics/sleeves/clear") + ".webp";
+    img.src = (pressed?.path ?? `${sleeveAssetBase}cosmetics/sleeves/clear`) + ".webp";
     return () => {
       cancelled = true;
     };
@@ -1032,7 +1033,8 @@ export function paintCosmeticSleeve2D(
   }
 
   if (fk === "bare-card") {
-    const backStyle = spec.defaultBackStyle ?? "spellwake-midnight-default";
+    const backStyle = spec.defaultBackStyle;
+    if (!backStyle) throw new Error("Missing card back style for " + spec.id);
     if (backStyle === "spellwake-midnight-default") {
       ctx.drawImage(getCachedProceduralCanvas("midnight"), 0, 0, width, height);
       ctx.restore();
@@ -1061,10 +1063,10 @@ export function paintCosmeticSleeve2D(
         options?.onReady?.();
       };
       img.onerror = () => {
-        if (!cancelled) options?.onReady?.();
+        if (!cancelled) console.error("Unable to load cosmetic", spec.id, img.src);
       };
       img.src =
-        "/materials/sleeves/premium/spellwake_gilded_flagship_albedo.png";
+        `${sleeveAssetBase}materials/sleeves/premium/spellwake_gilded_flagship_albedo.png`;
       return () => {
         cancelled = true;
       };
@@ -1108,11 +1110,11 @@ export function paintCosmeticSleeve2D(
         options?.onReady?.();
       };
       img.onerror = () => {
-        if (!cancelled) options?.onReady?.();
+        if (!cancelled) console.error("Unable to load cosmetic", spec.id, img.src);
       };
       img.src = rawUrl.includes("?") ? `${rawUrl}&cors=1` : `${rawUrl}?cors=1`;
     } else {
-      options?.onReady?.();
+      throw new Error("Missing artwork URL for " + spec.id);
     }
     return () => {
       cancelled = true;
@@ -1152,7 +1154,7 @@ export function paintCosmeticSleeve2D(
   const thumbUrl =
     spec.textureUrl ??
     (fk === "premium-pbr" && spec.premiumSlug
-      ? `/materials/sleeves/premium/${spec.premiumSlug}_albedo.png`
+      ? `${sleeveAssetBase}materials/sleeves/premium/${spec.premiumSlug}_albedo.png`
       : null);
 
   if (thumbUrl) {
@@ -1174,7 +1176,7 @@ export function paintCosmeticSleeve2D(
       options?.onReady?.();
     };
     img.onerror = () => {
-      if (!cancelled) options?.onReady?.();
+      if (!cancelled) console.error("Unable to load cosmetic", spec.id, img.src);
     };
     img.src = thumbUrl;
   } else {
@@ -1184,6 +1186,47 @@ export function paintCosmeticSleeve2D(
   return () => {
     cancelled = true;
   };
+}
+
+export function applyCollectorPbr(
+  mat: THREE.MeshPhysicalMaterial,
+  slug: PremiumSleeveSlug,
+  loader: THREE.TextureLoader,
+  trackTex: <T extends THREE.Texture>(texture: T) => T,
+  dynUniforms: Pick<DynamicFoilUniforms, "uTime">,
+): void {
+  const cfg = PREMIUM_SLEEVE_CONFIGS[slug];
+  const base = `${sleeveAssetBase}materials/sleeves/premium/${slug}`;
+  const loadPremiumMap = (
+    suffix: string,
+    isColor: boolean,
+  ): THREE.Texture => {
+    const tex = loader.load(`${base}_${suffix}.png`);
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = 8;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    return trackTex(tex);
+  };
+  mat.color.setHex(0xffffff);
+  mat.map = loadPremiumMap("albedo", true);
+  mat.normalMap = loadPremiumMap("normal", false);
+  mat.normalScale = new THREE.Vector2(cfg.normalScale, cfg.normalScale);
+  mat.metalnessMap = loadPremiumMap("metallic", false);
+  mat.roughnessMap = loadPremiumMap("roughness", false);
+  mat.aoMap = loadPremiumMap("ao", false);
+  mat.aoMapIntensity = 0.85;
+  mat.metalness = 1.0;
+  mat.roughness = 1.0;
+  mat.clearcoat = cfg.coat;
+  mat.clearcoatRoughness = cfg.coatRough;
+  mat.sheen = cfg.sheen;
+  mat.sheenRoughness = 0.45;
+  mat.sheenColor = new THREE.Color(cfg.sheenColor);
+  mat.envMapIntensity = 1.15;
+  patchPremiumSleeveOpticalShader(mat, slug, cfg.fxMode, dynUniforms);
+  mat.needsUpdate = true;
 }
 
 export function mountCosmeticSleeve3D(
@@ -1226,29 +1269,8 @@ export function mountCosmeticSleeve3D(
   let curWidth = Math.max(120, options.width || container.clientWidth || 320);
   let curHeight = Math.max(120, container.clientHeight || height);
   if (!sharedWebGLStudio.getRenderer()) {
-    // Graceful 2D canvas fallback for non-WebGL unit test environments.
-    const fallback = document.createElement("canvas");
-    const aspectW = Math.max(120, Math.round(curHeight * (5 / 7)));
-    fallback.width = aspectW;
-    fallback.height = curHeight;
-    fallback.style.width = `${aspectW}px`;
-    fallback.style.height = `${curHeight}px`;
-    fallback.style.display = "block";
-    fallback.style.margin = "0 auto";
-    container.replaceChildren(fallback);
-    const ctx = fallback.getContext("2d");
-    const cancelPaint = ctx
-      ? paintCosmeticSleeve2D(ctx, aspectW, curHeight, spec, {
-          magicBackUrl,
-        })
-      : () => {};
-    return {
-      setCameraPreset() {},
-      setAutoRotate() {},
-      dispose() {
-        cancelPaint();
-      },
-    };
+    console.error("WebGL is unavailable for sleeve preview", spec.id);
+    return { setCameraPreset() {}, setAutoRotate() {}, dispose() {} };
   }
   const displayCanvas = document.createElement("canvas");
   displayCanvas.style.display = "block";
@@ -1388,10 +1410,15 @@ export function mountCosmeticSleeve3D(
 
   const loadingManager = new THREE.LoadingManager();
   let texturesLoaded = false;
+  let failed = false;
+  loadingManager.onError = (url) => {
+    failed = true;
+    if (!disposed) console.error("Unable to load sleeve preview", spec.id, url);
+  };
   let compiled = false;
   let notifiedTexturesReady = false;
   const notifyTexturesIfReady = (): void => {
-    if (disposed || notifiedTexturesReady || !texturesLoaded || !compiled) {
+    if (disposed || failed || notifiedTexturesReady || !texturesLoaded || !compiled) {
       return;
     }
     notifiedTexturesReady = true;
@@ -1413,44 +1440,6 @@ export function mountCosmeticSleeve3D(
     const tex = trackTex(loader.load(url));
     tex.anisotropy = 8;
     return tex;
-  };
-
-  const applyPremiumPbr = (
-    mat: THREE.MeshPhysicalMaterial,
-    slug: PremiumSleeveSlug,
-    cfg: PremiumSleeveMaterialConfig,
-  ): void => {
-    const base = `/materials/sleeves/premium/${slug}`;
-    const loadPremiumMap = (
-      suffix: string,
-      isColor: boolean,
-    ): THREE.Texture => {
-      const tex = loader.load(`${base}_${suffix}.png`);
-      tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.anisotropy = 8;
-      tex.generateMipmaps = true;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      return trackTex(tex);
-    };
-    mat.color.setHex(0xffffff);
-    mat.map = loadPremiumMap("albedo", true);
-    mat.normalMap = loadPremiumMap("normal", false);
-    mat.normalScale = new THREE.Vector2(cfg.normalScale, cfg.normalScale);
-    mat.metalnessMap = loadPremiumMap("metallic", false);
-    mat.roughnessMap = loadPremiumMap("roughness", false);
-    mat.aoMap = loadPremiumMap("ao", false);
-    mat.aoMapIntensity = 0.85;
-    mat.metalness = 1.0;
-    mat.roughness = 1.0;
-    mat.clearcoat = cfg.coat;
-    mat.clearcoatRoughness = cfg.coatRough;
-    mat.sheen = cfg.sheen;
-    mat.sheenRoughness = 0.45;
-    mat.sheenColor = new THREE.Color(cfg.sheenColor);
-    mat.envMapIntensity = 1.15;
-    patchPremiumSleeveOpticalShader(mat, slug, cfg.fxMode, dynUniforms);
-    mat.needsUpdate = true;
   };
 
   // 1. REAL 3D CARD INSIDE (flat smooth cardstock on BOTH front and back)
@@ -1529,11 +1518,7 @@ export function mountCosmeticSleeve3D(
       bumpActive(350);
     });
   } else if (effectiveBackStyle === "spellwake-gilded-store") {
-    applyPremiumPbr(
-      cardBackMat,
-      "spellwake_gilded_flagship",
-      PREMIUM_SLEEVE_CONFIGS.spellwake_gilded_flagship,
-    );
+    applyCollectorPbr(cardBackMat, "spellwake_gilded_flagship", loader, trackTex, dynUniforms);
   } else if (isPatreonTierSlug(effectiveBackStyle)) {
     const cfg = PATREON_SLEEVE_CONFIGS[effectiveBackStyle];
     const { albedo, metallicMask, roughnessMask } = createPatreonPbrTextures(
@@ -1562,7 +1547,7 @@ export function mountCosmeticSleeve3D(
     );
     cardBackMat.needsUpdate = true;
   } else if (spec.finishKind === "clear-rigid-toploader") {
-    cardBackMat.map = loadPanel("/cosmetics/sleeves/clear.svg");
+    cardBackMat.map = loadPanel(`${sleeveAssetBase}cosmetics/sleeves/clear.svg`);
     cardBackMat.map.colorSpace = THREE.SRGBColorSpace;
     cardBackMat.roughness = 0.8;
     cardBackMat.envMapIntensity = 0.22;
@@ -1869,7 +1854,7 @@ export function mountCosmeticSleeve3D(
         spec.premiumSlug &&
         premiumCfg
       ) {
-        applyPremiumPbr(backMat, spec.premiumSlug, premiumCfg);
+        applyCollectorPbr(backMat, spec.premiumSlug, loader, trackTex, dynUniforms);
       } else if (
         spec.finishKind === "patreon-procedural" &&
         spec.patreonTier &&
@@ -2131,7 +2116,7 @@ export function renderCosmeticSleeveTile3D(
   options: {
     cardFaceUrl: string;
     magicBackUrl: string;
-    cardBackStyle?: CardBack3DStyle;
+    cardBackStyle: CardBack3DStyle;
     width?: number;
     height?: number;
     signal?: AbortSignal;
@@ -2141,9 +2126,7 @@ export function renderCosmeticSleeveTile3D(
   const width = options.width ?? 160;
   const height = options.height ?? 224;
   const cardBackStyle: CardBack3DStyle =
-    options.cardBackStyle ??
-    spec.defaultBackStyle ??
-    "spellwake-midnight-default";
+    spec.defaultBackStyle ?? options.cardBackStyle;
   const key = `${spec.id}:${cardBackStyle}:${options.magicBackUrl}:${width}x${height}`;
   const cached = SLEEVE_TILE_3D_CACHE.get(key);
   if (cached) return Promise.resolve(cached);
@@ -2228,7 +2211,7 @@ export function renderCosmeticSleeveTile3D(
               height,
               onTexturesLoaded: capture,
             });
-            timeoutId = window.setTimeout(capture, 4000);
+            timeoutId = window.setTimeout(abortEarly, 15000);
           }),
       );
     }).finally(() => {

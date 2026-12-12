@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
-import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
+import { preloadCubeBoxAssets, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { OverlayPresentation, toast } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { MotionConfig } from "motion/react";
@@ -104,7 +104,7 @@ export function AppShell(): ReactElement {
         : pageTitleFor(location.pathname);
   }, [location.pathname, isEntering]);
 
-  // Warm the shared 3D deck box and cube box models + leather PBR maps during
+  // Warm the deck model, Cube crest and shared leather maps during
   // idle time once signed in so Decks/Cubes open fast without competing with
   // initial route render or entry screens.
   useEffect(() => {
@@ -114,10 +114,10 @@ export function AppShell(): ReactElement {
       if (cancelled) return;
       const base = import.meta.env.BASE_URL;
       void preloadDeckBoxAssets(
-        `${base}models/deck-box-leather.glb?bend=1`,
+        `${base}models/deck-box-leather.glb?v=9c6e2b10`,
         base,
       ).catch(() => undefined);
-      void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
+      void preloadCubeBoxAssets(base).catch(
         () => undefined,
       );
     };

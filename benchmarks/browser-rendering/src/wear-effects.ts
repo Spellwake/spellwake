@@ -474,7 +474,8 @@ function buildCardWearBuffers(
       maskData[idx * 4 + 1] = Math.min(255, Math.round(creaseCrack * 255));
       maskData[idx * 4 + 2] = Math.min(255, Math.round(scuff * 255));
       maskData[idx * 4 + 3] = Math.min(255, Math.round(grime * 255));
-      heightField[idx] = (nFine - 0.5) * 0.05 - edgeWear * 0.25;
+      heightField[idx] =
+        (nFine - 0.5) * (0.05 + edgeWear * 0.1) - edgeWear * 0.25 - creaseCrack * 0.16;
     }
   }
 
@@ -637,16 +638,16 @@ if (uWear > 0.001 || uBend > 0.001) {
   float scratchLine = smoothstep(scratchTh, scratchTh + 0.22, wm.b) * smoothstep(0.42, 0.96, w);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.74, 0.66), scratchLine * (0.06 + smoothstep(0.55, 1.0, w) * 0.20));
 
-  float edgeTh = mix(0.95, 0.15, pow(w, 1.05));
-  float rawEdge = smoothstep(edgeTh, edgeTh + 0.12, wm.r) * smoothstep(0.14, 0.40, w);
+  float edgeTh = mix(0.90, 0.18, pow(w, 0.82));
+  float rawEdge = smoothstep(edgeTh, edgeTh + 0.12, wm.r) * smoothstep(0.12, 0.38, w);
   float haloEdge = smoothstep(edgeTh - 0.09, edgeTh + 0.03, wm.r) * (1.0 - rawEdge) * smoothstep(0.52, 0.92, w);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.68 + vec3(0.08, 0.07, 0.05), haloEdge * 0.44);
   vec3 core = mix(vec3(0.83, 0.79, 0.70), vec3(0.60, 0.53, 0.42), clamp(wm.a * 0.85 * smoothstep(0.55, 1.0, w), 0.0, 0.76));
   diffuseColor.rgb = mix(diffuseColor.rgb, core, rawEdge * mix(0.58, 0.90, smoothstep(0.32, 0.82, w)));
 
-  float creaseDrive = smoothstep(0.36, 1.0, b);
-  float creaseTh = mix(0.88, 0.24, creaseDrive);
-  float crackAmt = smoothstep(creaseTh, creaseTh + 0.24, wm.g) * smoothstep(0.36, 0.92, b);
+  float creaseDrive = smoothstep(0.12, 0.92, b);
+  float creaseTh = mix(0.77, 0.26, creaseDrive);
+  float crackAmt = smoothstep(creaseTh, creaseTh + 0.24, wm.g) * smoothstep(0.12, 0.78, b);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.79, 0.71), crackAmt * 0.62);
 }`,
     );
@@ -662,7 +663,7 @@ if (uWear > 0.001 || uBend > 0.001) {
 }`,
     );
   };
-  material.customProgramCacheKey = () => "sw-live-card-wear-v1";
+  material.customProgramCacheKey = () => "sw-live-card-wear-v2";
 }
 
 // ---------------------------------------------------------------------------
@@ -929,6 +930,11 @@ export function createSleeveWearTextures(
         }
       }
 
+      // Parallel shuffle marks follow the player's grip, with a broken finish
+      // along each scratch. Reserve the top of the haze channel for abrasion.
+      const drag = u * (profile.seed % 2 === 0 ? -0.28 : 0.32) + v + (nCoarse - 0.5) * 0.018;
+      const streak = noiseA.sample(u * 7.5, drag * 214);
+      const scratch = smoothstep(0.77, 0.97, streak) * (0.5 + nFine * 0.5);
       const weldWear =
         (1 - smoothstep(0, 0.022, minSide)) *
         (0.32 + nCoarse * 0.42 + nMed * 0.25);
@@ -961,6 +967,7 @@ export function createSleeveWearTextures(
         (1 - smoothstep(0.01, 0.16, minSide)) * (0.3 + nCoarse * 0.55);
       let grime = Math.min(1, Math.max(topDust, gripOil, edgeOil));
       for (const gd of gunkDots) {
+        if (Math.abs(u - gd.x) >= gd.r) continue;
         const d = Math.hypot(u - gd.x, (v - gd.y) * 1.38);
         if (d < gd.r) {
           const sp = (1 - d / gd.r) * (0.55 + nFine * 0.45) * gd.strength;
@@ -971,9 +978,10 @@ export function createSleeveWearTextures(
 
       maskData[idx * 4] = Math.min(255, Math.round(ridgeCrease * 255));
       maskData[idx * 4 + 1] = Math.min(255, Math.round(seamOrTear * 255));
-      maskData[idx * 4 + 2] = Math.min(255, Math.round(filmHaze * 255));
+      const abrasion = Math.max(filmHaze, scratch, weldWear + 0.06);
+      maskData[idx * 4 + 2] = Math.min(255, Math.round(abrasion * 255));
       maskData[idx * 4 + 3] = Math.min(255, Math.round(grime * 255));
-      heightField[idx] = hVal;
+      heightField[idx] = hVal - scratch * 0.1 - weldWear * 0.06;
     }
   }
 
@@ -1360,13 +1368,14 @@ if (uBend > 0.001 || uGrime > 0.001) {
   if (tearActive > 0.1 && wm.g > mix(1.02, 0.56, tearActive)) discard;
   float tearRim = smoothstep(0.42, 0.56, wm.g) * tearActive;
   float ridgeGlint = smoothstep(0.32, 0.85, wm.r) * smoothstep(0.18, 0.92, b);
+  float scuff = smoothstep(0.62, 0.86, wm.b) * sqrt(w);
   float cloudHaze = smoothstep(0.14, 0.56, wm.b) * smoothstep(0.18, 1.0, w);
   float dirtyGunk = smoothstep(0.38, 0.88, wm.a) * smoothstep(0.32, 1.0, w);
   float gunkSpeck = smoothstep(0.72, 0.95, wm.a) * smoothstep(0.45, 1.0, w);
   vec3 tint = mix(vec3(0.92, 0.94, 0.97), vec3(0.42, 0.39, 0.34), dirtyGunk * 0.55 + gunkSpeck * 0.45);
   tint = mix(tint, vec3(0.96, 0.98, 1.0), max(ridgeGlint * 0.75, tearRim * 0.95));
   diffuseColor.rgb = tint;
-  diffuseColor.a = clamp(0.04 + ridgeGlint * 0.28 + tearRim * 0.52 + cloudHaze * 0.20 + dirtyGunk * 0.13 + gunkSpeck * 0.16, 0.04, 0.72);
+  diffuseColor.a = clamp(0.04 + scuff * 0.26 + ridgeGlint * 0.28 + tearRim * 0.52 + cloudHaze * 0.20 + dirtyGunk * 0.13 + gunkSpeck * 0.16, 0.04, 0.72);
 }`,
     );
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -1380,8 +1389,30 @@ if (uBend > 0.001 || uGrime > 0.001) {
 }`,
     );
   };
-  material.customProgramCacheKey = () => "sw-live-sleeve-front-wear-v1";
+  material.customProgramCacheKey = () => "sw-live-sleeve-front-wear-v2";
 }
+
+export const SLEEVE_BACK_WEAR_GLSL = `if (uBend > 0.001 || uGrime > 0.001) {
+  float b = clamp(uBend, 0.0, 1.0);
+  float w = clamp(uGrime, 0.0, 1.0);
+  vec4 wm = texture2D(uMask, vWearUv);
+  float tearActive = smoothstep(0.92, 0.99, b);
+  if (tearActive > 0.1 && wm.g > mix(1.02, 0.56, tearActive)) discard;
+  float tearRim = smoothstep(0.42, 0.56, wm.g) * tearActive;
+  float scuff = smoothstep(0.62, 0.86, wm.b) * sqrt(w);
+  float sideDistance = min(min(vWearUv.x, 1.0 - vWearUv.x), vWearUv.y * 1.38);
+  float weld = 1.0 - smoothstep(0.0, 0.022, sideDistance);
+  float whitening = weld * smoothstep(0.09, 0.34, wm.g) * smoothstep(0.04, 0.7, w);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.79, 0.84), scuff * 0.34 + whitening * 0.22);
+  float grimeAmt = smoothstep(0.28, 0.84, wm.a) * smoothstep(0.24, 1.0, w);
+  float gunkSpeck = smoothstep(0.70, 0.94, wm.a) * smoothstep(0.36, 1.0, w);
+  vec3 grimeTone = mix(diffuseColor.rgb * 0.55, vec3(0.11, 0.10, 0.09), 0.38);
+  diffuseColor.rgb = mix(diffuseColor.rgb, grimeTone, grimeAmt * 0.48);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.14, 0.12), gunkSpeck * 0.58);
+  float hingeLine = smoothstep(0.38, 0.88, wm.r) * smoothstep(0.24, 0.95, b);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.24 + vec3(0.055, 0.06, 0.07), hingeLine * 0.42);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.35 + vec3(0.26, 0.28, 0.31), tearRim * 0.72);
+}`;
 
 export function patchSleeveBackMaterial(
   material: THREE.MeshPhysicalMaterial,
@@ -1411,23 +1442,8 @@ export function patchSleeveBackMaterial(
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <color_fragment>",
       `#include <color_fragment>
-if (uBend > 0.001 || uGrime > 0.001) {
-  float b = clamp(uBend, 0.0, 1.0);
-  float w = clamp(uGrime, 0.0, 1.0);
-  vec4 wm = texture2D(uMask, vWearUv);
-  float tearActive = smoothstep(0.92, 0.99, b);
-  if (tearActive > 0.1 && wm.g > mix(1.02, 0.56, tearActive)) discard;
-  float tearRim = smoothstep(0.42, 0.56, wm.g) * tearActive;
-  float grimeAmt = smoothstep(0.28, 0.84, wm.a) * smoothstep(0.24, 1.0, w);
-  float gunkSpeck = smoothstep(0.70, 0.94, wm.a) * smoothstep(0.36, 1.0, w);
-  vec3 grimeTone = mix(diffuseColor.rgb * 0.55, vec3(0.11, 0.10, 0.09), 0.38);
-  diffuseColor.rgb = mix(diffuseColor.rgb, grimeTone, grimeAmt * 0.48);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.14, 0.12), gunkSpeck * 0.58);
-  float hingeLine = smoothstep(0.38, 0.88, wm.r) * smoothstep(0.24, 0.95, b);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.24 + vec3(0.055, 0.06, 0.07), hingeLine * 0.42);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.35 + vec3(0.26, 0.28, 0.31), tearRim * 0.72);
-}`,
+${SLEEVE_BACK_WEAR_GLSL}`,
     );
   };
-  material.customProgramCacheKey = () => "sw-live-sleeve-back-wear-v1";
+  material.customProgramCacheKey = () => "sw-live-sleeve-back-wear-v2";
 }

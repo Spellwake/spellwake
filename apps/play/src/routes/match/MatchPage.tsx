@@ -43,6 +43,7 @@ import {
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
+import { visiblePrint } from "../../match/match-prints";
 import {
   DOCK_MARGIN,
   handShownHeight,
@@ -556,7 +557,7 @@ export function useLowerDock(): { trayHeight: number; clearBottom: number } {
 
 function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): ReactElement {
   const dock = useLowerDock();
-  const { snapshot, seatNames, seatBadges, artByPrintingId } = source;
+  const { snapshot, seatNames, seatBadges, prints } = source;
   // Once the game is over nothing more is asked or offered at this table.
   const result = source.result ?? null;
   const series = (result && source.series) ?? null;
@@ -587,11 +588,12 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   const [pileView, setPileView] = useState<{
     title: string;
     cards: StackBrowserCard[];
+    seatId?: string | undefined;
   } | null>(null);
   const openStackBrowser = useCallback(
-    (title: string, cards: StackBrowserCard[]) => {
+    (title: string, cards: StackBrowserCard[], seatId?: string) => {
       setChatOpen(false);
-      setPileView({ title, cards });
+      setPileView({ title, cards, seatId });
     },
     [],
   );
@@ -877,9 +879,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
               obj.identity.customCardRevisionId,
             ))
           : undefined) ??
-        (obj.identity.printingId
-          ? artByPrintingId.get(obj.identity.printingId)
-          : undefined) ??
+        visiblePrint(prints, obj)?.url ??
         source.faceByName?.get(obj.identity.characteristics.name));
 
   const damage = useDamage(activeDecision ?? null, source, (handle) => {
@@ -1908,6 +1908,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
           seatPets={source.seatPets}
           seatAppearances={source.seatAppearances}
           faceOf={artFor}
+          prints={prints}
           marks={declaring?.marks ?? reading.marks}
           isPlayable={(object) =>
             casting.playable.has(object.handle) ||
@@ -2025,7 +2026,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                 });
               }
             }
-            openStackBrowser(owner ? `${owner} library` : "Library", cards);
+            openStackBrowser(owner ? `${owner} library` : "Library", cards, seatId);
           }}
         />
 
@@ -2062,6 +2063,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
               <RollResults opening={source.opening} compact />
             )}
             cards={objectsIn(zoneByType.viewerHand)}
+            prints={prints}
             pending={source.commandPending}
             faceOf={artFor}
             inspect={handleCardInspect}
@@ -2186,6 +2188,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
       {/* Direct Up-In-Your-Face Card Inspection (right-click any card; left-click multi-ability permanents) */}
       <CardInspectOverlay
         object={inspected}
+        prints={prints}
         artUrl={inspected ? artFor(inspected) : undefined}
         hasPriority={hasPriority && !activeDecision && !declaring}
         canActivateAbilities={Boolean(
@@ -2219,6 +2222,9 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         open={pileView !== null}
         title={pileView?.title ?? "Zone"}
         cards={pileView?.cards ?? []}
+        prints={prints}
+        seatId={pileView?.seatId}
+        appearances={source.seatAppearances}
         faceOf={artFor}
         onSelectCard={(obj) => {
           setPileView(null);

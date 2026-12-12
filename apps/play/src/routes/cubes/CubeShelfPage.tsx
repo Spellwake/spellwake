@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import { ActionButton, EmptyState, SelectMenu } from "@spellwake/ui";
-import { CubeBox, preloadCubeBoxModel } from "@spellwake/deck-box";
+import { CubeBox, preloadCubeBoxAssets } from "@spellwake/deck-box";
 import type { CubeMode, CubeSummary } from "@spellwake/application-contracts";
 import {
   ObjectShelfLayout,
@@ -15,7 +15,6 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { caseStatus, openCube } from "./cube-case.css";
 import { ImportCubeDialog } from "./ImportCubeDialog";
 
-const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 const ALL_KINDS = "all";
 type CubeKindFilter = "all" | "standard" | "commander";
@@ -118,7 +117,7 @@ export function CubeShelfPage({
   useScrollTopOnChange(scrollRef, `${query}|${kindFilter}`);
 
   useEffect(() => {
-    void preloadCubeBoxModel(CUBE_MODEL_URL).catch(() => undefined);
+    void preloadCubeBoxAssets(import.meta.env.BASE_URL).catch(() => undefined);
   }, []);
 
   const ready = source.status === "ready" ? source : null;
@@ -232,7 +231,7 @@ export function CubeShelfPage({
                       : undefined) ??
                     null
               }
-              modelUrl={CUBE_MODEL_URL}
+              assetBaseUrl={import.meta.env.BASE_URL}
               className={openCube}
               stageClassName={shelfStyles.boxStage}
               statusClassName={caseStatus}

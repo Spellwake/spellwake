@@ -25,18 +25,18 @@ export function deckBoxSnapshotKey(
   view?: BoxView,
 ): string {
   const appearanceKey = JSON.stringify(appearance);
-  return `deck-waxed-v1|${modelUrl}|${view?.azimuth ?? ""}|${view?.elevation ?? ""}|${appearanceKey}`;
+  return `deck-waxed-v2|${modelUrl}|${view?.azimuth ?? ""}|${view?.elevation ?? ""}|${appearanceKey}`;
 }
 
 /** Bound the cached WebP while retaining high-density shelf detail. */
 export const BOX_SNAPSHOT_WIDTH = 448;
 
 export function cubeBoxSnapshotKey(
-  modelUrl: string,
+  assetBaseUrl: string,
   faceArt: string | null,
   trimMode: CubeTrimMode = DEFAULT_CUBE_TRIM,
 ): string {
-  return `cube-waxed-v2|${modelUrl}|${trimMode}|${faceArt ?? ""}`;
+  return `cube-waxed-v2|${assetBaseUrl}|${trimMode}|${faceArt ?? ""}`;
 }
 
 function createOffscreenHost(size: number): HTMLDivElement {
@@ -88,17 +88,17 @@ export function renderDeckBoxStill(options: {
  * studio context and caches it in the same snapshot store used by `CubeBox`.
  */
 export function renderCubeBoxStill(options: {
-  modelUrl: string;
+  assetBaseUrl: string;
   faceArt: string | null;
   trimMode?: CubeTrimMode;
   size?: number;
 }): Promise<string | null> {
   if (typeof document === "undefined") return Promise.resolve(null);
   const trimMode = options.trimMode ?? DEFAULT_CUBE_TRIM;
-  const key = cubeBoxSnapshotKey(options.modelUrl, options.faceArt, trimMode);
+  const key = cubeBoxSnapshotKey(options.assetBaseUrl, options.faceArt, trimMode);
   return renderStill(key, options.size, async (host, signal, onDraw) => {
     const { mountCubeBoxMotion } = await import("./cube-box-motion");
-    await mountCubeBoxMotion(host, options.modelUrl, {
+    await mountCubeBoxMotion(host, options.assetBaseUrl, {
       faceArt: options.faceArt,
       trimMode,
       signal,
@@ -130,7 +130,7 @@ function renderStill(
     const controller = new AbortController();
     let timeout: number | undefined;
     try {
-      // Wait for the actual settled draw, including failed artwork fallbacks.
+      // Wait for the actual settled draw, including selected artwork.
       // Abort the mount on timeout so a late request can't outlive its host.
       const cacheable = await new Promise<boolean | null>((resolve) => {
         timeout = window.setTimeout(() => resolve(null), 12000);

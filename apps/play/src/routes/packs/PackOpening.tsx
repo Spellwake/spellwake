@@ -24,10 +24,7 @@ import {
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
-import {
-  MAGIC_CARD_BACK_URL,
-  SPELLWAKE_CARD_BACK_URL,
-} from "../../cosmetics/card-backs";
+import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
 import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
@@ -182,12 +179,6 @@ function PackCardSlot({
               className={s.backImage}
               src={MAGIC_CARD_BACK_URL}
               alt=""
-              onError={(event) => {
-                const image = event.currentTarget;
-                if (image.getAttribute("src") !== SPELLWAKE_CARD_BACK_URL) {
-                  image.src = SPELLWAKE_CARD_BACK_URL;
-                }
-              }}
             />
           </span>
           <span className={s.front}>

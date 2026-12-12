@@ -9,8 +9,8 @@ import { seatPets } from "./seat-pets";
  * screenshot capture without permanent `preserveDrawingBuffer` GPU overhead.
  */
 import * as THREE from "three";
+import { attachTableFoil, type TablePrint } from "@spellwake/booster-pack/table-foil";
 import {
-  cleanCardCornerWedges,
   cleanThreeTextureCorners,
 } from "@spellwake/stage-3d";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -36,7 +36,6 @@ import {
   type PlaymatPbrEdgeFamily,
   type PlaymatPbrProfile,
   type PlaymatPbrSurfaceFamily,
-  type PlaymatSpec,
 } from "spellwake-renderer-benchmark/playmats";
 import type { PlaymatEffectSelection } from "spellwake-renderer-benchmark/playmat-effects";
 import {
@@ -74,10 +73,13 @@ import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
   PATREON_SLEEVE_CONFIGS,
   PREMIUM_SLEEVE_CONFIGS,
+  applyCollectorPbr,
+  createSeamlessRigidToploaderGroup,
   isPatreonTierSlug,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
+import { specialtyFinish, specialtyMaterial } from "./specialty-sleeve";
 import {
   TabletopPropsRig,
   type TabletopDeckBoxColor,
@@ -126,14 +128,15 @@ export type LiveSceneCard = {
   count?: number | undefined;
   /** The server-selected sleeve or uncovered card back for this seat. */
   backSpec?: CosmeticSleeve3DSpec | null | undefined;
+  clearHolder?: boolean | undefined;
   /** Dynamic card face image URL from catalogue/Scryfall, loaded on demand. */
   faceUrl?: string | undefined;
   /** Text fallback when faceUrl is absent or unavailable. */
   fallback?: LiveCardFallback | undefined;
   /** Active interaction highlight rim rendered directly in 3D. */
   rim?: LiveCardRim | null | undefined;
-  /** True when the card printing has a foil finish (renders live iridescent shimmer). */
-  foil?: boolean | undefined;
+  /** Treatment of the actual visible printing, independent of card type. */
+  print?: TablePrint | undefined;
 };
 
 export type LiveScenePlaymat = {
@@ -203,8 +206,7 @@ export type LiveCameraSnapshot = {
 };
 
 export type LiveMatchCosmeticsUpdate = {
-  sleeveUrl?: string | undefined;
-  sleeveFallbackUrl?: string | undefined;
+  backSpec?: CosmeticSleeve3DSpec | null | undefined;
   sleeveFinish?: "matte" | "smooth" | undefined;
   sleeveSpec?: CosmeticSleeve3DSpec | null | undefined;
   playmatId?: string | null | undefined;
@@ -285,10 +287,8 @@ export type RoomMountRequest = {
 };
 
 export type LiveMatchSceneOptions = {
-  /** Sleeve image URL. Remote textures must allow cross-origin access. */
-  sleeveUrl: string;
-  /** Use this texture if the selected sleeve cannot be loaded. */
-  sleeveFallbackUrl?: string;
+  magicBackUrl: string;
+  backSpec: CosmeticSleeve3DSpec | null;
   /** Optional equipped Card Effect (defaults to Near Mint / bypassed). */
   cardEffect?: WearEffectSelection | undefined;
   /** Optional equipped Sleeve Effect (defaults to Near Mint / bypassed). */
@@ -356,45 +356,6 @@ const PITCH_SEAT_CLASSIC = 0.28;
 const PITCH_SEAT_ROOM = 0.44;
 const MAX_STACK_PLATES = 56;
 const STACK_LAYER_STEP = 0.022 * CARD_THICKNESS_SCALE;
-
-/** Approved Spellwake procedural playmats assigned per seat (all rendered at uniform 24"×14" size). */
-const APPROVED_SEAT_PLAYMAT_SLUGS = [
-  "obsidian-and-brass",
-  "slate-filigree",
-  "verdant-leylines",
-  "archivists-vellum",
-  "astral-compass",
-  "crimson-sanctum",
-] as const;
-
-function createApprovedSeatPlaymat(
-  seatIndex: number,
-  isViewer: boolean,
-  deckPlaymat: ReturnType<typeof resolvePlaymat>,
-  playmatAssetBaseUrl: string | undefined,
-  playmatEffect: PlaymatEffectSelection | undefined,
-  onReady?: () => void,
-): {
-  spec: PlaymatSpec;
-  texture: THREE.Texture;
-  metallicTexture?: THREE.CanvasTexture;
-  cancel: () => void;
-} {
-  const fallbackSlug =
-    APPROVED_SEAT_PLAYMAT_SLUGS[
-      Math.abs(seatIndex) % APPROVED_SEAT_PLAYMAT_SLUGS.length
-    ]!;
-  const spec =
-    deckPlaymat ?? resolvePlaymat(fallbackSlug)!;
-  const built = createPlaymatThreeTexture(spec, {
-    ...(playmatAssetBaseUrl ? { assetBaseUrl: playmatAssetBaseUrl } : {}),
-    ...(isViewer && playmatEffect && playmatEffect.id !== "clean"
-      ? { effect: playmatEffect }
-      : {}),
-    ...(onReady ? { onReady } : {}),
-  });
-  return { spec, ...built };
-}
 
 /**
  * Inject live metallic gold/silver/copper foil glints onto Brand playmats and
@@ -670,6 +631,7 @@ type CardActor = {
   zone: LiveSceneCard["zone"];
   group: THREE.Group;
   backMesh: THREE.Mesh;
+  holder: THREE.Group | null;
   layers: THREE.Mesh[];
   faceMesh: THREE.Mesh;
   faceMaterial: THREE.MeshPhysicalMaterial;
@@ -679,6 +641,7 @@ type CardActor = {
   stackCount: number;
   stackFaceDown: boolean;
   faceSourceKey: string;
+  releaseFoil?: (() => void) | undefined;
   targetPosition: THREE.Vector3;
   posVel: THREE.Vector3;
   targetQuaternion: THREE.Quaternion;
@@ -834,8 +797,7 @@ export function mountLiveMatchScene(
   let equippedPlaymat = resolvePlaymat(options.playmatId);
   let activePlaymatEffect = options.playmatEffect;
   let activePlaymatAssetBaseUrl = options.playmatAssetBaseUrl;
-  let activeSleeveUrl = options.sleeveUrl;
-  let activeSleeveFallbackUrl = options.sleeveFallbackUrl;
+  let activeBackSpec = options.backSpec;
   let activeSleeveFinish: "matte" | "smooth" = options.sleeveFinish ?? "matte";
   let activeSleeveSpec: CosmeticSleeve3DSpec | null = options.sleeveSpec ?? null;
   let playmatCosmeticVersion = 0;
@@ -1090,6 +1052,13 @@ export function mountLiveMatchScene(
   let roomLoadAbort: AbortController | null = null;
   let hasSnappedInitialCamera = false;
   let pendingPlaymatLoads = 0;
+  let reportedPlaymatsReady = false;
+  let seatPlaymatWorldPoses: SeatPlaymatWorldPose[] = [];
+  function reportPlaymatsReady(): void {
+    if (pendingPlaymatLoads || reportedPlaymatsReady || lifetime.disposed) return;
+    reportedPlaymatsReady = true;
+    options.onPlaymatsReady?.();
+  }
 
   // Real approved 3D tabletop props (Unified Leather Deck Box + Polyhedral d20 + d2 Coin).
   const tabletopProps = new TabletopPropsRig({
@@ -1192,7 +1161,7 @@ export function mountLiveMatchScene(
       normalMap: THREE.Texture | null;
       roughnessMap: THREE.Texture | null;
       aoMap: THREE.Texture | null;
-    }>
+    } | null>
   >();
 
   const loadPlaymatImage = (url: string): Promise<HTMLImageElement | null> => {
@@ -1236,7 +1205,7 @@ export function mountLiveMatchScene(
     normalMap: THREE.Texture | null;
     roughnessMap: THREE.Texture | null;
     aoMap: THREE.Texture | null;
-  }> => {
+  } | null> => {
     const key = `${baseUrl}|${surface}|${edge ?? "none"}`;
     const existing = playmatCompositeCache.get(key);
     if (existing) return existing;
@@ -1265,21 +1234,10 @@ export function mountLiveMatchScene(
         loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_roughness.png`),
         loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_ao.png`),
       ]);
-      if (lifetime.disposed || !sNorm || !sRough || !sAo || !eNorm || !eRough || !eAo) {
-        return {
-          normalMap: loadPlaymatDirectTex(
-            `${baseUrl}materials/playmats/${surface}_normal.png`,
-            false,
-          ),
-          roughnessMap: loadPlaymatDirectTex(
-            `${baseUrl}materials/playmats/${surface}_roughness.png`,
-            false,
-          ),
-          aoMap: loadPlaymatDirectTex(
-            `${baseUrl}materials/playmats/${surface}_ao.png`,
-            false,
-          ),
-        };
+      if (lifetime.disposed) return null;
+      if (!sNorm || !sRough || !sAo || !eNorm || !eRough || !eAo) {
+        console.error("Missing playmat maps", surface, edge);
+        return null;
       }
       const makeLinearCanvasTex = (c: HTMLCanvasElement): THREE.Texture => {
         const t = ownTex(new THREE.CanvasTexture(c));
@@ -1318,6 +1276,22 @@ export function mountLiveMatchScene(
       cosmeticVersion: number;
     }
   >();
+
+  function removeSeatPlaymat(seatId: string): void {
+    const entry = seatPlaymats.get(seatId);
+    if (!entry) return;
+    seatPlaymats.delete(seatId);
+    entry.cancel();
+    entry.group.removeFromParent();
+    ownedMaterials.delete(entry.mat);
+    entry.mat.dispose();
+    ownedTextures.delete(entry.tex);
+    entry.tex.dispose();
+    if (entry.metallicTex) {
+      ownedTextures.delete(entry.metallicTex);
+      entry.metallicTex.dispose();
+    }
+  }
 
   function scheduleRender(): void {
     if (lifetime.disposed) return;
@@ -1388,12 +1362,6 @@ export function mountLiveMatchScene(
     });
   }
 
-  // Rasterize the sleeve onto a HiDPI canvas texture.
-  const sleeveImg = new Image();
-  sleeveImg.crossOrigin = "anonymous";
-  let cancelSleevePaint: (() => void) | null = null;
-  let activeSleeveBackTex: THREE.Texture | null = null;
-
   function resolveSleeveTintHex(spec: CosmeticSleeve3DSpec | null): number {
     if (!spec) return 0x182233;
     switch (spec.finishKind) {
@@ -1423,11 +1391,6 @@ export function mountLiveMatchScene(
   }
 
   function applySleeveAppearance(): void {
-    cancelSleevePaint?.();
-    cancelSleevePaint = null;
-    sleeveImg.onload = null;
-    sleeveImg.onerror = null;
-
     const spec = activeSleeveSpec;
     const isMatte = activeSleeveFinish === "matte";
     const tintHex = resolveSleeveTintHex(spec);
@@ -1484,9 +1447,8 @@ export function mountLiveMatchScene(
           ? 0.16
           : 0.64;
     sleeveBackMat.metalness = isMetallic ? 0.45 : isHolo ? 0.35 : 0.02;
-    sleeveBackMat.normalMap = allowMatteBack
-      ? microDetail.matteSleeveNormal
-      : null;
+    sleeveBackMat.normalMap = sleeveWearBackPack?.normalTex ??
+      (allowMatteBack ? microDetail.matteSleeveNormal : null);
     sleeveBackMat.roughnessMap = allowMatteBack
       ? microDetail.matteSleeveRoughness
       : null;
@@ -1514,101 +1476,76 @@ export function mountLiveMatchScene(
       isToploader ? 0xeef6ff : hasSleeveWear ? 0xf4f8ff : 0xffffff,
     );
     sleeveFrontMat.needsUpdate = true;
-
-    const assignBackTex = (tex: THREE.Texture): void => {
-      if (activeSleeveBackTex && activeSleeveBackTex !== tex) {
-        ownedTextures.delete(activeSleeveBackTex);
-        activeSleeveBackTex.dispose();
-      }
-      activeSleeveBackTex = tex;
-      sleeveBackMat.color.setHex(0xffffff);
-      sleeveBackMat.map = tex;
-      sleeveBackMat.needsUpdate = true;
-      scheduleRender();
-    };
-
-    if (spec && spec.finishKind !== "clear-rigid-toploader") {
-      const specCanvas = document.createElement("canvas");
-      specCanvas.width = 600;
-      specCanvas.height = 840;
-      const specCtx = specCanvas.getContext("2d");
-      if (specCtx) {
-        const tex = ownTex(new THREE.CanvasTexture(specCanvas));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = maxAnisotropy;
-        cancelSleevePaint = paintCosmeticSleeve2D(
-          specCtx,
-          specCanvas.width,
-          specCanvas.height,
-          spec,
-          {
-            magicBackUrl: activeSleeveFallbackUrl,
-            onReady: () => {
-              if (lifetime.disposed) return;
-              tex.needsUpdate = true;
-              scheduleRender();
-            },
-          },
-        );
-        tex.needsUpdate = true;
-        assignBackTex(tex);
-      }
-    } else {
-      sleeveImg.onload = () => {
-        if (lifetime.disposed) return;
-        const svgCanvas = document.createElement("canvas");
-        svgCanvas.width = 600;
-        svgCanvas.height = 840;
-        const ctx = svgCanvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return;
-        ctx.drawImage(sleeveImg, 0, 0, svgCanvas.width, svgCanvas.height);
-        cleanCardCornerWedges(ctx, svgCanvas.width, svgCanvas.height);
-        const tex = ownTex(new THREE.CanvasTexture(svgCanvas));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = maxAnisotropy;
-        tex.needsUpdate = true;
-        assignBackTex(tex);
-      };
-      let currentUrl = activeSleeveUrl;
-      sleeveImg.onerror = () => {
-        if (lifetime.disposed) return;
-        if (activeSleeveFallbackUrl && activeSleeveFallbackUrl !== currentUrl) {
-          console.warn(
-            "Unable to load sleeve texture, using default sleeve",
-            currentUrl,
-          );
-          currentUrl = activeSleeveFallbackUrl;
-          sleeveImg.src = currentUrl;
-          return;
-        }
-        if (!lifetime.disposed) {
-          console.warn(
-            "Unable to load sleeve texture, using solid fallback",
-            currentUrl,
-          );
-        }
-      };
-      sleeveImg.src = currentUrl;
-    }
   }
 
   applySleeveAppearance();
 
-  // Each distinct resolved back gets one paint job across libraries and
-  // concealed hands. Never paint another seat with the viewer's cosmetics.
+  // A missing seat selection never borrows the viewer's reverse. Undefined
+  // denotes the local selection, which can change during a studio preview.
+  let holderTemplate: THREE.Group | null = null;
+  const collectorLight = { uTime: { value: 0 } };
+  const panelLoader = new THREE.TextureLoader(new THREE.LoadingManager(
+    () => scheduleRender(),
+    undefined,
+    (url) => console.error("Unable to load sleeve texture", url),
+  ));
+  const pendingBack = ownMat(new THREE.MeshBasicMaterial({ visible: false }));
   const backMaterials = new Map<string, {
-    material: THREE.MeshPhysicalMaterial;
-    cancel: () => void;
+    material: THREE.Material;
+    cancel?: () => void;
   }>();
-  function backMaterial(spec: CosmeticSleeve3DSpec | null | undefined) {
-    if (!spec || spec.id === activeSleeveSpec?.id) return sleeveBackMat;
-    const cached = backMaterials.get(spec.id);
-    if (cached) return cached.material;
+  function backMaterial(seatSpec: CosmeticSleeve3DSpec | null | undefined) {
+    const local = seatSpec === undefined;
+    const spec = local ? activeBackSpec : seatSpec;
+    if (!spec) return pendingBack;
+    const pressed = specialtyFinish(spec.premiumSlug);
+    const collector = spec.defaultBackStyle === "spellwake-gilded-store"
+      ? "spellwake_gilded_flagship"
+      : spec.premiumSlug;
+    const worn = local && sleeveWearUniforms;
+    const key = collector && worn ? "worn:" + spec.id : spec.id;
+    const cached = backMaterials.get(key);
+    if (cached) {
+      if (!collector && local && cached.material instanceof THREE.MeshPhysicalMaterial) {
+        return localBack(cached.material.map);
+      }
+      return cached.material;
+    }
+    if (pressed) {
+      const load = (url: string) => {
+        const texture = ownTex(panelLoader.load(url));
+        texture.anisotropy = maxAnisotropy;
+        return texture;
+      };
+      const material = ownMat(specialtyMaterial(
+        pressed.mode,
+        load(pressed.path + ".svg"),
+        load(pressed.path + ".png"),
+        local ? sleeveWearUniforms : null,
+      ));
+      backMaterials.set(key, { material });
+      return material;
+    }
+    if (collector) {
+      const material = ownMat(new THREE.MeshPhysicalMaterial());
+      applyCollectorPbr(material, collector, panelLoader, ownTex, collectorLight);
+      if (worn) {
+        const optics = material.onBeforeCompile;
+        const opticsKey = material.customProgramCacheKey();
+        material.onBeforeCompile = (shader, renderer) => {
+          optics(shader, renderer);
+          sleeveBackMat.onBeforeCompile(shader, renderer);
+        };
+        material.customProgramCacheKey = () => opticsKey + sleeveBackMat.customProgramCacheKey();
+      }
+      backMaterials.set(key, { material });
+      return material;
+    }
     const panel = document.createElement("canvas");
     panel.width = 600;
     panel.height = 840;
     const ctx = panel.getContext("2d");
-    if (!ctx) return sleeveBackMat;
+    if (!ctx) return pendingBack;
     const texture = ownTex(new THREE.CanvasTexture(panel));
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = maxAnisotropy;
@@ -1623,15 +1560,24 @@ export function mountLiveMatchScene(
       envMapIntensity: 0.28,
     }));
     const cancel = paintCosmeticSleeve2D(ctx, panel.width, panel.height, spec, {
-      magicBackUrl: activeSleeveFallbackUrl,
+      magicBackUrl: options.magicBackUrl,
       onReady: () => {
         if (lifetime.disposed) return;
         texture.needsUpdate = true;
         scheduleRender();
       },
     });
-    backMaterials.set(spec.id, { material, cancel });
-    return material;
+    backMaterials.set(key, { material, cancel });
+    return local ? localBack(texture) : material;
+  }
+
+  function localBack(map: THREE.Texture | null) {
+    if (sleeveBackMat.map !== map) {
+      sleeveBackMat.color.setHex(0xffffff);
+      sleeveBackMat.map = map;
+      sleeveBackMat.needsUpdate = true;
+    }
+    return sleeveBackMat;
   }
 
   const MAX_URL_TEXTURES = 240;
@@ -1674,15 +1620,26 @@ export function mountLiveMatchScene(
     url: string,
     actor: CardActor,
     sourceKey: string,
+    print: TablePrint | undefined,
   ): void {
+    const bind = (texture: THREE.Texture | null): void => {
+      if (
+        !texture || lifetime.disposed || actors.get(actor.key) !== actor ||
+        actor.faceSourceKey !== sourceKey || actor.faceMaterial.map === texture
+      ) return;
+      actor.faceMaterial.map = texture;
+      actor.faceMaterial.color.setHex(0xffffff);
+      actor.faceMaterial.needsUpdate = true;
+      if (print && print.finish !== "nonfoil") {
+        actor.releaseFoil = attachTableFoil(actor.faceMaterial, texture, print, scheduleRender);
+      }
+      scheduleRender();
+    };
     const cached = urlTextures.get(url);
     if (cached) {
       urlTextures.delete(url);
       urlTextures.set(url, cached);
-      actor.faceMaterial.map = cached;
-      actor.faceMaterial.color.setHex(0xffffff);
-      actor.faceMaterial.needsUpdate = true;
-      scheduleRender();
+      bind(cached);
       return;
     }
     let promise = urlPending.get(url);
@@ -1702,21 +1659,14 @@ export function mountLiveMatchScene(
           urlTextures.set(url, tex);
           return tex;
         })
-        .catch(() => {
-          // Clear failed loads so transient CDN blips can retry on subsequent requests.
-          urlPending.delete(url);
+        .catch((error: unknown) => {
+          if (!lifetime.disposed) console.error("Card face failed to load", error);
           return null;
-        });
+        })
+        .finally(() => urlPending.delete(url));
       urlPending.set(url, promise);
     }
-    void promise.then((tex) => {
-      if (lifetime.disposed || !tex || actor.faceSourceKey !== sourceKey)
-        return;
-      actor.faceMaterial.map = tex;
-      actor.faceMaterial.color.setHex(0xffffff);
-      actor.faceMaterial.needsUpdate = true;
-      scheduleRender();
-    });
+    void promise.then(bind);
   }
 
   function createActor(card: LiveSceneCard): CardActor {
@@ -1822,6 +1772,7 @@ export function mountLiveMatchScene(
       group,
       layers,
       backMesh: sleeveBackMesh,
+      holder: null,
       faceMesh,
       faceMaterial,
       rimMesh,
@@ -2265,13 +2216,34 @@ export function mountLiveMatchScene(
     // Sync physical 3D playmats resting cleanly on the walnut tabletop for every visible seat.
     const activePlaymats = new Set<string>();
     const playmatChairTargets: Array<{ worldX: number; worldZ: number }> = [];
-    const seatPlaymatWorldPoses: SeatPlaymatWorldPose[] = [];
+    seatPlaymatWorldPoses = [];
     const safeW = Math.max(1, state.stage.width);
     const safeH = Math.max(1, state.stage.height);
     const worldW = WORLD_TABLE_HEIGHT * (safeW / safeH);
     let viewerMatBounds: { cx: number; cz: number; halfW: number; halfH: number } | null =
       null;
     for (const matSpec of state.playmats ?? []) {
+      // Seat layout, companions and labels are independent of owning a playmat.
+      const cx = (matSpec.x / safeW - 0.5) * worldW;
+      const cz = (matSpec.y / safeH - 0.5) * WORLD_TABLE_HEIGHT;
+      const mw = (matSpec.width / safeW) * worldW;
+      const mh = (matSpec.height / safeH) * WORLD_TABLE_HEIGHT;
+      playmatChairTargets.push({ worldX: cx, worldZ: cz });
+      seatPlaymatWorldPoses.push({
+        seatId: matSpec.seatId,
+        cx,
+        cz,
+        mw,
+        mh,
+        isViewer: matSpec.isViewer,
+      });
+      if (matSpec.isViewer) {
+        viewerMatBounds = { cx, cz, halfW: mw / 2, halfH: mh / 2 };
+      }
+      const resolvedSpec = matSpec.playmatId === undefined && matSpec.isViewer
+        ? equippedPlaymat
+        : resolvePlaymat(matSpec.playmatId);
+      if (!resolvedSpec) continue;
       activePlaymats.add(matSpec.seatId);
       let entry = seatPlaymats.get(matSpec.seatId);
       if (
@@ -2281,18 +2253,10 @@ export function mountLiveMatchScene(
         entry.isViewer !== matSpec.isViewer ||
         (matSpec.isViewer && entry.cosmeticVersion !== playmatCosmeticVersion)
       ) {
-        if (entry) {
-          entry.cancel();
-          entry.group.removeFromParent();
-          ownedMaterials.delete(entry.mat);
-          entry.mat.dispose();
-          ownedTextures.delete(entry.tex);
-          entry.tex.dispose();
-          if (entry.metallicTex) {
-            ownedTextures.delete(entry.metallicTex);
-            entry.metallicTex.dispose();
-          }
-        }
+        if (entry) removeSeatPlaymat(matSpec.seatId);
+        const group = new THREE.Group();
+        group.visible = false;
+        reportedPlaymatsReady = false;
         let settled = false;
         pendingPlaymatLoads += 1;
         const finishPlaymatLoad = (shouldRender: boolean): void => {
@@ -2302,25 +2266,25 @@ export function mountLiveMatchScene(
           if (shouldRender && !lifetime.disposed) {
             scheduleRender();
           }
-          if (pendingPlaymatLoads === 0 && !lifetime.disposed) {
-            options.onPlaymatsReady?.();
-          }
+          // Wait for sibling seats to register even when the compositor is synchronous.
+          if (pendingPlaymatLoads === 0) queueMicrotask(reportPlaymatsReady);
         };
         const {
-          spec: resolvedSpec,
           texture: rawTex,
           metallicTexture: rawMetallicTex,
           cancel: cancelArt,
-        } = createApprovedSeatPlaymat(
-          matSpec.seatIndex,
-          matSpec.isViewer,
-          matSpec.playmatId === undefined
-            ? (matSpec.isViewer ? equippedPlaymat : null)
-            : resolvePlaymat(matSpec.playmatId),
-          activePlaymatAssetBaseUrl,
-          activePlaymatEffect,
-          () => finishPlaymatLoad(true),
-        );
+        } = createPlaymatThreeTexture(resolvedSpec, {
+          assetBaseUrl: activePlaymatAssetBaseUrl ?? "/",
+          effect: matSpec.isViewer ? activePlaymatEffect : undefined,
+          onReady: () => {
+            group.visible = true;
+            finishPlaymatLoad(true);
+          },
+          onError: (error) => {
+            console.error(error);
+            finishPlaymatLoad(false);
+          },
+        });
         let pbrCancelled = false;
         const cancel = (): void => {
           pbrCancelled = true;
@@ -2342,12 +2306,7 @@ export function mountLiveMatchScene(
         const isHeroMarble = pbrProfile.heroSlug === "obsidian_and_gold_marble";
         const mat = ownMat(
           new THREE.MeshPhysicalMaterial({
-            map: isHeroMarble
-              ? loadPlaymatDirectTex(
-                  `${assetBase}materials/playmats/obsidian_and_gold_marble_albedo.png`,
-                  true,
-                )
-              : tex,
+            map: tex,
             normalScale: new THREE.Vector2(
               pbrProfile.normalScale,
               pbrProfile.normalScale,
@@ -2401,7 +2360,7 @@ export function mountLiveMatchScene(
             pbrProfile.edge,
             assetBase,
           ).then((maps) => {
-            if (pbrCancelled || lifetime.disposed) return;
+            if (!maps || pbrCancelled || lifetime.disposed) return;
             mat.normalMap = maps.normalMap;
             mat.roughnessMap = maps.roughnessMap;
             mat.aoMap = maps.aoMap;
@@ -2410,7 +2369,6 @@ export function mountLiveMatchScene(
           });
         }
         // True physical 3D rounded-corner neoprene playmat: beveled rubber base + UV-mapped rounded top.
-        const group = new THREE.Group();
         const baseMesh = new THREE.Mesh(seatMatBaseGeo, seatMatBaseMat);
         baseMesh.rotation.x = -Math.PI / 2;
         baseMesh.position.y = 0.002;
@@ -2435,29 +2393,12 @@ export function mountLiveMatchScene(
         };
         seatPlaymats.set(matSpec.seatId, entry);
       }
-      const cx = (matSpec.x / safeW - 0.5) * worldW;
-      const cz = (matSpec.y / safeH - 0.5) * WORLD_TABLE_HEIGHT;
-      const mw = (matSpec.width / safeW) * worldW;
-      const mh = (matSpec.height / safeH) * WORLD_TABLE_HEIGHT;
       entry.group.position.set(cx, 0.002, cz);
       entry.group.scale.set(
         Math.max(0.5, mw) / PLAYMAT_UNIT_W,
         1,
         Math.max(0.5, mh) / PLAYMAT_UNIT_H,
       );
-      entry.group.visible = true;
-      playmatChairTargets.push({ worldX: cx, worldZ: cz });
-      seatPlaymatWorldPoses.push({
-        seatId: matSpec.seatId,
-        cx,
-        cz,
-        mw,
-        mh,
-        isViewer: matSpec.isViewer,
-      });
-      if (matSpec.isViewer) {
-        viewerMatBounds = { cx, cz, halfW: mw / 2, halfH: mh / 2 };
-      }
     }
     companions.sync(seatPlaymatWorldPoses, state.seatPets);
     if (seatSealsRig) {
@@ -2481,10 +2422,10 @@ export function mountLiveMatchScene(
     } else {
       tabletopProps.alignToViewerPlaymat(0, 0, 10, 6, false);
     }
-    for (const [seatId, entry] of seatPlaymats) {
-      if (activePlaymats.has(seatId)) continue;
-      entry.group.visible = false;
+    for (const seatId of seatPlaymats.keys()) {
+      if (!activePlaymats.has(seatId)) removeSeatPlaymat(seatId);
     }
+    reportPlaymatsReady();
 
     const activeKeys = new Set<string>();
     const handCards = state.cards.filter((c) => c.zone === "hand");
@@ -2518,33 +2459,39 @@ export function mountLiveMatchScene(
       const faceDown = card.kind === "back" || card.kind === "library";
       actor.faceDown = faceDown;
       actor.backMesh.material = backMaterial(card.backSpec);
+      const clearHolder = card.backSpec === undefined
+        ? activeSleeveSpec?.finishKind === "clear-rigid-toploader"
+        : card.clearHolder;
+      if (clearHolder && !actor.holder) {
+        holderTemplate ??= createSeamlessRigidToploaderGroup(ownGeo, ownMat);
+        actor.holder = holderTemplate.clone();
+        actor.holder.scale.set(1.03, 1.03, CARD_THICKNESS_SCALE);
+        actor.group.add(actor.holder);
+      }
+      if (actor.holder) actor.holder.visible = Boolean(clearHolder);
       actor.faceMesh.visible = !faceDown;
 
-      if (!faceDown) {
-        const wantFoil = Boolean(card.foil);
-        const targetIridescence = wantFoil ? 0.85 : 0;
-        if (actor.faceMaterial.iridescence !== targetIridescence) {
-          actor.faceMaterial.iridescence = targetIridescence;
-          actor.faceMaterial.iridescenceIOR = 1.42;
-          actor.faceMaterial.iridescenceThicknessRange = [180, 540];
-          actor.faceMaterial.clearcoat = wantFoil ? 0.92 : 0.14;
-          actor.faceMaterial.clearcoatRoughness = wantFoil ? 0.12 : 0.42;
-          actor.faceMaterial.metalness = wantFoil ? 0.22 : 0.0;
-          actor.faceMaterial.needsUpdate = true;
-        }
-        const nextSourceKey = card.faceUrl
-          ? `url:${card.faceUrl}`
-          : `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`;
-        if (actor.faceSourceKey !== nextSourceKey) {
-          actor.faceSourceKey = nextSourceKey;
-          if (card.fallback) {
-            actor.faceMaterial.map = fallbackTextureFor(card.fallback);
-            actor.faceMaterial.color.setHex(0xffffff);
-            actor.faceMaterial.needsUpdate = true;
-          }
-          if (card.faceUrl) {
-            requestFaceTexture(card.faceUrl, actor, nextSourceKey);
-          }
+      // The same pile can reveal successive copies of one scan with different finishes.
+      const nextSourceKey = faceDown ? "" : card.faceUrl
+        ? [
+            card.faceUrl,
+            card.print?.finish,
+            card.print?.neonColor,
+            card.print?.patternKind,
+            card.print?.borderColor,
+          ].join("|")
+        : `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`;
+      if (actor.faceSourceKey !== nextSourceKey) {
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
+        actor.faceSourceKey = nextSourceKey;
+        actor.faceMaterial.map = !faceDown && !card.faceUrl && card.fallback
+          ? fallbackTextureFor(card.fallback)
+          : null;
+        actor.faceMaterial.color.setHex(actor.faceMaterial.map ? 0xffffff : 0xd8d0be);
+        actor.faceMaterial.needsUpdate = true;
+        if (!faceDown && card.faceUrl) {
+          requestFaceTexture(card.faceUrl, actor, nextSourceKey, card.print);
         }
       }
 
@@ -2674,6 +2621,7 @@ export function mountLiveMatchScene(
         actor.stackMesh.dispose();
         actor.stackMesh = null;
       }
+      actor.releaseFoil?.();
       ownedMaterials.delete(actor.faceMaterial);
       actor.faceMaterial.dispose();
       ownedMaterials.delete(actor.rimMaterial);
@@ -2741,11 +2689,7 @@ export function mountLiveMatchScene(
     }
     const labelPt = corners[0]!;
     const sealEdgePt = corners[1]!;
-    for (const [seatId, entry] of seatPlaymats) {
-      if (!entry.group.visible) continue;
-      const cx = entry.group.position.x;
-      const cz = entry.group.position.z;
-      const mh = entry.group.scale.z * PLAYMAT_UNIT_H;
+    for (const { seatId, cx, cz, mh } of seatPlaymatWorldPoses) {
       const anchor3d = seatSealsRig?.getAnchor(seatId) ?? null;
 
       if (anchor3d) {
@@ -3146,6 +3090,7 @@ export function mountLiveMatchScene(
       if (vfx.hasActive) animating = true;
     }
 
+    collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
     if (tabletopProps.hasActive) {
       tabletopProps.step(dt);
@@ -3386,7 +3331,7 @@ export function mountLiveMatchScene(
     tabletopProps.dispose();
     seatSealsRig?.dispose();
     orbitControls.dispose();
-    for (const back of backMaterials.values()) back.cancel();
+    for (const back of backMaterials.values()) back.cancel?.();
     backMaterials.clear();
     for (const entry of seatPlaymats.values()) {
       entry.cancel();
@@ -3398,15 +3343,12 @@ export function mountLiveMatchScene(
     urlTextures.clear();
     urlPending.clear();
     fallbackTextures.clear();
-    cancelSleevePaint?.();
-    cancelSleevePaint = null;
-    sleeveImg.onload = null;
-    sleeveImg.onerror = null;
     if (rafId !== 0) {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
     for (const actor of actors.values()) {
+      actor.releaseFoil?.();
       actor.group.removeFromParent();
       if (actor.stackMesh) actor.stackMesh.dispose();
     }
@@ -3425,15 +3367,8 @@ export function mountLiveMatchScene(
     if (lifetime.disposed) return;
 
     let sleeveDirty = false;
-    if (next.sleeveUrl !== undefined && next.sleeveUrl !== activeSleeveUrl) {
-      activeSleeveUrl = next.sleeveUrl;
-      sleeveDirty = true;
-    }
-    if (
-      next.sleeveFallbackUrl !== undefined &&
-      next.sleeveFallbackUrl !== activeSleeveFallbackUrl
-    ) {
-      activeSleeveFallbackUrl = next.sleeveFallbackUrl;
+    if (next.backSpec !== undefined && next.backSpec?.id !== activeBackSpec?.id) {
+      activeBackSpec = next.backSpec;
       sleeveDirty = true;
     }
     if (
@@ -3452,6 +3387,7 @@ export function mountLiveMatchScene(
     }
     if (sleeveDirty) {
       applySleeveAppearance();
+      if (latestState) applyState(latestState);
     }
 
     let playmatDirty = false;

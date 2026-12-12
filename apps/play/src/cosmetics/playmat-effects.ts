@@ -50,11 +50,15 @@ export type PlaymatEffectSeedMap = Readonly<Record<string, number>>;
 const playmatEffectSeedsAtom = atomWithStorage<PlaymatEffectSeedMap>(
   "spellwake:cosmetics:playmat-effect-seeds:v1",
   {},
+  undefined,
+  { getOnInit: true },
 );
 
 export const connectedPlaymatEffectDefaultAtom = atomWithStorage<string>(
   "spellwake:cosmetics:connected:playmat-effect-default:v1",
   PLAYMAT_EFFECT_CANONICAL_IDS.clean,
+  undefined,
+  { getOnInit: true },
 );
 
 function nextRandomSeed(current: number): number {

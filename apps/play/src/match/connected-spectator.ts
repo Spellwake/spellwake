@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   cardArtProfileSchema,
   matchDetailSchema,
@@ -17,6 +17,8 @@ import { scryfallImage } from "../data/scryfall-images";
 import { seatRows } from "../league/history-read";
 import { botPortraitForTier } from "../routes/events/TableAvatar";
 import { gameRows } from "./match-series";
+import { visiblePrint } from "./match-prints";
+import { useMatchPrints } from "./use-match-prints";
 import type { SeatBadgeDisplay } from "./match-sources";
 import type { ReplaySource } from "./replay-sources";
 import type { SpectatorWindowPolicy } from "./spectator-overlay";
@@ -127,41 +129,7 @@ export function useConnectedSpectator(
 
   const snapshot = liveView.isError ? null : liveView.data ?? null;
 
-  const printingIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const object of snapshot?.visibleObjects ?? []) {
-      if (object.identity.kind === "known" && object.identity.printingId) {
-        ids.add(object.identity.printingId);
-      }
-    }
-    return [...ids].sort();
-  }, [snapshot]);
-
-  const art = useQueries({
-    queries: Array.from(
-      { length: Math.ceil(printingIds.length / 50) },
-      (_, page) => printingIds.slice(page * 50, page * 50 + 50),
-    ).map((chunk) => ({
-      queryKey: ["match-card-art", owner?.accountId, chunk.join(",")],
-      enabled: read && chunk.length > 0,
-      staleTime: Infinity,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!owner || !services) return [];
-        const res = await services.api.cardMetadata(
-          await ownerBearer(services, owner),
-          { printingIds: chunk },
-          signal,
-        );
-        if (res.status !== "success") return [];
-        return res.data.printings.flatMap((p) => {
-          const url =
-            scryfallImage(p.externalPrintingRef, "normal") ?? p.imageUrl;
-          return url ? ([[p.printingId, url]] as const) : [];
-        });
-      },
-    })),
-    combine: (results) => new Map(results.flatMap((r) => r.data ?? [])),
-  });
+  const prints = useMatchPrints(snapshot?.visibleObjects);
 
   const seatPortraitIds = useMemo(() => {
     const ids = new Set<string>();
@@ -325,10 +293,8 @@ export function useConnectedSpectator(
     chooseGame: setGameIndex,
     seatNames,
     ...(seatBadges.size > 0 ? { seatBadges } : {}),
-    faceOf: (object) =>
-      object.identity.kind === "known" && object.identity.printingId
-        ? art.get(object.identity.printingId)
-        : undefined,
+    prints,
+    faceOf: (object) => visiblePrint(prints, object)?.url ?? undefined,
     snapshot,
     step: 0,
     steps: 1,

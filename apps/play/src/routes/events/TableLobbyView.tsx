@@ -148,9 +148,8 @@ function LobbyStartCountdownBar({
   );
 }
 
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
-const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 export interface LobbyDeckOption {
   id: string;
@@ -1142,7 +1141,7 @@ export function TableLobbyView({
           <div className={s.loadoutLeft}>
             <CubeBoxStill
               faceArt={table.cubeFaceArtUrl ?? null}
-              modelUrl={CUBE_MODEL_URL}
+              assetBaseUrl={import.meta.env.BASE_URL}
               className={s.cubeDockStill}
             />
             <div className={s.limitedSummaryText}>
@@ -1598,7 +1597,7 @@ export function TableLobbyView({
                   <div className={s.cubeShowcaseCard}>
                     <CubeBoxStill
                       faceArt={table.cubeFaceArtUrl ?? null}
-                      modelUrl={CUBE_MODEL_URL}
+                      assetBaseUrl={import.meta.env.BASE_URL}
                       className={s.cubeShowcaseStill}
                     />
                     <div className={s.cubeShowcaseInfo}>

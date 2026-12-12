@@ -72,6 +72,17 @@ const legacy = {
   playmatId: null,
 };
 
+test("saved backs cannot change silently when ownership changes", () => {
+  const selected = { ...legacy, backId: "selected" };
+  const other: CosmeticItem = { id: "other", name: "Other", kind: "back", look: null };
+  expect(resolveDefaultSelection(selected, [other]).back).toBeNull();
+  const owned = [...items, other, { ...other, id: selected.backId }];
+  const defaults = resolveDefaultSelection(selected, owned);
+  expect(defaults.back).toBe(selected.backId);
+  expect(defaults.sleeve).toBeNull();
+  expect(appearanceOf(defaults)?.sleeveId).toBeNull();
+});
+
 test("Wick round-trips through the appearance contract and can be removed", () => {
   const equipped = appearanceSchema.parse({ ...legacy, petId: wick.id });
   expect(appearanceOf(selectionOf(equipped))).toEqual(equipped);

@@ -436,7 +436,7 @@ function buildTexturesFromCpuMaps(
 }
 
 function buildCardTextures(
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLCanvasElement,
   maxAnisotropy: number,
   borderColor: CardBorderColor,
   serialNumber: string | null | undefined,
@@ -450,8 +450,8 @@ function buildCardTextures(
       return buildTexturesFromCpuMaps(cached, maxAnisotropy);
     }
   }
-  const srcW = img.naturalWidth || img.width;
-  const srcH = img.naturalHeight || img.height;
+  const srcW = ("naturalWidth" in img && img.naturalWidth) || img.width;
+  const srcH = ("naturalHeight" in img && img.naturalHeight) || img.height;
   const scale = Math.min(1, 520 / Math.max(1, srcH));
   const w = Math.max(64, Math.round(srcW * scale));
   const h = Math.max(90, Math.round(srcH * scale));
@@ -737,6 +737,67 @@ function loadFinish(finish: FoilFinishId, pattern: PatternFoilKind) {
   );
 }
 
+/** Match print metadata uses the same treatment vocabulary as the card inspector. */
+export type TablePrint = Pick<
+  FoilCardStillOptions,
+  "finish" | "neonColor" | "patternKind" | "borderColor"
+>;
+
+// Cards with the same front share the CPU mask calculation and GPU textures
+// while visible. A foil field belongs to the finish, not the face image.
+type TableMaps = { users: number; baked: BakedCardMaps };
+const tablePrints = new WeakMap<THREE.Texture, Map<CardBorderColor, TableMaps>>();
+
+export async function acquireTablePrint(
+  texture: THREE.Texture,
+  print: TablePrint,
+  signal: AbortSignal,
+) {
+  const pattern = print.patternKind ?? "mana_foil";
+  const maps = await loadFinish(print.finish, pattern);
+  if (!maps) throw new Error("Expected a foil printing");
+  try {
+    // The pile may already have changed while the finish was loading.
+    signal.throwIfAborted();
+    const uniforms = createUniforms();
+    bindFinish(uniforms, maps, print.finish, print.neonColor ?? "pink", pattern);
+    // The stage faces +Z. Table cards lie flat with their fronts facing +Y.
+    uniforms.uLight1.value.set(1.5, 2.8, -2.2);
+    uniforms.uLight2.value.set(-2.1, 2.2, -1.4);
+    const border = print.borderColor ?? "black";
+    const variants = tablePrints.get(texture) ?? new Map<CardBorderColor, TableMaps>();
+    let entry = variants.get(border);
+    if (!entry) {
+      const image: unknown = texture.image;
+      if (!(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement)) {
+        throw new Error("Expected a decoded printing image");
+      }
+      entry = {
+        users: 0,
+        baked: buildCardTextures(image, texture.anisotropy, border, null),
+      };
+      variants.set(border, entry);
+      tablePrints.set(texture, variants);
+    }
+    entry.users++;
+    bindCard(uniforms, entry.baked, border);
+    return {
+      uniforms,
+      release() {
+        maps.release();
+        if (--entry.users > 0) return;
+        variants.delete(border);
+        entry.baked.cardTex.dispose();
+        entry.baked.maskTex.dispose();
+        entry.baked.normalTex.dispose();
+      },
+    };
+  } catch (error) {
+    maps.release();
+    throw error;
+  }
+}
+
 export function mountFoilCardStage(
   host: HTMLElement,
   options: {
@@ -863,7 +924,9 @@ export function mountFoilCardStage(
       displayCanvas,
       curWidth,
       curHeight,
-      dpr,
+      // Small opening-hand and fan cards scale up on hover. Preserve fine ink
+      // and glints during that transform, bounded by the existing 2x ceiling.
+      Math.min(2, Math.max(dpr, 512 / curWidth)),
       1.0,
     );
   };
@@ -905,7 +968,6 @@ export function mountFoilCardStage(
   }
 
   // Wait for the scan, material and parallel shader compilation in any order.
-  // A failed field download leaves a usable paper card.
   const present = () => {
     if (!baked || !compiled || !finishReady || disposed) return;
     settling = true;
@@ -933,8 +995,18 @@ export function mountFoilCardStage(
     maps?.release();
     maps = null;
     bindFinish(uniforms, null, currentFinish, currentNeon, currentPattern);
-    const request = loadFinish(currentFinish, currentPattern);
-    const next = request ? await request.catch(() => null) : null;
+    let next: FoilMaps | null;
+    try {
+      next = await loadFinish(currentFinish, currentPattern);
+    } catch (error) {
+      if (!disposed && gen === finishGen) {
+        // Never report a paper render as a finished foil or leave a previous
+        // printing visible after switching finishes.
+        displayCanvas.getContext("2d")?.clearRect(0, 0, displayCanvas.width, displayCanvas.height);
+        console.error("Could not load foil", currentFinish, error);
+      }
+      return;
+    }
     if (disposed || gen !== finishGen) {
       next?.release();
       return;
@@ -995,8 +1067,8 @@ export function mountFoilCardStage(
           cacheKey,
         );
         applyBakedMaps(nextBaked);
-      } catch {
-        // Cross-origin canvas read blocked; caller keeps CSS fallback visible.
+      } catch (error) {
+        console.error("Could not prepare foil textures", error);
       }
     };
     img.src = nextUrl;

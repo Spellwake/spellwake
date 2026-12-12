@@ -6,7 +6,54 @@ import {
   LOCKED_SLEEVE_AND_BACK_SPECS,
   PATREON_SLEEVE_AND_BACK_SPECS,
   resolveSleeve3DSpec,
+  resolveDeckSleeve,
+  STORE_SLEEVE_AND_BACK_CANONICAL_IDS,
 } from "./sleeve-catalog";
+
+describe("equipped reverses", () => {
+  test("45 sleeves cover 8 backs except for the transparent holder", () => {
+    const specs = [...LOCKED_SLEEVE_AND_BACK_SPECS, ...PATREON_SLEEVE_AND_BACK_SPECS];
+    const sleeves = specs.filter((spec) => spec.finishKind !== "bare-card");
+    const backs = specs.filter((spec) => spec.finishKind === "bare-card");
+    expect(sleeves).toHaveLength(45);
+    expect(backs).toHaveLength(8);
+    for (const back of backs) {
+      expect(resolveDeckSleeve({ sleeveId: null, backId: back.id })).toBe(back);
+      for (const sleeve of sleeves) {
+        const visible = resolveDeckSleeve({ sleeveId: sleeve.id, backId: back.id });
+        expect(visible).toBe(sleeve.finishKind === "clear-rigid-toploader" ? back : sleeve);
+      }
+    }
+  });
+
+  test("the 37 paid UUIDs match the canonical store migration", async () => {
+    const migration = new URL(
+      "../../../../services/application/supabase/migrations/20261206000500_seed_store_cosmetics_and_clean_titles.sql",
+      import.meta.url,
+    );
+    const seed = await Bun.file(migration).text();
+    const rows = [...seed.matchAll(/'([a-f0-9-]{36})', '(?:sleeve|back)', '([^']+)'/g)];
+    expect(rows).toHaveLength(37);
+    for (const [, uuid, asset] of rows) {
+      expect(resolveSleeve3DSpec(uuid)?.id).toBe(asset);
+    }
+  });
+
+  test("database IDs retain their own finish and invalid choices never borrow another back", () => {
+    for (const [id, uuid] of Object.entries(STORE_SLEEVE_AND_BACK_CANONICAL_IDS)) {
+      expect(resolveSleeve3DSpec(uuid)?.id).toBe(id);
+    }
+    expect(resolveSleeve3DSpec("00000000-0000-4000-8000-000000000001")?.id)
+      .toBe("preview-back-classic");
+    for (const backId of [null, "unregistered", "preview-sleeve-classic", "classic-magic-missing"]) {
+      expect(resolveDeckSleeve({ sleeveId: null, backId })).toBeNull();
+      expect(resolveDeckSleeve({ sleeveId: "store-sleeve-clear-rigid-toploader", backId })).toBeNull();
+    }
+    for (const sleeveId of ["missing", "preview-back-classic", "old-midnight-gloss"]) {
+      expect(resolveDeckSleeve({ sleeveId, backId: MAGIC_CARD_BACK_ID })).toBeNull();
+    }
+  });
+});
 
 describe("resolveSleeveFinish", () => {
   test("returns smooth for glossy, lacquer, stained glass, nacre, and rigid toploader sleeves", () => {

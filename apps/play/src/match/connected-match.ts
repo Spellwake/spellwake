@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatBotName, isGenericBotName } from "../lib/bot-names";
 import type { ActiveSessionResponse } from "@spellwake/application-contracts";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
   cardArtProfileSchema,
@@ -48,6 +48,7 @@ import {
   type GameRow,
 } from "./game-result";
 import { useConnectedSideboard } from "./connected-sideboard";
+import { useMatchPrints } from "./use-match-prints";
 import {
   gameRows,
   ownDecisions,
@@ -699,47 +700,8 @@ export function useConnectedMatch(
     return map;
   }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data, viewerName]);
 
-  // Resolve Scryfall artwork for all visible printings in the game.
-  const printingIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const obj of snapshot?.visibleObjects ?? []) {
-      if (obj.identity.kind === "known" && obj.identity.printingId) {
-        ids.add(obj.identity.printingId);
-      }
-    }
-    return [...ids].sort();
-  }, [snapshot?.visibleObjects]);
-
-  const printingChunks = useMemo(() => {
-    const chunks: string[][] = [];
-    for (let i = 0; i < printingIds.length; i += 50) {
-      chunks.push(printingIds.slice(i, i + 50));
-    }
-    return chunks;
-  }, [printingIds]);
-
-  const artQueries = useQueries({
-    queries: printingChunks.map((chunk) => ({
-      queryKey: ["match-card-art", owner?.accountId, chunk.join(",")],
-      enabled: !!owner && !!services && chunk.length > 0,
-      staleTime: Infinity,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!owner || !services) return [];
-        const res = await services.api.cardMetadata(
-          await ownerBearer(services, owner),
-          { printingIds: chunk },
-          signal,
-        );
-        if (res.status !== "success") return [];
-        return res.data.printings.flatMap((p) => {
-          const url =
-            scryfallImage(p.externalPrintingRef, "normal") ?? p.imageUrl;
-          return url ? ([[p.printingId, url]] as const) : [];
-        });
-      },
-    })),
-    combine: (results) => new Map(results.flatMap((r) => r.data ?? [])),
-  });
+  // Resolve the scan and treatment together for every visible printing.
+  const prints = useMatchPrints(snapshot?.visibleObjects);
 
   // Resolve revealed Open Play custom cards into rendered 300-DPI PNG blob URLs for 2D & 3D meshes.
   const customRevisionIds = useMemo(() => {
@@ -1251,7 +1213,7 @@ export function useConnectedMatch(
     seatAppearances,
     seatNames,
     ...(seatBadges.size > 0 ? { seatBadges } : {}),
-    artByPrintingId: artQueries,
+    prints,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),
     connectionState,

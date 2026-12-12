@@ -1,6 +1,8 @@
 import { useEffect, type ReactElement } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { PlayerObject } from "@spellwake/application-contracts";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { MatchCardFace } from "./MatchCardFace";
 import {
   isActivatableAbility,
   type SpecialActionItem,
@@ -22,6 +24,7 @@ function cardLabel(object: PlayerObject): string {
  */
 export function CardInspectOverlay({
   object,
+  prints,
   artUrl,
   hasPriority,
   canActivateAbilities = true,
@@ -35,6 +38,7 @@ export function CardInspectOverlay({
   onClose,
 }: {
   object: PlayerObject | null;
+  prints: MatchPrints;
   artUrl: string | undefined;
   hasPriority: boolean;
   canActivateAbilities?: boolean;
@@ -96,7 +100,13 @@ export function CardInspectOverlay({
         transition={{ duration: reduced ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
       >
         {artUrl ? (
-          <img src={artUrl} alt={title} className={s.inspectCardImg} />
+          <MatchCardFace
+            url={artUrl}
+            name={title}
+            print={visiblePrint(prints, object)}
+            className={s.inspectCardImg}
+            inspecting
+          />
         ) : (
           <div className={s.inspectFallbackFace}>
             <div className={s.inspectFallbackHeader}>

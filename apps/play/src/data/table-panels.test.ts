@@ -66,7 +66,7 @@ describe("stored settings", () => {
       cameraAngle: "room" as const,
       spikeFastMode: true,
     };
-    expect(readPreferences({ ...kept, roomId: "cozy-attic" }, true)).toEqual(kept);
+    expect(readPreferences({ ...kept, roomId: "retired-room" }, true)).toEqual(kept);
     expect(readPreferences({ ...kept, cameraAngle: "classic" }, false)).toEqual({
       ...kept,
       cameraAngle: DEFAULT_PREFERENCES.cameraAngle,

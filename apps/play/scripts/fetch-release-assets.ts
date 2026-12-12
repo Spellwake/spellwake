@@ -72,28 +72,33 @@ function assetRequest(path: string): { url: URL; headers: Record<string, string>
 }
 
 try {
+  // Bound simultaneous downloads of large binary assets. Wait for in-flight
+  // writes before removing the staging directory on failure.
+  const queue = files.values();
   const results = await Promise.allSettled(
-    files.map(async (path) => {
-      const { url, headers } = assetRequest(path);
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          headers,
-          signal: AbortSignal.timeout(60000),
-        });
-      } catch {
-        throw new Error(`Could not download runtime asset: ${path}`);
-      }
-      if (!response.ok)
-        throw new Error(
-          `Runtime asset unavailable (${response.status}): ${path}`,
+    Array.from({ length: 6 }, async () => {
+      for (const path of queue) {
+        const { url, headers } = assetRequest(path);
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            headers,
+            signal: AbortSignal.timeout(60000),
+          });
+        } catch {
+          throw new Error(`Could not download runtime asset: ${path}`);
+        }
+        if (!response.ok)
+          throw new Error(
+            `Runtime asset unavailable (${response.status}): ${path}`,
+          );
+        const destination = join(staging, path);
+        await mkdir(dirname(destination), { recursive: true });
+        await writeFile(
+          destination,
+          new Uint8Array(await response.arrayBuffer()),
         );
-      const destination = join(staging, path);
-      await mkdir(dirname(destination), { recursive: true });
-      await writeFile(
-        destination,
-        new Uint8Array(await response.arrayBuffer()),
-      );
+      }
     }),
   );
   const failure = results.find((result) => result.status === "rejected");
