@@ -1,3 +1,8 @@
+import {
+  holderMaterial,
+  specialtyFinish,
+  specialtyMaterial,
+} from "./specialty-sleeve";
 import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
 import {
@@ -40,8 +45,6 @@ type ApprovedSleevePbrMaps = {
   matteAo: THREE.Texture;
   glossNormal: THREE.Texture;
   glossAo: THREE.Texture;
-  toploaderNormal: THREE.Texture;
-  toploaderRoughness: THREE.Texture;
 };
 
 function ensureUv2(geo: THREE.BufferGeometry): void {
@@ -101,7 +104,8 @@ function getMicroPebbleBuffers(): {
 
       // Weld border mask: smooth lip along left, right, and bottom edges (open top)
       const edgeDist = Math.min(x, W - 1 - x, H - 1 - y);
-      const weldMask = edgeDist < 12 ? 1.0 - Math.max(0, (edgeDist - 4) / 8) : 0.0;
+      const weldMask =
+        edgeDist < 12 ? 1.0 - Math.max(0, (edgeDist - 4) / 8) : 0.0;
 
       let minD2 = 9.0;
       for (let oy = -1; oy <= 1; oy++) {
@@ -123,9 +127,7 @@ function getMicroPebbleBuffers(): {
       // Gentle macro variation so the surface feels organic, not tiled
       const macro =
         0.5 +
-        0.5 *
-          Math.sin(x * 0.045 + y * 0.028) *
-          Math.cos(y * 0.037 - x * 0.021);
+        0.5 * Math.sin(x * 0.045 + y * 0.028) * Math.cos(y * 0.037 - x * 0.021);
       // Slight raised seam ridge right at the weld crease
       const seamRidge =
         edgeDist >= 8 && edgeDist <= 14
@@ -169,7 +171,8 @@ function getMicroPebbleBuffers(): {
       // Satin-matte polypropylene roughness: pebble crests are slightly smoother
       // (catching crisp micro-highlights), valleys slightly more diffuse, welded edge satin-smooth.
       const edgeDist = Math.min(x, W - 1 - x, H - 1 - y);
-      const weldMask = edgeDist < 12 ? 1.0 - Math.max(0, (edgeDist - 4) / 8) : 0.0;
+      const weldMask =
+        edgeDist < 12 ? 1.0 - Math.max(0, (edgeDist - 4) / 8) : 0.0;
       const fieldRough = 0.55 - hC * 0.14; // 0.41..0.55
       const rVal = Math.round(
         (fieldRough * (1.0 - weldMask) + 0.25 * weldMask) * 255,
@@ -239,8 +242,6 @@ function loadApprovedSleevePbrMaps(
     matteAo: microMatte.matteAo,
     glossNormal: loadLinear("sleeve_gloss_normal.png"),
     glossAo: loadLinear("sleeve_gloss_ao.png"),
-    toploaderNormal: loadLinear("toploader_normal.png"),
-    toploaderRoughness: loadLinear("toploader_roughness.png"),
   };
 }
 
@@ -716,7 +717,6 @@ function createSpellwakeMidnightDefaultTexture(): {
 function createSeamlessRigidToploaderGroup(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
-  sleeveMaps: ApprovedSleevePbrMaps,
 ): THREE.Group {
   const group = new THREE.Group();
   const outerW = 2.82;
@@ -765,23 +765,7 @@ function createSeamlessRigidToploaderGroup(
   );
   uFrameGeo.translate(0, 0, -(depth - 0.014) / 2);
 
-  const rimMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xcbe6ff,
-      roughness: 0.09,
-      metalness: 0.02,
-      transparent: true,
-      opacity: 0.54,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      reflectivity: 0.95,
-      specularIntensity: 1.0,
-      envMapIntensity: 2.3,
-      side: THREE.DoubleSide,
-    }),
-  );
-
+  const rimMat = trackMat(holderMaterial(true));
   const uFrameMesh = new THREE.Mesh(uFrameGeo, rimMat);
   uFrameMesh.renderOrder = 2;
   group.add(uFrameMesh);
@@ -803,25 +787,7 @@ function createSeamlessRigidToploaderGroup(
     createMappedFaceGeometry(paneShape, outerW, outerH, 18),
   );
   ensureUv2(paneGeo);
-  const crystalMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xeef7ff,
-      roughness: 0.03,
-      roughnessMap: sleeveMaps.toploaderRoughness,
-      normalMap: sleeveMaps.toploaderNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.18,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.54,
-      specularIntensity: 1.0,
-      envMapIntensity: 2.2,
-      depthWrite: false,
-    }),
-  );
-
+  const crystalMat = trackMat(holderMaterial(false));
   const frontPane = new THREE.Mesh(paneGeo, crystalMat);
   frontPane.position.z = depth / 2 + 0.002;
   frontPane.renderOrder = 3;
@@ -832,35 +798,6 @@ function createSeamlessRigidToploaderGroup(
   backPane.position.z = -(depth / 2 + 0.002);
   backPane.renderOrder = 3;
   group.add(backPane);
-
-  const innerLinePts: THREE.Vector3[] = [];
-  const innerPathShape = new THREE.Shape();
-  innerPathShape.moveTo(-ix, oy);
-  innerPathShape.lineTo(-ix, bottomInnerY + innerR);
-  innerPathShape.quadraticCurveTo(-ix, bottomInnerY, -ix + innerR, bottomInnerY);
-  innerPathShape.lineTo(ix - innerR, bottomInnerY);
-  innerPathShape.quadraticCurveTo(ix, bottomInnerY, ix, bottomInnerY + innerR);
-  innerPathShape.lineTo(ix, oy);
-  for (const pt of innerPathShape.getPoints(28)) {
-    innerLinePts.push(new THREE.Vector3(pt.x, pt.y, 0));
-  }
-  const innerEdgeGeo = trackGeo(
-    new THREE.BufferGeometry().setFromPoints(innerLinePts),
-  );
-  const innerEdgeMat = trackMat(
-    new THREE.LineBasicMaterial({
-      color: 0xe6f3ff,
-      transparent: true,
-      opacity: 0.48,
-    }),
-  );
-  const innerLineFront = new THREE.Line(innerEdgeGeo, innerEdgeMat);
-  innerLineFront.position.z = depth / 2 + 0.0015;
-  group.add(innerLineFront);
-
-  const innerLineBack = new THREE.Line(innerEdgeGeo, innerEdgeMat);
-  innerLineBack.position.z = -(depth / 2 + 0.0015);
-  group.add(innerLineBack);
 
   return group;
 }
@@ -876,24 +813,40 @@ function cameraPoseForPreset(
     aspect < 0.95 ? Math.min(1.55, 1.0 / Math.max(0.62, aspect)) : 1.08;
   if (preset === "front") {
     return {
-      pos: new THREE.Vector3(1.45 * distScale, 0.55 * distScale, 6.2 * distScale),
+      pos: new THREE.Vector3(
+        1.45 * distScale,
+        0.55 * distScale,
+        6.2 * distScale,
+      ),
       target: new THREE.Vector3(0, 0, 0),
     };
   }
   if (preset === "top-edge") {
     return {
-      pos: new THREE.Vector3(0.6 * distScale, 3.2 * distScale, -3.2 * distScale),
+      pos: new THREE.Vector3(
+        0.6 * distScale,
+        3.2 * distScale,
+        -3.2 * distScale,
+      ),
       target: new THREE.Vector3(0, 1.45, 0),
     };
   }
   if (preset === "side") {
     return {
-      pos: new THREE.Vector3(4.9 * distScale, 0.45 * distScale, -2.1 * distScale),
+      pos: new THREE.Vector3(
+        4.9 * distScale,
+        0.45 * distScale,
+        -2.1 * distScale,
+      ),
       target: new THREE.Vector3(0, 0, 0),
     };
   }
   return {
-    pos: new THREE.Vector3(-1.75 * distScale, 0.65 * distScale, -6.2 * distScale),
+    pos: new THREE.Vector3(
+      -1.75 * distScale,
+      0.65 * distScale,
+      -6.2 * distScale,
+    ),
     target: new THREE.Vector3(0, 0, 0),
   };
 }
@@ -990,6 +943,30 @@ export function paintCosmeticSleeve2D(
   clipCard();
 
   const fk = spec.finishKind;
+  const pressed =
+    fk === "premium-pbr" ? specialtyFinish(spec.premiumSlug) : null;
+  if (pressed || fk === "clear-rigid-toploader") {
+    const img = new Image();
+    ctx.fillStyle = "#101723";
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+    img.onload = () => {
+      if (cancelled) return;
+      ctx.clearRect(0, 0, width, height);
+      ctx.save();
+      clipCard();
+      ctx.drawImage(img, 0, 0, width, height);
+      ctx.restore();
+      options?.onReady?.();
+    };
+    img.onerror = () => {
+      if (!cancelled) options?.onReady?.();
+    };
+    img.src = (pressed?.path ?? "/cosmetics/sleeves/clear") + ".webp";
+    return () => {
+      cancelled = true;
+    };
+  }
   if (fk === "midnight-default-matte" || fk === "midnight-default-gloss") {
     ctx.drawImage(getCachedProceduralCanvas("midnight"), 0, 0, width, height);
     if (fk === "midnight-default-gloss") drawGlossOverlay(1.0);
@@ -1011,7 +988,10 @@ export function paintCosmeticSleeve2D(
       height * 0.5,
       height * 0.72,
     );
-    grad.addColorStop(0, fk === "charcoal-default-gloss" ? "#2c3240" : "#222630");
+    grad.addColorStop(
+      0,
+      fk === "charcoal-default-gloss" ? "#2c3240" : "#222630",
+    );
     grad.addColorStop(1, "#11141a");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
@@ -1051,58 +1031,6 @@ export function paintCosmeticSleeve2D(
     };
   }
 
-  if (fk === "clear-rigid-toploader") {
-    // Crystal-clear beveled polycarbonate U-channel framing a recessed inner card
-    const bg = ctx.createLinearGradient(0, 0, width, height);
-    bg.addColorStop(0, "#1c2738");
-    bg.addColorStop(1, "#0d1420");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-
-    const padX = Math.max(6, width * 0.085);
-    const padBottom = Math.max(7, height * 0.075);
-    const padTop = Math.max(4, height * 0.035);
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(
-      padX,
-      padTop,
-      width - padX * 2,
-      height - padTop - padBottom,
-      radius * 0.65,
-    );
-    ctx.clip();
-    ctx.drawImage(
-      getCachedProceduralCanvas("midnight"),
-      padX,
-      padTop,
-      width - padX * 2,
-      height - padTop - padBottom,
-    );
-    ctx.restore();
-
-    // Optical glass U-channel frame & specular sweep
-    ctx.strokeStyle = "rgba(216, 238, 255, 0.68)";
-    ctx.lineWidth = Math.max(2, width * 0.025);
-    ctx.beginPath();
-    ctx.roundRect(
-      padX * 0.45,
-      padTop * 0.5,
-      width - padX * 0.9,
-      height - padTop * 0.5 - padBottom * 0.45,
-      radius * 0.9,
-    );
-    ctx.stroke();
-
-    drawGlossOverlay(1.3);
-    ctx.restore();
-    drawOuterBorder("rgba(222, 240, 255, 0.78)", 2);
-    options?.onReady?.();
-    return () => {
-      cancelled = true;
-    };
-  }
-
   if (fk === "bare-card") {
     const backStyle = spec.defaultBackStyle ?? "spellwake-midnight-default";
     if (backStyle === "spellwake-midnight-default") {
@@ -1135,7 +1063,8 @@ export function paintCosmeticSleeve2D(
       img.onerror = () => {
         if (!cancelled) options?.onReady?.();
       };
-      img.src = "/materials/sleeves/premium/spellwake_gilded_flagship_albedo.png";
+      img.src =
+        "/materials/sleeves/premium/spellwake_gilded_flagship_albedo.png";
       return () => {
         cancelled = true;
       };
@@ -1192,7 +1121,14 @@ export function paintCosmeticSleeve2D(
 
   if (fk === "patreon-procedural" && spec.patreonTier) {
     const cfg = PATREON_SLEEVE_CONFIGS[spec.patreonTier];
-    paintPatreonSurface2D(ctx, width, height, spec.patreonTier, "sleeve", false);
+    paintPatreonSurface2D(
+      ctx,
+      width,
+      height,
+      spec.patreonTier,
+      "sleeve",
+      false,
+    );
     if (cfg.isMatte) drawMatteOverlay();
     else drawGlossOverlay(0.72);
     ctx.restore();
@@ -1268,7 +1204,13 @@ export function mountCosmeticSleeve3D(
   ): { pos: THREE.Vector3; target: THREE.Vector3 } => {
     if (options.tileFraming) {
       return {
-        pos: new THREE.Vector3(-0.85, 0.16, -6.35),
+        pos: new THREE.Vector3(-0.85, 0.16, -6.35).multiplyScalar(
+          spec.finishKind === "clear-rigid-toploader"
+            ? 1.13
+            : specialtyFinish(spec.premiumSlug)
+              ? 1.06
+              : 1,
+        ),
         target: new THREE.Vector3(0, 0, 0),
       };
     }
@@ -1324,12 +1266,7 @@ export function mountCosmeticSleeve3D(
     options.cameraPreset,
     curWidth / curHeight,
   );
-  const camera = new THREE.PerspectiveCamera(
-    34,
-    curWidth / curHeight,
-    0.1,
-    40,
-  );
+  const camera = new THREE.PerspectiveCamera(34, curWidth / curHeight, 0.1, 40);
   camera.position.copy(initialPose.pos);
 
   const controls = new OrbitControls(camera, displayCanvas);
@@ -1468,7 +1405,15 @@ export function mountCosmeticSleeve3D(
   };
   const loader = new THREE.TextureLoader(loadingManager);
   loader.setCrossOrigin("anonymous");
-  const sleeveMaps = loadApprovedSleevePbrMaps(loader, trackTex);
+  const pressed =
+    spec.finishKind === "premium-pbr"
+      ? specialtyFinish(spec.premiumSlug)
+      : null;
+  const loadPanel = (url: string) => {
+    const tex = trackTex(loader.load(url));
+    tex.anisotropy = 8;
+    return tex;
+  };
 
   const applyPremiumPbr = (
     mat: THREE.MeshPhysicalMaterial,
@@ -1476,7 +1421,10 @@ export function mountCosmeticSleeve3D(
     cfg: PremiumSleeveMaterialConfig,
   ): void => {
     const base = `/materials/sleeves/premium/${slug}`;
-    const loadPremiumMap = (suffix: string, isColor: boolean): THREE.Texture => {
+    const loadPremiumMap = (
+      suffix: string,
+      isColor: boolean,
+    ): THREE.Texture => {
       const tex = loader.load(`${base}_${suffix}.png`);
       tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       tex.anisotropy = 8;
@@ -1509,7 +1457,9 @@ export function mountCosmeticSleeve3D(
   const cardShape = createCardSilhouette(CARD_WIDTH, CARD_HEIGHT, 0.12);
   const cardStock = new THREE.Mesh(
     trackGeo(createCardStockGeometry(cardShape)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.6 })),
+    trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.6 }),
+    ),
   );
   cardStock.castShadow = true;
   root.add(cardStock);
@@ -1611,6 +1561,12 @@ export function mountCosmeticSleeve3D(
       dynUniforms,
     );
     cardBackMat.needsUpdate = true;
+  } else if (spec.finishKind === "clear-rigid-toploader") {
+    cardBackMat.map = loadPanel("/cosmetics/sleeves/clear.svg");
+    cardBackMat.map.colorSpace = THREE.SRGBColorSpace;
+    cardBackMat.roughness = 0.8;
+    cardBackMat.envMapIntensity = 0.22;
+    cardBackMat.clearcoat = 0;
   } else {
     const { albedo, metallicMask, roughnessMask } =
       createSpellwakeMidnightDefaultTexture();
@@ -1634,11 +1590,7 @@ export function mountCosmeticSleeve3D(
 
   // 2. REAL 3D SLEEVE SHELL
   if (spec.finishKind === "clear-rigid-toploader") {
-    const toploader = createSeamlessRigidToploaderGroup(
-      trackGeo,
-      trackMat,
-      sleeveMaps,
-    );
+    const toploader = createSeamlessRigidToploaderGroup(trackGeo, trackMat);
     root.add(toploader);
   } else if (spec.finishKind !== "bare-card") {
     const sleeveShape = createCardSilhouette(
@@ -1799,153 +1751,170 @@ export function mountCosmeticSleeve3D(
     frontFilmMesh.renderOrder = 1;
     root.add(frontFilmMesh);
 
-    const backMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        roughness: isMatte ? 1.0 : 0.06,
-        metalness: isMatte ? 0.0 : 0.03,
-        clearcoat: isMatte ? 0.08 : 1.0,
-        clearcoatRoughness: isMatte ? 0.34 : 0.02,
-        envMapIntensity: isMatte ? 0.52 : 2.05,
-      }),
-    );
+    let backPanel: THREE.Material;
+    if (pressed) {
+      backPanel = trackMat(
+        specialtyMaterial(
+          pressed.mode,
+          loadPanel(pressed.path + ".svg"),
+          loadPanel(pressed.path + ".png"),
+        ),
+      );
+    } else {
+      const sleeveMaps = loadApprovedSleevePbrMaps(loader, trackTex);
+      const backMat = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: isMatte ? 1.0 : 0.06,
+          metalness: isMatte ? 0.0 : 0.03,
+          clearcoat: isMatte ? 0.08 : 1.0,
+          clearcoatRoughness: isMatte ? 0.34 : 0.02,
+          envMapIntensity: isMatte ? 0.52 : 2.05,
+        }),
+      );
 
-    if (spec.finishKind === "midnight-default-matte") {
-      const { albedo, metallicMask } = createSpellwakeMidnightDefaultTexture();
-      trackTex(albedo);
-      trackTex(metallicMask);
-      backMat.map = albedo;
-      backMat.metalnessMap = metallicMask;
-      backMat.metalness = 0.52;
-      backMat.roughness = 0.88;
-      backMat.normalMap = sleeveMaps.matteNormal;
-      backMat.normalScale = new THREE.Vector2(0.34, 0.34);
-      backMat.roughnessMap = sleeveMaps.matteRoughness;
-      backMat.aoMap = sleeveMaps.matteAo;
-      backMat.aoMapIntensity = 0.45;
-      backMat.clearcoat = 0.0;
-      backMat.sheen = 0.0;
-      backMat.ior = 1.5;
-      backMat.specularIntensity = 0.92;
-      backMat.envMapIntensity = 1.15;
-    } else if (spec.finishKind === "midnight-default-gloss") {
-      const { albedo, metallicMask } = createSpellwakeMidnightDefaultTexture();
-      trackTex(albedo);
-      trackTex(metallicMask);
-      backMat.map = albedo;
-      backMat.metalnessMap = metallicMask;
-      backMat.metalness = 0.42;
-      backMat.roughness = 0.06;
-      backMat.normalMap = sleeveMaps.glossNormal;
-      backMat.normalScale = new THREE.Vector2(0.55, 0.55);
-      backMat.aoMap = sleeveMaps.glossAo;
-      backMat.aoMapIntensity = 0.85;
-      backMat.clearcoat = 1.0;
-      backMat.clearcoatRoughness = 0.02;
-      backMat.ior = 1.52;
-      backMat.specularIntensity = 1.0;
-      backMat.envMapIntensity = 2.15;
-    } else if (spec.finishKind === "charcoal-default-matte") {
-      backMat.color.setHex(0x11141a);
-      backMat.roughness = 0.86;
-      backMat.metalness = 0.04;
-      backMat.normalMap = sleeveMaps.matteNormal;
-      backMat.normalScale = new THREE.Vector2(0.34, 0.34);
-      backMat.roughnessMap = sleeveMaps.matteRoughness;
-      backMat.aoMap = sleeveMaps.matteAo;
-      backMat.aoMapIntensity = 0.45;
-      backMat.clearcoat = 0.0;
-      backMat.sheen = 0.0;
-      backMat.ior = 1.5;
-      backMat.specularIntensity = 0.92;
-      backMat.envMapIntensity = 1.18;
-    } else if (spec.finishKind === "charcoal-default-gloss") {
-      backMat.color.setHex(0x1b1e26);
-      backMat.roughness = 0.06;
-      backMat.metalness = 0.03;
-      backMat.normalMap = sleeveMaps.glossNormal;
-      backMat.normalScale = new THREE.Vector2(0.55, 0.55);
-      backMat.aoMap = sleeveMaps.glossAo;
-      backMat.aoMapIntensity = 0.85;
-      backMat.clearcoat = 1.0;
-      backMat.clearcoatRoughness = 0.02;
-      backMat.ior = 1.52;
-      backMat.specularIntensity = 1.0;
-      backMat.envMapIntensity = 2.15;
-    } else if (spec.finishKind === "solid-color-matte") {
-      backMat.color.setHex(solidPigment);
-      backMat.roughness = 0.88;
-      backMat.metalness = 0.03;
-      backMat.normalMap = sleeveMaps.matteNormal;
-      backMat.normalScale = new THREE.Vector2(0.34, 0.34);
-      backMat.roughnessMap = sleeveMaps.matteRoughness;
-      backMat.aoMap = sleeveMaps.matteAo;
-      backMat.aoMapIntensity = 0.45;
-      backMat.clearcoat = 0.0;
-      backMat.sheen = 0.0;
-      backMat.ior = 1.5;
-      backMat.specularIntensity = 0.92;
-      backMat.envMapIntensity = 1.15;
-    } else if (spec.finishKind === "solid-color-gloss") {
-      backMat.color.setHex(solidPigment);
-      backMat.roughness = 0.06;
-      backMat.metalness = 0.03;
-      backMat.normalMap = sleeveMaps.glossNormal;
-      backMat.normalScale = new THREE.Vector2(0.55, 0.55);
-      backMat.aoMap = sleeveMaps.glossAo;
-      backMat.aoMapIntensity = 0.85;
-      backMat.clearcoat = 1.0;
-      backMat.clearcoatRoughness = 0.02;
-      backMat.ior = 1.52;
-      backMat.specularIntensity = 1.0;
-      backMat.envMapIntensity = 2.15;
-    } else if (spec.finishKind === "premium-pbr" && spec.premiumSlug && premiumCfg) {
-      applyPremiumPbr(backMat, spec.premiumSlug, premiumCfg);
-    } else if (
-      spec.finishKind === "patreon-procedural" &&
-      spec.patreonTier &&
-      patreonCfg
-    ) {
-      const { albedo, metallicMask, roughnessMask } = createPatreonPbrTextures(
-        spec.patreonTier,
-        "sleeve",
-      );
-      trackTex(albedo);
-      trackTex(metallicMask);
-      trackTex(roughnessMask);
-      backMat.color.setHex(0xffffff);
-      backMat.map = albedo;
-      backMat.metalnessMap = metallicMask;
-      backMat.roughnessMap = roughnessMask;
-      backMat.normalMap = patreonCfg.isMatte
-        ? sleeveMaps.matteNormal
-        : sleeveMaps.glossNormal;
-      backMat.normalScale = new THREE.Vector2(
-        patreonCfg.isMatte ? 0.55 : 0.45,
-        patreonCfg.isMatte ? 0.55 : 0.45,
-      );
-      backMat.aoMap = patreonCfg.isMatte
-        ? sleeveMaps.matteAo
-        : sleeveMaps.glossAo;
-      backMat.aoMapIntensity = 0.85;
-      backMat.metalness = 0.92;
-      backMat.roughness = 0.95;
-      backMat.clearcoat = patreonCfg.coat;
-      backMat.clearcoatRoughness = patreonCfg.coatRough;
-      backMat.sheen = patreonCfg.sheen;
-      backMat.sheenRoughness = 0.45;
-      backMat.sheenColor = new THREE.Color(patreonCfg.sheenColor);
-      backMat.envMapIntensity = 1.2;
-      patchPremiumSleeveOpticalShader(
-        backMat,
-        `${spec.patreonTier}-sleeve`,
-        patreonCfg.fxMode,
-        dynUniforms,
-      );
-      backMat.needsUpdate = true;
+      if (spec.finishKind === "midnight-default-matte") {
+        const { albedo, metallicMask } =
+          createSpellwakeMidnightDefaultTexture();
+        trackTex(albedo);
+        trackTex(metallicMask);
+        backMat.map = albedo;
+        backMat.metalnessMap = metallicMask;
+        backMat.metalness = 0.52;
+        backMat.roughness = 0.88;
+        backMat.normalMap = sleeveMaps.matteNormal;
+        backMat.normalScale = new THREE.Vector2(0.34, 0.34);
+        backMat.roughnessMap = sleeveMaps.matteRoughness;
+        backMat.aoMap = sleeveMaps.matteAo;
+        backMat.aoMapIntensity = 0.45;
+        backMat.clearcoat = 0.0;
+        backMat.sheen = 0.0;
+        backMat.ior = 1.5;
+        backMat.specularIntensity = 0.92;
+        backMat.envMapIntensity = 1.15;
+      } else if (spec.finishKind === "midnight-default-gloss") {
+        const { albedo, metallicMask } =
+          createSpellwakeMidnightDefaultTexture();
+        trackTex(albedo);
+        trackTex(metallicMask);
+        backMat.map = albedo;
+        backMat.metalnessMap = metallicMask;
+        backMat.metalness = 0.42;
+        backMat.roughness = 0.06;
+        backMat.normalMap = sleeveMaps.glossNormal;
+        backMat.normalScale = new THREE.Vector2(0.55, 0.55);
+        backMat.aoMap = sleeveMaps.glossAo;
+        backMat.aoMapIntensity = 0.85;
+        backMat.clearcoat = 1.0;
+        backMat.clearcoatRoughness = 0.02;
+        backMat.ior = 1.52;
+        backMat.specularIntensity = 1.0;
+        backMat.envMapIntensity = 2.15;
+      } else if (spec.finishKind === "charcoal-default-matte") {
+        backMat.color.setHex(0x11141a);
+        backMat.roughness = 0.86;
+        backMat.metalness = 0.04;
+        backMat.normalMap = sleeveMaps.matteNormal;
+        backMat.normalScale = new THREE.Vector2(0.34, 0.34);
+        backMat.roughnessMap = sleeveMaps.matteRoughness;
+        backMat.aoMap = sleeveMaps.matteAo;
+        backMat.aoMapIntensity = 0.45;
+        backMat.clearcoat = 0.0;
+        backMat.sheen = 0.0;
+        backMat.ior = 1.5;
+        backMat.specularIntensity = 0.92;
+        backMat.envMapIntensity = 1.18;
+      } else if (spec.finishKind === "charcoal-default-gloss") {
+        backMat.color.setHex(0x1b1e26);
+        backMat.roughness = 0.06;
+        backMat.metalness = 0.03;
+        backMat.normalMap = sleeveMaps.glossNormal;
+        backMat.normalScale = new THREE.Vector2(0.55, 0.55);
+        backMat.aoMap = sleeveMaps.glossAo;
+        backMat.aoMapIntensity = 0.85;
+        backMat.clearcoat = 1.0;
+        backMat.clearcoatRoughness = 0.02;
+        backMat.ior = 1.52;
+        backMat.specularIntensity = 1.0;
+        backMat.envMapIntensity = 2.15;
+      } else if (spec.finishKind === "solid-color-matte") {
+        backMat.color.setHex(solidPigment);
+        backMat.roughness = 0.88;
+        backMat.metalness = 0.03;
+        backMat.normalMap = sleeveMaps.matteNormal;
+        backMat.normalScale = new THREE.Vector2(0.34, 0.34);
+        backMat.roughnessMap = sleeveMaps.matteRoughness;
+        backMat.aoMap = sleeveMaps.matteAo;
+        backMat.aoMapIntensity = 0.45;
+        backMat.clearcoat = 0.0;
+        backMat.sheen = 0.0;
+        backMat.ior = 1.5;
+        backMat.specularIntensity = 0.92;
+        backMat.envMapIntensity = 1.15;
+      } else if (spec.finishKind === "solid-color-gloss") {
+        backMat.color.setHex(solidPigment);
+        backMat.roughness = 0.06;
+        backMat.metalness = 0.03;
+        backMat.normalMap = sleeveMaps.glossNormal;
+        backMat.normalScale = new THREE.Vector2(0.55, 0.55);
+        backMat.aoMap = sleeveMaps.glossAo;
+        backMat.aoMapIntensity = 0.85;
+        backMat.clearcoat = 1.0;
+        backMat.clearcoatRoughness = 0.02;
+        backMat.ior = 1.52;
+        backMat.specularIntensity = 1.0;
+        backMat.envMapIntensity = 2.15;
+      } else if (
+        spec.finishKind === "premium-pbr" &&
+        spec.premiumSlug &&
+        premiumCfg
+      ) {
+        applyPremiumPbr(backMat, spec.premiumSlug, premiumCfg);
+      } else if (
+        spec.finishKind === "patreon-procedural" &&
+        spec.patreonTier &&
+        patreonCfg
+      ) {
+        const { albedo, metallicMask, roughnessMask } =
+          createPatreonPbrTextures(spec.patreonTier, "sleeve");
+        trackTex(albedo);
+        trackTex(metallicMask);
+        trackTex(roughnessMask);
+        backMat.color.setHex(0xffffff);
+        backMat.map = albedo;
+        backMat.metalnessMap = metallicMask;
+        backMat.roughnessMap = roughnessMask;
+        backMat.normalMap = patreonCfg.isMatte
+          ? sleeveMaps.matteNormal
+          : sleeveMaps.glossNormal;
+        backMat.normalScale = new THREE.Vector2(
+          patreonCfg.isMatte ? 0.55 : 0.45,
+          patreonCfg.isMatte ? 0.55 : 0.45,
+        );
+        backMat.aoMap = patreonCfg.isMatte
+          ? sleeveMaps.matteAo
+          : sleeveMaps.glossAo;
+        backMat.aoMapIntensity = 0.85;
+        backMat.metalness = 0.92;
+        backMat.roughness = 0.95;
+        backMat.clearcoat = patreonCfg.coat;
+        backMat.clearcoatRoughness = patreonCfg.coatRough;
+        backMat.sheen = patreonCfg.sheen;
+        backMat.sheenRoughness = 0.45;
+        backMat.sheenColor = new THREE.Color(patreonCfg.sheenColor);
+        backMat.envMapIntensity = 1.2;
+        patchPremiumSleeveOpticalShader(
+          backMat,
+          `${spec.patreonTier}-sleeve`,
+          patreonCfg.fxMode,
+          dynUniforms,
+        );
+        backMat.needsUpdate = true;
+      }
+
+      backPanel = backMat;
     }
-
-    const sleeveBackMesh = new THREE.Mesh(filmFaceGeo, backMat);
+    const sleeveBackMesh = new THREE.Mesh(filmFaceGeo, backPanel);
     sleeveBackMesh.rotation.y = Math.PI;
     sleeveBackMesh.position.z = backZ - 0.0006;
     root.add(sleeveBackMesh);
@@ -2172,7 +2141,9 @@ export function renderCosmeticSleeveTile3D(
   const width = options.width ?? 160;
   const height = options.height ?? 224;
   const cardBackStyle: CardBack3DStyle =
-    options.cardBackStyle ?? spec.defaultBackStyle ?? "spellwake-midnight-default";
+    options.cardBackStyle ??
+    spec.defaultBackStyle ??
+    "spellwake-midnight-default";
   const key = `${spec.id}:${cardBackStyle}:${options.magicBackUrl}:${width}x${height}`;
   const cached = SLEEVE_TILE_3D_CACHE.get(key);
   if (cached) return Promise.resolve(cached);
