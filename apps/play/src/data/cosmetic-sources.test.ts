@@ -96,18 +96,24 @@ test("only owned pets resolve and ownership alone never auto-equips Wick", () =>
   ).toBeNull();
 });
 
-test("Cinder and Wick equip independently and neither substitutes for a revoked pet", () => {
+test("Pets equip independently and never substitute for a revoked pet", () => {
   const cinder: CosmeticItem = {
     ...wick,
     id: "e0000007-0002-4000-8000-000000000001",
     name: "Cinder",
   };
+  const rattle: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0003-4000-8000-000000000001",
+    name: "Rattle",
+  };
+  expect(petForId(rattle.id)?.action).toBe("Make Rattle fall apart");
   expect(petForId(wick.id)?.action).toBe("Stoke Wick");
   expect(petForId(cinder.id)?.action).toBe("Make Cinder breathe fire");
   expect(petForId("unrecognized")).toBeUndefined();
-  const owned = [...items, wick, cinder];
+  const owned = [...items, wick, cinder, rattle];
   expect(matching(owned, "pet", " cIN ")).toEqual([cinder]);
-  for (const pet of [wick, cinder]) {
+  for (const pet of [wick, cinder, rattle]) {
     const appearance = appearanceSchema.parse({ ...legacy, petId: pet.id });
     expect(resolveDefaultSelection(appearance, owned).pet).toBe(pet.id);
     const revoked = owned.filter((item) => item !== pet);

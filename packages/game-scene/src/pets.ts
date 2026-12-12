@@ -51,6 +51,18 @@ const pets: PetSpec[] = [
       return loadCinder(base);
     },
   },
+  {
+    id: "e0000007-0003-4000-8000-000000000001",
+    action: "Make Rattle fall apart",
+    async subject(base, trigger, preview) {
+      const { rattleSubject } = await import("./rattle");
+      return rattleSubject(base, trigger, preview);
+    },
+    async load(base) {
+      const { loadRattle } = await import("./rattle");
+      return loadRattle(base);
+    },
+  },
 ];
 
 export function petForId(id: string | undefined) {

@@ -1,6 +1,8 @@
 import * as T from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
 
+import { contactTexture, petGeometry, readPetPart } from "./pet-bakes";
+
 const sizes = {
   model: 6086468,
   shadow: 147456,
@@ -8,48 +10,8 @@ const sizes = {
   tail: 7962624,
 };
 type Part = keyof typeof sizes;
-const pending = new Map<string, Promise<ArrayBuffer>>();
-
-// The approved runtime files are gzip streams inside binary assets, independent
-// of HTTP content encoding. Coalesce concurrent tile, preview and seat requests.
 function readPart(base: string, part: Part) {
-  const url =
-    base.replace(/\/$/, "") + "/cosmetics/pets/cinder/" + part + ".bin";
-  const existing = pending.get(url);
-  if (existing) return existing;
-  const request = fetch(url)
-    .then(async (response) => {
-      if (!response.ok || !response.body)
-        throw new Error("Missing Cinder " + part);
-      const data = await new Response(
-        response.body.pipeThrough(new DecompressionStream("gzip")),
-      ).arrayBuffer();
-      if (data.byteLength !== sizes[part])
-        throw new Error("Invalid Cinder " + part);
-      return data;
-    })
-    .finally(() => pending.delete(url));
-  pending.set(url, request);
-  return request;
-}
-
-function modelGeometry(data: ArrayBuffer) {
-  const [n, f] = new Uint32Array(data, 0, 2);
-  if (n !== 73595 || f !== 139230 * 3)
-    throw new Error("Invalid Cinder geometry");
-  const geo = new T.BufferGeometry(),
-    buffer = new T.InterleavedBuffer(new Float32Array(data, 8, n * 15), 15);
-  for (const [key, offset] of [
-    ["position", 0],
-    ["normal", 3],
-    ["color", 6],
-    ["props", 9],
-    ["baked", 12],
-  ] as const) {
-    geo.setAttribute(key, new T.InterleavedBufferAttribute(buffer, 3, offset));
-  }
-  geo.setIndex(new T.BufferAttribute(new Uint32Array(data, 8 + n * 60, f), 1));
-  return geo;
+  return readPetPart(base, "cinder", part, sizes[part]);
 }
 
 function frames(data: ArrayBuffer, w: number, h: number, d: number) {
@@ -75,15 +37,8 @@ async function resources(base: string, interactive: boolean) {
     readPart(base, "tail"),
     interactive ? readPart(base, "breath") : null,
   ]);
-  const geometry = modelGeometry(model);
-  const contact = new T.DataTexture(
-    new Uint8Array(shadow),
-    384,
-    384,
-    T.RedFormat,
-  );
-  contact.minFilter = contact.magFilter = T.LinearFilter;
-  contact.needsUpdate = true;
+  const geometry = petGeometry(model, 73595, 139230);
+  const contact = contactTexture(shadow, 384);
   const gas = breath ? frames(breath, 120, 50, 50) : [];
   const torch = frames(tail, 48, 72, 48);
   return {
