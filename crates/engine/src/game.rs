@@ -999,6 +999,28 @@ impl GameState {
         let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
     }
+    /// Initialize a scheduled game and run `setup` on the pre-drive state (to attach initial
+    /// Auras/Equipment, seed initial counters/tapped/face-down state, and mark continuous control)
+    /// before the initial state-based-action and trigger drive executes.
+    pub fn initialize_scheduled_with_setup<F>(
+        game: GameId,
+        context: GameContext,
+        seed: GameSeed,
+        start: TurnStart,
+        setup: F,
+    ) -> Result<NativeCandidate, GameError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), GameError>,
+    {
+        let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        Self::initialize_boundary_with_setup(
+            game,
+            context,
+            seed,
+            InitialBoundary::Turn(scheduler),
+            setup,
+        )
+    }
     /// Attach an explicit deterministic [`EntropyTape`] to a scheduled [`GameState`] for
     /// tests and scenarios exercising die rolls, coin flips, random picks, or library shuffles.
     #[must_use]
@@ -1255,6 +1277,18 @@ impl GameState {
         seed: GameSeed,
         boundary: InitialBoundary,
     ) -> Result<NativeCandidate, GameError> {
+        Self::initialize_boundary_with_setup(game, context, seed, boundary, |_| Ok(()))
+    }
+    fn initialize_boundary_with_setup<F>(
+        game: GameId,
+        context: GameContext,
+        seed: GameSeed,
+        boundary: InitialBoundary,
+        setup: F,
+    ) -> Result<NativeCandidate, GameError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), GameError>,
+    {
         if context.creature_vocabulary != seed.creature_vocabulary.id()
             || context.rules != seed.creature_vocabulary.rules_revision()
             || context.name_rules != seed.name_rules.id()
@@ -1374,6 +1408,7 @@ impl GameState {
                 next.draw_opening(player, &mut facts)?;
             }
         }
+        setup(&mut next)?;
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
@@ -1623,6 +1658,43 @@ impl GameState {
     /// Attach a multi-host Aura (`EnchantRestriction::Multiple`, e.g. `Soulmates`) to multiple hosts.
     pub fn attach_multiple(&mut self, attachment: ObjectId, hosts: Vec<crate::targets::TargetRef>) {
         self.execution.attach_multiple(attachment, hosts);
+    }
+    /// Seed initial counters on a permanent in a constructed starting game state.
+    pub fn seed_permanent_counter(
+        &mut self,
+        object: ObjectId,
+        kind: crate::effects::CounterKind,
+        count: spellwake_contracts::RulesInteger,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_counter(object, kind, count)
+            .map_err(GameError::Effect)
+    }
+    /// Seed initial tapped status on a battlefield permanent in a constructed starting game state.
+    pub fn seed_permanent_tapped(
+        &mut self,
+        object: ObjectId,
+        tapped: bool,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_tapped(object, tapped)
+            .map_err(GameError::Effect)
+    }
+    /// Seed initial face-down orientation on a permanent in a constructed starting game state.
+    pub fn seed_permanent_face_down(
+        &mut self,
+        object: ObjectId,
+        kind: Option<crate::face_down::FaceDownKind>,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_face_down(object, kind)
+            .map_err(GameError::Effect)
+    }
+    /// Mark all currently controlled battlefield permanents of `controller` as controlled since turn start.
+    pub fn seed_turn_start_control(&mut self, controller: SeatId) -> Result<(), GameError> {
+        self.execution
+            .seed_turn_start_control(controller)
+            .map_err(GameError::Effect)
     }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()

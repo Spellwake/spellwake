@@ -1554,6 +1554,8 @@ pub struct ObjectFilter {
     pub predicates: Vec<FilterPredicate>,
     pub any_permanent: bool,
     pub any_card: bool,
+    #[serde(default)]
+    pub any_card_or_token: bool,
     pub any_spell: bool,
     pub is_ability: bool,
     #[serde(default)]
@@ -1588,6 +1590,7 @@ impl ObjectFilter {
             && self.predicates.is_empty()
             && !self.any_permanent
             && !self.any_card
+            && !self.any_card_or_token
             && !self.any_spell
             && !self.is_ability
     }

@@ -309,6 +309,38 @@ impl EffectWindow {
                 }
                 continue;
             }
+            if matches!(self.pending_work, Some(PendingWork::ResolutionExit(_))) {
+                let Some(PendingWork::ResolutionExit(work)) = self.pending_work.take() else {
+                    return Err(EffectError::WrongResolutionFrame);
+                };
+                if let Some(frame) = self.finish_or_suspend_resolution_exit(*work, &mut append)? {
+                    return Ok(RuleProgress::new(
+                        self,
+                        RuleResult::Pending {
+                            checks: CheckJournal::default(),
+                            frame,
+                            journal,
+                            declarations,
+                            assignments,
+                            draws,
+                        },
+                        append,
+                    ));
+                }
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Complete {
+                        checks: CheckJournal::default(),
+                        completion: RuleCompletion::Resolution,
+                        journal,
+                        declarations,
+                        assignments,
+                        permanent_entry: None,
+                        draws,
+                    },
+                    append,
+                ));
+            }
             if matches!(self.pending_work, Some(PendingWork::Damage(_))) {
                 match self.progress_damage(&mut journal, &mut append)? {
                     DamageProgressStep::Pending(frame) => {
@@ -416,30 +448,25 @@ impl EffectWindow {
                     }
                     _ => None,
                 };
-                self.complete_at_cut(
+                if let Some(frame) = self.begin_or_complete_resolution_exit(
                     &entry,
                     crate::occurrence::EntryCompletion::Resolved,
-                    self.entry_exit(&entry, true),
+                    shuffle_transformed_card,
                     &mut append,
-                )?;
-                if let Some((owner, cid)) = shuffle_transformed_card {
-                    let lib_obj = self
-                        .window
-                        .cards()
-                        .library(owner)
-                        .iter()
-                        .copied()
-                        .find(|&oid| {
-                            self.window
-                                .cards()
-                                .get(oid)
-                                .is_some_and(|o| o.card_id() == Some(cid))
-                        });
-                    if let Some(oid) = lib_obj {
-                        let _ = self.window.set_transformed_in_zone(oid, true);
-                    }
+                )? {
+                    return Ok(RuleProgress::new(
+                        self,
+                        RuleResult::Pending {
+                            checks: CheckJournal::default(),
+                            frame,
+                            journal,
+                            declarations,
+                            assignments,
+                            draws,
+                        },
+                        append,
+                    ));
                 }
-                self.pending_work = None;
                 return Ok(RuleProgress::new(
                     self,
                     RuleResult::Complete {

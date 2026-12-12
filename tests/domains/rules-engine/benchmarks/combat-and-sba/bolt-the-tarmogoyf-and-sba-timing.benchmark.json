@@ -3,8 +3,12 @@
   "id": "combat-and-sba/bolt-the-tarmogoyf-and-sba-timing",
   "title": "Lightning Bolt versus 2/3 Tarmogoyf and state-based action timing",
   "category": "combat-and-sba",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-12T00:00:00Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

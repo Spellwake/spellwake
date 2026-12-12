@@ -7813,6 +7813,7 @@ fn is_plain_spell_filter(filter: &v2::ObjectFilter) -> bool {
         predicates,
         any_permanent,
         any_card,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,

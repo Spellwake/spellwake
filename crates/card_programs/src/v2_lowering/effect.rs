@@ -9614,6 +9614,7 @@ fn dealt_damage_this_way_exile_mode(
                 predicates,
                 any_permanent: _,
                 any_card,
+                any_card_or_token: _,
                 any_spell,
                 is_ability,
                 is_source: _,

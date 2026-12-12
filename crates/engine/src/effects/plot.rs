@@ -350,9 +350,10 @@ impl EffectWindow {
                     grant_suspend_on_exile = true;
                     &free_suspend_cost
                 } else {
-                    if !card.has_type(CardType::Instant) && !card.has_keyword(KeywordAbility::Flash)
-                    {
+                    if !self.card_has_cast_flash_permission(&current, card, actor) {
                         validate_main_phase(&self.window, Some(turn), actor)?;
+                    } else {
+                        self.window.validate_action_actor(actor)?;
                     }
                     match &card.printed_text.exile_action {
                         Some(ExileAction::Suspend { counters, price }) => {

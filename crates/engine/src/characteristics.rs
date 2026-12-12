@@ -2986,6 +2986,19 @@ impl CharacteristicState {
             }
         }
     }
+    pub(crate) fn add_pt_counters(
+        &mut self,
+        object: ObjectId,
+        plus_one: bool,
+        count: &RulesInteger,
+    ) {
+        let entry = self.counters.entry(object).or_default();
+        if plus_one {
+            entry.plus_one = entry.plus_one.plus(count);
+        } else {
+            entry.minus_one = entry.minus_one.plus(count);
+        }
+    }
     pub(crate) fn next_effect_sequence(&self) -> u64 {
         self.next_effect
     }

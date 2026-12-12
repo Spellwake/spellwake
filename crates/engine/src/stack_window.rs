@@ -164,6 +164,9 @@ impl StackEntry {
     pub(crate) fn cast_from_controllers_hand(&self) -> bool {
         self.cast_from_hand == Some(self.controller)
     }
+    pub(crate) fn has_exile_cast(&self) -> bool {
+        self.exile_cast.is_some()
+    }
     /// The defender of the unblocked attacker returned to pay sneak or ninjutsu.
     pub fn attacking_defender(&self) -> Option<SeatId> {
         self.attacking_defender
@@ -2893,6 +2896,39 @@ impl StackWindow {
         let change = self.cards.set_tapped(self.cards.revision(), id, true)?;
         self.cards = change.next;
         Ok(change.after)
+    }
+    pub(crate) fn seed_tapped(
+        &mut self,
+        id: ObjectId,
+        tapped: bool,
+    ) -> Result<(), StackWindowError> {
+        if self
+            .cards
+            .get(id)
+            .is_some_and(|object| object.tapped() == Some(tapped))
+        {
+            return Ok(());
+        }
+        let change = self.cards.set_tapped(self.cards.revision(), id, tapped)?;
+        self.cards = change.next;
+        Ok(())
+    }
+    pub(crate) fn seed_turn_start_control(
+        &mut self,
+        controller: SeatId,
+    ) -> Result<(), StackWindowError> {
+        self.cards = self
+            .cards
+            .record_turn_start(self.cards.revision(), controller)?;
+        Ok(())
+    }
+    pub(crate) fn seed_face_down(
+        &mut self,
+        id: ObjectId,
+        kind: Option<crate::face_down::FaceDownKind>,
+    ) -> Result<(), StackWindowError> {
+        self.cards.set_orientation(id, kind)?;
+        Ok(())
     }
     pub(crate) fn mark_protected_by_spent_mana(
         &mut self,

@@ -2298,10 +2298,12 @@ impl EffectWindow {
             (
                 EventCause::ResolutionCompleted { entry, .. },
                 ZoneActionKind::ResolutionExit | ZoneActionKind::Countered,
-            ) if self
-                .window
-                .resolving()
-                .is_some_and(|actual| actual.id() == *entry) => {}
+            ) if matches!(
+                self.window.phase(),
+                crate::stack_window::WindowPhase::Resolving(actual)
+                    | crate::stack_window::WindowPhase::AllTargetsIllegal(actual)
+                    if actual == *entry
+            ) => {}
             (
                 EventCause::ActivatedAbilityCost { entry, .. },
                 ZoneActionKind::MillCost
