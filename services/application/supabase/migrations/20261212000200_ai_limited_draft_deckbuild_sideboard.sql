@@ -59,7 +59,9 @@ CREATE INDEX IF NOT EXISTS event_draft_item_pack_avail_idx
   WHERE picked_by_participant_id IS NULL AND NOT was_burned;
 
 ALTER TABLE app.event_draft_pack ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.event_draft_pack FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.event_draft_item ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.event_draft_item FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE app.event_draft_pack, app.event_draft_item
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 

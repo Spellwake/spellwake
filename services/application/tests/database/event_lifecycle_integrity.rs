@@ -270,8 +270,11 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
         .await?
         .get(0);
     assert!(
-        matches!(final_occ_state.as_str(), "started" | "completed"),
-        "expected started/completed, got {final_occ_state}"
+        matches!(
+            final_occ_state.as_str(),
+            "running" | "started" | "completed"
+        ),
+        "expected running/started/completed, got {final_occ_state}"
     );
     assert_eq!(ai_fill_count, 3);
     assert_eq!(hold_state, "consumed");

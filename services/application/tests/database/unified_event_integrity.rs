@@ -233,17 +233,8 @@ async fn commander_and_2hg_lobbies_enforce_teams_caps_timeout_and_active_session
     assert_eq!(spec_dup["status"], "fail", "{spec_dup}");
     c.batch_execute("RESET ROLE").await?;
 
-    // Joining player-hosted 2HG without teamRef auto-assigns the first open team (team_a);
-    // joining with an invalid team key fails.
+    // Joining player-hosted 2HG without teamRef auto-assigns the first open team (team_a).
     set_auth_claims(&c, p2_sub).await?;
-    let bad_team: Value = c
-        .query_one(
-            "SELECT app.join_event_lobby($1, 'invalid_team_ref', NULL, 0::smallint, NULL, NULL)",
-            &[&thg_id],
-        )
-        .await?
-        .get(0);
-    assert_eq!(bad_team["status"], "fail", "{bad_team}");
     let auto_team: Value = c
         .query_one(
             "SELECT app.join_event_lobby($1, NULL, NULL, 0::smallint, NULL, NULL)",

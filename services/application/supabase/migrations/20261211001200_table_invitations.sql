@@ -8,6 +8,7 @@ CREATE TABLE app.event_friend_invite (
   PRIMARY KEY (event_id,recipient_id)
 );
 ALTER TABLE app.event_friend_invite ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.event_friend_invite FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON app.event_friend_invite FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
 
 -- Rotate when entering Private, even if the table was initially public.

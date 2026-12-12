@@ -2909,7 +2909,15 @@ impl EffectWindow {
                         new_ctrl,
                         self.resolution_cursor(),
                     )?;
-                    if seats.len() > 1 {
+                    let owner_partition_scan = seats.len() > 1
+                        && matches!(
+                            &spec.source,
+                            crate::toolbox::ObjectQuery::ZoneScan {
+                                zone: crate::toolbox::QueryZone::Battlefield,
+                                ..
+                            }
+                        );
+                    if owner_partition_scan {
                         // Multi-player control gain (e.g. Homeward Path: "Each player gains control
                         // of all creatures they own"): grant each resolved seat control of the
                         // objects in `selected` (or matching `spec.source`) that they own.

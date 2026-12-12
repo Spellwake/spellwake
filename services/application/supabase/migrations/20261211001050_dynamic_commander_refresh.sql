@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS app.dynamic_commander_input (
   current_release boolean NOT NULL
 );
 ALTER TABLE app.dynamic_commander_input ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.dynamic_commander_input FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON app.dynamic_commander_input FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
 CREATE UNIQUE INDEX IF NOT EXISTS dynamic_commander_current
   ON app.dynamic_commander_input(parent) WHERE current_release;

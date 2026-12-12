@@ -68,9 +68,13 @@ async fn fixture_options(
     // retained short bank below remains separate from the ordinary room-start policy.
     let room = super::room_start_integrity::room(c, true).await?;
     let seed = &room.source;
+    if ante {
+        super::mature_account(c, seed.actor).await?;
+        super::mature_account(c, room.other).await?;
+    }
     c.execute("UPDATE app.match_seat SET controller_kind='human',account_id=$2,sponsor_id=NULL WHERE id=$1",&[&seed.ai,&room.other]).await?;
     c.execute(
-        "UPDATE app.match SET structure='bo3',competitive=$2 WHERE id=$1",
+        "UPDATE app.match SET state='admitting',structure='bo3',competitive=$2 WHERE id=$1",
         &[&seed.match_id, &competitive],
     )
     .await?;
@@ -86,8 +90,6 @@ async fn fixture_options(
     let game:Uuid=c.query_one("INSERT INTO app.game(match_id,game_index,state,accepted_revision) VALUES($1,0,'reserved',0) RETURNING id",&[&seed.match_id]).await?.get(0);
     c.execute("UPDATE app.match SET state='ready',started_at=clock_timestamp(),reserved_game_id=$2 WHERE id=$1",&[&seed.match_id,&game]).await?;
     let commitment = if ante {
-        super::mature_account(c, seed.actor).await?;
-        super::mature_account(c, room.other).await?;
         let coin = super::ante_transaction_integrity::fund(c, seed.actor).await?;
         super::ante_transaction_integrity::fund(c, room.other).await?;
         let first = super::ante_transaction_integrity::offer(
