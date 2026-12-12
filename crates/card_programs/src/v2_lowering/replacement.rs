@@ -113,6 +113,9 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::Rule(v2::ReplacementRuleKind::CastSpellGraveyardExileInstead) => Err(
+            LoweringError::Unsupported("v2:temp-replacement-cast-spell-gy-exile-without-cast"),
+        ),
         v2::Replacement::Rule(v2::ReplacementRuleKind::LifeFloor(floor)) => {
             if *floor <= 0 {
                 return Err(LoweringError::Unsupported(
@@ -784,6 +787,34 @@ pub(crate) fn lower_temporary_replacement(
                     )));
                     return Ok(());
                 }
+            }
+            let event_has_general_filter = matches!(
+                event,
+                v2::TriggerEvent::Dies {
+                    subject: v2::SubjectRef::All(_)
+                        | v2::SubjectRef::Each(_)
+                        | v2::SubjectRef::Group(_)
+                } | v2::TriggerEvent::ZoneChange {
+                    subject: v2::SubjectRef::All(_)
+                        | v2::SubjectRef::Each(_)
+                        | v2::SubjectRef::Group(_),
+                    ..
+                }
+            );
+            if event_has_general_filter
+                && let Some((ability, extra)) =
+                    try_lower_zone_replacement(event, instead, true, ctx)?
+            {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability: Box::new(ability),
+                            extra: extra.map(Box::new),
+                        },
+                        duration,
+                    ),
+                )));
+                return Ok(());
             }
             if let Some(temp_rule) = try_lower_temp_exile_replacement(event, instead, ctx)? {
                 acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1609,7 +1640,8 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::EntersChooseSentence { .. }
         | v2::Replacement::EntersByPhysicalAction { .. }
         | v2::Replacement::HalveCounters { .. }
-        | v2::Replacement::EntersWithAttachedTokenCopy { .. } => Err(LoweringError::Unsupported(
+        | v2::Replacement::EntersWithAttachedTokenCopy { .. }
+        | v2::Replacement::ClassLevelGated { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:temp-replacement-unsupported",
         )),
     }
@@ -1662,6 +1694,36 @@ fn lower_replacement_with_condition(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rep {
+        v2::Replacement::ClassLevelGated { level, inner } => {
+            let prev_ids: BTreeSet<spellwake_engine::characteristics::StaticAbilityId> = program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .map(StaticContinuousAbility::id)
+                .collect();
+            lower_replacement_with_condition(inner, condition, program, ctx)?;
+            if *level >= 2 {
+                let gate =
+                    spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(*level);
+                let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> = program
+                    .continuous
+                    .iter()
+                    .chain(&program.additional_battlefield_abilities)
+                    .map(StaticContinuousAbility::id)
+                    .filter(|id| !prev_ids.contains(id))
+                    .collect();
+                for id in added_ids {
+                    let combined = match program.static_conditions.remove(&id) {
+                        Some(prev) => {
+                            spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                        }
+                        None => gate.clone(),
+                    };
+                    program.static_conditions.insert(id, combined);
+                }
+            }
+            Ok(())
+        }
         v2::Replacement::EntersTapped { unless } => {
             lower_enters_tapped(unless.as_ref(), condition, program, ctx)
         }
@@ -1749,8 +1811,10 @@ fn lower_replacement_with_condition(
                             to: Some(v2::ZoneKind::Battlefield),
                             subject: v2::SubjectRef::SelfObject,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         }],
                         intervening_if: Some(cond.clone()),
+                        trigger_time_cond: None,
                     };
                     let triggers = crate::v2_lowering::trigger::lower_triggered_ability(
                         &etb_spec,
@@ -1943,6 +2007,7 @@ fn lower_replacement_with_condition(
                                             predicates,
                                             any_permanent,
                                             any_card,
+                                            any_card_or_token: _,
                                             any_spell,
                                             is_ability,
                                             is_source,
@@ -8642,6 +8707,9 @@ fn lower_replacement_rule_kind(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule_kind {
+        v2::ReplacementRuleKind::CastSpellGraveyardExileInstead => Err(LoweringError::Unsupported(
+            "v2:replacement-cast-spell-gy-exile-static",
+        )),
         v2::ReplacementRuleKind::LeaveBattlefieldExileInstead => {
             if condition.is_some() {
                 return Err(LoweringError::Unsupported(
@@ -9428,6 +9496,7 @@ fn lower_event_instead_into_program(
                 to: None,
                 subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
                 by_controller_spell_or_ability: false,
+                ..
             }
         )
         && let [
@@ -10520,6 +10589,7 @@ fn try_lower_damage_event_instead(
             source: None,
             target: prev_target,
             duration: v2::Duration::Instant | v2::Duration::Permanent,
+            ..
         },
         rest,
     )) = instead.split_first()
@@ -10676,6 +10746,7 @@ fn try_lower_damage_event_instead(
                 source: None,
                 target: prev_target,
                 duration: v2::Duration::Instant | v2::Duration::Permanent,
+                ..
             },
         ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
             && prev_target_matches(prev_target) =>
@@ -10696,6 +10767,7 @@ fn try_lower_damage_event_instead(
                     source: None,
                     target: prev_target,
                     duration: v2::Duration::Instant | v2::Duration::Permanent,
+                    ..
                 },
             ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
                 && prev_target_matches(prev_target) =>
@@ -11174,7 +11246,29 @@ fn try_lower_zone_replacement(
         }
         (_, v2::SubjectRef::SelfObject) => ZoneReplacementSubject::SourceSelf,
         (_, v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
-            if f.is_empty() {
+            let is_unrestricted_card_only = !f.any_card_or_token
+                && f.any_card
+                && f.token.is_none()
+                && objects == ZoneObjectKind::Either
+                && {
+                    let mut stripped = f.clone();
+                    stripped.any_card = false;
+                    stripped.is_empty()
+                };
+            let is_unrestricted_card_or_token = f.is_empty()
+                || (f.any_card_or_token
+                    && f.token.is_none()
+                    && objects == ZoneObjectKind::Either
+                    && {
+                        let mut stripped = f.clone();
+                        stripped.any_card = false;
+                        stripped.any_card_or_token = false;
+                        stripped.is_empty()
+                    });
+            if is_unrestricted_card_or_token {
+                ZoneReplacementSubject::AnyObject
+            } else if is_unrestricted_card_only {
+                objects = ZoneObjectKind::Card;
                 ZoneReplacementSubject::AnyObject
             } else if f
                 .predicates
@@ -11440,12 +11534,14 @@ fn try_lower_event_replacement_static(
         v2::TriggerEvent::LifeChanged {
             player,
             gained: true,
+            ..
         } => ReplaceableEvent::LifeGain {
             player: lower_world_affected_players(*player, ctx)?,
         },
         v2::TriggerEvent::LifeChanged {
             player,
             gained: false,
+            ..
         } => ReplaceableEvent::LifeLoss {
             player: lower_world_affected_players(*player, ctx)?,
         },
@@ -11653,6 +11749,46 @@ fn try_lower_event_replacement_static(
     } else {
         body_slice
     };
+
+    // Mill amount modification: "If <player> would mill one or more cards, they mill that many
+    // cards plus <N> instead" (e.g. The Water Crystal). Lower to ModifyAmount so the engine's
+    // mill replacement scaling applies cleanly to the affected player without prompting in
+    // multiplayer.
+    if !optional
+        && matches!(replaceable, ReplaceableEvent::Mill { .. })
+        && let [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Mill,
+                count:
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::Add(lhs, rhs),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                ..
+            },
+        ] = body_slice
+    {
+        let extra = match (lhs.as_ref(), rhs.as_ref()) {
+            (v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany), other)
+            | (other, v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany)) => {
+                Some(other)
+            }
+            _ => None,
+        };
+        if let Some(extra_expr) = extra {
+            let add = lower_value_expr(extra_expr, ctx)?;
+            return Ok(Some(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: replaceable,
+                condition: condition.map(Box::new),
+                action: StaticReplacementAction::ModifyAmount {
+                    add: Box::new(add),
+                    multiply: 1,
+                },
+            }));
+        }
+    }
 
     // Abundance: "If you would draw a card, you may instead choose land or nonland and reveal
     // cards from the top of your library until you reveal a card of the chosen kind..."
@@ -12866,22 +13002,56 @@ pub(crate) fn lower_next_time_replacement_ext(
         source: Some(src_subj),
         target: Some(v2::SubjectRef::Player(v2::PlayerRef::You)),
     } = event
-        && let v2::SubjectRef::Group(src_flt) = src_subj
+        && let v2::SubjectRef::Group(src_flt)
+        | v2::SubjectRef::Each(src_flt)
+        | v2::SubjectRef::All(src_flt) = src_subj
         && src_flt
             .predicates
             .iter()
             .any(|p| matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You)))
-        && instead.iter().any(|eff| {
-            matches!(
-                eff,
-                v2::Effect::DealDamage {
-                    source: v2::SubjectRef::SelfObject,
-                    target: v2::SubjectRef::Player(_),
-                    ..
-                }
-            )
-        })
+        && let [
+            v2::Effect::DealDamage {
+                source: orig_src,
+                target: v2::SubjectRef::Player(v2::PlayerRef::You),
+                amount:
+                    v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany | v2::PriorActionKind::DealtDamageThisWay,
+                    ),
+                divided_by: None,
+            },
+            v2::Effect::DealDamage {
+                source: v2::SubjectRef::SelfObject,
+                target:
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::ItsController
+                        | v2::PlayerRef::ThatObjectController
+                        | v2::PlayerRef::ThatSpellController,
+                    ),
+                amount:
+                    v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany | v2::PriorActionKind::DealtDamageThisWay,
+                    ),
+                divided_by: None,
+            },
+        ] = instead
+        && (is_replaced_event_anaphora(orig_src)
+            || matches!(
+                orig_src,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+            ))
     {
+        let mut remaining_flt = (**src_flt).clone();
+        remaining_flt
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You)));
+        if remaining_flt.is_source {
+            remaining_flt.any_permanent = false;
+        }
+        let source_filter = if remaining_flt.is_empty() {
+            None
+        } else {
+            Some(lower_object_filter(&remaining_flt, ctx)?)
+        };
         let kind = if *combat_only {
             StaticDamageKind::CombatOnly
         } else if *noncombat_only {
@@ -12891,11 +13061,11 @@ pub(crate) fn lower_next_time_replacement_ext(
         };
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::temporary_rule(
-                TemporaryRuleKind::one_shot_event_replacement(
+                TemporaryRuleKind::one_shot_chosen_damage_source_replacement(
                     StaticContinuousAbility::DamageRule {
                         id: ctx.alloc_static_id(),
                         rule: StaticDamageRule::ModifyDamage {
-                            source: None,
+                            source: source_filter,
                             source_controller: PlayerRelation::AnyParticipant,
                             recipient: StaticDamageRecipient::Controller,
                             kind,

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -670,6 +671,43 @@ def evaluate_benchmarks(
                 "errors": spec_errors,
             }
         )
+
+    if (
+        run_card_cases
+        and (repo_root / "Cargo.toml").is_file()
+        and any(e["executionStatus"] == "passing" for e in entries)
+    ):
+        decl_cmd = [
+            "cargo",
+            "test",
+            "--locked",
+            "-p",
+            "spellwake-card-programs",
+            "--test",
+            "rules_benchmarks_runner",
+            "passing_declarative_benchmarks_pass_live_engine",
+        ]
+        decl_env = dict(os.environ)
+        decl_env.setdefault("RUST_MIN_STACK", "67108864")
+        try:
+            decl_run = subprocess.run(
+                decl_cmd,
+                cwd=repo_root,
+                env=decl_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            if decl_run.returncode != 0:
+                validation_errors.append(
+                    f"Declarative passing benchmark verification failed (exit {decl_run.returncode}): "
+                    f"{decl_run.stdout[-1200:]}"
+                )
+        except OSError as exc:
+            validation_errors.append(f"Declarative passing benchmark verification failed: {exc}")
 
     folder = benchmarks_root / native.CATEGORY
     include_native = category in (None, native.CATEGORY) and (

@@ -214,6 +214,7 @@ native!(StaticContinuousAbility, self, {
             rule,
             StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch
                 | StaticUntapRule::EnchantedCreatureSkipsUntap
+                | StaticUntapRule::EnchantedPermanentSkipsUntap
                 | StaticUntapRule::SourceSkipsUntap
         ),
         Self::Restriction { rule, .. } => matches!(
@@ -1508,8 +1509,10 @@ native!(GameInput, self, {
         | GameCommand::ActivateWithCreatures { .. }
         | GameCommand::ActivateUntargetedAbility { .. }
         | GameCommand::Cycle { .. }
+        | GameCommand::CycleWithX { .. }
         | GameCommand::Ninjutsu { .. }
-        | GameCommand::Transmute { .. } => Err(ApplicabilityError),
+        | GameCommand::Transmute { .. }
+        | GameCommand::Augment { .. } => Err(ApplicabilityError),
         GameCommand::Reply { choice, .. } => choice.check_current10(),
         GameCommand::CastUntargeted { .. }
         | GameCommand::PlayLand { .. }

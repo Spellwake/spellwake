@@ -117,11 +117,10 @@ jobs:
               data = json.load(open("domain-health-out/health-status.json"))
               print("## Spellwake Domain Health Summary")
               print("")
-              print("| Domain | Local CI Status | Live / Hosted Status | Passed Tests | Missing Hosted Credentials / Gaps |")
-              print("| --- | --- | --- | ---: | --- |")
+              print("| Domain | CI Status | Passed Tests |")
+              print("| --- | --- | ---: |")
               for d in data["domains"]:
-                  creds = ", ".join(d["hostedCredentialsRequired"])
-                  print(f"| {d['label']} | `{d['localBadge']['message']}` | `{d['liveBadge']['message']}` | {d['passedTests']} | {creds} |")
+                  print(f"| {d['label']} | `{d['localBadge']['message']}` | {d['passedTests']} |")
               bench = data.get("rulesBenchmarks")
               if bench:
                   s = bench["summary"]

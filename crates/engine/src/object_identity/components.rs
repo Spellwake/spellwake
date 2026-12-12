@@ -12,6 +12,7 @@ pub(super) struct CombinedPermanent {
     top_face: Box<Program>,
     mutations: usize,
     meld_face: Option<[CardId; 2]>,
+    augmented: bool,
 }
 
 impl GameObject {
@@ -53,6 +54,14 @@ impl GameObject {
         self.combined
             .as_ref()
             .map_or(0, |combined| combined.mutations)
+    }
+
+    /// Whether this permanent has already been combined with an Augment card.
+    #[must_use]
+    pub fn is_augmented(&self) -> bool {
+        self.combined
+            .as_ref()
+            .is_some_and(|combined| combined.augmented)
     }
 }
 
@@ -108,6 +117,7 @@ impl GameObjects {
             }
             printings
         };
+        let augmented = new_host.is_augmented();
         let mut additional = new_host
             .combined
             .take()
@@ -128,10 +138,59 @@ impl GameObjects {
             definition,
             mutations,
             meld_face,
+            augmented,
         }));
         let new_revision = self.next_revision(self.revision)?;
         let physical = incoming.card_id();
         self.current.remove(&spell);
+        self.current.insert(host, new_host.clone());
+        if let Some(card) = physical {
+            self.by_card.insert(card, host);
+        }
+        self.revision = new_revision;
+        Ok(new_host)
+    }
+
+    /// Combine an Augment card from its owner's hand onto a Host permanent on the battlefield.
+    /// The host keeps its incarnation, controller, tap state, counters, and object-bound work;
+    /// `definition` contains the complete combined permanent program.
+    pub(crate) fn merge_augmented_card(
+        &mut self,
+        augment: ObjectId,
+        host: ObjectId,
+        definition: Program,
+    ) -> Result<GameObject, ObjectIdentityError> {
+        let incoming = self
+            .get(augment)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        let host_object = self.get(host).ok_or(ObjectIdentityError::UnknownObject)?;
+        if incoming.zone != ObjectZone::Hand(incoming.owner)
+            || host_object.zone != ObjectZone::Battlefield
+            || host_object.is_augmented()
+            || definition.permanent().is_none()
+        {
+            return Err(ObjectIdentityError::InvalidCombination);
+        }
+        let mut new_host = host_object.clone();
+        let origin = incoming.origin().clone();
+        let mutations = new_host.times_mutated();
+        let meld_face = new_host.combined.as_ref().and_then(|v| v.meld_face);
+        let mut additional = new_host
+            .combined
+            .take()
+            .map_or_else(Vec::new, |previous| previous.additional);
+        additional.push(origin);
+        new_host.combined = Some(Box::new(CombinedPermanent {
+            additional,
+            top_face: Box::new(definition.clone()),
+            definition,
+            mutations,
+            meld_face,
+            augmented: true,
+        }));
+        let new_revision = self.next_revision(self.revision)?;
+        let physical = incoming.card_id();
+        self.current.remove(&augment);
         self.current.insert(host, new_host.clone());
         if let Some(card) = physical {
             self.by_card.insert(card, host);
@@ -184,6 +243,7 @@ impl GameObjects {
                 definition,
                 mutations: 0,
                 meld_face: Some([first_card, second_card]),
+                augmented: false,
             })),
             other_arrivals: None,
             id,

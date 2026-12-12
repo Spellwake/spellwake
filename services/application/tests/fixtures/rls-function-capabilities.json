@@ -754,6 +754,20 @@
     ]
   },
   {
+    "name": "finalize_commander_pods_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "finalize_event_single_match",
+    "arguments": "p_event_id uuid, p_match_id uuid, p_game_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "finalize_unrecoverable_match",
     "arguments": "p_match uuid, p_expected numeric, p_availability numeric, p_incident uuid, p_failure_ref text",
     "roles": [
@@ -2151,6 +2165,13 @@
     ]
   },
   {
+    "name": "read_native_spectator_access",
+    "arguments": "p_subject uuid, p_session uuid, p_game uuid, p_context uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_native_system_disposition",
     "arguments": "p_game uuid, p_request uuid, p_original jsonb",
     "roles": [
@@ -2606,6 +2627,13 @@
     ]
   },
   {
+    "name": "record_commander_pod_result",
+    "arguments": "p_event_id uuid, p_pod_index integer, p_winner_participant_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "record_live_scryfall_price_probe",
     "arguments": "p_slot date, p_card jsonb",
     "roles": [
@@ -2692,6 +2720,13 @@
   {
     "name": "reroll_quest_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_assignment uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "reseed_commander_pods_round",
+    "arguments": "p_event_id uuid",
     "roles": [
       "service_role"
     ]

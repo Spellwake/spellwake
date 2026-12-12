@@ -39,7 +39,8 @@ pub(super) fn compile(
     reverse.names = ObjectNames::single(EnglishCardName::new(back.name.clone()).ok()?);
     reverse.color_indicator = Some(
         inventory
-            .back_color_indicator(id)?
+            .back_color_indicator(id)
+            .or(back.color_indicator.as_deref())?
             .iter()
             .map(|color| match color.as_str() {
                 "W" => Some(Color::White),

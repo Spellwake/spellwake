@@ -911,7 +911,13 @@ pub(super) fn try_parse_player_verb_ext(
                 ts.next_word();
             }
             if ts.eat_phrase(&["mana", "as", "though", "it", "were", "mana", "of", "any"])
-                && ts.eat_any_word(&["color", "type"])
+                && let Some(action) = if ts.eat_word("type") {
+                    Some(PlayerActionKind::SpendManaAsAnyType)
+                } else if ts.eat_word("color") {
+                    Some(PlayerActionKind::SpendManaAsAnyColor)
+                } else {
+                    None
+                }
             {
                 if ts.eat_phrase(&["to", "cast"]) {
                     let _ = ts.eat_any_phrase(&[
@@ -935,11 +941,7 @@ pub(super) fn try_parse_player_verb_ext(
                     ]);
                 }
                 return Some(Ok((
-                    vec![player_action(
-                        actor,
-                        PlayerActionKind::SpendManaAsAnyType,
-                        Duration::UntilEndOfTurn,
-                    )],
+                    vec![player_action(actor, action, Duration::UntilEndOfTurn)],
                     (),
                 )));
             }
@@ -2961,28 +2963,32 @@ pub(super) fn parse_trailing_play_mana_rider(
             && ts.eat_word("may")
             && ts.eat_word("spend")
             && ts.eat_phrase(&["mana", "as", "though", "it", "were", "mana", "of", "any"])
-            && ts.eat_any_word(&["color", "type"])
+            && let Some(action) = if ts.eat_word("type") {
+                Some(PlayerActionKind::SpendManaAsAnyType)
+            } else if ts.eat_word("color") {
+                Some(PlayerActionKind::SpendManaAsAnyColor)
+            } else {
+                None
+            }
             && ts.eat_phrase(&["to", "cast"])
             && eat_cast_obj(ts)
         {
-            out.push(player_action(
-                actor,
-                PlayerActionKind::SpendManaAsAnyType,
-                dur,
-            ));
+            out.push(player_action(actor, action, dur));
             return;
         }
         ts.restore(after_and);
         if ts.eat_phrase(&["mana", "of", "any"])
-            && ts.eat_any_word(&["type", "color"])
+            && let Some(action) = if ts.eat_word("type") {
+                Some(PlayerActionKind::SpendManaAsAnyType)
+            } else if ts.eat_word("color") {
+                Some(PlayerActionKind::SpendManaAsAnyColor)
+            } else {
+                None
+            }
             && ts.eat_phrase(&["can", "be", "spent", "to", "cast"])
             && eat_cast_obj(ts)
         {
-            out.push(player_action(
-                actor,
-                PlayerActionKind::SpendManaAsAnyType,
-                dur,
-            ));
+            out.push(player_action(actor, action, dur));
             return;
         }
         ts.restore(after_and);

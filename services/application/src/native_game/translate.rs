@@ -924,9 +924,11 @@ impl NativeScope<'_> {
         source: &PlayerHandle,
         ability: &PlayerHandle,
         origin: spellwake_engine::activated::ActivationOrigin,
+        chosen_x: Option<spellwake_contracts::RulesInteger>,
         allocation: &PlayerPayment,
     ) -> Result<GameCommand, NativeBridgeError> {
-        let mut command = self.restricted_ability(source, ability, None, None, None, allocation)?;
+        let mut command =
+            self.restricted_ability(source, ability, None, None, chosen_x, allocation)?;
         let GameCommand::ActivateWithRestrictedMana { origin: actual, .. } = &mut command else {
             return Err(NativeBridgeError::InvalidIntent);
         };
@@ -1001,6 +1003,8 @@ impl NativeScope<'_> {
                 target_division,
                 chosen_x,
                 modes,
+                gift_recipient_seat_id,
+                sticker_kicker,
                 source,
                 target,
                 payment: allocation,
@@ -1038,6 +1042,9 @@ impl NativeScope<'_> {
                         .collect::<Result<Vec<_>, _>>()?;
                     payment.target_division = target_division.clone();
                     payment.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
+                    payment.gift_recipient =
+                        gift_recipient_seat_id.map(|id| self.seat(id)).transpose()?;
+                    payment.sticker_kicker = *sticker_kicker;
                     payment.modes = modes
                         .iter()
                         .map(|m| {
@@ -1235,6 +1242,7 @@ impl NativeScope<'_> {
             PlayerAction::Cycle {
                 source,
                 ability,
+                chosen_x,
                 payment: allocation,
             } => {
                 if let Some(allocation) = allocation
@@ -1245,14 +1253,25 @@ impl NativeScope<'_> {
                         source,
                         ability,
                         spellwake_engine::activated::ActivationOrigin::Cycling,
+                        chosen_x.as_ref().map(|x| x.as_rules_integer().clone()),
                         allocation,
                     );
                 }
                 let (source, ability) = self.activated_source(source, ability)?;
-                GameCommand::Cycle {
-                    source,
-                    ability,
-                    payment: allocation.as_ref().map(plain_payment).transpose()?,
+                let payment = allocation.as_ref().map(plain_payment).transpose()?;
+                if let Some(chosen_x) = chosen_x {
+                    GameCommand::CycleWithX {
+                        source,
+                        ability,
+                        chosen_x: chosen_x.as_rules_integer().clone(),
+                        payment,
+                    }
+                } else {
+                    GameCommand::Cycle {
+                        source,
+                        ability,
+                        payment,
+                    }
                 }
             }
             PlayerAction::ActivateEmblem {
@@ -1311,6 +1330,7 @@ impl NativeScope<'_> {
                             spellwake_engine::activated::ActivationOrigin::slot_targets(
                                 announced_slots,
                             ),
+                            None,
                             allocation,
                         );
                     }
@@ -1347,6 +1367,7 @@ impl NativeScope<'_> {
                             spellwake_engine::activated::ActivationOrigin::PermanentTargets(
                                 announced,
                             ),
+                            None,
                             allocation,
                         );
                     }
@@ -1375,6 +1396,7 @@ impl NativeScope<'_> {
                         spellwake_engine::activated::ActivationOrigin::Ninjutsu(
                             self.object(attacker)?,
                         ),
+                        None,
                         allocation,
                     );
                 }
@@ -1399,6 +1421,7 @@ impl NativeScope<'_> {
                         source,
                         ability,
                         spellwake_engine::activated::ActivationOrigin::Transmute,
+                        None,
                         allocation,
                     );
                 }
@@ -1824,6 +1847,7 @@ impl NativeScope<'_> {
                 .map(|s| (usize::from(s.index), s.times.as_rules_integer().clone()))
                 .collect(),
             chosen_creature_type: None,
+            gift_recipient: None,
         })
     }
     fn objects(&self, handles: &[PlayerHandle]) -> Result<Vec<ObjectId>, NativeBridgeError> {
@@ -2465,9 +2489,17 @@ impl NativeScope<'_> {
                         }
                         _ => DrawReplacementChoice::Miracle(flag),
                     },
-                    NativeReference::DrawLandKind(None) => DrawReplacementChoice::Draw,
+                    NativeReference::DrawLandKind(None) => match frame.domain {
+                        DrawReplacementDomain::Dredge(_) => DrawReplacementChoice::Dredge(None),
+                        _ => DrawReplacementChoice::Draw,
+                    },
                     NativeReference::DrawLandKind(Some(true)) => DrawReplacementChoice::Land,
                     NativeReference::DrawLandKind(Some(false)) => DrawReplacementChoice::Nonland,
+                    NativeReference::Object(id)
+                        if matches!(frame.domain, DrawReplacementDomain::Dredge(_)) =>
+                    {
+                        DrawReplacementChoice::Dredge(Some(id))
+                    }
                     _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
@@ -3194,6 +3226,16 @@ impl NativeScope<'_> {
                         ResolvedPromptDomain::Artist | ResolvedPromptDomain::ArtistExcluding(_),
                         PlayerPromptReply::Text { value },
                     ) => PromptChoiceReply::Artist(value.clone()),
+                    (
+                        ResolvedPromptDomain::Targets { .. },
+                        PlayerPromptReply::Targets { targets },
+                    ) => {
+                        let mut out = Vec::with_capacity(targets.len());
+                        for target in targets {
+                            out.push(self.target(target)?);
+                        }
+                        PromptChoiceReply::Targets(out)
+                    }
                     _ => return Err(NativeBridgeError::Unsupported),
                 };
                 DecisionReply::PromptChoice(translated)

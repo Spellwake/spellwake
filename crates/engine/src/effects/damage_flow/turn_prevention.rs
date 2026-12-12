@@ -524,7 +524,15 @@ impl EffectWindow {
     ) -> BTreeMap<DamageApplication, Vec<DamageAttemptId>> {
         let mut applications = BTreeMap::<_, Vec<_>>::new();
         for (&(creator, instruction), active) in &self.damage_state.turn_preventions {
-            let ActiveTurnPrevention { controller, kind } = active;
+            let ActiveTurnPrevention {
+                controller,
+                one_shot,
+                consumed_in_batch,
+                kind,
+            } = active;
+            if *one_shot && consumed_in_batch.is_some_and(|b| b != batch.id()) {
+                continue;
+            }
             let controller = *controller;
             for component in batch.components().filter(|c| c.can_prevent_damage()) {
                 let attempt = component.attempt();
@@ -775,6 +783,16 @@ impl EffectWindow {
         let allocations = work.batch.prevent_all(recipient, eligible)?;
         let batch = work.batch.id();
         let stage = work.batch.stage();
+        if !allocations.is_empty()
+            && let Some(active) = self
+                .damage_state
+                .turn_preventions
+                .get_mut(&(creator, instruction))
+            && active.one_shot
+            && active.consumed_in_batch.is_none()
+        {
+            active.consumed_in_batch = Some(batch);
+        }
         self.emit_from(
             EventCause::DamageAdjusted { batch },
             &before,

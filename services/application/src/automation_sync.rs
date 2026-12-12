@@ -23,7 +23,7 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use spellwake_card_programs::catalog_support::{
-    SUPPORT_COMPILER_REVISION, evaluate_single_card_support,
+    SUPPORT_COMPILER_REVISION, evaluate_single_card_support, vocabulary_with_extra_subtypes,
 };
 use spellwake_content::{CatalogFace, FORMATS, Inventory, InventoryCard, Legality};
 use spellwake_contracts::{
@@ -105,6 +105,69 @@ fn sync_daily_prices() -> Result<Option<String>, String> {
 const ALLOWED_DEFAULT_CARDS_PREFIX: &str = "https://data.scryfall.io/default-cards/";
 const MAX_DEFAULT_CARDS_BYTES: u64 = 512 * 1024 * 1024;
 const SYNC_COMPILER_STACK_BYTES: usize = 64 * 1024 * 1024;
+const CATALOG_DEF_CHUNK_SIZE: usize = 100;
+const CATALOG_PRINTING_CHUNK_SIZE: usize = 100;
+const CATALOG_RPC_BACKOFF_MS: [u64; 3] = [0, 500, 1500];
+
+fn sanitize_collector_number(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 128)
+}
+
+fn sanitize_language(raw: Option<&str>) -> &str {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 16)
+        .unwrap_or("en")
+}
+
+fn sanitize_reference_price_usd(raw: Option<&str>) -> Option<&str> {
+    let trimmed = raw.map(str::trim).filter(|s| !s.is_empty())?;
+    let parsed: f64 = trimmed.parse().ok()?;
+    if !parsed.is_finite() || parsed < 0.0 || parsed >= 10_000_000_000.0 {
+        return None;
+    }
+    Some(trimmed)
+}
+
+fn rpc_with_retry<T: serde::de::DeserializeOwned>(
+    backend: &BackendClient,
+    rpc_name: &str,
+    payload: &Value,
+    error_prefix: &str,
+) -> Result<T, String> {
+    rpc_with_retry_delays(
+        backend,
+        rpc_name,
+        payload,
+        error_prefix,
+        &CATALOG_RPC_BACKOFF_MS,
+    )
+}
+
+fn rpc_with_retry_delays<T: serde::de::DeserializeOwned>(
+    backend: &BackendClient,
+    rpc_name: &str,
+    payload: &Value,
+    error_prefix: &str,
+    delays_ms: &[u64],
+) -> Result<T, String> {
+    let mut last_tag = "unknown".to_owned();
+    for (idx, delay_ms) in delays_ms.iter().enumerate() {
+        if *delay_ms > 0 {
+            std::thread::sleep(Duration::from_millis(*delay_ms));
+        }
+        match backend.rpc_diagnostic(rpc_name, payload) {
+            Ok(val) => return Ok(val),
+            Err(err) => {
+                last_tag = err.safe_tag();
+                if !err.is_retryable() || idx + 1 >= delays_ms.len() {
+                    break;
+                }
+            }
+        }
+    }
+    Err(format!("{error_prefix}:{last_tag}"))
+}
 
 /// Result of evaluating a batch of Scryfall card JSON records through `CataloguePolicy`,
 /// Stage 1 (`spellwake-oracle-compiler` v2), and Stage 2 (`v2_lowering` + `Program::validate`).
@@ -166,6 +229,7 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
 
     if let Some(card_faces) = raw.get("card_faces").and_then(Value::as_array) {
         for (idx, face) in card_faces.iter().enumerate() {
+            let face_ci = json_str_array(face.get("color_indicator"));
             faces.push(CatalogFace {
                 name: face
                     .get("name")
@@ -189,6 +253,7 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
                     .get("toughness")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                color_indicator: (!face_ci.is_empty()).then_some(face_ci.clone()),
             });
             loyalties.push(
                 face.get("loyalty")
@@ -200,14 +265,12 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
                     .and_then(Value::as_str)
                     .map(str::to_owned),
             );
-            if idx == 1 {
-                let ci = json_str_array(face.get("color_indicator"));
-                if !ci.is_empty() {
-                    back_indicator = Some(ci);
-                }
+            if idx == 1 && !face_ci.is_empty() {
+                back_indicator = Some(face_ci);
             }
         }
     } else {
+        let raw_ci = json_str_array(raw.get("color_indicator"));
         faces.push(CatalogFace {
             name: name.clone(),
             type_line: raw
@@ -227,6 +290,7 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
                 .get("toughness")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            color_indicator: (!raw_ci.is_empty()).then_some(raw_ci),
         });
         loyalties.push(
             raw.get("loyalty")
@@ -272,9 +336,9 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
     Inventory::single_custom(card, loyalties, defenses, back_indicator, color_identity)
 }
 
-struct ScryfallStreamEvaluator<'a> {
+struct ScryfallStreamEvaluator {
     policy: &'static CataloguePolicy,
-    vocabulary: &'a CreatureTypeVocabulary,
+    vocabulary: CreatureTypeVocabulary,
     oracle_vocab: OracleVocabulary,
     nonland_names: Option<Arc<spellwake_engine::land::NonlandCardNames>>,
     seen_oracles: BTreeMap<String, (bool, bool)>,
@@ -287,12 +351,14 @@ struct ScryfallStreamEvaluator<'a> {
     collect_blockers: bool,
 }
 
-impl<'a> ScryfallStreamEvaluator<'a> {
-    fn new(vocabulary: &'a CreatureTypeVocabulary, collect_blockers: bool) -> Self {
+impl ScryfallStreamEvaluator {
+    fn new(vocabulary: &CreatureTypeVocabulary, collect_blockers: bool) -> Self {
+        let effective_vocabulary = vocabulary_with_extra_subtypes(vocabulary);
+        let oracle_vocab = OracleVocabulary::from_creature_members(effective_vocabulary.members());
         Self {
             policy: CataloguePolicy::canonical(),
-            vocabulary,
-            oracle_vocab: OracleVocabulary::from_creature_members(vocabulary.members()),
+            vocabulary: effective_vocabulary,
+            oracle_vocab,
             nonland_names: None,
             seen_oracles: BTreeMap::new(),
             pending_definitions: Vec::new(),
@@ -341,7 +407,7 @@ impl<'a> ScryfallStreamEvaluator<'a> {
             let verdict = evaluate_single_card_support(
                 &inventory.cards[0],
                 &inventory,
-                self.vocabulary,
+                &self.vocabulary,
                 &self.oracle_vocab,
                 &mut self.nonland_names,
             );
@@ -448,8 +514,9 @@ impl<'a> ScryfallStreamEvaluator<'a> {
             .and_then(|f| f.get("image_uris"))
             .and_then(|u| u.get("normal"))
             .and_then(Value::as_str);
-        let collector_number = raw.get("collector_number").and_then(Value::as_str);
-        let language = raw.get("lang").and_then(Value::as_str).unwrap_or("en");
+        let collector_number =
+            sanitize_collector_number(raw.get("collector_number").and_then(Value::as_str));
+        let language = sanitize_language(raw.get("lang").and_then(Value::as_str));
         let promo_types = json_str_array(raw.get("promo_types"));
         let border_color = raw.get("border_color").and_then(Value::as_str);
         let frame_effects = json_str_array(raw.get("frame_effects"));
@@ -473,9 +540,11 @@ impl<'a> ScryfallStreamEvaluator<'a> {
                 "etched" => "usd_etched",
                 _ => "usd",
             };
-            let ref_price = prices
-                .and_then(|p| p.get(price_key))
-                .and_then(Value::as_str);
+            let ref_price = sanitize_reference_price_usd(
+                prices
+                    .and_then(|p| p.get(price_key))
+                    .and_then(Value::as_str),
+            );
 
             self.pending_printings.push(json!({
                 "oracleRef": oracle_ref,
@@ -500,28 +569,29 @@ impl<'a> ScryfallStreamEvaluator<'a> {
     }
 
     fn flush_to_backend(&mut self, backend: &BackendClient, force: bool) -> Result<(), String> {
-        let should_flush_defs = force || self.pending_definitions.len() >= 200;
-        let should_flush_printings = force || self.pending_printings.len() >= 500;
+        let should_flush_defs = force || self.pending_definitions.len() >= CATALOG_DEF_CHUNK_SIZE;
+        let should_flush_printings =
+            force || self.pending_printings.len() >= CATALOG_PRINTING_CHUNK_SIZE;
         // Always upsert definitions before printings so every printing's oracleRef exists.
         if (should_flush_defs || should_flush_printings) && !self.pending_definitions.is_empty() {
-            for chunk in self.pending_definitions.chunks(200) {
-                let _: Value = backend
-                    .rpc(
-                        "upsert_dynamic_catalogue_cards",
-                        &json!({ "p_definitions": chunk, "p_printings": [] }),
-                    )
-                    .map_err(|_| "rpc_upsert_dynamic_catalogue_definitions_failed".to_owned())?;
+            for chunk in self.pending_definitions.chunks(CATALOG_DEF_CHUNK_SIZE) {
+                let _: Value = rpc_with_retry(
+                    backend,
+                    "upsert_dynamic_catalogue_cards",
+                    &json!({ "p_definitions": chunk, "p_printings": [] }),
+                    "rpc_upsert_dynamic_catalogue_definitions_failed",
+                )?;
             }
             self.pending_definitions.clear();
         }
         if should_flush_printings && !self.pending_printings.is_empty() {
-            for chunk in self.pending_printings.chunks(500) {
-                let _: Value = backend
-                    .rpc(
-                        "upsert_dynamic_catalogue_cards",
-                        &json!({ "p_definitions": [], "p_printings": chunk }),
-                    )
-                    .map_err(|_| "rpc_upsert_dynamic_catalogue_printings_failed".to_owned())?;
+            for chunk in self.pending_printings.chunks(CATALOG_PRINTING_CHUNK_SIZE) {
+                let _: Value = rpc_with_retry(
+                    backend,
+                    "upsert_dynamic_catalogue_cards",
+                    &json!({ "p_definitions": [], "p_printings": chunk }),
+                    "rpc_upsert_dynamic_catalogue_printings_failed",
+                )?;
             }
             self.pending_printings.clear();
         }
@@ -925,10 +995,13 @@ fn sync_scryfall_catalog(
             "scryfallSetId": id,
         }));
     }
-    for chunk in set_payload.chunks(200) {
-        let _: i32 = backend
-            .rpc("upsert_card_sets_metadata", &json!({ "p_sets": chunk }))
-            .map_err(|_| "rpc_upsert_card_sets_metadata_failed".to_owned())?;
+    for chunk in set_payload.chunks(CATALOG_DEF_CHUNK_SIZE) {
+        let _: i32 = rpc_with_retry(
+            backend,
+            "upsert_card_sets_metadata",
+            &json!({ "p_sets": chunk }),
+            "rpc_upsert_card_sets_metadata_failed",
+        )?;
     }
 
     // Stream default-cards one card at a time on a 64 MiB-stack worker thread and flush
@@ -2694,5 +2767,200 @@ mod tests {
         })
         .expect("stream gz jsonl");
         assert_eq!(gz_seen, vec!["Swamp", "Forest"]);
+    }
+
+    #[test]
+    fn catalog_rpc_retry_recovers_from_transient_timeout_and_surfaces_safe_pg_codes() {
+        use crate::{
+            backend::BackendConfig,
+            test_http::{Mock, Step},
+        };
+
+        let path = "/rest/v1/rpc/upsert_dynamic_catalogue_cards";
+        let mut timeout_step = Step::json(path, json!({ "code": "57014", "message": "timeout" }));
+        timeout_step.status = 500;
+        let ok_step = Step::json(
+            path,
+            json!({ "definitionsUpserted": 0, "printingsUpserted": 1 }),
+        );
+        let mut bad_req = Step::json(path, json!({ "code": "23514", "message": "check failed" }));
+        bad_req.status = 400;
+
+        let mock = Mock::new(vec![timeout_step, ok_step, bad_req]);
+        let client = BackendClient::new(
+            BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
+            "catalog-retry-test",
+            Duration::from_secs(2),
+        )
+        .unwrap();
+
+        let res: Value = rpc_with_retry_delays(
+            &client,
+            "upsert_dynamic_catalogue_cards",
+            &json!({ "p_definitions": [], "p_printings": [] }),
+            "rpc_upsert_dynamic_catalogue_printings_failed",
+            &[0, 0, 0],
+        )
+        .expect("transient 500/57014 must retry and succeed");
+        assert_eq!(res["printingsUpserted"], 1);
+
+        let err = rpc_with_retry_delays::<Value>(
+            &client,
+            "upsert_dynamic_catalogue_cards",
+            &json!({ "p_definitions": [], "p_printings": [] }),
+            "rpc_upsert_dynamic_catalogue_printings_failed",
+            &[0, 0, 0],
+        )
+        .expect_err("non-retryable 400 must fail immediately");
+        assert_eq!(
+            err,
+            "rpc_upsert_dynamic_catalogue_printings_failed:http_400_pg_23514"
+        );
+    }
+
+    #[test]
+    fn printing_field_sanitizers_enforce_schema_bounds() {
+        assert_eq!(sanitize_collector_number(Some(" 42a ")), Some("42a"));
+        assert_eq!(sanitize_collector_number(Some("")), None);
+        let too_long = "x".repeat(129);
+        assert_eq!(sanitize_collector_number(Some(&too_long)), None);
+
+        assert_eq!(sanitize_language(Some("ja")), "ja");
+        assert_eq!(sanitize_language(Some("")), "en");
+        assert_eq!(
+            sanitize_language(Some("this-language-tag-is-too-long")),
+            "en"
+        );
+
+        assert_eq!(sanitize_reference_price_usd(Some("12.34")), Some("12.34"));
+        assert_eq!(sanitize_reference_price_usd(Some("-1.00")), None);
+        assert_eq!(sanitize_reference_price_usd(Some("NaN")), None);
+        assert_eq!(sanitize_reference_price_usd(Some("99999999999.99")), None);
+    }
+
+    #[test]
+    fn dynamic_scryfall_sync_supports_ub_subtypes_planeswalkers_and_battles() {
+        // Use the embedded CR-20260925 vocabulary (which predates Star Trek UB subtypes) to prove
+        // ScryfallStreamEvaluator augments Stage 2 with EXTRA_CREATURE_SUBTYPES and forwards
+        // planeswalker loyalty + battle defense end-to-end.
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let sample_cards = vec![
+            // 1. UB Star Trek Borg + Assimilate (meta subtype + assimilate-borg-subtype)
+            json!({
+                "id": "a1111111-1111-4111-8111-111111111111",
+                "oracle_id": "b1111111-1111-4111-8111-111111111111",
+                "name": "Borg Assimilator Probe",
+                "set": "trk",
+                "set_name": "Star Trek",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Artifact Creature \u{2014} Borg Officer",
+                "mana_cost": "{2}{U}{B}",
+                "cmc": 4.0,
+                "oracle_text": "When this creature enters, assimilate target creature.",
+                "power": "3",
+                "toughness": "3",
+                "colors": ["U", "B"],
+                "color_identity": ["U", "B"],
+                "rarity": "rare",
+                "finishes": ["nonfoil"]
+            }),
+            // 2. UB Star Trek token creation + subtype filter (Klingon / Vulcan / Romulan)
+            json!({
+                "id": "a2222222-2222-4222-8222-222222222222",
+                "oracle_id": "b2222222-2222-4222-8222-222222222222",
+                "name": "Klingon Diplomacy Probe",
+                "set": "trk",
+                "set_name": "Star Trek",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Creature \u{2014} Klingon Warrior",
+                "mana_cost": "{2}{R}",
+                "cmc": 3.0,
+                "oracle_text": "When this creature enters, create a 1/1 white Vulcan creature token. Other Romulan creatures you control get +1/+1.",
+                "power": "2",
+                "toughness": "2",
+                "colors": ["R"],
+                "color_identity": ["R"],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"]
+            }),
+            // 3. Planeswalker with printed loyalty
+            json!({
+                "id": "a3333333-3333-4333-8333-333333333333",
+                "oracle_id": "b3333333-3333-4333-8333-333333333333",
+                "name": "Jace Probe",
+                "set": "fdn",
+                "set_name": "Foundations",
+                "set_type": "core",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Planeswalker \u{2014} Jace",
+                "mana_cost": "{2}{U}{U}",
+                "cmc": 4.0,
+                "oracle_text": "+1: Draw a card.\n\u{2212}2: Scry 2.",
+                "loyalty": "4",
+                "colors": ["U"],
+                "color_identity": ["U"],
+                "rarity": "mythic",
+                "finishes": ["nonfoil"]
+            }),
+            // 4. Battle Siege with printed defense
+            json!({
+                "id": "a4444444-4444-4444-8444-444444444444",
+                "oracle_id": "b4444444-4444-4444-8444-444444444444",
+                "name": "Invasion Probe // Victorious Knight",
+                "set": "mom",
+                "set_name": "March of the Machine",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "transform",
+                "games": ["paper"],
+                "cmc": 3.0,
+                "color_identity": ["W"],
+                "rarity": "rare",
+                "finishes": ["nonfoil"],
+                "card_faces": [
+                    {
+                        "name": "Invasion Probe",
+                        "type_line": "Battle \u{2014} Siege",
+                        "mana_cost": "{2}{W}",
+                        "oracle_text": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen Invasion Probe enters, you gain 3 life.",
+                        "defense": "4",
+                        "colors": ["W"]
+                    },
+                    {
+                        "name": "Victorious Knight",
+                        "type_line": "Creature \u{2014} Human Knight",
+                        "mana_cost": "",
+                        "oracle_text": "Vigilance",
+                        "power": "3",
+                        "toughness": "3",
+                        "colors": ["W"],
+                        "color_indicator": ["W"]
+                    }
+                ]
+            }),
+        ];
+
+        let batch = std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(move || evaluate_and_prepare_scryfall_cards(&sample_cards, &vocabulary))
+            .expect("spawn compiler thread")
+            .join()
+            .expect("join compiler thread");
+
+        assert_eq!(
+            batch.blockers,
+            Vec::<(String, String, bool, Option<String>)>::new(),
+            "all UB subtype, planeswalker, and battle cards must pass Stage 2 cleanly"
+        );
+        assert_eq!(batch.supported_count, 4);
+        assert_eq!(batch.unsupported_count, 0);
     }
 }

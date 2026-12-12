@@ -1024,7 +1024,7 @@ fn parse_zone_verb_frame_inner(
                     } else {
                         PlayerRef::ThatPlayer
                     }),
-                    ZoneOwner::Opponent => Some(PlayerRef::AnyOpponent),
+                    ZoneOwner::Opponent | ZoneOwner::SingleOpponent => Some(PlayerRef::AnyOpponent),
                     ZoneOwner::Opponents => Some(PlayerRef::EachOpponent),
                     ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
                     ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
@@ -1036,6 +1036,7 @@ fn parse_zone_verb_frame_inner(
                     ZoneOwner::ChallengeDeck(c) => Some(PlayerRef::ChallengeDeck(c)),
                     ZoneOwner::Default
                     | ZoneOwner::Any
+                    | ZoneOwner::SinglePlayer
                     | ZoneOwner::All
                     | ZoneOwner::TheirOwners
                     | ZoneOwner::TheirControllers
@@ -2212,7 +2213,7 @@ fn parse_zone_verb_frame_inner(
                         from: Box::new(SubjectRef::SelfObject),
                         to: Box::new(to),
                         kind: CounterKind::Any,
-                        count: ValueExpr::Var(crate::v2::ir::VarName::X),
+                        count: None,
                     },
                     Duration::Instant,
                 )],
@@ -2595,12 +2596,12 @@ fn parse_zone_verb_frame_inner(
         if let Some(res) = super::zone_ext::try_parse_move_ext(ts) {
             return res;
         }
-        let count = if ts.eat_phrase(&["any", "number", "of"]) {
-            ValueExpr::Const(0)
+        let count = if ts.eat_word("all") || ts.eat_phrase(&["any", "number", "of"]) {
+            None
         } else if ts.eat_any_word(&["a", "an"]) {
-            ValueExpr::Const(1)
+            Some(ValueExpr::Const(1))
         } else {
-            parse_value_expr(ts)?
+            Some(parse_value_expr(ts)?)
         };
         let kind = if ts.eat_any_word(&["counter", "counters"]) {
             CounterKind::Any

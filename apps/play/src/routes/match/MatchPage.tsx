@@ -1008,6 +1008,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       case "untargeted-x":
         setActionSheet({ kind: "untargeted-x", object: obj, ability: ab });
         return;
+      case "cycle-x":
+        setActionSheet({ kind: "cycle-x", object: obj, ability: ab });
+        return;
       case "loyalty-x":
         setActionSheet({ kind: "loyalty-x", object: obj, ability: ab });
         return;
@@ -1835,7 +1838,20 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                         : null
                 }
                 secondary={declaring?.secondary ?? null}
-                status={declaring?.status ?? priorityStatusNote ?? (hasPriority ? combat.note : null)}
+                status={
+                  heartbeat.isWarning
+                    ? heartbeat.label
+                    : declaring
+                      ? declaring.status
+                      : activeDecision
+                        ? `Action required: ${activeDecision.kind}`
+                        : priorityStatusNote
+                          ? priorityStatusNote
+                          : hasPriority && combat.note
+                            ? combat.note
+                            : null
+                }
+                statusTone={heartbeat.isWarning ? "warning" : "neutral"}
               />
             ) : null}
           </>
@@ -1969,6 +1985,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
             openStackBrowser(owner ? `${owner} library` : "Library", cards);
           }}
         />
+
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
           <div className={s.devOverlayBar} role="region" aria-label="Developer scene status">
             {effectiveFreeLook && (

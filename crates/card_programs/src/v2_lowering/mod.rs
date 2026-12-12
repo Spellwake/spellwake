@@ -93,6 +93,7 @@ mod tests {
                 mana_cost: mana_cost.map(str::to_string),
                 power: pt.map(|(p, _)| p.to_string()),
                 toughness: pt.map(|(_, t)| t.to_string()),
+                color_indicator: None,
             }],
             legalities: BTreeMap::new(),
             eligible_formats: Vec::new(),
@@ -922,7 +923,8 @@ mod tests {
         let fused_deal_damage = b6_body.instructions.iter().any(|ins| {
             matches!(
                 ins,
-                spellwake_engine::program::Instruction::DealDamage(spec) if spec.exile_if_dies
+                spellwake_engine::program::Instruction::DealDamage(spec)
+                    if spec.exile_if_dies.is_active()
             )
         });
         assert!(
@@ -944,7 +946,8 @@ mod tests {
             let fused_except = b6_except_body.instructions.iter().any(|ins| {
                 matches!(
                     ins,
-                    spellwake_engine::program::Instruction::DealDamage(spec) if spec.exile_if_dies
+                    spellwake_engine::program::Instruction::DealDamage(spec)
+                    if spec.exile_if_dies.is_active()
                 )
             });
             assert!(
@@ -9331,6 +9334,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     oracle_text: Some("When this artifact enters, distribute three +1/+1 counters among one, two, or three target creatures you control.\nCraft with creature {5}{G}{G} ({5}{G}{G}, Exile this artifact, Exile a creature you control or a creature card from your graveyard: Return this card transformed under its owner's control. Craft only as a sorcery.)".to_string()),
                     power: None,
                     toughness: None,
+                    color_indicator: None,
                 },
                 CatalogFace {
                     name: "Jadeheart Attendant".to_string(),
@@ -9339,6 +9343,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     oracle_text: Some("When this creature enters, you gain life equal to the mana value of the exiled card used to craft it.".to_string()),
                     power: Some("7".to_string()),
                     toughness: Some("7".to_string()),
+                    color_indicator: None,
                 },
             ],
             ..test_card("Jade Seedstones", "Artifact", Some("{3}{G}"), None, "")
@@ -10135,6 +10140,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     mana_cost: Some(mana_cost.to_string()),
                     power: pt.map(|(p, _)| p.to_string()),
                     toughness: pt.map(|(_, t)| t.to_string()),
+                    color_indicator: None,
                 }],
                 legalities: BTreeMap::new(),
                 eligible_formats: Vec::new(),
@@ -10360,6 +10366,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                 ),
                 power: Some("4".to_string()),
                 toughness: Some("4".to_string()),
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Homura's Essence".to_string(),
@@ -10371,6 +10378,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                 ),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ];
         let homura_prog = compile_v2_with_reason(&homura, &vocab).expect("Homura lowers");
@@ -10470,6 +10478,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     mana_cost: Some(mana_cost.to_string()),
                     power: pt.map(|(p, _)| p.to_string()),
                     toughness: pt.map(|(_, t)| t.to_string()),
+                    color_indicator: None,
                 }],
                 legalities: BTreeMap::new(),
                 eligible_formats: Vec::new(),
@@ -10697,6 +10706,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     mana_cost: mana_cost.map(str::to_string),
                     power: pt.map(|(p, _)| p.to_string()),
                     toughness: pt.map(|(_, t)| t.to_string()),
+                    color_indicator: None,
                 }],
                 legalities: BTreeMap::new(),
                 eligible_formats: Vec::new(),
@@ -10808,6 +10818,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                     mana_cost: Some(mana_cost.to_string()),
                     power: pt.map(|(p, _)| p.to_string()),
                     toughness: pt.map(|(_, t)| t.to_string()),
+                    color_indicator: None,
                 }],
                 legalities: BTreeMap::new(),
                 eligible_formats: Vec::new(),
@@ -11059,6 +11070,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         "(As this Saga enters and after your draw step, add a lore counter.)\nI, II \u{2014} Each opponent sacrifices a creature of their choice unless they discard a card.\nIII \u{2014} Exile this Saga, then return it to the battlefield transformed under your control."
                             .to_owned(),
                     ),
+                    color_indicator: None,
                 },
                 CatalogFace {
                     name: "Animus of Night's Reach".to_owned(),
@@ -11070,6 +11082,7 @@ When this creature enters, target instant or sorcery card in your graveyard gain
                         "Menace (This creature can't be blocked except by two or more creatures.)\nWhenever this creature attacks, it gets +X/+0 until end of turn, where X is the number of creature cards in defending player's graveyard."
                             .to_owned(),
                     ),
+                    color_indicator: None,
                 },
             ],
             legalities: BTreeMap::new(),

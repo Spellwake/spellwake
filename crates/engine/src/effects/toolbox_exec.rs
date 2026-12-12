@@ -30,6 +30,12 @@ impl EffectWindow {
         &self.object_tags
     }
 
+    pub(crate) fn alloc_inline_tag_instance_id(&mut self) -> u64 {
+        let id = self.next_inline_tag_instance_id;
+        self.next_inline_tag_instance_id = self.next_inline_tag_instance_id.wrapping_add(1);
+        id
+    }
+
     /// Read-only access to the generic state-track store.
     #[must_use]
     pub fn state_tracks(&self) -> &crate::toolbox::StateTrackStore {
@@ -215,6 +221,7 @@ impl EffectWindow {
                         condition: None,
                         one_shot: spec.one_shot,
                         players: None,
+                        choose_damage_source: false,
                     };
                     let bound_target = self
                         .instruction_target(entry)
@@ -284,6 +291,7 @@ impl EffectWindow {
                         consumed: false,
                         spell_cast_baselines: BTreeMap::new(),
                         chosen_card_name: None,
+                        chosen_damage_sources: None,
                     });
                 }
             }
@@ -341,20 +349,54 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
-                if let TemporaryRuleKind::PreventDamageShield {
-                    source_chosen_object: true,
-                    source,
-                    ..
-                } = rule_kind.as_ref()
+                let chosen_source_filter = match rule_kind.as_ref() {
+                    TemporaryRuleKind::PreventDamageShield {
+                        source_chosen_object: true,
+                        source,
+                        ..
+                    } => Some(match source {
+                        Some(f) => crate::damage::DamageSourceChoiceFilter::Matching(Box::new(*f)),
+                        None => crate::damage::DamageSourceChoiceFilter::Any,
+                    }),
+                    TemporaryRuleKind::TemporaryStatic {
+                        choose_damage_source: true,
+                        ability,
+                        ..
+                    } => {
+                        let source_opt = match ability.as_ref() {
+                            crate::characteristics::StaticContinuousAbility::DamageRule {
+                                rule:
+                                    crate::characteristics::StaticDamageRule::ModifyDamage {
+                                        source,
+                                        ..
+                                    }
+                                    | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                                        source,
+                                        ..
+                                    }
+                                    | crate::characteristics::StaticDamageRule::RedirectDamage {
+                                        source,
+                                        ..
+                                    },
+                                ..
+                            } => *source,
+                            _ => None,
+                        };
+                        Some(match source_opt {
+                            Some(f) => {
+                                crate::damage::DamageSourceChoiceFilter::Matching(Box::new(f))
+                            }
+                            None => crate::damage::DamageSourceChoiceFilter::Any,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(filter) = chosen_source_filter
                     && self
                         .resolution_cursor()
                         .and_then(|c| c.chosen_damage_source)
                         .is_none()
                 {
-                    let filter = match source {
-                        Some(f) => crate::damage::DamageSourceChoiceFilter::Matching(Box::new(*f)),
-                        None => crate::damage::DamageSourceChoiceFilter::Any,
-                    };
                     let sources =
                         self.legal_damage_sources(&filter, entry.controller(), source_object)?;
                     if !sources.is_empty() {
@@ -686,7 +728,9 @@ impl EffectWindow {
                 cast_only,
                 free,
                 any_color,
+                any_type,
                 impulse_duration,
+                exile_if_would_go_to_graveyard,
             } => {
                 let grantee = self
                     .eval_player_selector_at(
@@ -708,16 +752,19 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                         CardPlayDuration::ThroughTurn
                     }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::ThroughNextTurn { .. }
-                    | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn { .. } => {
-                        if self.window.active_player() == grantee {
-                            CardPlayDuration::ThroughNextOwnTurnSkipCurrent(grantee)
-                        } else {
-                            CardPlayDuration::ThroughNextOwnTurn(grantee)
-                        }
+                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                        CardPlayDuration::ThroughNextOwnTurn(grantee)
                     }
+                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => CardPlayDuration::ThroughNextOwnTurn(player),
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        CardPlayDuration::UntilControllerNextTurn(grantee)
+                    }
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    } => CardPlayDuration::UntilControllerNextTurn(player),
                     _ => CardPlayDuration::WhileInZone,
                 };
                 let one_shot_group = spec.one_shot.then(|| self.alloc_play_permission_group());
@@ -761,10 +808,12 @@ impl EffectWindow {
                             player: grantee,
                             duration: play_duration,
                             any_color: *any_color,
+                            any_type: *any_type,
                             free: *free,
                             cast_only: *cast_only,
                             one_shot_group,
                             alt_cost: None,
+                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -776,10 +825,12 @@ impl EffectWindow {
                             player: grantee,
                             duration: fallback_duration.clone(),
                             any_color: *any_color,
+                            any_type: *any_type,
                             free: *free,
                             cast_only: *cast_only,
                             one_shot_group,
                             alt_cost: None,
+                            exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -788,7 +839,13 @@ impl EffectWindow {
                 }
             }
             ContinuousPayload::PreventDamage(prev_spec) => {
-                return self.apply_turn_prevention_spec(ctx, entry, index, prev_spec);
+                return self.apply_turn_prevention_spec(
+                    ctx,
+                    entry,
+                    index,
+                    prev_spec,
+                    spec.one_shot,
+                );
             }
             ContinuousPayload::SkipTurns { player, count } => {
                 let seats = self.eval_player_selector_at(
@@ -1660,6 +1717,7 @@ impl EffectWindow {
                             ExecValue::Players(seats) => seats.first().copied(),
                             _ => None,
                         };
+                        cur.current_loop_creature_type = None;
                     }
                     if let ExecValue::UnionBoundColor(color) = *value {
                         let next = cur
@@ -1686,7 +1744,8 @@ impl EffectWindow {
                     self.resolution_cursor(),
                 )?;
                 let source_id = self.entry_source_object(Some(entry));
-                if let Some(resolved_key) = key.resolve_for_source(source_id) {
+                let instance_id = Some(entry.id().raw());
+                if let Some(resolved_key) = key.resolve_for_context(source_id, instance_id) {
                     for id in ids {
                         match &value {
                             Some(v) => self.object_tags.set(id, resolved_key.clone(), v.clone()),
@@ -2979,9 +3038,9 @@ impl EffectWindow {
                     legacy_slot: Some(slot),
                     ..
                 } = &spec.domain
-                    && self
-                        .resolution_cursor()
-                        .is_some_and(|c| c.values.contains_key(slot))
+                    && self.resolution_cursor().is_some_and(|c| {
+                        c.results.loop_player.is_none() && c.values.contains_key(slot)
+                    })
                 {
                     return Err(EffectError::InconsistentProgram);
                 }

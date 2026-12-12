@@ -30,9 +30,9 @@ pub(crate) use evaluation::{
 pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{
-    TriggerEvalOverlay, WorldEvalCtx, eval_world_condition, eval_world_condition_expr,
-    eval_world_condition_expr_with_overlay, eval_world_value_expr, graveyard_card_counts_as_named,
-    matches_world_object_filter, object_has_keyword_tag,
+    TriggerEvalOverlay, WorldEvalCtx, eval_dynamic_stat_anchor, eval_world_condition,
+    eval_world_condition_expr, eval_world_condition_expr_with_overlay, eval_world_value_expr,
+    graveyard_card_counts_as_named, matches_world_object_filter, object_has_keyword_tag,
 };
 
 use crate::priority::SeatId;
@@ -223,6 +223,7 @@ pub(crate) struct ZoneMoveTurnRecord {
     pub(crate) owner: SeatId,
     pub(crate) previous_controller: Option<SeatId>,
     pub(crate) from_battlefield: bool,
+    pub(crate) is_token: bool,
     pub(crate) from_zone: Option<crate::program::SourceZoneKind>,
     pub(crate) types: crate::program::CardTypeMask,
     pub(crate) colors: crate::program::ColorMask,
@@ -898,6 +899,10 @@ pub(crate) struct CharacteristicState {
     /// CR 123.5c: Typed power/toughness stickers placed on objects with CR 613.7 placement timestamps.
     pub(crate) pt_stickers:
         BTreeMap<ObjectId, Vec<(CharacteristicTimestamp, crate::program::StickerPtRow)>>,
+    /// CR 123.3a: Ability sticker row indices already removed from `(owner, sheet_card)`.
+    pub(crate) used_ability_sticker_rows: BTreeMap<(SeatId, CardId), BTreeSet<usize>>,
+    /// CR 123.3a: Power/toughness sticker row indices already removed from `(owner, sheet_card)`.
+    pub(crate) used_pt_sticker_rows: BTreeMap<(SeatId, CardId), BTreeSet<usize>>,
     /// Stored die roll results `(sides, value)` attached to permanents (e.g. Centaur of Attention).
     pub(crate) stored_die_results: BTreeMap<ObjectId, Vec<(u16, u16)>>,
     /// Free-text entry choices (word, artist, watermark, keyword/ability word, counter kind) keyed by ObjectId.
@@ -1358,6 +1363,8 @@ impl Default for CharacteristicState {
             name_stickers: BTreeMap::new(),
             ability_stickers: BTreeMap::new(),
             pt_stickers: BTreeMap::new(),
+            used_ability_sticker_rows: BTreeMap::new(),
+            used_pt_sticker_rows: BTreeMap::new(),
             stored_die_results: BTreeMap::new(),
             entry_chosen_texts: BTreeMap::new(),
             cards_revealed_this_turn: BTreeMap::new(),
@@ -2979,6 +2986,19 @@ impl CharacteristicState {
             }
         }
     }
+    pub(crate) fn add_pt_counters(
+        &mut self,
+        object: ObjectId,
+        plus_one: bool,
+        count: &RulesInteger,
+    ) {
+        let entry = self.counters.entry(object).or_default();
+        if plus_one {
+            entry.plus_one = entry.plus_one.plus(count);
+        } else {
+            entry.minus_one = entry.minus_one.plus(count);
+        }
+    }
     pub(crate) fn next_effect_sequence(&self) -> u64 {
         self.next_effect
     }
@@ -4121,16 +4141,7 @@ impl CharacteristicState {
                     } if r.is_only_from_exile()
                 )
             });
-            let allows_stack = effect.parts.0.iter().any(|part| {
-                matches!(
-                    part,
-                    ResolvedPart::Abilities(change)
-                        if change
-                            .granted_keywords
-                            .iter()
-                            .any(|kw| matches!(kw, KeywordAbility::Devour(_)))
-                )
-            });
+            let allows_stack = effect.parts.allows_stack();
             if effect.duration == ResolvedDuration::Perpetually
                 && !effect.perpetual_cards.is_empty()
             {
@@ -4205,20 +4216,22 @@ impl CharacteristicState {
             .retain(|object| live.contains(object));
         self.attacked_or_blocked_since_last_upkeep
             .retain(|object| live.contains(object));
+        let keep_entry_state =
+            |object: &ObjectId| live.contains(object) || cards.get(*object).is_some();
         self.entry_chosen_numbers
-            .retain(|object, _| live.contains(object));
+            .retain(|object, _| keep_entry_state(object));
         self.entry_sacrificed_counts
-            .retain(|object, _| live.contains(object));
+            .retain(|object, _| keep_entry_state(object));
         self.entry_chosen_permanents
-            .retain(|source, chosen| live.contains(source) && live.contains(chosen));
+            .retain(|source, chosen| keep_entry_state(source) && live.contains(chosen));
         self.phased_out_by_source
             .retain(|source, _| live.contains(source));
         self.entry_chosen_permanent_snapshots
-            .retain(|source, _| live.contains(source));
+            .retain(|source, _| keep_entry_state(source));
         self.entry_planeswalker_types
-            .retain(|source, _| live.contains(source));
+            .retain(|source, _| keep_entry_state(source));
         self.entry_land_types
-            .retain(|source, _| live.contains(source));
+            .retain(|source, _| keep_entry_state(source));
         self.devoured_counts
             .retain(|object, _| live.contains(object));
         self.paid_alternative_objects
@@ -4437,7 +4450,6 @@ impl CharacteristicState {
             .unwrap_or(0)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn record_counters_put_on_object(
         &mut self,
         object: ObjectId,
@@ -4930,6 +4942,13 @@ impl CharacteristicState {
         if let Some(pts) = self.pt_stickers.remove(&from) {
             self.pt_stickers.entry(to).or_default().extend(pts);
         }
+    }
+
+    /// CR 123.3d: Remove all stickers from an object when it moves to a hidden zone.
+    pub(crate) fn clear_stickers(&mut self, object: ObjectId) {
+        self.name_stickers.remove(&object);
+        self.ability_stickers.remove(&object);
+        self.pt_stickers.remove(&object);
     }
 
     #[must_use]

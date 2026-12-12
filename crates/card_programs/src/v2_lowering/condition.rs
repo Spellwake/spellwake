@@ -32,7 +32,7 @@ use crate::v2_lowering::{
     filter::{lower_object_filter, lower_permanent_selector, scan_filter_player_target},
     value::{
         lookup_party_roles, lower_value_expr, lower_value_object_ref, scan_subject_player_target,
-        scan_value_expr_player_target, simplify_any_of_predicates,
+        scan_value_expr_player_target, simplify_any_of_predicates, try_lower_died_this_turn_count,
         try_lower_graveyard_arrivals_count,
     },
 };
@@ -1029,6 +1029,11 @@ fn lower_match_object_ref(
                     Ok(MatchObjectRef::LastAffected)
                 } else if ctx.attached_host_antecedent {
                     Ok(MatchObjectRef::AttachedHost)
+                } else if ctx.in_trigger
+                    && ctx.last_antecedent_is_source
+                    && matches!(anaph, v2::AnaphoraRef::It)
+                {
+                    Ok(MatchObjectRef::AbilitySource)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(MatchObjectRef::TriggerSubject)
                 } else if ctx.in_trigger {
@@ -1086,6 +1091,11 @@ fn try_lower_subject_to_query_for_cond(
                 Some(ObjectQuery::Bound(binding))
             } else if ctx.has_object_target {
                 Some(ObjectQuery::Targets)
+            } else if ctx.in_trigger
+                && ctx.last_antecedent_is_source
+                && matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            {
+                Some(ObjectQuery::Source)
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 Some(ObjectQuery::TriggerSubject)
             } else {
@@ -1151,6 +1161,11 @@ fn lower_counter_subject_ref(
                 Ok(CounterSubjectRef::TargetObject)
             } else if ctx.attached_host_antecedent {
                 Ok(CounterSubjectRef::AttachedHost)
+            } else if ctx.in_trigger
+                && ctx.last_antecedent_is_source
+                && matches!(anaph, v2::AnaphoraRef::It)
+            {
+                Ok(CounterSubjectRef::AbilitySource)
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 Ok(CounterSubjectRef::TriggerSubject)
             } else if ctx.in_trigger {
@@ -1711,6 +1726,21 @@ fn resolve_shares_group_flag(
                 None
             }
         }
+        v2::SharedProperty::CardType => {
+            if types.is_empty()
+                && other_flt.required_supertypes.is_empty()
+                && other_flt.controller.is_none()
+                && other_flt.token.is_none()
+                && other_flt.flags == v2::FilterFlags::EXILED_WITH_SELF
+                && !other_flt.any_permanent
+                && (other_flt.zones.is_empty()
+                    || (other_flt.zones.len() == 1
+                        && other_flt.zones[0].zone == v2::ZoneKind::Exile))
+            {
+                return Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE);
+            }
+            None
+        }
         _ => None,
     }
 }
@@ -1805,6 +1835,22 @@ fn resolve_shares_other_flag(
                         Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_TRIGGER)
                     }
                     v2::SharedProperty::Name => Some(ObjectFilterFlags::SAME_NAME_AS_TRIGGER),
+                    _ => None,
+                };
+            }
+            if !bound_subject
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                )
+                && ctx.link_exiles_to_source
+                && ctx.last_moved_binding.is_none()
+            {
+                return match kind {
+                    v2::SharedProperty::CardType => {
+                        Some(ObjectFilterFlags::SHARES_CARD_TYPE_WITH_LINKED_EXILE)
+                    }
+                    v2::SharedProperty::Name => Some(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE),
                     _ => None,
                 };
             }
@@ -2027,10 +2073,21 @@ fn try_lower_prior_action_condition_expr(
         | v2::PriorActionKind::TappedThisWay
         | v2::PriorActionKind::LookedAtScryingThisWay
             if filter.zones.is_empty()
-                && let Some(slot) = if action == v2::PriorActionKind::RevealedThisWay {
-                    ctx.last_reveal_binding.or(ctx.last_moved_binding)
-                } else {
-                    ctx.last_moved_binding
+                && let Some(slot) = match action {
+                    v2::PriorActionKind::RevealedThisWay => {
+                        ctx.last_reveal_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::MilledThisWay => {
+                        ctx.bindings.last_milled_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::DrawnThisWay => {
+                        ctx.bindings.last_drawn_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::ChosenThisWay => ctx
+                        .bindings
+                        .last_player_chosen_object_binding
+                        .or(ctx.last_moved_binding),
+                    _ => ctx.last_moved_binding,
                 } =>
         {
             if let Some(ext_idx) = filter.predicates.iter().position(|p| {
@@ -3763,6 +3820,9 @@ pub(crate) fn lower_resolution_condition(
             if let Some(arrivals) = try_lower_graveyard_arrivals_count(filter, *zone, ctx)? {
                 return Ok(rc_ge_u16(arrivals, *min_count));
             }
+            if let Some(died_count) = try_lower_died_this_turn_count(filter, Some(*zone), ctx)? {
+                return Ok(rc_ge_u16(died_count, *min_count));
+            }
             let mut cleaned = simplify_any_of_predicates(filter);
             cleaned.zones.clear();
             let linked_exile = zone.zone == v2::ZoneKind::Exile
@@ -3770,19 +3830,27 @@ pub(crate) fn lower_resolution_condition(
             if !linked_exile
                 && matches!(
                     zone.owner,
-                    v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents
+                    v2::ZoneOwner::Opponent
+                        | v2::ZoneOwner::Opponents
+                        | v2::ZoneOwner::SingleOpponent
+                        | v2::ZoneOwner::SinglePlayer
                 )
             {
                 let opp_vz = opponent_zone_to_value_zone(zone.zone)
                     .ok_or(LoweringError::Unsupported("v2:value-zone:unsupported-zone"))?;
                 let obj_filter = lower_object_filter(&cleaned, ctx)?;
-                return Ok(rc_ge_u16(
+                let count_expr = if zone.owner == v2::ZoneOwner::SinglePlayer {
+                    EngineValueExpr::AnyPlayerMaxCount {
+                        zone: opp_vz,
+                        filter: Box::new(obj_filter),
+                    }
+                } else {
                     EngineValueExpr::OpponentMaxCount {
                         zone: opp_vz,
                         filter: Box::new(obj_filter),
-                    },
-                    *min_count,
-                ));
+                    }
+                };
+                return Ok(rc_ge_u16(count_expr, *min_count));
             }
             let vz = if linked_exile {
                 cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
@@ -3823,8 +3891,10 @@ pub(crate) fn lower_resolution_condition(
                 }
                 v2::ZoneOwner::Opponent
                 | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent
                 | v2::ZoneOwner::EachPlayer
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All => {
                     return Err(LoweringError::Unsupported(
                         "v2:cond:top-card-ambiguous-owner",
@@ -4064,12 +4134,28 @@ pub(crate) fn lower_resolution_condition(
             | v2::PriorActionKind::PutIntoHandThisWay => {
                 let simplified = simplify_any_of_predicates(filter);
                 let obj_filter = lower_object_filter(&simplified, ctx)?;
+                let prior_binding = match action {
+                    v2::PriorActionKind::RevealedThisWay => {
+                        ctx.last_reveal_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::MilledThisWay => {
+                        ctx.bindings.last_milled_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::DrawnThisWay => {
+                        ctx.bindings.last_drawn_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::ChosenThisWay => ctx
+                        .bindings
+                        .last_player_chosen_object_binding
+                        .or(ctx.last_moved_binding),
+                    _ => ctx.last_moved_binding,
+                };
                 if filter.zones.is_empty()
                     && !matches!(
                         action,
                         v2::PriorActionKind::CreatedThisWay | v2::PriorActionKind::SearchedThisWay
                     )
-                    && let Some(binding) = ctx.last_moved_binding
+                    && let Some(binding) = prior_binding
                 {
                     Ok(rc_ge_one(EngineValueExpr::BoundCount {
                         binding,
@@ -4221,8 +4307,10 @@ pub(crate) fn lower_resolution_condition(
                 if filter.is_empty() =>
             {
                 if ctx.in_trigger
-                    && !ctx.trigger_is_spell_cast
-                    && ctx.trigger_damage_event.is_none()
+                    && matches!(
+                        ctx.trigger_event_kind,
+                        Some(crate::v2_lowering::ctx::TriggerEventKind::LifeChange)
+                    )
                     && ctx.last_moved_binding.is_none()
                 {
                     Ok(rc_ge_one(EngineValueExpr::EventValue(
@@ -4230,7 +4318,7 @@ pub(crate) fn lower_resolution_condition(
                     )))
                 } else {
                     Ok(rc_ge_one(EngineValueExpr::EventValue(
-                        EventValueKind::LastActionSucceeded,
+                        EventValueKind::LastActionCount,
                     )))
                 }
             }

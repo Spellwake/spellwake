@@ -600,7 +600,10 @@
     "kind": "table",
     "reads": {
       "anon": [],
-      "authenticated": [],
+      "authenticated": [
+        "id",
+        "key"
+      ],
       "service_role": [
         "id",
         "key",
@@ -1285,7 +1288,8 @@
         "allow_custom_cards",
         "share_host_decks",
         "target_bracket",
-        "bracket_intent_notes"
+        "bracket_intent_notes",
+        "launch_event_id"
       ],
       "service_role": [
         "id",
@@ -1308,7 +1312,8 @@
         "allow_custom_cards",
         "share_host_decks",
         "target_bracket",
-        "bracket_intent_notes"
+        "bracket_intent_notes",
+        "launch_event_id"
       ],
       "supabase_auth_admin": []
     }
@@ -3717,7 +3722,13 @@
         "legality_revision_id",
         "deactivation_reason",
         "synced_at",
-        "updated_at"
+        "updated_at",
+        "commander_names",
+        "color_identity",
+        "archetype_tags",
+        "includes_ub",
+        "game_changer_count",
+        "points_total"
       ],
       "supabase_auth_admin": []
     }
@@ -4036,7 +4047,11 @@
         "started_at",
         "completed_at",
         "system_house_bonus_coins",
-        "system_house_bonus_max_players"
+        "system_house_bonus_max_players",
+        "conspiracy_enabled",
+        "pack_mix",
+        "pack_mix_label",
+        "countdown_ends_at"
       ],
       "service_role": [
         "id",
@@ -4233,7 +4248,8 @@
         "dropped",
         "active_commitment",
         "final_rank",
-        "joined_at"
+        "joined_at",
+        "is_ready"
       ],
       "service_role": [
         "id",

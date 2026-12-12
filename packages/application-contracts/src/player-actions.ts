@@ -266,6 +266,13 @@ export const playerPromptReplySchema = z.discriminatedUnion("kind", [
       .max(1024)
       .refine((v) => v.trim().length > 0 && !v.includes("\0")),
   }),
+  z.strictObject({
+    kind: z.literal("targets"),
+    targets: z
+      .array(playerTargetSchema)
+      .max(256)
+      .refine((xs) => uniquePlayerValues(xs, playerTargetKey)),
+  }),
 ]);
 export const playerChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -279,7 +286,7 @@ export const playerChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({kind:z.literal("madness-cast"),adventure:z.boolean().optional(),face:playerChoiceCastFaceSchema.optional(),chosenX:rulesCountSchema.optional(),manaAbilities:z.array(z.strictObject({source:playerHandleSchema,ability:playerHandleSchema,color:playerManaColorSchema.nullable().optional(),payment:playerPaymentSchema.nullable().optional(),bundle:playerPaymentSchema.nullable().optional(),costObjects:handles.optional(),recipientSeatId:identifierSchema.optional()})).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.source,x.ability,x.costObjects ?? []]))).optional(),target:playerTargetSchema.nullable(),payment:playerPaymentSchema.nullable(),
     resources:z.array(playerCastResource).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.kind === "splice", x.source]))).optional(),
     additional:z.array(z.strictObject({index:z.number().int().min(0).max(65535),times:rulesCountSchema.refine(v=>v!=="0")})).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>String(x.index))).optional()}),
-  z.strictObject({kind:z.literal("impulse-cast"),adventure:z.boolean().optional(),face:playerChoiceCastFaceSchema.optional(),hybridChoices:z.array(z.enum(["first","second"])).max(PLAYER_ITEMS).optional(),fixedTargets:z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),permanentTargets:z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)).optional(),chosenX:rulesCountSchema.optional(),modes:z.array(z.strictObject({mode:z.number().int().min(0).max(255),target:playerTargetSchema.nullable(),targets:z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)).optional()})).max(PLAYER_ITEMS).optional(),useAlternative:z.boolean().optional(),manaAbilities:z.array(z.strictObject({source:playerHandleSchema,ability:playerHandleSchema,color:playerManaColorSchema.nullable().optional(),payment:playerPaymentSchema.nullable().optional(),bundle:playerPaymentSchema.nullable().optional(),costObjects:handles.optional(),recipientSeatId:identifierSchema.optional()})).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.source,x.ability,x.costObjects ?? []]))).optional(),target:playerTargetSchema.nullable(),payment:playerPaymentSchema.nullable(),
+  z.strictObject({kind:z.literal("impulse-cast"),adventure:z.boolean().optional(),face:playerChoiceCastFaceSchema.optional(),hybridChoices:z.array(z.enum(["first","second","third"])).max(PLAYER_ITEMS).optional(),fixedTargets:z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),permanentTargets:z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)).optional(),slotTargets:z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey))).max(PLAYER_ITEMS).optional(),targetDivision:z.array(z.number().int().min(0).max(65535)).max(PLAYER_ITEMS).optional(),chosenX:rulesCountSchema.optional(),modes:z.array(z.strictObject({mode:z.number().int().min(0).max(255),target:playerTargetSchema.nullable(),targets:z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)).optional()})).max(PLAYER_ITEMS).optional(),useAlternative:z.boolean().optional(),manaAbilities:z.array(z.strictObject({source:playerHandleSchema,ability:playerHandleSchema,color:playerManaColorSchema.nullable().optional(),payment:playerPaymentSchema.nullable().optional(),bundle:playerPaymentSchema.nullable().optional(),costObjects:handles.optional(),recipientSeatId:identifierSchema.optional()})).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.source,x.ability,x.costObjects ?? []]))).optional(),target:playerTargetSchema.nullable(),payment:playerPaymentSchema.nullable(),
     resources:z.array(playerCastResource).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.kind === "splice", x.source]))).optional(),
     additional:z.array(z.strictObject({index:z.number().int().min(0).max(65535),times:rulesCountSchema.refine(v=>v!=="0")})).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>String(x.index))).optional()}),
   z.strictObject({kind:z.enum(["suspend-cast","rebound-cast","cascade-cast"]),adventure:z.boolean().optional(),face:playerChoiceCastFaceSchema.optional(),chosenX:rulesCountSchema.optional(),target:playerTargetSchema.nullable(),payment:playerPaymentSchema.nullable(),
@@ -291,7 +298,14 @@ export const playerChoiceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("number"), value: rulesIntegerSchema }),
   z.strictObject({ kind: z.literal("counter-removal"), counters: playerCounterQuantitiesSchema }),
   z.strictObject({ kind: z.literal("prompt-choice"), reply: playerPromptReplySchema }),
-  z.strictObject({ kind: z.literal("target-list"), targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)) }),
+  z.strictObject({ kind: z.literal("scry"), top: handles, bottom: handles }).refine((c) => uniquePlayerValues([...c.top, ...c.bottom], (x) => x)),
+  z.strictObject({ kind: z.literal("surveil"), top: handles, graveyard: handles }).refine((c) => uniquePlayerValues([...c.top, ...c.graveyard], (x) => x)),
+  z.strictObject({
+    kind: z.literal("target-list"),
+    targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)).default([]),
+    slotTargets: z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey))).max(PLAYER_ITEMS).optional(),
+    targetDivision: z.array(z.number().int().min(0).max(65535)).max(PLAYER_ITEMS).optional(),
+  }),
   z.strictObject({ kind: z.literal("target"), target: playerTargetSchema }),
   z.strictObject({
     kind: z.literal("search-with-entry-colors"),
@@ -389,13 +403,15 @@ export type DeveloperChange = z.infer<typeof developerChangeSchema>;
 export const playerActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("developer"), change: developerChangeSchema }),
   z.strictObject({kind:z.literal("cast-face-down"),source:playerHandleSchema,appearance:z.enum(["morph","disguise"]),payment:playerPaymentSchema.nullable()}),
-  z.strictObject({kind:z.literal("turn-face-up"),source:playerHandleSchema,ability:z.number().int().min(0).max(65535),payment:playerPaymentSchema.nullable()}),
+  z.strictObject({kind:z.literal("turn-face-up"),source:playerHandleSchema,ability:z.number().int().min(0).max(65535),payment:playerPaymentSchema.nullable(),selectedObjects:handles.optional()}),
   z.strictObject({
     kind: z.literal("cast-with-resources"),
     adventure:z.boolean().optional(),face:playerCastFaceSchema.optional(),
-    hybridChoices: z.array(z.enum(["first", "second"])).max(PLAYER_ITEMS).optional(),
+    hybridChoices: z.array(z.enum(["first", "second", "third"])).max(PLAYER_ITEMS).optional(),
     fixedTargets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
     permanentTargets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+    slotTargets: z.array(z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey))).max(PLAYER_ITEMS).optional(),
+    targetDivision: z.array(z.number().int().min(0).max(65535)).max(PLAYER_ITEMS).optional(),
     chosenX: rulesCountSchema.optional(),
   modes: z.array(z.strictObject({ mode: z.number().int().min(0).max(255), target: playerTargetSchema.nullable(), targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,playerTargetKey)).optional() })).max(PLAYER_ITEMS).optional(),
     useAlternative: z.boolean().optional(),
@@ -409,6 +425,8 @@ export const playerActionSchema = z.discriminatedUnion("kind", [
       .max(PLAYER_ITEMS)
       .refine((xs) => uniquePlayerValues(xs, (x) => String(x.index)))
       .optional(),
+    giftRecipientSeatId: identifierSchema.optional(),
+    stickerKicker: z.boolean().optional(),
     source: playerHandleSchema,
     target: playerTargetSchema.nullable(),
     payment: playerPaymentSchema.nullable(),
@@ -435,6 +453,7 @@ export const playerActionSchema = z.discriminatedUnion("kind", [
     kind: z.literal("cycle"),
     source: playerHandleSchema,
     ability: playerHandleSchema,
+    chosenX: rulesCountSchema.optional(),
     payment: playerPaymentSchema.nullable(),
   }),
   z.strictObject({

@@ -109,6 +109,9 @@ pub struct ImmediateCastSpec {
     /// Bonus maximum number of modes the caster may choose if casting a modal spell this way
     /// (e.g. `Your Wish Is My Command`).
     pub bonus_max_modes: u8,
+    /// When true, the caster may choose and cast any number of eligible cards from `query`
+    /// (CR 608.2g, e.g. `Etali, Primal Storm`: "you may cast any number of spells from among those cards").
+    pub allow_multiple: bool,
 }
 
 impl ImmediateCastSpec {
@@ -137,6 +140,7 @@ impl ImmediateCastSpec {
             bind_cast_as_spell: None,
             face_down_creature: false,
             bonus_max_modes: 0,
+            allow_multiple: false,
         }
     }
 

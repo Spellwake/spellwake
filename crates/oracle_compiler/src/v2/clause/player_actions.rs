@@ -687,6 +687,7 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
         source,
         target,
         duration,
+        one_shot: false,
     })
 }
 
@@ -1758,6 +1759,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -1786,6 +1788,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -1975,6 +1978,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                                 source: Some(src),
                                 target: tgt,
                                 duration: Duration::UntilEndOfTurn,
+                                one_shot: true,
                             }]);
                         }
                         if ts.eat_phrase(&["it", "deals", "double", "that", "damage"]) {
@@ -2597,6 +2601,7 @@ fn try_parse_next_time_event(
                     TriggerEvent::RolledDie {
                         player: p,
                         value: 0,
+                        at_least: false,
                     },
                 ));
             }
@@ -2623,6 +2628,7 @@ fn try_parse_next_time_event(
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                     ));
                 }

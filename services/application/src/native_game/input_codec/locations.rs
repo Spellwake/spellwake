@@ -62,13 +62,12 @@ fn stack_index(
     scope: &NativeScope<'_>,
     stack: spellwake_engine::stack_window::StackEntryId,
 ) -> Result<NativeRevision, NativeCodecError> {
+    let window = scope.source.execution().window();
     ordinal(
-        scope
-            .source
-            .execution()
-            .window()
+        window
             .entries()
             .iter()
+            .chain(window.resolving())
             .position(|entry| entry.id() == stack)
             .ok_or(NativeCodecError::InvalidRecord)?,
     )
@@ -77,12 +76,12 @@ fn stack_at(
     scope: &NativeScope<'_>,
     value: NativeRevision,
 ) -> Result<spellwake_engine::stack_window::StackEntryId, NativeCodecError> {
-    scope
-        .source
-        .execution()
-        .window()
+    let window = scope.source.execution().window();
+    window
         .entries()
-        .get(index(value)?)
+        .iter()
+        .chain(window.resolving())
+        .nth(index(value)?)
         .map(|entry| entry.id())
         .ok_or(NativeCodecError::InvalidRecord)
 }

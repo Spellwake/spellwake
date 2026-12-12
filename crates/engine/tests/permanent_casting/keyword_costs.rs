@@ -182,6 +182,7 @@ fn convoke_improvise_and_delve_pay_actual_symbols_atomically_without_spending_ma
             static_optional_mana: BTreeMap::new(),
             assist_player: None,
             assist_mana: None,
+            gift_recipient: None,
         },
     };
     for bad in [
@@ -276,6 +277,7 @@ fn delve_cannot_exile_the_flashback_spell_paying_its_own_cost() {
                 static_optional_mana: BTreeMap::new(),
                 assist_player: None,
                 assist_mana: None,
+                gift_recipient: None,
             },
         },
         EffectError::InvalidCastResource,
@@ -321,6 +323,7 @@ fn optional_cast(game: &GameState, choices: &[(usize, i64)]) -> GameCommand {
             static_optional_mana: BTreeMap::new(),
             assist_player: None,
             assist_mana: None,
+            gift_recipient: None,
         },
     }
 }

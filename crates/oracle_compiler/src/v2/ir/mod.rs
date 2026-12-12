@@ -245,6 +245,10 @@ pub enum UnColor {
     Pink,
 }
 
+fn is_empty_supertype(mask: &SupertypeMask) -> bool {
+    mask.is_empty()
+}
+
 /// Typed token specification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TokenSpec {
@@ -256,9 +260,14 @@ pub enum TokenSpec {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         un_colors: Vec<UnColor>,
         card_types: CardTypeMask,
+        #[serde(default, skip_serializing_if = "is_empty_supertype")]
+        supertypes: SupertypeMask,
         subtypes: Vec<String>,
         keywords: Vec<KeywordSpec>,
         abilities: Vec<CompiledFaceV2>,
+        /// Explicit custom token name (CR 111.4), e.g. `Avacyn`, `Koma's Coil`, `Volo's Journal`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         #[serde(default)]
         chosen_color: bool,
         #[serde(default)]
@@ -375,6 +384,8 @@ pub enum Cost {
         kind: CounterKind,
         count: ValueExpr,
         subject: Option<SubjectRef>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        all: bool,
     },
     Mill(ValueExpr),
     RevealFromHand {
@@ -705,6 +716,10 @@ pub enum ObjectMutation {
         kind: CounterKind,
         count: ValueExpr,
     },
+    PutUpToCounters {
+        kind: CounterKind,
+        count: ValueExpr,
+    },
     RemoveCounters {
         kind: CounterKind,
         count: Option<ValueExpr>,
@@ -714,7 +729,8 @@ pub enum ObjectMutation {
         from: Box<SubjectRef>,
         to: Box<SubjectRef>,
         kind: CounterKind,
-        count: ValueExpr,
+        /// Number of counters to move, or `None` to move all matching counters.
+        count: Option<ValueExpr>,
     },
     DistributeCounters {
         kind: CounterKind,
@@ -855,6 +871,11 @@ pub enum ObjectMutation {
     BecomeChosenCard,
     /// Unhinged (`Greater Morphling`): permanent becomes the colors of your choice.
     BecomeColorsOfChoice,
+    /// CR 105.4 (`Quickchange`, `Prismwake Merrow`): permanent becomes the color or colors of your
+    /// choice (any nonempty subset of the five MTG colors).
+    BecomeColorOrColorsOfChoice {
+        keep_existing_colors: bool,
+    },
     /// Unhinged (`Greater Morphling`): permanent's expansion symbol becomes the symbol of your choice.
     BecomeExpansionSymbolOfChoice,
 }
@@ -884,6 +905,7 @@ pub enum PlayerActionKind {
     RepeatProcessOnce,
     Recruit,
     FlashbackCostEqualsManaCost,
+    SpendManaAsAnyColor,
     SpendManaAsAnyType,
     NoMaxHandSize,
     ChooseSameModeMultiple,
@@ -1542,6 +1564,7 @@ pub enum Effect {
         source: Option<SubjectRef>,
         target: Option<SubjectRef>,
         duration: Duration,
+        one_shot: bool,
     },
     AdjustLife {
         player: PlayerRef,
@@ -3235,6 +3258,8 @@ pub enum ActivationAbilityCategory {
     Encore,
     Loyalty,
     Exhaust,
+    /// CR 702.180: Non-mana exhaust ability (`an exhaust ability that isn't a mana ability`).
+    ExhaustNonMana,
     PowerUp,
     // --- Stage 4B Pillar 5 ---
     Outlast,
@@ -3390,6 +3415,13 @@ pub enum SubjectStaticRule {
         station: bool,
         station_spacecraft_only: bool,
         factor: u8,
+    },
+    PowerBonusForAction {
+        crew: bool,
+        saddle: bool,
+        station: bool,
+        station_spacecraft_only: bool,
+        bonus: u8,
     },
     CanBlockAsThoughUntapped,
     BoastTwicePerTurn,
@@ -4706,6 +4738,8 @@ pub enum PlayerReplacementKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplacementRuleKind {
     LeaveBattlefieldExileInstead,
+    /// `"If (that spell | a spell cast this way | ...) would be put into a graveyard, exile it instead."`
+    CastSpellGraveyardExileInstead,
     OpeningHandOnBattlefield,
     BecomesDayOnEnter,
     EntersWithChoiceCounter {
@@ -4727,6 +4761,11 @@ pub enum ReplacementRuleKind {
 /// Typed replacement effect.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Replacement {
+    /// Class level >= `level` replacement effect (CR 716.2a: active only once this Class reaches `level`).
+    ClassLevelGated {
+        level: u8,
+        inner: Box<Replacement>,
+    },
     EntersTapped {
         unless: Option<ConditionExpr>,
     },
@@ -5171,6 +5210,8 @@ pub enum TriggerEvent {
         subject: SubjectRef,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         by_controller_spell_or_ability: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entered_tapped: Option<bool>,
     },
     Dies {
         subject: SubjectRef,
@@ -5233,6 +5274,10 @@ pub enum TriggerEvent {
     LifeChanged {
         player: PlayerRef,
         gained: bool,
+        #[serde(default)]
+        exact_amount: Option<u16>,
+        #[serde(default)]
+        one_or_more: bool,
     },
     CounterPlaced {
         subject: SubjectRef,
@@ -5294,6 +5339,8 @@ pub enum TriggerEvent {
     RolledDie {
         player: PlayerRef,
         value: u8,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        at_least: bool,
     },
     ClassBecomesLevel {
         level: u8,
@@ -5402,6 +5449,8 @@ pub enum TriggerEvent {
         from: Option<ZoneKind>,
         exclude_from: Vec<ZoneKind>,
         to: Option<ZoneKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entered_tapped: Option<bool>,
     },
     MultiAttackTargetRelation {
         filter: ObjectFilter,
@@ -5601,11 +5650,24 @@ pub enum TriggerCauseKind {
     TurningFaceUp,
 }
 
-/// Trigger specification (one or more events + optional intervening-if).
+/// Trigger specification (one or more events + optional intervening-if + optional trigger-time condition).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TriggerSpec {
     pub events: Vec<TriggerEvent>,
+    /// CR 603.4 intervening-if clause (`, if <cond>`): checked at trigger time AND on resolution.
     pub intervening_if: Option<ConditionExpr>,
+    /// Trigger-time-only condition (e.g., `while saddled`, `while <cond>`): checked ONLY when the
+    /// trigger event occurs, NOT re-checked on resolution (CR 603.4, CR 702.171a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_time_cond: Option<ConditionExpr>,
+}
+
+impl TriggerSpec {
+    /// Returns `true` if this trigger has neither an intervening-if nor a trigger-time-only condition.
+    #[must_use]
+    pub const fn has_no_conditions(&self) -> bool {
+        self.intervening_if.is_none() && self.trigger_time_cond.is_none()
+    }
 }
 
 /// Planeswalker loyalty cost delta (`+1`, `-2`, `0`, `-X`).

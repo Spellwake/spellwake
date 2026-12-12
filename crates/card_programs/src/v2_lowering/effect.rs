@@ -2132,6 +2132,7 @@ pub(crate) fn lower_effects_into(
                     Some(source),
                     shield_target,
                     &v2::Duration::UntilEndOfTurn,
+                    false,
                     acc,
                     ctx,
                 )?;
@@ -4717,18 +4718,7 @@ pub(crate) fn lower_effects_into(
             } else {
                 prev_len
             };
-            for ins in &mut acc.instructions[check_start..] {
-                if let Instruction::StackOp(spec) = ins
-                    && let StackOpKind::Copy {
-                        may_choose_new_targets,
-                        interactive_retarget,
-                        ..
-                    } = &mut spec.op
-                {
-                    *may_choose_new_targets = true;
-                    *interactive_retarget = true;
-                }
-            }
+            enable_interactive_retarget_on_stack_copies(&mut acc.instructions[check_start..]);
             if is_copy_retarget_followup_matching(
                 &effects[i + 1],
                 &effects[i],
@@ -5063,7 +5053,7 @@ pub(crate) fn lower_effects_into(
                 trigger: v2::DelayedTriggerKind::Event(trig_spec),
                 body: trig_body,
             }) = effects.get(i + 1)
-            && trig_spec.intervening_if.is_none()
+            && trig_spec.has_no_conditions()
             && let [v2::TriggerEvent::PayOptionalCostTimes { min_times, .. }] =
                 trig_spec.events.as_slice()
         {
@@ -5310,6 +5300,7 @@ pub(crate) fn lower_effects_into(
                         &acc.instructions[prev_len..],
                     )
                 }) {
+                    enable_interactive_retarget_on_stack_copies(&mut acc.instructions[prev_len..]);
                     next_i += 1;
                 }
                 i = next_i;
@@ -8292,6 +8283,41 @@ fn try_fuse_counter_spell_destination(
     Some((out, i + 2))
 }
 
+fn enable_interactive_retarget_on_stack_copies(instructions: &mut [Instruction]) {
+    for ins in instructions {
+        match ins {
+            Instruction::StackOp(spec) => {
+                if let StackOpKind::Copy {
+                    may_choose_new_targets,
+                    interactive_retarget,
+                    ..
+                } = &mut spec.op
+                {
+                    *may_choose_new_targets = true;
+                    *interactive_retarget = true;
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                enable_interactive_retarget_on_stack_copies(&mut spec.body.instructions);
+            }
+            Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::ScheduleDelayedEventTrigger { body, .. }
+            | Instruction::ScheduleDelayedStepTrigger { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body) => {
+                enable_interactive_retarget_on_stack_copies(&mut body.instructions);
+            }
+            Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    enable_interactive_retarget_on_stack_copies(&mut branch.instructions);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bool {
     instructions.iter().any(|ins| match ins {
         Instruction::StackOp(spec) => matches!(
@@ -8466,19 +8492,25 @@ fn is_copy_retarget_followup_matching(
         .all(|actor| copy_retarget_player_matches_actor(retarget_player, actor))
 }
 
-fn is_spend_mana_as_any_type(eff: &v2::Effect) -> bool {
+/// Returns `Some(true)` for "mana of any type" (CR 106.1b), `Some(false)` for "mana of any color",
+/// or `None` if `eff` is not a mana-flexibility player action.
+fn extract_spend_mana_flexibility(eff: &v2::Effect) -> Option<bool> {
     match eff {
         v2::Effect::MutatePlayer {
             mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyType),
             ..
-        } => true,
+        } => Some(true),
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyColor),
+            ..
+        } => Some(false),
         v2::Effect::Optional { body, .. }
         | v2::Effect::ScopedDuration { body, .. }
         | v2::Effect::IfPrevious {
             succeeded: true,
             body,
-        } => body.len() == 1 && is_spend_mana_as_any_type(&body[0]),
-        _ => false,
+        } if body.len() == 1 => extract_spend_mana_flexibility(&body[0]),
+        _ => None,
     }
 }
 
@@ -8660,9 +8692,11 @@ pub(crate) fn try_normalize_modal_base_token(effects: &[v2::Effect]) -> Option<V
                     colors: base_colors,
                     un_colors: base_un_colors,
                     card_types: base_types,
+                    supertypes: base_supertypes,
                     subtypes: base_subtypes,
                     keywords: base_keywords,
                     abilities: base_abilities,
+                    name: base_name,
                     chosen_color: base_chosen_color,
                     chosen_creature_type: base_chosen_creature_type,
                     name_choices: base_name_choices,
@@ -8707,9 +8741,11 @@ pub(crate) fn try_normalize_modal_base_token(effects: &[v2::Effect]) -> Option<V
                             colors: *base_colors,
                             un_colors: base_un_colors.clone(),
                             card_types: base_types.union(*add_types),
+                            supertypes: *base_supertypes,
                             subtypes: merged_subtypes,
                             keywords: merged_keywords,
                             abilities: base_abilities.clone(),
+                            name: base_name.clone(),
                             chosen_color: *base_chosen_color,
                             chosen_creature_type: *base_chosen_creature_type,
                             name_choices: base_name_choices.clone(),
@@ -8729,9 +8765,11 @@ pub(crate) fn try_normalize_modal_base_token(effects: &[v2::Effect]) -> Option<V
                             colors,
                             un_colors,
                             card_types,
+                            supertypes,
                             subtypes,
                             keywords,
                             abilities,
+                            name,
                             chosen_color,
                             chosen_creature_type,
                             name_choices,
@@ -8755,9 +8793,11 @@ pub(crate) fn try_normalize_modal_base_token(effects: &[v2::Effect]) -> Option<V
                             colors: colors.union(*base_colors),
                             un_colors: [base_un_colors.as_slice(), un_colors.as_slice()].concat(),
                             card_types: card_types.union(*base_types),
+                            supertypes: supertypes.union(*base_supertypes),
                             subtypes: merged_subtypes,
                             keywords: merged_keywords,
                             abilities: merged_abilities,
+                            name: name.clone().or_else(|| base_name.clone()),
                             chosen_color: *chosen_color || *base_chosen_color,
                             chosen_creature_type: *chosen_creature_type
                                 || *base_chosen_creature_type,
@@ -8809,9 +8849,11 @@ fn try_fuse_missing_pt_token(
                         colors,
                         un_colors,
                         card_types,
+                        supertypes,
                         subtypes,
                         keywords,
                         abilities,
+                        name,
                         chosen_color,
                         chosen_creature_type,
                         name_choices,
@@ -8843,9 +8885,11 @@ fn try_fuse_missing_pt_token(
                     colors: *colors,
                     un_colors: un_colors.clone(),
                     card_types: *card_types,
+                    supertypes: *supertypes,
                     subtypes: subtypes.clone(),
                     keywords: keywords.clone(),
                     abilities: abilities.clone(),
+                    name: name.clone(),
                     chosen_color: *chosen_color,
                     chosen_creature_type: *chosen_creature_type,
                     name_choices: name_choices.clone(),
@@ -8877,9 +8921,9 @@ fn try_fuse_grant_play_with_any_color(
     let Some(next_eff) = effects.get(i + 1) else {
         return Ok(None);
     };
-    if !is_spend_mana_as_any_type(next_eff) {
+    let Some(any_type) = extract_spend_mana_flexibility(next_eff) else {
         return Ok(None);
-    }
+    };
     match &effects[i] {
         v2::Effect::MutatePlayer {
             player,
@@ -8892,7 +8936,7 @@ fn try_fuse_grant_play_with_any_color(
             duration,
         } => {
             mutation::lower_grant_play_permission(
-                *player, *cast_only, subject, *free, true, duration, acc, ctx,
+                *player, *cast_only, subject, *free, true, any_type, duration, acc, ctx,
             )?;
             Ok(Some(i + 2))
         }
@@ -8915,7 +8959,7 @@ fn try_fuse_grant_play_with_any_color(
             {
                 let effective = effective_grant_play_duration(outer_dur, inner_dur)?;
                 mutation::lower_grant_play_permission(
-                    *player, *cast_only, subject, *free, true, effective, acc, ctx,
+                    *player, *cast_only, subject, *free, true, any_type, effective, acc, ctx,
                 )?;
                 return Ok(Some(i + 2));
             }
@@ -9517,28 +9561,32 @@ fn try_fuse_add_mana_with_rule(
     }
 }
 
-fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
+fn dealt_damage_this_way_exile_mode(
+    eff: &v2::Effect,
+) -> Option<spellwake_engine::toolbox::ExileIfDiesMode> {
     let v2::Effect::ApplyReplacement {
         replacement,
         duration,
     } = eff
     else {
-        return false;
+        return None;
     };
     let v2::Replacement::EventInstead {
         event: v2::TriggerEvent::Dies { subject },
         instead,
     } = replacement.as_ref()
     else {
-        return false;
+        return None;
     };
     if !matches!(
         duration,
         v2::Duration::Instant | v2::Duration::UntilEndOfTurn | v2::Duration::Permanent
     ) {
-        return false;
+        return None;
     }
-    let subject_ok = match subject {
+    let creature_or_pw =
+        ast::CardTypeMask(ast::CardTypeMask::CREATURE.0 | ast::CardTypeMask::PLANESWALKER.0);
+    let mode = match subject {
         v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
             let v2::ObjectFilter {
                 all_types,
@@ -9566,15 +9614,23 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
                 predicates,
                 any_permanent: _,
                 any_card,
+                any_card_or_token: _,
                 any_spell,
                 is_ability,
                 is_source: _,
                 is_triggered_ability: _,
             } = f.as_ref();
-            let is_creature_or_any = all_types.is_empty()
-                && (any_types.is_empty() || *any_types == ast::CardTypeMask::CREATURE);
-            is_creature_or_any
-                && forbidden_types.is_empty()
+            let mode = if all_types.is_empty() && *any_types == ast::CardTypeMask::CREATURE
+                || *all_types == ast::CardTypeMask::CREATURE && any_types.is_empty()
+            {
+                spellwake_engine::toolbox::ExileIfDiesMode::CreatureDealtDamage
+            } else if all_types.is_empty() && (any_types.is_empty() || *any_types == creature_or_pw)
+            {
+                spellwake_engine::toolbox::ExileIfDiesMode::AnyDealtDamage
+            } else {
+                return None;
+            };
+            let rest_ok = forbidden_types.is_empty()
                 && required_supertypes.is_empty()
                 && forbidden_supertypes.is_empty()
                 && subtypes.is_empty()
@@ -9600,14 +9656,15 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
                 && predicates.as_slice()
                     == [v2::FilterPredicate::AffectedByPriorAction(
                         v2::PriorActionKind::DealtDamageThisWay,
-                    )]
+                    )];
+            if !rest_ok {
+                return None;
+            }
+            mode
         }
-        _ => false,
+        _ => return None,
     };
-    if !subject_ok {
-        return false;
-    }
-    matches!(
+    let exile_ok = matches!(
         instead.as_slice(),
         [v2::Effect::ZoneOp {
             op: v2::ZoneOpKind::Exile {
@@ -9627,36 +9684,37 @@ fn is_dealt_damage_this_way_dies_exile_replacement(eff: &v2::Effect) -> bool {
             count: None,
             ..
         }] if from.is_empty() && is_empty_entry_modifiers(modifiers)
-    )
+    );
+    exile_ok.then_some(mode)
 }
 
-fn is_anaphora_dies_exile_replacement(eff: &v2::Effect) -> bool {
+fn anaphora_dies_exile_mode(
+    eff: &v2::Effect,
+) -> Option<spellwake_engine::toolbox::ExileIfDiesMode> {
     let v2::Effect::ApplyReplacement {
         replacement,
         duration: v2::Duration::UntilEndOfTurn,
     } = eff
     else {
-        return false;
+        return None;
     };
     let v2::Replacement::EventInstead {
         event: v2::TriggerEvent::Dies { subject },
         instead,
     } = replacement.as_ref()
     else {
-        return false;
+        return None;
     };
-    if !matches!(
-        subject,
+    let mode = match subject {
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCreature) => {
+            spellwake_engine::toolbox::ExileIfDiesMode::TargetedCreature
+        }
         v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
-                | v2::AnaphoraRef::ThatCreature
-                | v2::AnaphoraRef::ThatPermanent
-                | v2::AnaphoraRef::ThatObject
-        )
-    ) {
-        return false;
-    }
-    matches!(
+            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatPermanent | v2::AnaphoraRef::ThatObject,
+        ) => spellwake_engine::toolbox::ExileIfDiesMode::TargetedPermanent,
+        _ => return None,
+    };
+    let exile_ok = matches!(
         instead.as_slice(),
         [v2::Effect::ZoneOp {
             op: v2::ZoneOpKind::Exile {
@@ -9676,19 +9734,23 @@ fn is_anaphora_dies_exile_replacement(eff: &v2::Effect) -> bool {
             count: None,
             ..
         }] if from.is_empty() && is_empty_entry_modifiers(modifiers)
-    )
+    );
+    exile_ok.then_some(mode)
 }
 
-fn mark_recent_deal_damage_exile_if_dies(slice: &mut [Instruction]) -> bool {
+fn mark_recent_deal_damage_exile_if_dies(
+    slice: &mut [Instruction],
+    mode: spellwake_engine::toolbox::ExileIfDiesMode,
+) -> bool {
     let mut marked = false;
     for ins in slice {
         if let Instruction::DealDamage(spec) = ins {
-            spec.exile_if_dies = true;
+            spec.exile_if_dies = mode;
             marked = true;
         } else if let Instruction::FixedTargetClause(body) = ins {
             for inner in &mut body.instructions {
                 if let Instruction::DealDamage(spec) = inner {
-                    spec.exile_if_dies = true;
+                    spec.exile_if_dies = mode;
                     marked = true;
                 }
             }
@@ -9730,12 +9792,14 @@ fn try_fuse_deal_damage_exile_if_dies(
     };
 
     // Case A: `[DealDamage, ApplyReplacement(Dies(DealtDamageThisWay | ThatCreature) => Exile)]`.
-    if is_dealt_damage_this_way_dies_exile_replacement(next)
-        || (single_object_or_any_target && is_anaphora_dies_exile_replacement(next))
-    {
+    if let Some(mode) = dealt_damage_this_way_exile_mode(next).or_else(|| {
+        single_object_or_any_target
+            .then(|| anaphora_dies_exile_mode(next))
+            .flatten()
+    }) {
         let prev_len = acc.instructions.len();
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..]);
+        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..], mode);
         return Ok(Some(if marked { i + 2 } else { i + 1 }));
     }
 
@@ -9744,12 +9808,12 @@ fn try_fuse_deal_damage_exile_if_dies(
     if single_object_or_any_target
         && !matches!(next, v2::Effect::DealDamage { .. })
         && let Some(third) = effects.get(i + 2)
-        && (is_dealt_damage_this_way_dies_exile_replacement(third)
-            || is_anaphora_dies_exile_replacement(third))
+        && let Some(mode) =
+            dealt_damage_this_way_exile_mode(third).or_else(|| anaphora_dies_exile_mode(third))
     {
         let prev_len = acc.instructions.len();
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..]);
+        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..], mode);
         if marked {
             lower_step_with_target_dispatch(next, acc, ctx)?;
             return Ok(Some(i + 3));
@@ -9776,17 +9840,22 @@ fn try_fuse_deal_damage_exile_if_dies(
             v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature)
         )
         && is_plain_creature_filter(cond_filter)
-        && then_body.iter().any(is_anaphora_dies_exile_replacement)
+        && then_body
+            .iter()
+            .any(|e| anaphora_dies_exile_mode(e).is_some())
     {
         let prev_len = acc.instructions.len();
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
-        let marked = mark_recent_deal_damage_exile_if_dies(&mut acc.instructions[prev_len..]);
+        let marked = mark_recent_deal_damage_exile_if_dies(
+            &mut acc.instructions[prev_len..],
+            spellwake_engine::toolbox::ExileIfDiesMode::TargetedCreature,
+        );
         if !marked {
             return Ok(Some(i + 1));
         }
         let remaining_then: Vec<v2::Effect> = then_body
             .iter()
-            .filter(|e| !is_anaphora_dies_exile_replacement(e))
+            .filter(|e| anaphora_dies_exile_mode(e).is_none())
             .cloned()
             .collect();
         if !remaining_then.is_empty() {
@@ -13021,6 +13090,7 @@ fn lower_one_effect(
             source,
             target,
             duration,
+            one_shot,
         } => {
             lower_prevent_damage(
                 amount.as_ref(),
@@ -13028,6 +13098,7 @@ fn lower_one_effect(
                 source.as_ref(),
                 target.as_ref(),
                 duration,
+                *one_shot,
                 acc,
                 ctx,
             )?;
@@ -13777,6 +13848,7 @@ fn lower_one_effect(
                             condition: None,
                             one_shot: false,
                             players: None,
+                            choose_damage_source: false,
                         } = rule.as_ref()
                         && let StaticContinuousAbility::DamageRule {
                             id,
@@ -17481,6 +17553,7 @@ fn try_lower_turn_prevention_spec(
     combat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
+    one_shot: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
@@ -17652,26 +17725,28 @@ fn try_lower_turn_prevention_spec(
     if let Some(choice_filter) = chosen_choice_filter
         && let Some(recipient) = lower_turn_prevention_recipient(target, acc, ctx)?
     {
-        acc.push(Instruction::ApplyContinuous(Box::new(
-            ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                combat_only,
-                source: PreventionSourceSpec::ChosenSource(choice_filter),
-                recipient,
-                both_directions: false,
-            }),
-        )));
+        let mut cont = ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+            combat_only,
+            source: PreventionSourceSpec::ChosenSource(choice_filter),
+            recipient,
+            both_directions: false,
+        });
+        cont.one_shot = one_shot;
+        acc.push(Instruction::ApplyContinuous(Box::new(cont)));
         return Ok(true);
     }
 
     Ok(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_prevent_damage(
     amount: Option<&v2::ValueExpr>,
     combat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     duration: &v2::Duration,
+    one_shot: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -17681,6 +17756,7 @@ fn lower_prevent_damage(
         source,
         target,
         duration,
+        one_shot,
         true,
         acc,
         ctx,
@@ -17694,6 +17770,7 @@ fn lower_prevent_damage_inner(
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     duration: &v2::Duration,
+    one_shot: bool,
     allow_turn_spec: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -17734,12 +17811,18 @@ fn lower_prevent_damage_inner(
         return Ok(());
     }
 
-    if allow_turn_spec
-        && amount.is_none()
-        && dur == ResolvedDuration::UntilEndOfTurn
-        && try_lower_turn_prevention_spec(combat_only, source, target, acc, ctx)?
-    {
-        return Ok(());
+    if allow_turn_spec && amount.is_none() && dur == ResolvedDuration::UntilEndOfTurn {
+        let start_idx = acc.instructions.len();
+        if try_lower_turn_prevention_spec(combat_only, source, target, one_shot, acc, ctx)? {
+            if one_shot {
+                for instr in &mut acc.instructions[start_idx..] {
+                    if let Instruction::ApplyContinuous(spec) = instr {
+                        spec.one_shot = true;
+                    }
+                }
+            }
+            return Ok(());
+        }
     }
 
     if let Some(v2::SubjectRef::Compound(parts)) = source
@@ -17747,7 +17830,16 @@ fn lower_prevent_damage_inner(
         && !parts.is_empty()
     {
         for part in parts {
-            lower_prevent_damage(amount, combat_only, Some(part), target, duration, acc, ctx)?;
+            lower_prevent_damage(
+                amount,
+                combat_only,
+                Some(part),
+                target,
+                duration,
+                one_shot,
+                acc,
+                ctx,
+            )?;
         }
         return Ok(());
     }
@@ -17821,7 +17913,16 @@ fn lower_prevent_damage_inner(
         && !parts.iter().any(atoms::subject_is_targeting)
     {
         for part in parts {
-            lower_prevent_damage(amount, combat_only, source, Some(part), duration, acc, ctx)?;
+            lower_prevent_damage(
+                amount,
+                combat_only,
+                source,
+                Some(part),
+                duration,
+                one_shot,
+                acc,
+                ctx,
+            )?;
         }
         return Ok(());
     }
@@ -17838,6 +17939,7 @@ fn lower_prevent_damage_inner(
             source,
             Some(first),
             duration,
+            one_shot,
             false,
             acc,
             ctx,
@@ -17848,6 +17950,7 @@ fn lower_prevent_damage_inner(
             source,
             Some(second),
             duration,
+            one_shot,
             false,
             acc,
             ctx,
@@ -18097,7 +18200,7 @@ fn lower_prevent_damage_inner(
                         half_round_down: false,
                         recipient: StaticDamageRecipient::BoundTarget(loop_slot),
                         combat_only,
-                        one_shot: source_chosen_object && amount.is_none(),
+                        one_shot: one_shot || (source_chosen_object && amount.is_none()),
                         divided,
                         followup: None,
                     },
@@ -18180,7 +18283,7 @@ fn lower_prevent_damage_inner(
             half_round_down: false,
             recipient,
             combat_only,
-            one_shot: source_chosen_object && amount.is_none(),
+            one_shot: one_shot || (source_chosen_object && amount.is_none()),
             divided,
             followup: None,
         },
@@ -18463,13 +18566,16 @@ fn lower_prompt_choice(
             let domain = match ck {
                 v2::CharacteristicKind::Color => PromptDomain::color(),
                 v2::CharacteristicKind::CardType => PromptDomain::card_type(Vec::new()),
-                v2::CharacteristicKind::CreatureType => PromptDomain::Subtype {
-                    kind: SubtypeChoiceKind::Creature,
-                    excluding: BTreeSet::new(),
-                    legacy_slot: Some(CreatureTypeSlot::new(
-                        mutation::next_free_creature_type_slot_ordinal(acc),
-                    )),
-                },
+                v2::CharacteristicKind::CreatureType => {
+                    ctx.has_chosen_creature_type_in_body = true;
+                    PromptDomain::Subtype {
+                        kind: SubtypeChoiceKind::Creature,
+                        excluding: BTreeSet::new(),
+                        legacy_slot: Some(CreatureTypeSlot::new(
+                            mutation::next_free_creature_type_slot_ordinal(acc),
+                        )),
+                    }
+                }
                 v2::CharacteristicKind::BasicLandType => PromptDomain::basic_land_type(),
                 v2::CharacteristicKind::CardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonlandCardName => PromptDomain::card_name(true),
@@ -20841,7 +20947,16 @@ fn lower_optional_core(
                 "v2:optional-nested-control-flow",
             ));
         }
-        let selector = lower_player_selector(actor, acc, ctx)?;
+        let selector = if actor == v2::PlayerRef::EachPlayer
+            && ctx.starting_with_player == Some(v2::PlayerRef::You)
+        {
+            PlayerSelector::Union(vec![
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                PlayerSelector::Group(AffectedPlayers::EachOpponent),
+            ])
+        } else {
+            lower_player_selector(actor, acc, ctx)?
+        };
         let inherit_outer_target = acc.target_set
             && atoms::target_is_object_like(&acc.target)
             && ctx.last_moved_binding.is_none()
@@ -20857,10 +20972,25 @@ fn lower_optional_core(
         } else {
             None
         };
+        let mana_track_key = if body_contains_pay_any_amount_mana(body) {
+            let track_slot = ctx.alloc_binding()?;
+            Some(StateTrackKeySpec {
+                scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                name: format!("v2:total_mana_paid:{}", track_slot.0),
+            })
+        } else {
+            None
+        };
         let prev = ctx.in_loop_player;
         let prev_succeeded = ctx.last_succeeded_binding;
+        let prev_mana_accum = ctx.paid_mana_accumulator_key.clone();
         ctx.in_loop_player = true;
         ctx.last_succeeded_binding = None;
+        if let Some(ref key) = mana_track_key {
+            ctx.paid_mana_accumulator_key = Some(key.clone());
+        }
         let sub_res = (|| {
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
@@ -20904,8 +21034,15 @@ fn lower_optional_core(
         })();
         ctx.in_loop_player = prev;
         ctx.last_succeeded_binding = prev_succeeded;
+        ctx.paid_mana_accumulator_key = prev_mana_accum;
         let sub_body = sub_res?;
         if let Some(ref key) = count_key {
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+            });
+        }
+        if let Some(ref key) = mana_track_key {
             acc.push(Instruction::UpdateStateTrack {
                 key: Box::new(key.clone()),
                 op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
@@ -20918,6 +21055,9 @@ fn lower_optional_core(
         });
         if let Some(key) = count_key {
             ctx.bindings.last_player_action_count_key = Some(key);
+        }
+        if let Some(key) = mana_track_key {
+            ctx.last_paid_mana_expr = Some(EngineValueExpr::StateTrackInt(Box::new(key)));
         }
         return Ok(());
     }
@@ -21034,6 +21174,10 @@ fn lower_optional_core(
     if raw_count >= 2
         && let Instruction::ZoneOp(spec) = &acc.instructions[opt_idx + 1]
         && let Some(ok_slot) = spec.bind_succeeded
+        && !matches!(
+            spec.selection,
+            spellwake_engine::toolbox::ZoneSelection::All
+        )
         && matches!(
             &spec.source,
             ObjectQuery::ZoneScan {
@@ -21719,6 +21863,22 @@ pub(crate) fn derive_difference_expr(cond: &v2::ConditionExpr) -> Option<v2::Val
                 Box::new(v2::ValueExpr::Count(Box::new(rhs_flt))),
             ))
         }
+        v2::ConditionExpr::ZoneCardCount { zone, op, value } => {
+            let count_expr = Box::new(v2::ValueExpr::Count(Box::new(v2::ObjectFilter {
+                any_card: true,
+                zones: vec![*zone],
+                ..Default::default()
+            })));
+            match op {
+                ast::CompareOp::Lt | ast::CompareOp::Le => {
+                    Some(v2::ValueExpr::Sub(value.clone(), count_expr))
+                }
+                ast::CompareOp::Gt | ast::CompareOp::Ge => {
+                    Some(v2::ValueExpr::Sub(count_expr, value.clone()))
+                }
+                ast::CompareOp::Eq => None,
+            }
+        }
         v2::ConditionExpr::And(a, b) => {
             derive_difference_expr(a).or_else(|| derive_difference_expr(b))
         }
@@ -21746,7 +21906,10 @@ fn rewrite_difference_in_value(expr: &mut v2::ValueExpr, replacement: &v2::Value
     }
 }
 
-fn rewrite_difference_in_effect(eff: &mut v2::Effect, replacement: &v2::ValueExpr) -> bool {
+pub(crate) fn rewrite_difference_in_effect(
+    eff: &mut v2::Effect,
+    replacement: &v2::ValueExpr,
+) -> bool {
     match eff {
         v2::Effect::ZoneOp { count, subject, .. } => {
             let mut changed = false;
@@ -21772,12 +21935,15 @@ fn rewrite_difference_in_effect(eff: &mut v2::Effect, replacement: &v2::ValueExp
         } => rewrite_difference_in_value(amount, replacement),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. }
             | v2::ObjectMutation::KeywordAction { amount: count, .. } => {
                 rewrite_difference_in_value(count, replacement)
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => rewrite_difference_in_value(count, replacement),
             v2::ObjectMutation::ModifyPT {
@@ -23681,13 +23847,18 @@ fn effect_references_player_or_that_player(eff: &v2::Effect, target: v2::PlayerR
 /// Fuse `[MutateObject(PutCounters { kind, count }), AbilityCounterCap { kind, max }]`
 /// (e.g. Clockwork Steed/Avian/Swarm/Beast) by clamping added counters to `min(count, max - existing)`.
 fn try_fuse_ability_counter_cap(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
-    let v2::Effect::MutateObject {
-        subject,
-        mutation: v2::ObjectMutation::PutCounters { kind, count },
-        duration,
-    } = effects.get(i)?
-    else {
-        return None;
+    let (subject, kind, count, is_up_to, duration) = match effects.get(i)? {
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::PutCounters { kind, count },
+            duration,
+        } => (subject, kind, count, false, duration),
+        v2::Effect::MutateObject {
+            subject,
+            mutation: v2::ObjectMutation::PutUpToCounters { kind, count },
+            duration,
+        } => (subject, kind, count, true, duration),
+        _ => return None,
     };
     let v2::Effect::AbilityCounterCap {
         kind: cap_kind,
@@ -23707,13 +23878,21 @@ fn try_fuse_ability_counter_cap(effects: &[v2::Effect], i: usize) -> Option<(v2:
         }),
     );
     let capped_count = v2::ValueExpr::Min(Box::new(count.clone()), Box::new(remaining_cap));
+    let mutation = if is_up_to {
+        v2::ObjectMutation::PutUpToCounters {
+            kind: kind.clone(),
+            count: capped_count,
+        }
+    } else {
+        v2::ObjectMutation::PutCounters {
+            kind: kind.clone(),
+            count: capped_count,
+        }
+    };
     Some((
         v2::Effect::MutateObject {
             subject: subject.clone(),
-            mutation: v2::ObjectMutation::PutCounters {
-                kind: kind.clone(),
-                count: capped_count,
-            },
+            mutation,
             duration: duration.clone(),
         },
         i + 2,
@@ -26071,6 +26250,7 @@ fn lower_reflexive_trigger(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let ok_binding = ctx.last_succeeded_binding;
     let tagged_antecedent = if ctx.last_moved_binding.is_none()
         && ctx.delayed_tag_key.is_none()
         && body_uses_object_anaphora(body)
@@ -26081,7 +26261,7 @@ fn lower_reflexive_trigger(
     };
     let sub_body = if let Some((outer_query, outer_zone)) = tagged_antecedent {
         let tag_slot = ctx.alloc_binding()?;
-        let tag_key = TagKey::Label(format!("v2:reflexive:{}", tag_slot.0));
+        let tag_key = TagKey::ResolvingInstance(format!("v2:reflexive:{}", tag_slot.0));
         acc.push(Instruction::SetObjectTag {
             query: Box::new(outer_query),
             key: tag_key.clone(),
@@ -26093,6 +26273,7 @@ fn lower_reflexive_trigger(
         let res = lower_effect_body(body, ctx);
         ctx.delayed_tag_key = prev_tag;
         ctx.has_object_target = prev_has_obj;
+        ctx.last_succeeded_binding = ok_binding;
         let mut inner = res?;
         inner.instructions.push(Instruction::SetObjectTag {
             query: Box::new(ObjectQuery::Tagged {
@@ -26106,9 +26287,11 @@ fn lower_reflexive_trigger(
         });
         inner
     } else {
-        lower_effect_body(body, ctx)?
+        let res = lower_effect_body(body, ctx);
+        ctx.last_succeeded_binding = ok_binding;
+        res?
     };
-    if let Some(ok_binding) = ctx.last_succeeded_binding {
+    if let Some(ok_binding) = ok_binding {
         let after_emit = acc.instructions.len() + 2;
         acc.push(Instruction::BranchCondition {
             condition: Box::new(EngineConditionExpr::BoundBool(ok_binding)),
@@ -27648,6 +27831,7 @@ fn try_lower_copy_exiled_and_cast_up_to(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple: false,
                 },
             )))],
         )),
@@ -30193,6 +30377,68 @@ fn lower_bind_variable_inner(
                 )));
                 return lower_effects_into(&body[1..], acc, ctx);
             }
+            // When `v2` wraps `"put/remove/double counters on ~, then ... where X is the number of
+            // counters on ~"` (e.g. Anim Pakal, Thousandth Moon) with `BindVariable` around the
+            // leading counter mutation, execute the independent counter mutation first so `X`
+            // reflects the updated counter count per CR 608.2h.
+            fn expr_reads_object_counters(e: &v2::ValueExpr) -> bool {
+                match e {
+                    v2::ValueExpr::CounterCount { .. } => true,
+                    v2::ValueExpr::Add(a, b)
+                    | v2::ValueExpr::Sub(a, b)
+                    | v2::ValueExpr::Mul(a, b)
+                    | v2::ValueExpr::DifferenceBetween(a, b) => {
+                        expr_reads_object_counters(a) || expr_reads_object_counters(b)
+                    }
+                    v2::ValueExpr::Div { expr, .. } => expr_reads_object_counters(expr),
+                    _ => false,
+                }
+            }
+            fn subject_mentions_var(subject: &v2::SubjectRef, var: v2::VarName) -> bool {
+                match subject {
+                    v2::SubjectRef::TargetObject { count, .. } => match count {
+                        v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
+                            var == v2::VarName::X
+                        }
+                        v2::TargetCount::NamedVariable('Y' | 'y') => var == v2::VarName::Y,
+                        _ => false,
+                    },
+                    v2::SubjectRef::Counted { count, .. } => {
+                        value_expr_mentions_var(&count.count, var)
+                    }
+                    _ => false,
+                }
+            }
+            if body.len() > 1
+                && expr_reads_object_counters(expr)
+                && !(value_expr_mentions_anaphora(expr)
+                    && !acc.target_set
+                    && find_first_direct_target(&body[1..]).is_some())
+                && let Some(
+                    first @ v2::Effect::MutateObject {
+                        subject, mutation, ..
+                    },
+                ) = body.first()
+                && !subject_mentions_var(subject, var)
+                && match mutation {
+                    v2::ObjectMutation::PutCounters { count, .. } => {
+                        !value_expr_mentions_var(count, var)
+                    }
+                    v2::ObjectMutation::RemoveCounters { count, .. } => count
+                        .as_ref()
+                        .is_none_or(|c| !value_expr_mentions_var(c, var)),
+                    v2::ObjectMutation::DoubleCounters { .. } => true,
+                    _ => false,
+                }
+            {
+                lower_step_with_target_dispatch(first, acc, ctx)?;
+                register_value_expr_player_targets(expr, acc, ctx)?;
+                let val = value::lower_value_expr(expr, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(
+                    MutatePlayerSpec::bind_resolution_x(val),
+                )));
+                return lower_effects_into(&body[1..], acc, ctx);
+            }
             // Pre-register a two-target `BlockedBySubjectThisTurn(TargetObject)` relation from
             // `body` when `expr` references the blocked creature via anaphora (e.g. Glyph of
             // Delusion: "Put X glyph counters on target creature that target Wall blocked this
@@ -30982,6 +31228,7 @@ fn lower_delayed_trigger(
                         owner: *owner,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 };
                 return lower_delayed_event_trigger(
                     &step_trig,
@@ -31135,7 +31382,8 @@ fn lower_delayed_trigger(
                 let pw_tag_slot = ctx.alloc_binding()?;
                 let payer_label = format!("v2:delayed-pop-payer:{}", payer_slot.0);
                 let dmg_player_label = format!("v2:delayed-pop-player:{}", dmg_player_slot.0);
-                let pw_tag = TagKey::Label(format!("v2:delayed-pop-pw:{}", pw_tag_slot.0));
+                let pw_tag =
+                    TagKey::ResolvingInstance(format!("v2:delayed-pop-pw:{}", pw_tag_slot.0));
 
                 let (target_obj_query, target_payer_sel, is_player_cond) =
                     if let Some(slot_id) = bound_slot_opt {
@@ -31375,7 +31623,7 @@ fn lower_delayed_trigger(
                 })
             } else if let Some((outer_query, outer_zone)) = tagged_antecedent {
                 let tag_slot = ctx.alloc_binding()?;
-                let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
+                let tag_key = TagKey::ResolvingInstance(format!("v2:delayed:{}", tag_slot.0));
                 acc.push(Instruction::SetObjectTag {
                     query: Box::new(outer_query),
                     key: tag_key.clone(),
@@ -31422,12 +31670,12 @@ fn lower_delayed_trigger(
                     }
                     inner.instructions.push(Instruction::SetObjectTag {
                         query: Box::new(ObjectQuery::Tagged {
-                            key: tag_key,
+                            key: tag_key.clone(),
                             value: Some(TagValue::Unit),
                             zone: None,
                             filter: None,
                         }),
-                        key: TagKey::Label(format!("v2:delayed:{}", tag_slot.0)),
+                        key: tag_key,
                         value: None,
                     });
                     inner
@@ -31479,6 +31727,7 @@ fn lower_delayed_trigger(
             let trig_spec = v2::TriggerSpec {
                 events: vec![(**event).clone()],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             lower_delayed_event_trigger(
                 &trig_spec,
@@ -31742,7 +31991,7 @@ fn lower_delayed_event_trigger(
     // - `EquipmentAttachedThisWay` (e.g. Thorin, Mountain-king: "When one or more Equipment become
     //   attached to that creature this way, that creature deals damage equal to its power to up to one
     //   target creature.")
-    if trig_spec.intervening_if.is_none()
+    if trig_spec.has_no_conditions()
         && let [v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. }] = trig_spec.events.as_slice()
     {
         let branch_idx = acc.instructions.len();
@@ -31783,7 +32032,7 @@ fn lower_delayed_event_trigger(
         }
         return Ok(());
     }
-    if trig_spec.intervening_if.is_none()
+    if trig_spec.has_no_conditions()
         && let [v2::TriggerEvent::EquipmentAttachedThisWay { .. }] = trig_spec.events.as_slice()
         && ctx.last_moved_binding.is_some()
     {
@@ -32048,7 +32297,7 @@ fn lower_delayed_event_trigger(
     let mut delayed_subject_tag_guard: Option<TagKey> = None;
     if let Some((outer_query, outer_zone)) = tagged_antecedent {
         let tag_slot = ctx.alloc_binding()?;
-        let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
+        let tag_key = TagKey::ResolvingInstance(format!("v2:delayed:{}", tag_slot.0));
         let secondary_exile_binding = acc.instructions.iter().rev().find_map(|ins| {
             let Instruction::ForEach { body, .. } = ins else {
                 return None;
@@ -32084,7 +32333,7 @@ fn lower_delayed_event_trigger(
             value: Some(TagValue::Unit),
         });
         if let Some(other_slot) = secondary_exile_binding {
-            let other_key = TagKey::Label(format!("v2:delayed_other:{}", tag_slot.0));
+            let other_key = TagKey::ResolvingInstance(format!("v2:delayed_other:{}", tag_slot.0));
             acc.push(Instruction::SetObjectTag {
                 query: Box::new(ObjectQuery::Tagged {
                     key: other_key.clone(),
@@ -32199,6 +32448,7 @@ fn lower_delayed_event_trigger(
                 })
                 .collect(),
             intervening_if: trig_spec.intervening_if.clone(),
+            trigger_time_cond: trig_spec.trigger_time_cond.clone(),
         };
         &rewritten_trig_spec
     } else if bind_target
@@ -32243,6 +32493,7 @@ fn lower_delayed_event_trigger(
                 })
                 .collect(),
             intervening_if: trig_spec.intervening_if.clone(),
+            trigger_time_cond: trig_spec.trigger_time_cond.clone(),
         };
         &rewritten_trig_spec
     } else {
@@ -32306,7 +32557,7 @@ fn lower_delayed_event_trigger(
     ctx.delayed_other_tag_key = prev_other_tag;
     ctx.last_moved_binding = prev_last_moved;
 
-    let (mut specs, _grouping, intervening) = lowered?;
+    let (mut specs, grouping, intervening) = lowered?;
     let mut sub_body = sub_body_res?;
     if let Some(tag_key) = delayed_subject_tag_guard {
         for b_ins in &mut sub_body.instructions {
@@ -32423,26 +32674,31 @@ fn lower_delayed_event_trigger(
         || is_regenerated
         || is_fought_dies
         || is_player_loses_game;
-    if effective_once && specs.len() > 1 {
+    if (effective_once || grouping != spellwake_engine::program::TriggerGrouping::EachOccurrence)
+        && specs.len() > 1
+    {
         let mut iter = specs.into_iter();
-        let first = iter.next().expect("checked non-empty above");
-        let extra_triggers: Vec<_> = iter.collect();
-        acc.push(Instruction::ScheduleDelayedEventTrigger {
-            trigger: Box::new(first),
-            extra_triggers,
-            body: Box::new(sub_body),
-            expires,
-            once: true,
-            bind_target,
-            bind_player_target,
-            bind_objects,
-            bind_env_objects,
-        });
+        if let Some(first) = iter.next() {
+            let extra_triggers: Vec<_> = iter.collect();
+            acc.push(Instruction::ScheduleDelayedEventTrigger {
+                trigger: Box::new(first),
+                extra_triggers,
+                grouping,
+                body: Box::new(sub_body),
+                expires,
+                once: effective_once,
+                bind_target,
+                bind_player_target,
+                bind_objects,
+                bind_env_objects,
+            });
+        }
     } else {
         for spec in specs {
             acc.push(Instruction::ScheduleDelayedEventTrigger {
                 trigger: Box::new(spec),
                 extra_triggers: Vec::new(),
+                grouping,
                 body: Box::new(sub_body.clone()),
                 expires: expires.clone(),
                 once: effective_once,
@@ -32537,11 +32793,11 @@ fn lower_scoped_duration(
             }
             if let Some((player, cast_only, subject, free, inner_dur)) =
                 extract_grant_play_permission(&body[idx])
-                && body.get(idx + 1).is_some_and(is_spend_mana_as_any_type)
+                && let Some(any_type) = body.get(idx + 1).and_then(extract_spend_mana_flexibility)
             {
                 let effective = effective_grant_play_duration(outer_duration, inner_dur)?;
                 lower_scoped_grant_play_permission(
-                    player, cast_only, subject, free, true, effective, acc, ctx,
+                    player, cast_only, subject, free, true, any_type, effective, acc, ctx,
                 )?;
                 idx += 2;
                 continue;
@@ -32666,7 +32922,7 @@ fn lower_scoped_duration(
             } => {
                 let effective = effective_grant_play_duration(outer_duration, inner_dur)?;
                 lower_scoped_grant_play_permission(
-                    *player, *cast_only, subject, *free, false, effective, acc, ctx,
+                    *player, *cast_only, subject, *free, false, false, effective, acc, ctx,
                 )?;
             }
             v2::Effect::MutatePlayer {
@@ -32711,6 +32967,7 @@ fn lower_scoped_duration(
                                 condition: None,
                                 one_shot: false,
                                 players: None,
+                                choose_damage_source: false,
                             } = rule.as_ref()
                             && let StaticContinuousAbility::DamageRule {
                                 id,
@@ -32756,6 +33013,7 @@ fn lower_scoped_duration(
                 source,
                 target,
                 duration: inner_dur,
+                one_shot,
             } => {
                 let effective = merge_scoped_duration(outer_duration, inner_dur)?;
                 lower_prevent_damage(
@@ -32764,6 +33022,7 @@ fn lower_scoped_duration(
                     source.as_ref(),
                     target.as_ref(),
                     effective,
+                    *one_shot,
                     acc,
                     ctx,
                 )?;
@@ -32989,7 +33248,7 @@ fn lower_scoped_duration(
                 {
                     let effective = effective_grant_play_duration(outer_duration, inner_dur)?;
                     lower_scoped_grant_play_permission(
-                        player, cast_only, subject, free, false, effective, acc, ctx,
+                        player, cast_only, subject, free, false, false, effective, acc, ctx,
                     )?;
                     continue;
                 }
@@ -33328,6 +33587,7 @@ fn lower_scoped_grant_play_permission(
     subject: &v2::SubjectRef,
     free: bool,
     any_color: bool,
+    any_type: bool,
     effective: &v2::Duration,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -33364,12 +33624,13 @@ fn lower_scoped_grant_play_permission(
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::impulse_play_permission(
                 query, ps, impulse, cast_only, free, any_color,
-            ),
+            )
+            .with_any_type(any_type),
         )));
         return Ok(());
     }
     mutation::lower_grant_play_permission(
-        player, cast_only, subject, free, any_color, effective, acc, ctx,
+        player, cast_only, subject, free, any_color, any_type, effective, acc, ctx,
     )
 }
 
@@ -33410,15 +33671,15 @@ fn try_lower_face_down_look_and_play(
     if !is_while_exiled_duration(look_dur) && look_dur != play_dur {
         return Ok(None);
     }
-    let (any_color, consume_next) = if body.len() == 3 {
-        if !is_spend_mana_as_any_type(&body[2]) {
+    let (any_color, any_type, consume_next) = if body.len() == 3 {
+        let Some(any_type) = extract_spend_mana_flexibility(&body[2]) else {
             return Ok(None);
-        }
-        (true, false)
-    } else if effects.get(i + 1).is_some_and(is_spend_mana_as_any_type) {
-        (true, true)
+        };
+        (true, any_type, false)
+    } else if let Some(any_type) = effects.get(i + 1).and_then(extract_spend_mana_flexibility) {
+        (true, any_type, true)
     } else {
-        (false, false)
+        (false, false, false)
     };
     lower_scoped_grant_play_permission(
         v2::PlayerRef::You,
@@ -33426,6 +33687,7 @@ fn try_lower_face_down_look_and_play(
         subject,
         free,
         any_color,
+        any_type,
         play_dur,
         acc,
         ctx,
@@ -34230,7 +34492,7 @@ fn try_fuse_temp_cast_permission_riders(
         }) = effects.get(i + 1)
         && matches!(
             replacement.as_ref(),
-            v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+            v2::Replacement::Rule(v2::ReplacementRuleKind::CastSpellGraveyardExileInstead)
         )
     {
         let extra_mana = cost::lower_v2_fixed_mana_cost(extra_mc)?;
@@ -34693,7 +34955,7 @@ fn lower_delayed_end_of_combat_zone_op(
     }
 
     let tag_slot = ctx.alloc_binding()?;
-    let tag_key = TagKey::Label(format!("v2:eoc:{}", tag_slot.0));
+    let tag_key = TagKey::ResolvingInstance(format!("v2:eoc:{}", tag_slot.0));
     acc.push(Instruction::SetObjectTag {
         query: Box::new(outer_query),
         key: tag_key.clone(),
@@ -34850,6 +35112,29 @@ fn try_lower_for_each_moved_controller_tokens(
     Ok(true)
 }
 
+fn body_contains_pay_any_amount_mana(effects: &[v2::Effect]) -> bool {
+    effects.iter().any(|e| match e {
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::PayCost(v2::Cost::PayAnyAmountMana),
+            ..
+        } => true,
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::StartingWith { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_contains_pay_any_amount_mana(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            body_contains_pay_any_amount_mana(then_body)
+                || body_contains_pay_any_amount_mana(else_body)
+        }
+        _ => false,
+    })
+}
+
 fn lower_starting_with(
     player: v2::PlayerRef,
     body: &[v2::Effect],
@@ -34857,7 +35142,10 @@ fn lower_starting_with(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     if matches!(player, v2::PlayerRef::ActivePlayer | v2::PlayerRef::You) {
-        return lower_effects_into(body, acc, ctx);
+        let prev = ctx.starting_with_player.replace(player);
+        let res = lower_effects_into(body, acc, ctx);
+        ctx.starting_with_player = prev;
+        return res;
     }
     if matches!(
         player,
@@ -36076,11 +36364,14 @@ fn effect_uses_life_lost_this_way(eff: &v2::Effect) -> bool {
         v2::Effect::CopyObject { count, .. } => value_expr_uses_life_lost_this_way(count),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_uses_life_lost_this_way(count)
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => value_expr_uses_life_lost_this_way(count),
             v2::ObjectMutation::ModifyPT {
@@ -36213,11 +36504,14 @@ fn rewrite_life_lost_in_effect(eff: &mut v2::Effect) {
         v2::Effect::CopyObject { count, .. } => rewrite_life_lost_in_value_expr(count),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 rewrite_life_lost_in_value_expr(count);
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => rewrite_life_lost_in_value_expr(count),
             v2::ObjectMutation::ModifyPT {
@@ -36318,11 +36612,14 @@ fn effect_mentions_var_deep(eff: &v2::Effect, var: v2::VarName) -> bool {
         v2::Effect::CopyObject { count, .. } => value_expr_mentions_var(count, var),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_mentions_var(count, var)
             }
             v2::ObjectMutation::RemoveCounters {
+                count: Some(count), ..
+            }
+            | v2::ObjectMutation::MoveCounters {
                 count: Some(count), ..
             } => value_expr_mentions_var(count, var),
             v2::ObjectMutation::ModifyPT {
@@ -37742,11 +38039,14 @@ fn rewrite_attached_anaphora_in_value_expr(expr: &v2::ValueExpr) -> v2::ValueExp
 fn object_mutation_references_attached_anaphora(obj_mut: &v2::ObjectMutation) -> bool {
     match obj_mut {
         v2::ObjectMutation::PutCounters { count, .. }
-        | v2::ObjectMutation::MoveCounters { count, .. }
+        | v2::ObjectMutation::PutUpToCounters { count, .. }
         | v2::ObjectMutation::DistributeCounters { count, .. } => {
             value_expr_references_attached_anaphora(count)
         }
         v2::ObjectMutation::RemoveCounters {
+            count: Some(count), ..
+        }
+        | v2::ObjectMutation::MoveCounters {
             count: Some(count), ..
         } => value_expr_references_attached_anaphora(count),
         v2::ObjectMutation::ModifyPT {
@@ -38142,10 +38442,13 @@ fn effect_uses_energy_paid_this_way(eff: &v2::Effect) -> bool {
             .is_some_and(|cs| value_expr_uses_energy_paid_this_way(&cs.count)),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 value_expr_uses_energy_paid_this_way(count)
             }
+            v2::ObjectMutation::MoveCounters {
+                count: Some(count), ..
+            } => value_expr_uses_energy_paid_this_way(count),
             v2::ObjectMutation::ModifyPT {
                 scale: Some(scale), ..
             } => value_expr_uses_energy_paid_this_way(scale),
@@ -38195,10 +38498,13 @@ fn rewrite_energy_paid_in_effect(eff: &mut v2::Effect) {
         } => rewrite_energy_paid_in_value_expr(&mut cs.count),
         v2::Effect::MutateObject { mutation, .. } => match mutation {
             v2::ObjectMutation::PutCounters { count, .. }
-            | v2::ObjectMutation::MoveCounters { count, .. }
+            | v2::ObjectMutation::PutUpToCounters { count, .. }
             | v2::ObjectMutation::DistributeCounters { count, .. } => {
                 rewrite_energy_paid_in_value_expr(count);
             }
+            v2::ObjectMutation::MoveCounters {
+                count: Some(count), ..
+            } => rewrite_energy_paid_in_value_expr(count),
             v2::ObjectMutation::ModifyPT {
                 scale: Some(scale), ..
             } => rewrite_energy_paid_in_value_expr(scale),
@@ -38312,10 +38618,13 @@ fn rewrite_prevented_amount_in_effects(effects: &mut [v2::Effect]) {
             } => rewrite_prevented_amount_in_value_expr(&mut cs.count),
             v2::Effect::MutateObject { mutation, .. } => match mutation {
                 v2::ObjectMutation::PutCounters { count, .. }
-                | v2::ObjectMutation::MoveCounters { count, .. }
+                | v2::ObjectMutation::PutUpToCounters { count, .. }
                 | v2::ObjectMutation::DistributeCounters { count, .. } => {
                     rewrite_prevented_amount_in_value_expr(count);
                 }
+                v2::ObjectMutation::MoveCounters {
+                    count: Some(count), ..
+                } => rewrite_prevented_amount_in_value_expr(count),
                 v2::ObjectMutation::ModifyPT {
                     scale: Some(scale), ..
                 } => rewrite_prevented_amount_in_value_expr(scale),
@@ -38826,12 +39135,14 @@ fn try_fuse_prevent_damage_shield_followup(
             source,
             target,
             duration,
+            one_shot,
         } => lower_prevent_damage_inner(
             amount.as_ref(),
             *combat_only,
             source.as_ref(),
             target.as_ref(),
             duration,
+            *one_shot,
             false,
             &mut temp_acc,
             ctx,
@@ -38867,6 +39178,7 @@ fn try_fuse_prevent_damage_shield_followup(
                 source.as_ref(),
                 target.as_ref(),
                 duration,
+                true,
                 false,
                 &mut temp_acc,
                 ctx,
@@ -39088,6 +39400,7 @@ fn try_fuse_prevent_damage_static_followup(
         source,
         target,
         duration,
+        one_shot,
     } = &effects[i]
     else {
         return Ok(None);
@@ -39410,8 +39723,19 @@ fn try_fuse_prevent_damage_static_followup(
             },
         },
     };
+    let rule = if *one_shot {
+        TemporaryRuleKind::TemporaryStatic {
+            ability: Box::new(ability),
+            condition: None,
+            one_shot: true,
+            players: None,
+            choose_damage_source: false,
+        }
+    } else {
+        TemporaryRuleKind::temporary_static(ability)
+    };
     acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec::temporary_rule(TemporaryRuleKind::temporary_static(ability), dur),
+        ApplyContinuousSpec::temporary_rule(rule, dur),
     )));
     Ok(Some(next_index))
 }
@@ -42510,9 +42834,10 @@ fn lower_for_each_color_among(
                 (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
                     spellwake_engine::program::TargetZone::OwnGraveyard
                 }
-                (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any) => {
+                (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::SinglePlayer) => {
                     spellwake_engine::program::TargetZone::AnyGraveyard {
                         opponents_only: false,
+                        single_graveyard: zone_ref.owner == v2::ZoneOwner::SinglePlayer,
                     }
                 }
                 (v2::ZoneKind::Battlefield, _) => {
@@ -43005,14 +43330,14 @@ fn lower_next_time_replacement(
                 && let Some(choice_filter) = is_chosen_damage_source_filter(f, ctx)
                 && let Some(recipient) = lower_turn_prevention_recipient(target.as_ref(), acc, ctx)?
             {
-                acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                        combat_only: *combat_only,
-                        source: PreventionSourceSpec::ChosenSource(choice_filter),
-                        recipient,
-                        both_directions: false,
-                    }),
-                )));
+                let mut cont = ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                    combat_only: *combat_only,
+                    source: PreventionSourceSpec::ChosenSource(choice_filter),
+                    recipient,
+                    both_directions: false,
+                });
+                cont.one_shot = true;
+                acc.push(Instruction::ApplyContinuous(Box::new(cont)));
                 return Ok(());
             }
             // Pattern B: One-shot damage doubling or prevention for a trigger/chosen source
@@ -46766,6 +47091,7 @@ fn compile_named_card_template(
             mana_cost: Some(mana_cost.to_string()),
             power: pt.map(|(p, _)| p.to_string()),
             toughness: pt.map(|(_, t)| t.to_string()),
+            color_indicator: None,
         }],
         legalities: std::collections::BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -46813,6 +47139,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     }
                     ObjectQuery::Bound(slot)
                 }
+                None if ctx.link_exiles_to_source => ObjectQuery::LinkedExile { group: None },
                 None => ObjectQuery::LastMoved,
             }
         };
@@ -46883,6 +47210,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     bind_cast_as_spell: None,
                     face_down_creature: false,
                     bonus_max_modes: 0,
+                    allow_multiple: false,
                 },
             ))));
             ctx.cast_spell_in_body = true;
@@ -46981,6 +47309,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                 bind_cast_as_spell: None,
                 face_down_creature: false,
                 bonus_max_modes: 0,
+                allow_multiple: false,
             },
         ))));
         ctx.cast_spell_in_body = true;
@@ -47505,6 +47834,7 @@ fn try_lower_pay_cost_any_time_as_instant(
             source: None,
             target: Some(prev_target),
             duration: prev_dur,
+            ..
         },
     ] = followup_slice
     else {

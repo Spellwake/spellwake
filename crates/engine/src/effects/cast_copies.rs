@@ -41,6 +41,9 @@ pub(crate) struct CastCopySource {
     target_controllers: BTreeMap<TargetId, SeatId>,
     splice_target_bodies: BTreeMap<TargetId, ExecutableBody>,
     modes: Vec<modes::SelectedMode>,
+    slot_bindings: Vec<(TargetClauseId, crate::toolbox::BindingId)>,
+    slot_clauses: Vec<multi_target::ExpandedSlotClause>,
+    slot_target_lki: BTreeMap<TargetId, multi_target::SlotTargetLki>,
     traits: CopiableSpellTraits,
     pub(crate) copy_exceptions: Option<Box<crate::program::CopyExceptions>>,
     pub(crate) prior_spells: RulesInteger,
@@ -63,6 +66,7 @@ pub(super) struct CopyRun {
     choices: Vec<Vec<TargetChoice>>,
     creature_targets: Option<BTreeMap<ObjectId, Vec<TargetChoice>>>,
     other_players: Option<OtherCopyPlayers>,
+    controller_override: Option<SeatId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,6 +303,7 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         let traits = CopiableSpellTraits {
             cannot_be_countered: traits.cannot_be_countered,
+            cannot_be_countered_if: traits.cannot_be_countered_if.cloned().map(Box::new),
             colors: if let Some(program) = permanent.as_ref() {
                 CopiableSpellTraits::from_program(program).colors
             } else {
@@ -346,6 +351,11 @@ impl EffectWindow {
             revealed_cost_card: payload.and_then(|p| p.revealed_cost_card.clone()),
             discarded_cost_card: payload.and_then(|p| p.discarded_cost_card.clone()),
             modes: self.stack_modes(original).to_vec(),
+            slot_bindings: payload.map(|p| p.slot_bindings.clone()).unwrap_or_default(),
+            slot_clauses: payload.map(|p| p.slot_clauses.clone()).unwrap_or_default(),
+            slot_target_lki: payload
+                .map(|p| p.slot_target_lki.clone())
+                .unwrap_or_default(),
             entry,
             body,
             permanent,
@@ -884,6 +894,9 @@ impl EffectWindow {
         };
         if let StackPayload::Instructions(p) = &mut payload {
             p.modes.clone_from(&source.modes);
+            p.slot_bindings.clone_from(&source.slot_bindings);
+            p.slot_clauses.clone_from(&source.slot_clauses);
+            p.slot_target_lki.clone_from(&source.slot_target_lki);
             p.splice_target_bodies
                 .clone_from(&source.splice_target_bodies);
             p.target_controllers.clone_from(&source.target_controllers);
@@ -950,22 +963,32 @@ impl EffectWindow {
         source: CastCopySource,
         total: usize,
     ) -> Result<(), EffectError> {
+        self.start_copy_run_for_controller(entry, source, total, None)
+    }
+
+    pub(in crate::effects) fn start_copy_run_for_controller(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        total: usize,
+        controller_override: Option<SeatId>,
+    ) -> Result<(), EffectError> {
         *self.run_slot(entry)? = Some(CopyRun {
             source,
             total,
             choices: Vec::new(),
             creature_targets: None,
             other_players: None,
+            controller_override,
         });
         Ok(())
     }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
-        self.copy_run(entry)?
-            .other_players
-            .as_ref()?
-            .remaining
-            .front()
-            .copied()
+        let run = self.copy_run(entry)?;
+        if let Some(players) = run.other_players.as_ref() {
+            return players.remaining.front().copied();
+        }
+        run.controller_override
     }
 
     pub(super) fn accept_copy_offer(
@@ -1151,6 +1174,7 @@ impl EffectWindow {
                 choices: Vec::new(),
                 creature_targets: None,
                 other_players,
+                controller_override: None,
             });
         }
         if let Some(players) = self
@@ -1215,9 +1239,11 @@ impl EffectWindow {
             .run_slot(entry.id())?
             .take()
             .ok_or(EffectError::InconsistentProgram)?;
+        let copy_seat = run
+            .controller_override
+            .unwrap_or_else(|| entry.controller());
         let mut decisions = run.choices.into_iter();
-        let requests =
-            (0..run.total).map(|_| (entry.controller(), decisions.next().unwrap_or_default()));
+        let requests = (0..run.total).map(|_| (copy_seat, decisions.next().unwrap_or_default()));
         self.finish_copies(entry, index, &run.source, requests, append)?;
         Ok(false)
     }

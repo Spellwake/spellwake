@@ -332,6 +332,7 @@ fn build_zone_change_events(
     exclude_from: Vec<ZoneKind>,
     to: Option<ZoneKind>,
     subject: SubjectRef,
+    entered_tapped: Option<bool>,
 ) -> Vec<TriggerEvent> {
     if exclude_from.len() >= 2 {
         if from_zones.is_empty() {
@@ -340,6 +341,7 @@ fn build_zone_change_events(
                 from: None,
                 exclude_from,
                 to,
+                entered_tapped,
             }]
         } else {
             from_zones
@@ -349,6 +351,7 @@ fn build_zone_change_events(
                     from: Some(from),
                     exclude_from: exclude_from.clone(),
                     to,
+                    entered_tapped,
                 })
                 .collect()
         }
@@ -361,6 +364,7 @@ fn build_zone_change_events(
                 to,
                 subject,
                 by_controller_spell_or_ability: false,
+                entered_tapped,
             }]
         } else {
             from_zones
@@ -371,6 +375,7 @@ fn build_zone_change_events(
                     to,
                     subject: subject.clone(),
                     by_controller_spell_or_ability: false,
+                    entered_tapped,
                 })
                 .collect()
         }
@@ -414,6 +419,7 @@ pub(super) fn parse_subject_trigger_verb(
                     to: Some(ZoneKind::EnchantedZone),
                     subject: subject.clone(),
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 },
                 TriggerEvent::ZoneChange {
                     from: Some(ZoneKind::EnchantedZone),
@@ -421,6 +427,7 @@ pub(super) fn parse_subject_trigger_verb(
                     to: None,
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 },
             ],
             None,
@@ -476,25 +483,14 @@ pub(super) fn parse_subject_trigger_verb(
         } else {
             None
         };
+        let mut entered_tapped: Option<bool> = None;
         if let Some(is_tapped) = tapped_opt {
             if let Some(flt) = subject_filter_mut(&mut subject)
                 && flt.tapped.is_none()
             {
                 flt.tapped = Some(is_tapped);
             } else {
-                let cond_subj = if matches!(subject, SubjectRef::SelfObject) {
-                    SubjectRef::SelfObject
-                } else {
-                    SubjectRef::Anaphora(AnaphoraRef::It)
-                };
-                entry_cond = Some(ConditionExpr::SubjectState {
-                    subject: Box::new(cond_subj),
-                    state: if is_tapped {
-                        ObjectStateKind::Tapped
-                    } else {
-                        ObjectStateKind::Untapped
-                    },
-                });
+                entered_tapped = Some(is_tapped);
             }
         }
         if ts.eat_word("transformed") {
@@ -567,6 +563,7 @@ pub(super) fn parse_subject_trigger_verb(
                 exclude_from,
                 Some(ZoneKind::Battlefield),
                 subject,
+                entered_tapped,
             ),
             entry_cond,
         ));
@@ -593,21 +590,41 @@ pub(super) fn parse_subject_trigger_verb(
                     to: None,
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 }],
                 extra,
             ));
         }
         if let Ok(z) = try_parse(ts, parse_zone_ref) {
             let mut subject = subject;
-            if z.owner != ZoneOwner::Default {
+            let req_owner = match z.owner {
+                ZoneOwner::You => Some(ControllerRelation::OwnerYou),
+                ZoneOwner::Opponent | ZoneOwner::Opponents => {
+                    Some(ControllerRelation::OwnerOpponent)
+                }
+                _ => None,
+            };
+            if let Some(req_owner) = req_owner {
                 match &mut subject {
-                    SubjectRef::All(f)
-                    | SubjectRef::Each(f)
-                    | SubjectRef::Group(f)
-                    | SubjectRef::Counted { filter: f, .. }
-                        if f.zones.is_empty() =>
-                    {
-                        f.zones.push(z);
+                    SubjectRef::Group(flt)
+                    | SubjectRef::All(flt)
+                    | SubjectRef::Each(flt)
+                    | SubjectRef::Counted { filter: flt, .. } => {
+                        if flt.owner.is_none() {
+                            flt.owner = Some(req_owner);
+                        }
+                    }
+                    SubjectRef::Compound(parts) => {
+                        for part in parts {
+                            if let SubjectRef::Group(flt)
+                            | SubjectRef::All(flt)
+                            | SubjectRef::Each(flt)
+                            | SubjectRef::Counted { filter: flt, .. } = part
+                                && flt.owner.is_none()
+                            {
+                                flt.owner = Some(req_owner);
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -619,6 +636,7 @@ pub(super) fn parse_subject_trigger_verb(
                     to: None,
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 }],
                 None,
             ));
@@ -769,7 +787,13 @@ pub(super) fn parse_subject_trigger_verb(
         {
             let (from_zones, exclude_from) = eat_optional_from_zones(ts, false);
             return Ok((
-                build_zone_change_events(from_zones, exclude_from, Some(ZoneKind::Hand), subject),
+                build_zone_change_events(
+                    from_zones,
+                    exclude_from,
+                    Some(ZoneKind::Hand),
+                    subject,
+                    None,
+                ),
                 None,
             ));
         }
@@ -779,7 +803,13 @@ pub(super) fn parse_subject_trigger_verb(
         let (from_zones, exclude_from) = eat_optional_from_zones(ts, false);
         let _ = ts.eat_phrase(&["this", "way"]);
         return Ok((
-            build_zone_change_events(from_zones, exclude_from, Some(ZoneKind::Exile), subject),
+            build_zone_change_events(
+                from_zones,
+                exclude_from,
+                Some(ZoneKind::Exile),
+                subject,
+                None,
+            ),
             None,
         ));
     }
@@ -978,6 +1008,7 @@ pub(super) fn parse_subject_trigger_verb(
                 to: Some(ZoneKind::Stack),
                 subject,
                 by_controller_spell_or_ability: false,
+                entered_tapped: None,
             }],
             None,
         ));
@@ -1005,13 +1036,15 @@ pub(super) fn parse_subject_trigger_verb(
         let mut subject = subject;
         if from_zones.len() == 1
             && from_owner == Some(ZoneOwner::You)
-            && let SubjectRef::Group(ref mut flt) = subject
+            && let SubjectRef::Group(ref mut flt)
+            | SubjectRef::Each(ref mut flt)
+            | SubjectRef::All(ref mut flt) = subject
             && flt.owner.is_none()
         {
             flt.owner = Some(ControllerRelation::OwnerYou);
         }
         return Ok((
-            build_zone_change_events(from_zones, exclude_from, Some(z.zone), subject),
+            build_zone_change_events(from_zones, exclude_from, Some(z.zone), subject, None),
             None,
         ));
     }
@@ -1333,9 +1366,12 @@ pub(super) fn parse_subject_trigger_verb(
                     if ts.eat_phrase(&["a", "single", "source"]) {
                         Some(SubjectRef::Group(Box::default()))
                     } else {
-                        let _ = ts.eat_phrase(&["one", "or", "more"]);
+                        let is_one_or_more_src = ts.eat_phrase(&["one", "or", "more"]);
                         if let Ok(src) = try_parse(ts, parse_subject_ref) {
-                            Some(src)
+                            Some(super::apply_trigger_subject_grouping(
+                                src,
+                                is_one_or_more_src,
+                            ))
                         } else {
                             ts.restore(bcp);
                             None
@@ -1562,7 +1598,7 @@ pub(super) fn parse_subject_trigger_verb(
     }
 
     // Playtest (`Toofer, Keeper of the Full Grip`): `a spell you control causes you to gain card advantage`
-    if let SubjectRef::Group(ref flt) = subject
+    if let SubjectRef::Group(ref flt) | SubjectRef::Each(ref flt) = subject
         && flt.any_spell
         && ts.eat_phrase(&["causes", "you", "to", "gain", "card", "advantage"])
     {

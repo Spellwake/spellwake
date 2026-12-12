@@ -186,6 +186,8 @@ pub enum OrientationOp {
         enters_tapped: bool,
         enters_attacking: bool,
     },
+    /// Unstable Augment: combine the source augment card from hand with the targeted host creature.
+    Augment,
 }
 
 /// Attachment mutations executed by [`ObjectMutation::Attach`].

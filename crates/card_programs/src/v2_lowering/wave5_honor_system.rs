@@ -3273,6 +3273,7 @@ fn lower_effect_wave5_round3(
                         min_mana_value: None,
                     })),
                     extra_triggers: Vec::new(),
+                    grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
                     body: Box::new(ExecutableBody::new(
                         BodyTarget::None,
                         vec![Instruction::StackOp(Box::new(

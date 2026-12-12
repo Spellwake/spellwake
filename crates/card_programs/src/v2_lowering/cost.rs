@@ -1952,6 +1952,7 @@ pub(crate) fn lower_extra_cost_atom(
             kind,
             count,
             subject,
+            all,
         } => {
             let ck_opt = match kind {
                 v2::CounterKind::Any => None,
@@ -1963,21 +1964,29 @@ pub(crate) fn lower_extra_cost_atom(
                     Some(ck)
                 }
             };
-            let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:remove-counter-count")?;
+            let opt_count = if *all {
+                None
+            } else {
+                value_to_opt_nonzero_u8(count, "v2:cost:remove-counter-count")?
+            };
             match subject {
                 None | Some(v2::SubjectRef::SelfObject) => {
                     ctx.last_counter_removed_cost = true;
                     if let Some(ck) = ck_opt {
-                        let delta = match opt_count {
-                            Some(nz) => CounterCostDelta::Remove(nz),
-                            None => CounterCostDelta::RemoveX,
+                        let delta = if *all {
+                            CounterCostDelta::RemoveAll
+                        } else {
+                            match opt_count {
+                                Some(nz) => CounterCostDelta::Remove(nz),
+                                None => CounterCostDelta::RemoveX,
+                            }
                         };
                         Ok(ExtraActivationCost::SourceCounter { kind: ck, delta })
                     } else {
                         Ok(ExtraActivationCost::RemovePermanentCounters {
                             kind: None,
                             count: opt_count,
-                            all: false,
+                            all: *all,
                             filter: ObjectFilter::self_object(),
                         })
                     }
@@ -1990,7 +1999,7 @@ pub(crate) fn lower_extra_cost_atom(
                     Ok(ExtraActivationCost::RemovePermanentCounters {
                         kind: ck_opt,
                         count: opt_count,
-                        all: false,
+                        all: *all,
                         filter: obj_filter,
                     })
                 }
@@ -2016,7 +2025,7 @@ pub(crate) fn lower_extra_cost_atom(
                     Ok(ExtraActivationCost::RemovePermanentCounters {
                         kind: ck_opt,
                         count: opt_count,
-                        all: false,
+                        all: *all,
                         filter: combined,
                     })
                 }
@@ -2041,6 +2050,7 @@ pub(crate) fn lower_extra_cost_atom(
                     kind: kind1.clone(),
                     count: v2::ValueExpr::Const(1),
                     subject: subject.clone(),
+                    all: false,
                 },
                 ctx,
             )?;
@@ -2049,6 +2059,7 @@ pub(crate) fn lower_extra_cost_atom(
                     kind: kind2.clone(),
                     count: v2::ValueExpr::Const(1),
                     subject: subject.clone(),
+                    all: false,
                 },
                 ctx,
             )?;
@@ -3745,6 +3756,7 @@ fn try_lower_primary_source_cost(
                 {
                     let obj_filter = lower_object_filter(&cleaned, ctx)?;
                     let colors = super::atoms::lower_color_mask(*cm);
+                    ctx.last_exiled_cost = true;
                     return Ok(Some(SourceCost::ExileGraveyard {
                         filter: GraveyardExileCost::FilteredWithMinColorSymbols {
                             filter: obj_filter,
@@ -3770,6 +3782,7 @@ fn try_lower_primary_source_cost(
                 }
                 _ => return Ok(None),
             };
+            ctx.last_exiled_cost = true;
             Ok(Some(SourceCost::ExileGraveyard {
                 filter: gy_cost,
                 tap_source: tap_self,
@@ -3779,6 +3792,7 @@ fn try_lower_primary_source_cost(
             kind,
             count,
             subject: None | Some(v2::SubjectRef::SelfObject),
+            all,
         } => {
             let Ok(ck) = super::atoms::lower_counter_kind(kind) else {
                 return Ok(None);
@@ -3786,14 +3800,18 @@ fn try_lower_primary_source_cost(
             if !ck.is_permanent() {
                 return Ok(None);
             }
-            let delta = match count {
-                v2::ValueExpr::Const(n) if *n > 0 && *n <= i32::from(u8::MAX) => {
-                    let nz = NonZeroU8::new(*n as u8)
-                        .ok_or(LoweringError::Unsupported("v2:cost:counter-count"))?;
-                    CounterCostDelta::Remove(nz)
+            let delta = if *all {
+                CounterCostDelta::RemoveAll
+            } else {
+                match count {
+                    v2::ValueExpr::Const(n) if *n > 0 && *n <= i32::from(u8::MAX) => {
+                        let nz = NonZeroU8::new(*n as u8)
+                            .ok_or(LoweringError::Unsupported("v2:cost:counter-count"))?;
+                        CounterCostDelta::Remove(nz)
+                    }
+                    v2::ValueExpr::Var(v2::VarName::X) => CounterCostDelta::RemoveX,
+                    _ => return Ok(None),
                 }
-                v2::ValueExpr::Var(v2::VarName::X) => CounterCostDelta::RemoveX,
-                _ => return Ok(None),
             };
             ctx.last_counter_removed_cost = true;
             Ok(Some(SourceCost::Counter {
@@ -3964,6 +3982,7 @@ fn try_lower_pure_mana_abilities(
                 kind: counter_kind,
                 count: v2::ValueExpr::Const(1),
                 subject: None | Some(v2::SubjectRef::SelfObject),
+                all: false,
             },
         ] = cost
         && let v2::Effect::MutatePlayer {
@@ -3992,6 +4011,27 @@ fn try_lower_pure_mana_abilities(
         )]));
     }
 
+    // Unwrap outer `where X is <expr>` binding so mana abilities like
+    // `{2}, {T}: Add X mana of any one color, where X is the number of other Gates you control.`
+    // lower as true CR 605.1a mana abilities.
+    let (effective_body, bound_x): (&[v2::Effect], Option<&v2::ValueExpr>) = if let [
+        v2::Effect::BindVariable {
+            var: v2::VarName::X,
+            expr,
+            body: inner_body,
+        },
+    ] = body
+        && !cost.iter().any(|c| {
+            matches!(
+                c,
+                v2::Cost::Mana(mc) if mc.symbols.contains(&v2::ManaSymbol::VariableX)
+            )
+        }) {
+        (inner_body.as_slice(), Some(expr))
+    } else {
+        (body, None)
+    };
+
     // Extract AddMana + optional spend rule + optional life-gain/damage-self side effect.
     let mut mana_spec: Option<&v2::ManaSpec> = None;
     let mut chosen_color_filter: Option<&v2::ObjectFilter> = None;
@@ -4001,7 +4041,7 @@ fn try_lower_pure_mana_abilities(
     let mut makes_uncounterable = false;
     let mut prompts_choose_color = false;
 
-    for eff in body {
+    for eff in effective_body {
         match eff {
             v2::Effect::ApplyContinuous { effect, .. }
                 if matches!(
@@ -4179,8 +4219,15 @@ fn try_lower_pure_mana_abilities(
         }
     }
 
-    let Some(spec) = mana_spec else {
+    let Some(raw_spec) = mana_spec else {
         return Ok(None);
+    };
+    let resolved_spec_owned;
+    let spec = if let Some(x_expr) = bound_x {
+        resolved_spec_owned = substitute_var_x_in_mana_spec(raw_spec, x_expr);
+        &resolved_spec_owned
+    } else {
+        raw_spec
     };
     if matches!(spec, v2::ManaSpec::ThatColor(_))
         && !prompts_choose_color
@@ -4205,7 +4252,6 @@ fn try_lower_pure_mana_abilities(
     let mut paid_mana_hybrid_alts: Option<Vec<ManaCost>> = None;
     let mut sac_cost: Option<ManaSacrificeCost> = None;
     let mut tap_controlled_artifact = false;
-    let mut remove_one_charge = false;
     let mut discard_hand = false;
     let mut pay_life: Option<RulesInteger> = None;
     let mut remove_self_counters: Option<(spellwake_engine::effects::CounterKind, u32)> = None;
@@ -4294,6 +4340,34 @@ fn try_lower_pure_mana_abilities(
                         subtype: ct,
                         tap: false,
                     });
+                } else if filter.subtypes.len() == 1
+                    && !filter.subtypes_match_any
+                    && (filter.all_types.is_empty() || filter.all_types == AstCardTypeMask::LAND)
+                    && filter.any_types.is_empty()
+                    && filter.forbidden_types.is_empty()
+                    && filter.required_supertypes.is_empty()
+                    && filter.forbidden_supertypes.is_empty()
+                    && filter.forbidden_subtypes.is_empty()
+                    && filter.any_colors.is_empty()
+                    && filter.forbidden_colors.is_empty()
+                    && filter.color_arity.is_none()
+                    && matches!(filter.controller, None | Some(ControllerRelation::You))
+                    && filter.owner.is_none()
+                    && filter.zones.is_empty()
+                    && filter.combat.is_none()
+                    && filter.tapped.is_none()
+                    && filter.token.is_none()
+                    && filter.required_keywords.is_empty()
+                    && filter.forbidden_keywords.is_empty()
+                    && filter.stat_bounds.is_empty()
+                    && filter.flags.is_empty()
+                    && filter.predicates.is_empty()
+                    && let Some(land_type) = LowerCtx::lookup_land_type(&filter.subtypes[0])
+                {
+                    sac_cost = Some(ManaSacrificeCost::ControlledLandType {
+                        land_type,
+                        tap: false,
+                    });
                 } else {
                     return Ok(None);
                 }
@@ -4305,17 +4379,11 @@ fn try_lower_pure_mana_abilities(
                 tap_controlled_artifact = true;
             }
             v2::Cost::RemoveCounters {
-                kind: v2::CounterKind::Charge,
-                count: v2::ValueExpr::Const(1),
-                subject: None | Some(v2::SubjectRef::SelfObject),
-            } if !remove_one_charge && remove_self_counters.is_none() => {
-                remove_one_charge = true;
-            }
-            v2::Cost::RemoveCounters {
                 kind,
                 count: v2::ValueExpr::Const(n),
                 subject: None | Some(v2::SubjectRef::SelfObject),
-            } if *n > 0 && !remove_one_charge && remove_self_counters.is_none() => {
+                all: false,
+            } if *n > 0 && remove_self_counters.is_none() => {
                 let Ok(ek) = super::atoms::lower_counter_kind(kind) else {
                     return Ok(None);
                 };
@@ -4341,7 +4409,8 @@ fn try_lower_pure_mana_abilities(
                 ManaSacrificeCost::Source { tap }
                 | ManaSacrificeCost::ControlledCreature { tap }
                 | ManaSacrificeCost::ControlledSubtype { tap, .. }
-                | ManaSacrificeCost::ControlledCardType { tap, .. },
+                | ManaSacrificeCost::ControlledCardType { tap, .. }
+                | ManaSacrificeCost::ControlledLandType { tap, .. },
             ) => {
                 *tap = true;
             }
@@ -4349,12 +4418,31 @@ fn try_lower_pure_mana_abilities(
         }
     }
 
-    // Must have a recognized mana-ability activation cost (tap, sacrifice, tap-artifact, charge-remove, or pure mana filter).
+    // Must have a recognized mana-ability activation cost (tap, sacrifice, tap-artifact, counter-remove, or pure mana filter).
     let has_paid_mana = paid_mana.is_some() || paid_mana_hybrid_alts.is_some();
+    let remove_one_charge = remove_self_counters
+        == Some((spellwake_engine::effects::CounterKind::Charge, 1))
+        && !tap_self
+        && sac_cost.is_none()
+        && !tap_controlled_artifact
+        && !has_paid_mana
+        && pay_life.is_none()
+        && !discard_hand
+        && matches!(
+            spec,
+            v2::ManaSpec::AnyColor {
+                amount: v2::ValueExpr::Const(1),
+                ..
+            }
+        );
+    if remove_one_charge {
+        remove_self_counters = None;
+    }
     let pure_mana_filter = !tap_self
         && sac_cost.is_none()
         && !tap_controlled_artifact
         && !remove_one_charge
+        && remove_self_counters.is_none()
         && has_paid_mana;
     if !tap_self
         && sac_cost.is_none()
@@ -4366,20 +4454,6 @@ fn try_lower_pure_mana_abilities(
         && !pure_mana_filter
     {
         return Ok(None);
-    }
-    if remove_one_charge {
-        if tap_self || sac_cost.is_some() || tap_controlled_artifact || has_paid_mana {
-            return Ok(None);
-        }
-        if !matches!(
-            spec,
-            v2::ManaSpec::AnyColor {
-                amount: v2::ValueExpr::Const(1),
-                ..
-            }
-        ) {
-            return Ok(None);
-        }
     }
 
     // Activation restrictions on mana abilities cannot include `AnyPlayer`.
@@ -4522,6 +4596,89 @@ fn try_lower_pure_mana_abilities(
     Ok(Some(final_outputs))
 }
 
+fn substitute_var_x_in_value_expr(expr: &v2::ValueExpr, x_expr: &v2::ValueExpr) -> v2::ValueExpr {
+    match expr {
+        v2::ValueExpr::Var(v2::VarName::X) => x_expr.clone(),
+        v2::ValueExpr::Add(a, b) => v2::ValueExpr::Add(
+            Box::new(substitute_var_x_in_value_expr(a, x_expr)),
+            Box::new(substitute_var_x_in_value_expr(b, x_expr)),
+        ),
+        v2::ValueExpr::Sub(a, b) => v2::ValueExpr::Sub(
+            Box::new(substitute_var_x_in_value_expr(a, x_expr)),
+            Box::new(substitute_var_x_in_value_expr(b, x_expr)),
+        ),
+        v2::ValueExpr::Mul(a, b) => v2::ValueExpr::Mul(
+            Box::new(substitute_var_x_in_value_expr(a, x_expr)),
+            Box::new(substitute_var_x_in_value_expr(b, x_expr)),
+        ),
+        v2::ValueExpr::Div {
+            expr: inner,
+            denom,
+            rounding,
+        } => v2::ValueExpr::Div {
+            expr: Box::new(substitute_var_x_in_value_expr(inner, x_expr)),
+            denom: *denom,
+            rounding: *rounding,
+        },
+        v2::ValueExpr::Min(a, b) => v2::ValueExpr::Min(
+            Box::new(substitute_var_x_in_value_expr(a, x_expr)),
+            Box::new(substitute_var_x_in_value_expr(b, x_expr)),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn substitute_var_x_in_mana_spec(spec: &v2::ManaSpec, x_expr: &v2::ValueExpr) -> v2::ManaSpec {
+    match spec {
+        v2::ManaSpec::AnyColor {
+            amount,
+            single_color,
+        } => v2::ManaSpec::AnyColor {
+            amount: substitute_var_x_in_value_expr(amount, x_expr),
+            single_color: *single_color,
+        },
+        v2::ManaSpec::ColorFromDomain { amount, domain } => v2::ManaSpec::ColorFromDomain {
+            amount: substitute_var_x_in_value_expr(amount, x_expr),
+            domain: domain.clone(),
+        },
+        v2::ManaSpec::AnyCombination { amount, choices } => v2::ManaSpec::AnyCombination {
+            amount: substitute_var_x_in_value_expr(amount, x_expr),
+            choices: choices.clone(),
+        },
+        v2::ManaSpec::DifferentColors(amount) => {
+            v2::ManaSpec::DifferentColors(substitute_var_x_in_value_expr(amount, x_expr))
+        }
+        v2::ManaSpec::ChosenColor(amount) => {
+            v2::ManaSpec::ChosenColor(substitute_var_x_in_value_expr(amount, x_expr))
+        }
+        v2::ManaSpec::ThatColor(amount) => {
+            v2::ManaSpec::ThatColor(substitute_var_x_in_value_expr(amount, x_expr))
+        }
+        v2::ManaSpec::Either(a, b) => v2::ManaSpec::Either(
+            Box::new(substitute_var_x_in_mana_spec(a, x_expr)),
+            Box::new(substitute_var_x_in_mana_spec(b, x_expr)),
+        ),
+        v2::ManaSpec::Scaled { base, scale } => v2::ManaSpec::Scaled {
+            base: Box::new(substitute_var_x_in_mana_spec(base, x_expr)),
+            scale: substitute_var_x_in_value_expr(scale, x_expr),
+        },
+        v2::ManaSpec::AnyCombinationOfSubjectColors { subject, amount } => {
+            v2::ManaSpec::AnyCombinationOfSubjectColors {
+                subject: subject.clone(),
+                amount: substitute_var_x_in_value_expr(amount, x_expr),
+            }
+        }
+        v2::ManaSpec::DistinctColorsEach {
+            count_per_color,
+            num_colors,
+        } => v2::ManaSpec::DistinctColorsEach {
+            count_per_color: substitute_var_x_in_value_expr(count_per_color, x_expr),
+            num_colors: *num_colors,
+        },
+        other => other.clone(),
+    }
+}
+
 fn try_lower_mana_spec_outputs(
     spec: &v2::ManaSpec,
     ctx: &mut LowerCtx<'_>,
@@ -4601,7 +4758,7 @@ fn try_lower_mana_spec_outputs(
                     Ok(None)
                 }
             }
-            v2::ValueExpr::Count(filter) => {
+            v2::ValueExpr::Count(filter) if *single_color => {
                 let subj = v2::SubjectRef::Each(filter.clone());
                 if let Ok(sel) = lower_permanent_selector(&subj, ctx) {
                     return Ok(Some(vec![ManaOutput::Counted {
@@ -5600,7 +5757,7 @@ fn lower_spell_mana_restriction(
             && flt.forbidden_types.is_empty()
             && flt.required_supertypes.is_empty()
             && flt.color_arity.is_none()
-            && (types.is_empty() || types == AstCardTypeMask::CREATURE)
+            && types == AstCardTypeMask::CREATURE
             && let Some(ct) = ctx.lookup_creature_type(&flt.subtypes[0])
         {
             return Some(ManaOutputRestriction::Fixed(
@@ -6304,12 +6461,22 @@ fn lower_condition_restriction(
         } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
             Ok(EngineActivationRestriction::OnlyFromExile)
         }
+        v2::ConditionExpr::InZone {
+            subject,
+            zone:
+                v2::ZoneRef {
+                    zone: v2::ZoneKind::Hand,
+                    ..
+                },
+        } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
+            Ok(EngineActivationRestriction::OnlyFromHand)
+        }
         v2::ConditionExpr::SubjectMatches { subject, filter }
             if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
                 && matches!(
                     filter.zones.as_slice(),
                     [v2::ZoneRef {
-                        zone: v2::ZoneKind::Exile,
+                        zone: v2::ZoneKind::Exile | v2::ZoneKind::Hand,
                         ..
                     }]
                 )
@@ -6334,7 +6501,11 @@ fn lower_condition_restriction(
                 && filter.flags.is_empty()
                 && filter.predicates.is_empty() =>
         {
-            Ok(EngineActivationRestriction::OnlyFromExile)
+            if filter.zones[0].zone == v2::ZoneKind::Hand {
+                Ok(EngineActivationRestriction::OnlyFromHand)
+            } else {
+                Ok(EngineActivationRestriction::OnlyFromExile)
+            }
         }
         v2::ConditionExpr::SubjectState {
             subject,

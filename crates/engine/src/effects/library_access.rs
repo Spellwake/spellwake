@@ -244,7 +244,15 @@ impl EffectWindow {
                     let used = spec.once_each_turn
                         && source_id
                             .is_some_and(|src| self.source_cast_uses.contains(&(src, *ability_id)));
-                    if !used {
+                    if !used
+                        && self.zone_cast_max_mv_ok(
+                            spec.max_mv.as_deref(),
+                            Some(card),
+                            viewer,
+                            source_id.unwrap_or(ObjectId::SENTINEL),
+                            evaluated,
+                        )
+                    {
                         access.playable |= self.matches_zone_play_filter(
                             spec.lands_allowed,
                             *spec.filter,
@@ -303,14 +311,22 @@ impl EffectWindow {
                         .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
                 {
                     access.visible = true;
-                    access.playable |= self.matches_zone_play_filter(
-                        spec.lands_allowed,
-                        *spec.filter,
-                        card,
+                    if self.zone_cast_max_mv_ok(
+                        spec.max_mv.as_deref(),
+                        Some(card),
                         viewer,
-                        active.source_object,
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
                         evaluated,
-                    );
+                    ) {
+                        access.playable |= self.matches_zone_play_filter(
+                            spec.lands_allowed,
+                            *spec.filter,
+                            card,
+                            viewer,
+                            active.source_object,
+                            evaluated,
+                        );
+                    }
                 } else {
                     apply_ability(
                         &mut access,
@@ -443,6 +459,13 @@ impl EffectWindow {
                         && (!spec.exiled_this_turn
                             || (card.zone == ObjectZone::Exile
                                 && card.object >= self.turn_start_incarnation))
+                        && self.zone_cast_max_mv_ok(
+                            spec.max_mv.as_deref(),
+                            Some(card),
+                            actor,
+                            source.object,
+                            evaluated,
+                        )
                         && self.matches_zone_play_filter(
                             spec.lands_allowed,
                             *spec.filter,
@@ -538,6 +561,13 @@ impl EffectWindow {
                     && (!spec.exiled_this_turn
                         || (card.zone == ObjectZone::Exile
                             && card.object >= self.turn_start_incarnation))
+                    && self.zone_cast_max_mv_ok(
+                        spec.max_mv.as_deref(),
+                        Some(card),
+                        actor,
+                        ObjectId::SENTINEL,
+                        evaluated,
+                    )
                     && self.matches_zone_play_filter(
                         spec.lands_allowed,
                         *spec.filter,
@@ -632,6 +662,13 @@ impl EffectWindow {
                     && (!spec.exiled_this_turn
                         || (card.zone == ObjectZone::Exile
                             && card.object >= self.turn_start_incarnation))
+                    && self.zone_cast_max_mv_ok(
+                        spec.max_mv.as_deref(),
+                        Some(card),
+                        actor,
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        evaluated,
+                    )
                     && self.matches_zone_play_filter(
                         spec.lands_allowed,
                         *spec.filter,
@@ -712,6 +749,24 @@ impl EffectWindow {
             .playable)
     }
 
+    /// Verify graveyard turn-history predicates on a [`ZoneCastPermissionSpec`] (`from_library_this_turn`,
+    /// `milled_this_turn`, `put_into_gy_this_turn_non_bf`).
+    pub(super) fn zone_cast_gy_history_ok(
+        &self,
+        spec: &crate::characteristics::ZoneCastPermissionSpec,
+        object: ObjectId,
+    ) -> bool {
+        (!spec.from_library_this_turn
+            || self
+                .characteristics
+                .put_into_gy_from_library_this_turn
+                .contains(&object))
+            && (!spec.milled_this_turn || self.characteristics.milled_this_turn.contains(&object))
+            && (!spec.put_into_gy_this_turn_non_bf
+                || (self.characteristics.put_into_gy_this_turn.contains(&object)
+                    && !self.characteristics.died_this_turn.contains(&object)))
+    }
+
     /// Check `CastPermissionRule::ZoneCastExt` land play permissions across all supported zones
     /// (`Hand`, `Graveyard`, `Exile`, `LibraryTop`, `Command`).
     /// Returns `(allowed, consumed_once)` where `consumed_once` is set when only a `once_each_turn`
@@ -758,6 +813,9 @@ impl EffectWindow {
                 }
                 crate::characteristics::CastPermissionZone::Graveyard => {
                     matches!(card.zone(), ObjectZone::Graveyard(_))
+                        && (spec.any_zone_owner
+                            || self.in_own_or_shared_graveyard(card.zone(), actor))
+                        && self.zone_cast_gy_history_ok(spec, id)
                 }
                 crate::characteristics::CastPermissionZone::Exile => {
                     card.zone() == ObjectZone::Exile
@@ -778,6 +836,15 @@ impl EffectWindow {
                 return;
             }
             if spec.own_turn_only && self.window.active_player() != actor {
+                return;
+            }
+            if !self.zone_cast_max_mv_ok(
+                spec.max_mv.as_deref(),
+                Some(view),
+                actor,
+                rule_source.unwrap_or(ObjectId::SENTINEL),
+                &evaluated,
+            ) {
                 return;
             }
             if spec.once_each_turn
@@ -1008,6 +1075,13 @@ impl EffectWindow {
                                     .exiled_with_source_named
                                     .as_deref()
                                     .is_none_or(|name| self.was_exiled_by_source_named(id, name))
+                                && self.zone_cast_max_mv_ok(
+                                    spec.max_mv.as_deref(),
+                                    Some(view),
+                                    actor,
+                                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                    &evaluated,
+                                )
                                 && self.matches_zone_play_filter(
                                     true,
                                     *spec.filter,
@@ -1056,6 +1130,13 @@ impl EffectWindow {
                                 .exiled_with_source_named
                                 .as_deref()
                                 .is_none_or(|name| self.was_exiled_by_source_named(id, name))
+                            && self.zone_cast_max_mv_ok(
+                                spec.max_mv.as_deref(),
+                                Some(view),
+                                actor,
+                                ObjectId::SENTINEL,
+                                &evaluated,
+                            )
                             && self.matches_zone_play_filter(
                                 true,
                                 *spec.filter,
@@ -1122,6 +1203,13 @@ impl EffectWindow {
                                 .exiled_with_source_named
                                 .as_deref()
                                 .is_none_or(|name| self.was_exiled_by_source_named(id, name))
+                            && self.zone_cast_max_mv_ok(
+                                spec.max_mv.as_deref(),
+                                Some(view),
+                                actor,
+                                source.object,
+                                &evaluated,
+                            )
                             && self.matches_zone_play_filter(
                                 true,
                                 *spec.filter,
@@ -1289,29 +1377,14 @@ impl EffectWindow {
                 if exiled_this_turn && spell < self.turn_start_incarnation {
                     continue;
                 }
-                if let Some(bound) = max_mv {
-                    let ctx = crate::characteristics::WorldEvalCtx {
-                        active_player: self.window.active_player(),
-                        step: self.current_step,
-                        participants: self.window.participants(),
-                        life: Some(&self.life),
-                        combat: self.combat.as_ref(),
-                        cards: self.window.cards(),
-                        programs: &self.programs,
-                        state: &self.characteristics,
-                        objects: &current.objects,
-                        source: permanent.object,
-                        controller: actor,
-                        name_rules: &self.name_rules,
-                        trigger_subject: None,
-                        related_player: None,
-                        defending_player: None,
-                        mana: Some(&self.mana),
-                    };
-                    let max_val = crate::characteristics::eval_world_value_expr(&ctx, bound);
-                    if spell_view.defined.mana_value > max_val {
-                        continue;
-                    }
+                if !self.zone_cast_max_mv_ok(
+                    max_mv,
+                    Some(spell_view),
+                    actor,
+                    permanent.object,
+                    current,
+                ) {
+                    continue;
                 }
                 if !self.matches_object_filter(
                     filter,
@@ -1354,7 +1427,7 @@ impl EffectWindow {
                             any_color,
                         },
                     ..
-                } => Some((**filter, *free, *any_color, false, false, false, None)),
+                } => Some((**filter, *free, *any_color, false, false, false, None, None)),
                 crate::characteristics::StaticContinuousAbility::CastPermission {
                     permission:
                         crate::characteristics::CastPermissionRule::ExileMatchingExt {
@@ -1374,6 +1447,7 @@ impl EffectWindow {
                     *own_turn_only,
                     false,
                     None,
+                    None,
                 )),
                 crate::characteristics::StaticContinuousAbility::CastPermission {
                     permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
@@ -1390,6 +1464,7 @@ impl EffectWindow {
                         spec.any_type,
                         spec.own_turn_only,
                         spec.exiled_this_turn,
+                        spec.max_mv.as_deref(),
                         spec.exiled_with_source_named.as_deref(),
                     ))
                 }
@@ -1402,12 +1477,20 @@ impl EffectWindow {
                 any_type,
                 own_turn_only,
                 exiled_this_turn,
+                max_mv,
                 exiled_with_source_named,
             )) = matched
                 && (!own_turn_only || self.window.active_player() == actor)
                 && (!exiled_this_turn || spell >= self.turn_start_incarnation)
                 && exiled_with_source_named
                     .is_none_or(|name| self.was_exiled_by_source_named(spell, name))
+                && self.zone_cast_max_mv_ok(
+                    max_mv,
+                    Some(spell_view),
+                    actor,
+                    ObjectId::SENTINEL,
+                    current,
+                )
                 && self.matches_object_filter(filter, spell_view, actor, None, &excluded, current)
             {
                 unlimited_allowed = true;
@@ -1442,6 +1525,7 @@ impl EffectWindow {
                     false,
                     false,
                     None,
+                    None,
                 )),
                 crate::characteristics::StaticContinuousAbility::CastPermission {
                     permission:
@@ -1463,6 +1547,7 @@ impl EffectWindow {
                     *own_turn_only,
                     false,
                     None,
+                    None,
                 )),
                 crate::characteristics::StaticContinuousAbility::CastPermission {
                     permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
@@ -1479,6 +1564,7 @@ impl EffectWindow {
                         spec.any_type,
                         spec.own_turn_only,
                         spec.exiled_this_turn,
+                        spec.max_mv.as_deref(),
                         spec.exiled_with_source_named.as_deref(),
                     ))
                 }
@@ -1492,6 +1578,7 @@ impl EffectWindow {
                 any_type,
                 own_turn_only,
                 exiled_this_turn,
+                max_mv,
                 exiled_with_source_named,
             )) = matched
                 && (!own_turn_only || self.window.active_player() == actor)
@@ -1502,6 +1589,13 @@ impl EffectWindow {
                         .is_some_and(|src| self.is_linked_exile_of(src, spell)))
                 && exiled_with_source_named
                     .is_none_or(|name| self.was_exiled_by_source_named(spell, name))
+                && self.zone_cast_max_mv_ok(
+                    max_mv,
+                    Some(spell_view),
+                    actor,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    current,
+                )
                 && self.matches_object_filter(
                     filter,
                     spell_view,

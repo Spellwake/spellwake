@@ -94,7 +94,7 @@ fn known_identities_bind_versioned_partial_programs_without_claiming_behavior_or
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::Literal(3.into())
                             ),
-                            exile_if_dies: false
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None
                         })
                     )]
                 )

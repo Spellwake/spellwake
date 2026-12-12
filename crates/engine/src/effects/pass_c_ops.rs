@@ -366,6 +366,14 @@ impl EffectWindow {
                                     && o.tapped == Some(false)
                                     && !o.cant_become_tapped_except_attacking
                                     && !o.attacking
+                                    && ((!self
+                                        .characteristics
+                                        .came_under_control_this_turn
+                                        .contains(&o.object)
+                                        && self.window.cards().get(o.object).and_then(
+                                            GameObject::has_continuous_control_since_turn_start,
+                                        ) == Some(true))
+                                        || o.has_keyword(KeywordAbility::Haste))
                             })
                             .map(|o| o.object)
                             .collect();
@@ -469,7 +477,14 @@ impl EffectWindow {
                 }
                 crate::toolbox::ObjectMutation::Connive { count: Some(count) } => {
                     let amount = self.resolve_value_expr(entry.controller(), count)?;
-                    let objs = if let Some(subject) = spec.source.to_move_subject() {
+                    let objs = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                        self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            &spec.source,
+                            self.resolution_cursor(),
+                        )?
+                    } else if let Some(subject) = spec.source.to_move_subject() {
                         self.resolve_pass_c_move_subject(entry, subject)?
                             .into_iter()
                             .collect::<Vec<_>>()
@@ -3746,7 +3761,7 @@ impl EffectWindow {
                             }
                         }
                         if !matching.is_empty() {
-                            let _ = self.move_objects_to_subject_destination(
+                            let moved = self.move_objects_to_subject_destination_ids(
                                 entry,
                                 index,
                                 controller,
@@ -3756,17 +3771,19 @@ impl EffectWindow {
                                 },
                                 ctx.append,
                             )?;
-                            for card_id in matching {
+                            for card_id in moved {
                                 self.grant_card_play_permission(super::CardPlayPermission {
                                     zone: super::CardPlayZone::Exile,
                                     object: card_id,
                                     player: controller,
                                     duration: super::CardPlayDuration::ThroughTurn,
                                     any_color: false,
+                                    any_type: false,
                                     free: true,
                                     cast_only: true,
                                     one_shot_group: None,
                                     alt_cost: None,
+                                    exile_if_would_go_to_graveyard: false,
                                 });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
@@ -4816,6 +4833,7 @@ impl EffectWindow {
                                             bind_cast_as_spell: None,
                                             face_down_creature: false,
                                             bonus_max_modes: 0,
+                                            allow_multiple: false,
                                         },
                                     ),
                                 ))

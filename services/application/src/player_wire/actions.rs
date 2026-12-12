@@ -1815,6 +1815,10 @@ pub enum PlayerAction {
             deserialize_with = "crate::provider_json::objects"
         )]
         additional: Vec<PlayerAdditionalCost>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gift_recipient_seat_id: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sticker_kicker: bool,
         source: PlayerHandle,
         #[serde(deserialize_with = "crate::provider_json::optional_object")]
         target: Option<PlayerTarget>,
@@ -1873,6 +1877,8 @@ pub enum PlayerAction {
     Cycle {
         source: PlayerHandle,
         ability: PlayerHandle,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen_x: Option<RulesCount>,
         #[serde(deserialize_with = "crate::provider_json::optional_object")]
         payment: Option<PlayerPayment>,
     },
@@ -2073,6 +2079,7 @@ impl PlayerAction {
                 permanent_targets,
                 slot_targets,
                 modes,
+                gift_recipient_seat_id,
                 target,
                 payment,
                 resources,
@@ -2088,6 +2095,7 @@ impl PlayerAction {
                     && slot_targets.iter().all(|slot| {
                         list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
                     })
+                    && gift_recipient_seat_id.is_none_or(|id| !id.is_nil())
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
@@ -2220,6 +2228,9 @@ pub enum PlayerPromptReply {
     Text {
         value: String,
     },
+    Targets {
+        targets: Vec<PlayerTarget>,
+    },
 }
 impl PlayerPromptReply {
     pub(super) fn valid(&self) -> bool {
@@ -2240,6 +2251,11 @@ impl PlayerPromptReply {
             }
             Self::Text { value } => {
                 !value.trim().is_empty() && value.len() <= 1024 && !value.contains('\0')
+            }
+            Self::Targets { targets } => {
+                targets.len() <= 256
+                    && targets.iter().all(PlayerTarget::valid)
+                    && unique(targets.iter())
             }
         }
     }

@@ -165,8 +165,13 @@ pub(crate) struct LowerCtx<'a> {
     /// Card-scoped flag: true when this permanent has an `As ~ enters, choose a number` choice
     /// persisted on the permanent's `entry_chosen_number` field.
     pub has_entry_chosen_number: bool,
-    /// Binding holding the amount of mana paid in a `PayAnyAmountMana` prompt (`ManaByPlayerThisWay`).
-    pub last_paid_mana_binding: Option<BindingId>,
+    /// Value expression holding the amount of mana paid in a `PayAnyAmountMana` prompt
+    /// (either `BoundInt(slot)` for a single payer or `StateTrackInt(key)` for multi-player Join forces).
+    pub last_paid_mana_expr: Option<spellwake_engine::program::ValueExpr>,
+    /// Active multi-player mana-payment accumulator track key when lowering a loop containing `PayAnyAmountMana`.
+    pub paid_mana_accumulator_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Enclosing `StartingWith` player for multi-player loop ordering (e.g. Join forces: "Starting with you, each player...").
+    pub starting_with_player: Option<spellwake_oracle_compiler::v2::ir::PlayerRef>,
     pub use_unchosen_die_roll: bool,
     /// True while lowering the `then_body` of a `RolledDoubles` branch so `"that result"`
     /// reads the matching single-die face value rather than the sum of both dice.
@@ -229,6 +234,8 @@ pub(crate) struct LowerCtx<'a> {
     /// True after a damage-prevention instruction ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_prevented_damage: bool,
+    /// True after a creature-type choice instruction ran in the current body (including inside loops).
+    pub has_chosen_creature_type_in_body: bool,
     /// High-level event family of the enclosing trigger, if any.
     #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
     pub trigger_event_kind: Option<TriggerEventKind>,
@@ -393,6 +400,10 @@ pub(crate) struct BindingEnv {
     pub last_chosen_face_down_binding: Option<BindingId>,
     /// Binding holding the card name chosen by `ChooseFilteredCardName` (`Killer Cosplay`).
     pub last_chosen_card_name_binding: Option<BindingId>,
+    /// Most recent mill result binding (survives subsequent moves from milled cards).
+    pub last_milled_binding: Option<BindingId>,
+    /// Most recent draw result binding (survives subsequent moves and isolates drawn cards from prior object choices).
+    pub last_drawn_binding: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so
@@ -505,7 +516,9 @@ impl<'a> LowerCtx<'a> {
             last_damage_was_self: false,
             has_chosen_number: false,
             has_entry_chosen_number: false,
-            last_paid_mana_binding: None,
+            last_paid_mana_expr: None,
+            paid_mana_accumulator_key: None,
+            starting_with_player: None,
             use_unchosen_die_roll: false,
             in_rolled_doubles_branch: false,
             has_prior_damage: false,
@@ -531,6 +544,7 @@ impl<'a> LowerCtx<'a> {
             last_energy_paid: false,
             had_counters_target: false,
             last_prevented_damage: false,
+            has_chosen_creature_type_in_body: false,
             trigger_event_kind: None,
             entry_choice_labels: Vec::new(),
             entry_chosen_ability_combos: Vec::new(),
@@ -597,7 +611,9 @@ impl<'a> LowerCtx<'a> {
         self.listed_control_filters = None;
         self.last_damage_was_self = false;
         self.has_chosen_number = false;
-        self.last_paid_mana_binding = None;
+        self.last_paid_mana_expr = None;
+        self.paid_mana_accumulator_key = None;
+        self.starting_with_player = None;
         self.use_unchosen_die_roll = false;
         self.in_rolled_doubles_branch = false;
         self.has_prior_damage = false;
@@ -615,6 +631,7 @@ impl<'a> LowerCtx<'a> {
         self.last_energy_paid = false;
         self.had_counters_target = false;
         self.last_prevented_damage = false;
+        self.has_chosen_creature_type_in_body = false;
         self.trigger_event_kind = None;
         self.color_loop_binding = None;
         self.counter_kind_binding = None;

@@ -3,8 +3,12 @@
   "id": "layers-and-sagas/kudo-layer7b-after-layer6-toph-dependency-and-color-timestamps",
   "title": "Kudo Layer 7b surviving Layer 6 Kenrith's Transformation, Layer 5 color timestamps driving Layer 7c buffs, and Toph + Mycosynth Lattice + Blood Moon Layer 4 dependency",
   "category": "layers-and-sagas",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-12T00:00:00Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

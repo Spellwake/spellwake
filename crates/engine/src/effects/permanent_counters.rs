@@ -110,29 +110,63 @@ impl EffectWindow {
         let additional = counters.plus_one.is_positive() && permanent.has_battlefield_rule(|ability| {
             matches!(ability, crate::characteristics::StaticContinuousAbility::Modifier { rule: crate::characteristics::StaticModifierRule::AdditionalSelfPlusOneCounter, .. })
         });
-        let doublers_before_addition = if additional && doublers != 0 {
-            self.counter_replacement_order(controller, object, counters.clone(), doublers)?
+        let selector_eval = if let Some(entering_obj) = entering
+            && !battlefield_before.objects.contains_key(&object)
+        {
+            let mut with_entering = battlefield_before.clone();
+            with_entering.objects.insert(object, entering_obj.clone());
+            std::borrow::Cow::Owned(with_entering)
         } else {
-            doublers
+            std::borrow::Cow::Borrowed(battlefield_before)
         };
-        let multiplier = doubling_factor(doublers);
-        counters.plus_one = counters.plus_one.times(&multiplier);
-        counters.minus_one = counters.minus_one.times(&multiplier);
-        if additional {
-            counters.plus_one = counters
-                .plus_one
-                .plus(&doubling_factor(doublers - doublers_before_addition));
-        }
         if counters.plus_one.is_positive() {
-            counters.plus_one = self.apply_static_counter_modifiers(
-                battlefield_before,
-                object,
-                CounterKind::PlusOne,
-                counters.plus_one,
-                entering,
-            );
+            if self.permanent_counter_prevented(&selector_eval, object, CounterKind::PlusOne) {
+                counters.plus_one = 0.into();
+            } else {
+                let (static_add, static_factors, halve_count) = self
+                    .collect_static_counter_modifiers(&selector_eval, object, CounterKind::PlusOne);
+                let total_add = static_add.saturating_add(i64::from(additional));
+                let double_doublers = self.count_double_doubling_effects(&selector_eval);
+                let mut mult_factors: Vec<usize> =
+                    Vec::with_capacity(doublers.saturating_add(static_factors.len()));
+                mult_factors.resize(doublers, 2);
+                for factor in static_factors {
+                    mult_factors.push(Self::adjust_doubling_factor(
+                        usize::from(factor),
+                        double_doublers,
+                    ));
+                }
+                let mults_before_addition = if total_add > 0 && !mult_factors.is_empty() {
+                    self.counter_replacement_order(
+                        controller,
+                        object,
+                        counters.clone(),
+                        mult_factors.len(),
+                    )?
+                } else {
+                    mult_factors.len()
+                };
+                for &factor in &mult_factors[..mults_before_addition] {
+                    counters.plus_one = counters.plus_one.times(&RulesInteger::from(
+                        i64::try_from(factor).unwrap_or(i64::MAX),
+                    ));
+                }
+                if total_add > 0 {
+                    counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
+                }
+                for &factor in &mult_factors[mults_before_addition..] {
+                    counters.plus_one = counters.plus_one.times(&RulesInteger::from(
+                        i64::try_from(factor).unwrap_or(i64::MAX),
+                    ));
+                }
+                for _ in 0..halve_count {
+                    counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                }
+            }
         }
         if counters.minus_one.is_positive() {
+            let multiplier = doubling_factor(doublers);
+            counters.minus_one = counters.minus_one.times(&multiplier);
             counters.minus_one = self.apply_static_counter_modifiers(
                 battlefield_before,
                 object,
@@ -144,36 +178,17 @@ impl EffectWindow {
         Ok(counters)
     }
 
-    pub(super) fn apply_static_counter_modifiers(
+    fn collect_static_counter_modifiers(
         &self,
-        battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
+        selector_eval: &crate::characteristics::EvaluatedCharacteristics,
         object: ObjectId,
         kind: CounterKind,
-        mut amount: RulesInteger,
-        entering: Option<&ObjectCharacteristics>,
-    ) -> RulesInteger {
-        if !amount.is_positive() {
-            return 0.into();
-        }
-        let selector_eval = if let Some(entering_obj) = entering
-            && !battlefield_before.objects.contains_key(&object)
-        {
-            let mut with_entering = battlefield_before.clone();
-            with_entering.objects.insert(object, entering_obj.clone());
-            std::borrow::Cow::Owned(with_entering)
-        } else {
-            std::borrow::Cow::Borrowed(battlefield_before)
-        };
-        if self.permanent_counter_prevented(&selector_eval, object, kind) {
-            return 0.into();
-        }
+    ) -> (i64, Vec<u8>, usize) {
         let mut total_add = 0i64;
         let mut factors: Vec<u8> = Vec::new();
         let mut halve_count: usize = 0;
-        let target_ctrl = entering
-            .or_else(|| battlefield_before.get(object))
-            .and_then(|p| p.controller);
-        for source in battlefield_before
+        let target_ctrl = selector_eval.get(object).and_then(|p| p.controller);
+        for source in selector_eval
             .objects
             .values()
             .filter(|perm| perm.zone == ObjectZone::Battlefield)
@@ -214,14 +229,15 @@ impl EffectWindow {
                     ..
                 } = ability
                     && counter_kind.is_none_or(|k| k == kind)
-                    && crate::characteristics::selector_matches_permanent(
+                    && crate::characteristics::selector_matches_permanent_with_state(
                         self.window.cards(),
-                        &selector_eval,
+                        selector_eval,
                         source.object,
                         source_ctrl,
                         selector,
                         object,
                         &self.name_rules,
+                        Some(&self.characteristics),
                     )
                 {
                     total_add = total_add.saturating_add(i64::from(*add));
@@ -259,14 +275,15 @@ impl EffectWindow {
                 ..
             } = ability.as_ref()
                 && counter_kind.is_none_or(|k| k == kind)
-                && crate::characteristics::selector_matches_permanent(
+                && crate::characteristics::selector_matches_permanent_with_state(
                     self.window.cards(),
-                    &selector_eval,
+                    selector_eval,
                     active.source_object.unwrap_or(object),
                     source_ctrl,
                     selector,
                     object,
                     &self.name_rules,
+                    Some(&self.characteristics),
                 )
             {
                 total_add = total_add.saturating_add(i64::from(*add));
@@ -275,6 +292,34 @@ impl EffectWindow {
                 }
             }
         }
+        (total_add, factors, halve_count)
+    }
+
+    pub(super) fn apply_static_counter_modifiers(
+        &self,
+        battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
+        mut amount: RulesInteger,
+        entering: Option<&ObjectCharacteristics>,
+    ) -> RulesInteger {
+        if !amount.is_positive() {
+            return 0.into();
+        }
+        let selector_eval = if let Some(entering_obj) = entering
+            && !battlefield_before.objects.contains_key(&object)
+        {
+            let mut with_entering = battlefield_before.clone();
+            with_entering.objects.insert(object, entering_obj.clone());
+            std::borrow::Cow::Owned(with_entering)
+        } else {
+            std::borrow::Cow::Borrowed(battlefield_before)
+        };
+        if self.permanent_counter_prevented(&selector_eval, object, kind) {
+            return 0.into();
+        }
+        let (total_add, factors, halve_count) =
+            self.collect_static_counter_modifiers(&selector_eval, object, kind);
         let double_doublers = self.count_double_doubling_effects(&selector_eval);
         if total_add > 0 {
             amount = amount.plus(&RulesInteger::from(total_add));
@@ -461,7 +506,7 @@ impl EffectWindow {
     ) -> Result<Vec<(ObjectId, RulesInteger)>, EffectError> {
         let selected: Vec<(ObjectId, RulesInteger)> = selected
             .into_iter()
-            .filter(|(_, amount)| amount.is_positive())
+            .filter(|(id, amount)| amount.is_positive() && self.window.cards().get(*id).is_some())
             .collect();
         if selected.is_empty() {
             return Ok(Vec::new());

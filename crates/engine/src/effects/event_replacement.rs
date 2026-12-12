@@ -500,24 +500,25 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
 }
 
 /// Local execution environment for an inline replacement body.
-#[derive(Default)]
-struct InlineReplacementEnv {
-    subject: Option<ObjectId>,
-    target: Option<TargetRef>,
-    source_emblem: Option<crate::emblem::EmblemId>,
-    bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
-    snapshots: BTreeMap<crate::toolbox::BindingId, Vec<crate::toolbox::ObjectSnapshot>>,
-    player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
-    int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
-    bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
-    last_moved: Vec<ObjectId>,
-    last_moved_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
-    created_tokens: Vec<ObjectId>,
-    revealed: Vec<ObjectId>,
-    last_action_count: Option<usize>,
-    last_die_rolls: Vec<(u16, u16)>,
-    text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
-    entry_redirect: Option<crate::program::PublicZoneDestination>,
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct InlineReplacementEnv {
+    pub(super) subject: Option<ObjectId>,
+    pub(super) target: Option<TargetRef>,
+    pub(super) source_emblem: Option<crate::emblem::EmblemId>,
+    pub(super) bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
+    pub(super) snapshots: BTreeMap<crate::toolbox::BindingId, Vec<crate::toolbox::ObjectSnapshot>>,
+    pub(super) player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
+    pub(super) int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
+    pub(super) bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
+    pub(super) last_moved: Vec<ObjectId>,
+    pub(super) last_moved_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
+    pub(super) created_tokens: Vec<ObjectId>,
+    pub(super) revealed: Vec<ObjectId>,
+    pub(super) last_action_count: Option<usize>,
+    pub(super) last_die_rolls: Vec<(u16, u16)>,
+    pub(super) text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
+    pub(super) entry_redirect: Option<crate::program::PublicZoneDestination>,
+    pub(super) tag_instance_id: Option<u64>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -2764,6 +2765,7 @@ impl EffectWindow {
                     consumed: false,
                     spell_cast_baselines: BTreeMap::new(),
                     chosen_card_name: None,
+                    chosen_damage_sources: None,
                 });
             }
         }
@@ -3944,10 +3946,12 @@ impl EffectWindow {
             player,
             duration: CardPlayDuration::WhileInZone,
             any_color: false,
+            any_type: false,
             free: true,
             cast_only: false,
             one_shot_group: None,
             alt_cost: None,
+            exile_if_would_go_to_graveyard: false,
         });
         self.free_exiled_cards.insert((object, player));
     }
@@ -4220,7 +4224,7 @@ impl EffectWindow {
         )
     }
 
-    fn resolve_inline_value_expr_env(
+    pub(super) fn resolve_inline_value_expr_env(
         &self,
         rep: &EventBodyReplacement,
         expr: &crate::program::ValueExpr,
@@ -4271,7 +4275,7 @@ impl EffectWindow {
                         && let Some(cid) = card.card_id()
                         && let Some(program) = self.programs.get(&cid)
                     {
-                        let colors = program.defined_colors();
+                        let colors = program.effective_base_colors();
                         filter.any_clause(|clause| {
                             clause.any_types.matches_any(&program.card_types)
                                 && clause.required_types.matches_all(&program.card_types)
@@ -4534,7 +4538,7 @@ impl EffectWindow {
         self.resolve_inline_players_env(sel, rep, &InlineReplacementEnv::default())
     }
 
-    fn resolve_inline_players_env(
+    pub(super) fn resolve_inline_players_env(
         &self,
         sel: &crate::toolbox::PlayerSelector,
         rep: &EventBodyReplacement,
@@ -4679,7 +4683,7 @@ impl EffectWindow {
         }
     }
 
-    fn eval_inline_object_query(
+    pub(super) fn eval_inline_object_query(
         &self,
         query: &crate::toolbox::ObjectQuery,
         rep: &EventBodyReplacement,
@@ -4880,7 +4884,7 @@ impl EffectWindow {
         }
     }
 
-    fn eval_inline_condition(
+    pub(super) fn eval_inline_condition(
         &self,
         cond: &crate::toolbox::ConditionExpr,
         rep: &EventBodyReplacement,
@@ -5150,7 +5154,7 @@ impl EffectWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run_inline_replacement_instructions(
+    pub(super) fn run_inline_replacement_instructions(
         &mut self,
         instructions: &[Instruction],
         rep: &EventBodyReplacement,
@@ -5635,6 +5639,38 @@ impl EffectWindow {
                                 }
                             }
                         }
+                        crate::toolbox::LifeOp::Pay(expr) => {
+                            let cost = self
+                                .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
+                                .max(0.into());
+                            let evaluated = self.evaluated_characteristics()?;
+                            let mut total_paid = RulesInteger::from(0);
+                            for seat in seats {
+                                if cost.is_positive()
+                                    && !evaluated.life_and_creature_costs_prohibited()
+                                    && self.can_pay_life_at(&evaluated, seat, &cost)
+                                {
+                                    self.pay_life_at_cut(
+                                        seat,
+                                        cost.clone(),
+                                        cause.clone(),
+                                        None,
+                                        append,
+                                    )?;
+                                    total_paid = total_paid.plus(&cost);
+                                }
+                            }
+                            if let Some(src_id) = rep.source
+                                && let Some(n) =
+                                    total_paid.to_usize().and_then(|v| u32::try_from(v).ok())
+                            {
+                                self.characteristics.entry_chosen_numbers.insert(src_id, n);
+                            }
+                            if let Some(binding) = spec.bind_amount {
+                                inline_env.int_bindings.insert(binding, total_paid.clone());
+                            }
+                            inline_env.last_action_count = total_paid.to_usize();
+                        }
                         crate::toolbox::LifeOp::GainHalfUnits(_)
                         | crate::toolbox::LifeOp::LoseHalfUnits(_) => {
                             return Err(EffectError::InconsistentProgram);
@@ -5924,8 +5960,82 @@ impl EffectWindow {
                                 }
                             }
                         }
-                        crate::toolbox::PlayerMutation::ConjureCards(_) => {
-                            return Err(EffectError::InconsistentProgram);
+                        crate::toolbox::PlayerMutation::ConjureCards(conjure) => {
+                            let raw_count = self.resolve_inline_value_expr_env(
+                                rep,
+                                &conjure.count,
+                                event_amount,
+                                inline_env,
+                            )?;
+                            let count = if raw_count.is_positive() {
+                                raw_count.to_usize().unwrap_or(0)
+                            } else {
+                                0
+                            };
+                            if count > 0 && !seats.is_empty() {
+                                let mut per_seat: Vec<(SeatId, Vec<crate::program::Program>)> =
+                                    Vec::with_capacity(seats.len());
+                                for &seat in &seats {
+                                    let mut progs = Vec::new();
+                                    for name in &conjure.card_names {
+                                        let program = self
+                                            .lookup_conjure_program(name)
+                                            .ok_or(EffectError::UnknownConjureCard)?;
+                                        for _ in 0..count {
+                                            progs.push(program.clone());
+                                        }
+                                    }
+                                    per_seat.push((seat, progs));
+                                }
+                                for (seat, progs) in per_seat {
+                                    for program in progs {
+                                        let is_daybound = program.nightbound_back.is_some();
+                                        let max_prog_id =
+                                            self.programs.keys().next_back().map_or(0, |c| c.0);
+                                        let max_obj_id =
+                                            self.window.cards().max_card_id().map_or(0, |c| c.0);
+                                        let card_id = max_prog_id
+                                            .max(max_obj_id)
+                                            .checked_add(1)
+                                            .map(crate::object_identity::CardId)
+                                            .ok_or(EffectError::InconsistentProgram)?;
+                                        let dest = match conjure.destination {
+                                            crate::toolbox::ConjureDestination::Hand => {
+                                                crate::object_identity::ObjectDestination::Hand
+                                            }
+                                            crate::toolbox::ConjureDestination::Battlefield => {
+                                                crate::object_identity::ObjectDestination::Battlefield {
+                                                    controller: seat,
+                                                }
+                                            }
+                                            crate::toolbox::ConjureDestination::Graveyard => {
+                                                crate::object_identity::ObjectDestination::Graveyard
+                                            }
+                                            crate::toolbox::ConjureDestination::Exile => {
+                                                crate::object_identity::ObjectDestination::Exile
+                                            }
+                                            crate::toolbox::ConjureDestination::LibraryTop => {
+                                                crate::object_identity::ObjectDestination::LibraryTop
+                                            }
+                                            crate::toolbox::ConjureDestination::LibraryBottom => {
+                                                crate::object_identity::ObjectDestination::LibraryBottom
+                                            }
+                                        };
+                                        std::sync::Arc::make_mut(&mut self.programs)
+                                            .insert(card_id, program);
+                                        let conjured = self.window.conjure_card(
+                                            card_id,
+                                            seat,
+                                            dest,
+                                            is_daybound,
+                                        )?;
+                                        if conjured.zone() == ObjectZone::Battlefield {
+                                            self.characteristics
+                                                .register_battlefield_entry(conjured.id())?;
+                                        }
+                                    }
+                                }
+                            }
                         }
                         _ => {}
                     }
@@ -6571,10 +6681,12 @@ impl EffectWindow {
                                         consumed: false,
                                         spell_cast_baselines: BTreeMap::new(),
                                         chosen_card_name: None,
+                                        chosen_damage_sources: None,
                                     });
                                 }
                                 crate::program::TemporaryRuleKind::TemporaryStatic {
                                     players,
+                                    choose_damage_source: false,
                                     ..
                                 } => {
                                     let resolved_players: BTreeSet<SeatId> = match players {
@@ -6638,6 +6750,7 @@ impl EffectWindow {
                                         consumed: false,
                                         spell_cast_baselines: BTreeMap::new(),
                                         chosen_card_name: None,
+                                        chosen_damage_sources: None,
                                     });
                                 }
                                 _ => {}
@@ -6648,7 +6761,9 @@ impl EffectWindow {
                             cast_only,
                             free,
                             any_color,
+                            any_type,
                             impulse_duration,
+                            exile_if_would_go_to_graveyard,
                         } => {
                             let grantee = self
                                 .resolve_inline_players(player, rep)?
@@ -6669,20 +6784,20 @@ impl EffectWindow {
                             | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                                 CardPlayDuration::ThroughTurn
                             }
-                            crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                            | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                            | crate::characteristics::ResolvedDuration::ThroughNextTurn {
-                                ..
+                            crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                                CardPlayDuration::ThroughNextOwnTurn(grantee)
                             }
-                            | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                            crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                player,
                                 ..
-                            } => {
-                                if self.window.active_player() == grantee {
-                                    CardPlayDuration::ThroughNextOwnTurnSkipCurrent(grantee)
-                                } else {
-                                    CardPlayDuration::ThroughNextOwnTurn(grantee)
-                                }
+                            } => CardPlayDuration::ThroughNextOwnTurn(player),
+                            crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                                CardPlayDuration::UntilControllerNextTurn(grantee)
                             }
+                            crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                                player,
+                                ..
+                            } => CardPlayDuration::UntilControllerNextTurn(player),
                             _ => CardPlayDuration::WhileInZone,
                         };
                             for obj in locked_objects {
@@ -6726,10 +6841,13 @@ impl EffectWindow {
                                         player: grantee,
                                         duration: play_duration,
                                         any_color: *any_color,
+                                        any_type: *any_type,
                                         free: *free,
                                         cast_only: *cast_only,
                                         one_shot_group: None,
                                         alt_cost: None,
+                                        exile_if_would_go_to_graveyard:
+                                            *exile_if_would_go_to_graveyard,
                                     });
                                     if *free && zone == CardPlayZone::Exile {
                                         self.free_exiled_cards.insert(permission);
@@ -6741,10 +6859,13 @@ impl EffectWindow {
                                         player: grantee,
                                         duration: fallback_duration.clone(),
                                         any_color: *any_color,
+                                        any_type: *any_type,
                                         free: *free,
                                         cast_only: *cast_only,
                                         one_shot_group: None,
                                         alt_cost: None,
+                                        exile_if_would_go_to_graveyard:
+                                            *exile_if_would_go_to_graveyard,
                                     });
                                     if *free && zone == CardPlayZone::Exile {
                                         self.free_exiled_cards.insert(permission);
@@ -7060,7 +7181,11 @@ impl EffectWindow {
                                 .and_then(|subj| snapshot.view().appearance(subj))
                         });
                     if let Some(appearance) = appearance {
+                        let instance_id = *inline_env
+                            .tag_instance_id
+                            .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
                         let mut refl_body = body.clone();
+                        refl_body.materialize_instance_tags(instance_id);
                         if let Some(subj) = inline_env.subject {
                             disambiguate_inline_delayed_tags_in_body(&mut refl_body, subj);
                         }
@@ -7074,6 +7199,7 @@ impl EffectWindow {
                                     .map(RulesInteger::from_usize)
                                     .or_else(|| event_amount.cloned()),
                                 subject: inline_env.subject,
+                                related_player: Some(rep.affected_player),
                             }])
                         })?;
                     }
@@ -7091,6 +7217,7 @@ impl EffectWindow {
                 Instruction::ScheduleDelayedEventTrigger {
                     trigger,
                     extra_triggers,
+                    grouping,
                     body,
                     expires,
                     once,
@@ -7126,6 +7253,21 @@ impl EffectWindow {
                         .source
                         .and_then(|src| snapshot.view().appearance(src))
                         .ok_or(EffectError::InconsistentProgram)?;
+                    let instance_id = *inline_env
+                        .tag_instance_id
+                        .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
+                    let mut scoped_trigger = (*trigger).clone();
+                    if let Some(cond) = &mut scoped_trigger.intervening_if {
+                        cond.materialize_instance_tags(instance_id);
+                    }
+                    let mut scoped_extra = extra_triggers.clone();
+                    for extra in &mut scoped_extra {
+                        if let Some(cond) = &mut extra.intervening_if {
+                            cond.materialize_instance_tags(instance_id);
+                        }
+                    }
+                    let mut scoped_body = (*body).clone();
+                    scoped_body.materialize_instance_tags(instance_id);
                     for bound_target in bound_targets {
                         let per_target_expires = match &expires {
                             crate::characteristics::ResolvedDuration::WhileObjectInZone {
@@ -7139,12 +7281,13 @@ impl EffectWindow {
                             }
                             other => other.clone(),
                         };
-                        self.triggers.delay_event_trigger(
+                        self.triggers.delay_event_trigger_grouped(
                             appearance.clone(),
                             rep.controller,
-                            (*trigger).clone(),
-                            extra_triggers.clone(),
-                            (*body).clone(),
+                            scoped_trigger.clone(),
+                            scoped_extra.clone(),
+                            grouping,
+                            scoped_body.clone(),
                             per_target_expires,
                             once,
                             bound_target,
@@ -7698,8 +7841,15 @@ impl EffectWindow {
                         _ => Vec::new(),
                     };
                     if let Some((key, val)) = &spec.tag_moved {
-                        for &id in &result_ids {
-                            self.object_tags.set(id, key.clone(), val.clone());
+                        let instance_id = *inline_env
+                            .tag_instance_id
+                            .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
+                        if let Some(resolved_key) =
+                            key.resolve_for_context(rep.source, Some(instance_id))
+                        {
+                            for &id in &result_ids {
+                                self.object_tags.set(id, resolved_key.clone(), val.clone());
+                            }
                         }
                     }
                     inline_env.last_moved = result_ids.clone();
@@ -7776,7 +7926,12 @@ impl EffectWindow {
                 Instruction::SetObjectTag { query, key, value } => {
                     let ids =
                         self.eval_inline_object_query(&query, rep, event_amount, inline_env)?;
-                    if let Some(resolved_key) = key.resolve_for_source(rep.source) {
+                    let instance_id = *inline_env
+                        .tag_instance_id
+                        .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
+                    if let Some(resolved_key) =
+                        key.resolve_for_context(rep.source, Some(instance_id))
+                    {
                         let scoped_key =
                             disambiguate_inline_delayed_tag(&resolved_key, inline_env.subject);
                         for id in ids {
@@ -7821,7 +7976,11 @@ impl EffectWindow {
                     let min_turn =
                         skip_current_turn.then(|| self.current_turn_number.saturating_add(1));
                     let max_turn = expires_end_of_turn.then_some(self.current_turn_number);
+                    let instance_id = *inline_env
+                        .tag_instance_id
+                        .get_or_insert_with(|| self.alloc_inline_tag_instance_id());
                     let mut scoped_body = *body;
+                    scoped_body.materialize_instance_tags(instance_id);
                     if let Some(subj) = inline_env.subject {
                         disambiguate_inline_delayed_tags_in_body(&mut scoped_body, subj);
                     }
@@ -8670,7 +8829,7 @@ impl EffectWindow {
                     if has_deathtouch {
                         self.deathtouch_damage.insert(obj);
                     }
-                    if spec.exile_if_dies {
+                    if spec.exile_if_dies.is_active() {
                         self.damage_exile_until_cleanup
                             .entry(obj)
                             .or_default()
@@ -8684,6 +8843,12 @@ impl EffectWindow {
                         cause.clone(),
                         append,
                     )?;
+                    if spec.exile_if_dies.is_active() && !spec.exile_if_dies.creature_only() {
+                        self.damage_exile_until_cleanup
+                            .entry(obj)
+                            .or_default()
+                            .insert((synthetic_entry, synthetic_index));
+                    }
                 } else if target_view.has_type(CardType::Battle) {
                     self.inline_remove_permanent_counters(
                         &[obj],
@@ -8692,6 +8857,12 @@ impl EffectWindow {
                         cause.clone(),
                         append,
                     )?;
+                    if spec.exile_if_dies.is_active() && !spec.exile_if_dies.creature_only() {
+                        self.damage_exile_until_cleanup
+                            .entry(obj)
+                            .or_default()
+                            .insert((synthetic_entry, synthetic_index));
+                    }
                 } else {
                     continue;
                 }

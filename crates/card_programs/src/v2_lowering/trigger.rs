@@ -242,9 +242,21 @@ fn lower_triggered_ability_with_engine_guards(
         merged_spec_storage = v2::TriggerSpec {
             events: spec.events.clone(),
             intervening_if: merged_if,
+            trigger_time_cond: spec.trigger_time_cond.clone(),
         };
         &merged_spec_storage
     };
+
+    // Rewrite `PriorDifference` / `DifferenceThisWay` references in the trigger body using the
+    // intervening-if comparison (e.g. `"if that player's program has fewer than five cards, they
+    // draw cards equal to the difference"`).
+    if let Some(cond) = effective_spec.intervening_if.as_ref()
+        && let Some(diff_expr) = super::effect::derive_difference_expr(cond)
+    {
+        for eff in &mut exec_effects {
+            super::effect::rewrite_difference_in_effect(eff, &diff_expr);
+        }
+    }
 
     // CR 603.4: a triggered ability of the form `When <event>, if <cond>, <then>. Otherwise, <else>.`
     // is NOT an intervening-if trigger — the ability always triggers, and resolves either `<then>`
@@ -280,6 +292,7 @@ fn lower_triggered_ability_with_engine_guards(
         let uncond_spec = v2::TriggerSpec {
             events: effective_spec.events.clone(),
             intervening_if: None,
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         let branched = vec![v2::Effect::BranchCondition {
             condition: cond.clone(),
@@ -295,39 +308,13 @@ fn lower_triggered_ability_with_engine_guards(
         );
     }
 
-    // CR 603.4: a triggered ability whose entire body is a single `if <cond>, <effects>`
-    // (`BranchCondition` with empty `else_body`) has an intervening-if clause — hoist `condition`
-    // into `spec.intervening_if` so world-evaluable conditions are enforced at trigger time!
-    if let [
-        v2::Effect::BranchCondition {
-            condition,
-            then_body,
-            else_body,
-        },
-    ] = exec_effects.as_slice()
-        && else_body.is_empty()
-        && !then_body.is_empty()
-    {
-        let merged_if = match effective_spec.intervening_if.as_ref() {
-            Some(existing) => {
-                v2::ConditionExpr::And(Box::new(existing.clone()), Box::new(condition.clone()))
-            }
-            None => condition.clone(),
-        };
-        let hoisted_spec = v2::TriggerSpec {
-            events: effective_spec.events.clone(),
-            intervening_if: Some(merged_if),
-        };
-        if let Ok(hoisted) = lower_triggered_ability_with_engine_guards(
-            &hoisted_spec,
-            then_body,
-            is_attachment,
-            &extra_engine_conds,
-            ctx,
-        ) {
-            return Ok(hoisted);
-        }
-    }
+    // CR 603.4: Do NOT hoist a body-level `BranchCondition { condition, then_body, else_body: [] }`
+    // into `spec.intervening_if`. True CR 603.4 intervening-if clauses (`When <event>, if <cond>,
+    // <effect>`) are parsed into `spec.intervening_if` by the trigger header parser; body-level
+    // `BranchCondition` nodes represent trailing or resolution-time `if` clauses (e.g.
+    // `"Whenever equipped creature attacks, draw a card if you control three or more attacking
+    // creatures"` or `"Whenever Viv Vision attacks, draw a card if her power is 4 or greater"`),
+    // which must always trigger and evaluate their condition only on resolution.
 
     // CR 603.4: a multi-sentence triggered ability whose leading sentence is an intervening-if
     // `BranchCondition` checking the triggering damage event (`DamageEventRecipientDealtExact`)
@@ -350,6 +337,7 @@ fn lower_triggered_ability_with_engine_guards(
         let hoisted_spec = v2::TriggerSpec {
             events: effective_spec.events.clone(),
             intervening_if: Some(merged_if),
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         let mut combined_body = then_body.clone();
         combined_body.extend_from_slice(&exec_effects[1..]);
@@ -388,10 +376,12 @@ fn lower_triggered_ability_with_engine_guards(
         let then_spec = v2::TriggerSpec {
             events: effective_spec.events.clone(),
             intervening_if: merge_cond(effective_spec.intervening_if.clone(), condition.clone()),
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         let else_spec = v2::TriggerSpec {
             events: effective_spec.events.clone(),
             intervening_if: merge_cond(effective_spec.intervening_if.clone(), negated),
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         if let (Ok(mut then_trigs), Ok(else_trigs)) = (
             lower_triggered_ability_with_engine_guards(
@@ -456,6 +446,7 @@ fn lower_triggered_ability_with_engine_guards(
                 let other_spec = v2::TriggerSpec {
                     events: other_events,
                     intervening_if: rest_cond,
+                    trigger_time_cond: effective_spec.trigger_time_cond.clone(),
                 };
                 split_out.extend(lower_triggered_ability_with_engine_guards(
                     &other_spec,
@@ -469,6 +460,7 @@ fn lower_triggered_ability_with_engine_guards(
                 let draw_spec = v2::TriggerSpec {
                     events: vec![draw_ev],
                     intervening_if: effective_spec.intervening_if.clone(),
+                    trigger_time_cond: effective_spec.trigger_time_cond.clone(),
                 };
                 split_out.extend(lower_triggered_ability_with_engine_guards(
                     &draw_spec,
@@ -504,6 +496,7 @@ fn lower_triggered_ability_with_engine_guards(
                 target: Some(v2::SubjectRef::Player(*player)),
             }],
             intervening_if: Some(merged_if),
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         &rewritten_dmg_player_cond_spec
     } else {
@@ -519,6 +512,7 @@ fn lower_triggered_ability_with_engine_guards(
         stripped_extremum_spec = v2::TriggerSpec {
             events: effective_spec.events.clone(),
             intervening_if: None,
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         &stripped_extremum_spec
     } else {
@@ -534,6 +528,7 @@ fn lower_triggered_ability_with_engine_guards(
             to: Some(v2::ZoneKind::Exile),
             subject: v2::SubjectRef::SelfObject,
             by_controller_spell_or_ability: false,
+            ..
         }]
     ) && matches!(
         effective_spec.intervening_if.as_ref(),
@@ -546,6 +541,7 @@ fn lower_triggered_ability_with_engine_guards(
                 keyword: v2::KeywordKind::Craft,
             }],
             intervening_if: None,
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         &stripped_craft_spec
     } else {
@@ -568,6 +564,7 @@ fn lower_triggered_ability_with_engine_guards(
         stripped_exact_dmg_spec = v2::TriggerSpec {
             events: effective_spec.events.clone(),
             intervening_if: None,
+            trigger_time_cond: effective_spec.trigger_time_cond.clone(),
         };
         &stripped_exact_dmg_spec
     } else {
@@ -592,6 +589,7 @@ fn lower_triggered_ability_with_engine_guards(
                     let single_spec = v2::TriggerSpec {
                         events: vec![ev.clone()],
                         intervening_if: effective_spec.intervening_if.clone(),
+                        trigger_time_cond: effective_spec.trigger_time_cond.clone(),
                     };
                     split_out.extend(lower_triggered_ability_with_engine_guards(
                         &single_spec,
@@ -691,7 +689,11 @@ fn lower_triggered_ability_with_engine_guards(
 
     if grouping == TriggerGrouping::OneOrMoreTogether
         && (effects_reference_that_player(&exec_effects)
-            || remaining_cond.is_some_and(cond_references_that_player))
+            || remaining_cond.is_some_and(cond_references_that_player)
+            || effective_spec
+                .trigger_time_cond
+                .as_ref()
+                .is_some_and(cond_references_that_player))
         && specs
             .iter()
             .all(|s| trigger_event_captures_subject_player(&s.event))
@@ -827,7 +829,11 @@ fn lower_triggered_ability_with_engine_guards(
     {
         ctx.attached_host_antecedent = true;
     }
-    if let Some(cond) = effective_spec.intervening_if.as_ref() {
+    if let Some(cond) = effective_spec
+        .intervening_if
+        .as_ref()
+        .or(effective_spec.trigger_time_cond.as_ref())
+    {
         match cond_sole_object_antecedent(cond) {
             CondAntecedent::SelfObject => {
                 if ctx.trigger_has_object_subject {
@@ -836,7 +842,9 @@ fn lower_triggered_ability_with_engine_guards(
                     ctx.self_antecedent = true;
                 }
             }
-            CondAntecedent::AttachedHost if !ctx.trigger_has_object_subject => {
+            CondAntecedent::AttachedHost
+                if !ctx.trigger_has_object_subject || ctx.self_antecedent =>
+            {
                 ctx.attached_host_antecedent = true;
             }
             CondAntecedent::AttachedHost | CondAntecedent::None | CondAntecedent::Ambiguous => {}
@@ -870,29 +878,42 @@ fn lower_triggered_ability_with_engine_guards(
             v2::ConditionFlag::LifePaidToActivate
         ))
     );
-    if let Some(cond) = effective_spec.intervening_if.as_ref() {
-        let prev_extract_trig = ctx.in_trigger;
-        ctx.in_trigger = true;
-        let extracted = extract_intervening_if_battlefield_filter(cond, ctx);
-        ctx.in_trigger = prev_extract_trig;
-        if let Some(flt) = extracted {
-            ctx.intervening_if_object_filter = Some(flt);
+    for cond in effective_spec
+        .intervening_if
+        .as_ref()
+        .into_iter()
+        .chain(effective_spec.trigger_time_cond.as_ref())
+    {
+        if ctx.intervening_if_object_filter.is_none() {
+            let prev_extract_trig = ctx.in_trigger;
+            ctx.in_trigger = true;
+            let extracted = extract_intervening_if_battlefield_filter(cond, ctx);
+            ctx.in_trigger = prev_extract_trig;
+            if let Some(flt) = extracted {
+                ctx.intervening_if_object_filter = Some(flt);
+            }
         }
         if intervening_if_references_linked_exile(cond) {
             ctx.intervening_if_linked_exile = true;
             ctx.self_antecedent = true;
         }
     }
-    let exec_body_res =
-        lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
-    // CR 603.4: lower world-evaluable intervening-if while trigger context (`self_antecedent`,
-    // `in_trigger`, etc.) is still active, so it can be attached to `cond_spec.intervening_if`.
+    // CR 603.4: lower world-evaluable intervening-if BEFORE lowering the trigger body and
+    // with `last_antecedent_is_source = false` so `"it"` inside the intervening-if itself
+    // (e.g. "Whenever another creature enters, if it has greater toughness than ~") refers
+    // to the triggering object rather than `~` (whose antecedent applies to the body after
+    // the intervening-if).
     let prev_in_trig = ctx.in_trigger;
+    let body_last_ante = ctx.last_antecedent_is_source;
     ctx.in_trigger = true;
+    ctx.last_antecedent_is_source = false;
     let trigger_time_intervening_if = remaining_cond
         .and_then(|rc_ir| lower_condition_expr(rc_ir, ctx).ok())
         .filter(is_trigger_time_evaluable_condition);
     ctx.in_trigger = prev_in_trig;
+    ctx.last_antecedent_is_source = body_last_ante;
+    let exec_body_res =
+        lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
     ctx.extremum_player_stat = prev_extremum_stat;
     ctx.intervening_if_object_filter = prev_if_filter;
     ctx.intervening_if_linked_exile = prev_if_linked;
@@ -939,11 +960,19 @@ fn lower_triggered_ability_with_engine_guards(
         || effective_spec
             .intervening_if
             .as_ref()
+            .is_some_and(cond_requires_self_in_graveyard)
+        || effective_spec
+            .trigger_time_cond
+            .as_ref()
             .is_some_and(cond_requires_self_in_graveyard);
     let self_in_exile = effective_spec
         .intervening_if
         .as_ref()
-        .is_some_and(cond_requires_self_in_exile);
+        .is_some_and(cond_requires_self_in_exile)
+        || effective_spec
+            .trigger_time_cond
+            .as_ref()
+            .is_some_and(cond_requires_self_in_exile);
     let mut out = Vec::with_capacity(specs.len());
     for mut cond_spec in specs {
         let is_self_or_attached_dies = matches!(
@@ -967,10 +996,16 @@ fn lower_triggered_ability_with_engine_guards(
         }
         if let Some(ref gate) = trigger_time_intervening_if {
             cond_spec.intervening_if = Some(match cond_spec.intervening_if.take() {
+                Some(existing) if existing == *gate => existing,
                 Some(existing) => EngineConditionExpr::and(existing, gate.clone()),
                 None => gate.clone(),
             });
-            cond_spec.recheck_on_resolution = true;
+            // Only enable automatic recheck of `cond_spec.intervening_if` when there is no
+            // trigger-time-only condition merged into it; when `trigger_time_cond` is present,
+            // `remaining_cond` is still re-checked on resolution via `prepend_intervening_if_guard`.
+            if effective_spec.trigger_time_cond.is_none() {
+                cond_spec.recheck_on_resolution = true;
+            }
         }
         for rc in &extra_engine_conds {
             let gate = EngineConditionExpr::from_resolution(rc.clone());
@@ -978,6 +1013,22 @@ fn lower_triggered_ability_with_engine_guards(
                 Some(existing) => EngineConditionExpr::and(existing, gate),
                 None => gate,
             });
+        }
+        if cond_spec.zone == TriggerZone::Battlefield
+            && let Some(ref cond) = cond_spec.intervening_if
+            && engine_cond_mentions_source_zone(
+                cond,
+                spellwake_engine::program::SourceZoneKind::Command,
+            )
+        {
+            cond_spec.zone = if engine_cond_mentions_source_zone(
+                cond,
+                spellwake_engine::program::SourceZoneKind::Battlefield,
+            ) {
+                TriggerZone::BattlefieldOrCommand
+            } else {
+                TriggerZone::CommandZone
+            };
         }
         out.push(TriggeredAbility {
             id: ctx.alloc_triggered_id(),
@@ -1033,6 +1084,14 @@ fn effects_reference_self_in_graveyard(effects: &[v2::Effect]) -> bool {
             matches!(subject, v2::SubjectRef::SelfObject)
                 && from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
         }
+        v2::Effect::ApplyContinuous { effect, .. } => matches!(
+            effect.as_ref(),
+            v2::StaticAbility::ZoneCastPermission {
+                subject: Some(v2::SubjectRef::SelfObject),
+                zone: Some(z),
+                ..
+            } if z.zone == v2::ZoneKind::Graveyard
+        ),
         v2::Effect::Optional { body, .. }
         | v2::Effect::IfPrevious { body, .. }
         | v2::Effect::ReflexiveTrigger(body)
@@ -1094,7 +1153,13 @@ fn lower_triggered_body_inner(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ExecutableBody> {
     let parsed_guard = match remaining_cond {
-        Some(cond) => Some(lower_condition_expr(cond, ctx)?),
+        Some(cond) => {
+            let saved_last_ante = ctx.last_antecedent_is_source;
+            ctx.last_antecedent_is_source = false;
+            let res = lower_condition_expr(cond, ctx);
+            ctx.last_antecedent_is_source = saved_last_ante;
+            Some(res?)
+        }
         None => None,
     };
     let guard_cond = match (parsed_guard, extra_guard) {
@@ -1501,6 +1566,7 @@ fn lower_trigger_events_inner(
                 to: Some(v2::ZoneKind::CommandZone),
                 subject: cmd_subj,
                 by_controller_spell_or_ability: false,
+                ..
             }),
         ) = (&spec.events[idx], spec.events.get(idx + 1))
             && dies_subj == cmd_subj
@@ -1558,7 +1624,11 @@ fn lower_trigger_events_inner(
     }
 
     if grouping == TriggerGrouping::OneOrMoreTogether
-        && remaining_cond.is_some_and(cond_references_that_player)
+        && (remaining_cond.is_some_and(cond_references_that_player)
+            || spec
+                .trigger_time_cond
+                .as_ref()
+                .is_some_and(cond_references_that_player))
         && lowered_specs
             .iter()
             .all(|s| trigger_event_captures_subject_player(&s.event))
@@ -1566,105 +1636,130 @@ fn lower_trigger_events_inner(
         grouping = TriggerGrouping::OneOrMoreByPlayer;
     }
 
-    let (trigger_cond, world_res_cond) = match remaining_cond {
-        None => (None, None),
-        Some(cond) => {
-            let prev = ctx.in_trigger;
-            let prev_is_spell_cast = ctx.trigger_is_spell_cast;
-            let prev_is_self_spell_countered_or_fizzled =
-                ctx.trigger_is_self_spell_countered_or_fizzled;
-            let prev_is_saga_final_chapter = ctx.trigger_is_saga_final_chapter;
-            let prev_is_stack_entry = ctx.trigger_is_stack_entry;
-            let prev_has_participant = ctx.trigger_has_participant;
-            let prev_has_object_subject = ctx.trigger_has_object_subject;
-            let prev_damage_event = ctx.trigger_damage_event;
-            let prev_spell_color_mana_symbols = ctx.trigger_spell_color_mana_symbols;
-            let prev_trigger_event_kind = ctx.trigger_event_kind;
-            let prev_self_antecedent = ctx.self_antecedent;
-            let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
-            let prev_attached_host_antecedent = ctx.attached_host_antecedent;
-            ctx.in_trigger = true;
-            ctx.trigger_is_spell_cast = !spec.events.is_empty()
-                && spec
-                    .events
-                    .iter()
-                    .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
-            ctx.trigger_is_saga_final_chapter = !spec.events.is_empty()
-                && spec.events.iter().all(|ev| {
-                    matches!(
-                        ev,
-                        v2::TriggerEvent::PlayerAction {
-                            action: v2::PlayerTriggerKind::SagaFinalChapterResolved,
-                            ..
-                        }
-                    )
-                });
-            ctx.trigger_is_stack_entry =
-                !spec.events.is_empty() && spec.events.iter().all(trigger_event_is_stack_entry);
-            let self_attached_to_filtered_host =
-                all_events_self_becomes_attached_filtered(&spec.events);
-            ctx.trigger_has_participant = lowered_specs
-                .iter()
-                .all(|s| trigger_spec_has_participant(s, grouping));
-            ctx.trigger_has_object_subject = !self_attached_to_filtered_host
-                && !lowered_specs.is_empty()
-                && lowered_specs.iter().all(trigger_spec_has_object_subject);
-            ctx.last_antecedent_is_source = false;
-            ctx.trigger_damage_event = infer_trigger_damage_event(&lowered_specs);
-            ctx.trigger_event_kind = infer_trigger_event_kind(&spec.events);
-            if trigger_events_establish_self_antecedent(&spec.events) {
-                ctx.self_antecedent = true;
-            }
-            if spec
+    let (trigger_cond, world_res_cond, trigger_time_only_cond) = if remaining_cond.is_none()
+        && spec.trigger_time_cond.is_none()
+    {
+        (None, None, None)
+    } else {
+        let prev = ctx.in_trigger;
+        let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+        let prev_is_self_spell_countered_or_fizzled =
+            ctx.trigger_is_self_spell_countered_or_fizzled;
+        let prev_is_saga_final_chapter = ctx.trigger_is_saga_final_chapter;
+        let prev_is_stack_entry = ctx.trigger_is_stack_entry;
+        let prev_has_participant = ctx.trigger_has_participant;
+        let prev_has_object_subject = ctx.trigger_has_object_subject;
+        let prev_damage_event = ctx.trigger_damage_event;
+        let prev_spell_color_mana_symbols = ctx.trigger_spell_color_mana_symbols;
+        let prev_trigger_event_kind = ctx.trigger_event_kind;
+        let prev_self_antecedent = ctx.self_antecedent;
+        let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
+        let prev_attached_host_antecedent = ctx.attached_host_antecedent;
+        ctx.in_trigger = true;
+        ctx.trigger_is_spell_cast = !spec.events.is_empty()
+            && spec
                 .events
                 .iter()
-                .all(trigger_event_establishes_attached_host_antecedent)
-            {
-                ctx.attached_host_antecedent = true;
+                .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+        ctx.trigger_is_saga_final_chapter = !spec.events.is_empty()
+            && spec.events.iter().all(|ev| {
+                matches!(
+                    ev,
+                    v2::TriggerEvent::PlayerAction {
+                        action: v2::PlayerTriggerKind::SagaFinalChapterResolved,
+                        ..
+                    }
+                )
+            });
+        ctx.trigger_is_stack_entry =
+            !spec.events.is_empty() && spec.events.iter().all(trigger_event_is_stack_entry);
+        let self_attached_to_filtered_host =
+            all_events_self_becomes_attached_filtered(&spec.events);
+        ctx.trigger_has_participant = lowered_specs
+            .iter()
+            .all(|s| trigger_spec_has_participant(s, grouping));
+        ctx.trigger_has_object_subject = !self_attached_to_filtered_host
+            && !lowered_specs.is_empty()
+            && lowered_specs.iter().all(trigger_spec_has_object_subject);
+        ctx.last_antecedent_is_source = false;
+        ctx.trigger_damage_event = infer_trigger_damage_event(&lowered_specs);
+        ctx.trigger_event_kind = infer_trigger_event_kind(&spec.events);
+        if trigger_events_establish_self_antecedent(&spec.events) {
+            ctx.self_antecedent = true;
+        }
+        if spec
+            .events
+            .iter()
+            .all(trigger_event_establishes_attached_host_antecedent)
+        {
+            ctx.attached_host_antecedent = true;
+        }
+        if !ctx.trigger_has_object_subject
+            && let Some(cond) = remaining_cond.or(spec.trigger_time_cond.as_ref())
+        {
+            match cond_sole_object_antecedent(cond) {
+                CondAntecedent::SelfObject => ctx.self_antecedent = true,
+                CondAntecedent::AttachedHost => ctx.attached_host_antecedent = true,
+                CondAntecedent::None | CondAntecedent::Ambiguous => {}
             }
-            if !ctx.trigger_has_object_subject {
-                match cond_sole_object_antecedent(cond) {
-                    CondAntecedent::SelfObject => ctx.self_antecedent = true,
-                    CondAntecedent::AttachedHost => ctx.attached_host_antecedent = true,
-                    CondAntecedent::None | CondAntecedent::Ambiguous => {}
-                }
-            }
+        }
+        let intervening_res = remaining_cond.map(|cond| {
             let res = lower_resolution_condition(cond, ctx);
             let expr_check = if res.is_err() {
                 lower_condition_expr(cond, ctx).map(|_| ())
             } else {
                 Ok(())
             };
-            ctx.in_trigger = prev;
-            ctx.trigger_is_spell_cast = prev_is_spell_cast;
-            ctx.trigger_is_self_spell_countered_or_fizzled =
-                prev_is_self_spell_countered_or_fizzled;
-            ctx.trigger_is_saga_final_chapter = prev_is_saga_final_chapter;
-            ctx.trigger_is_stack_entry = prev_is_stack_entry;
-            ctx.trigger_has_participant = prev_has_participant;
-            ctx.trigger_has_object_subject = prev_has_object_subject;
-            ctx.trigger_damage_event = prev_damage_event;
-            ctx.trigger_spell_color_mana_symbols = prev_spell_color_mana_symbols;
-            ctx.trigger_event_kind = prev_trigger_event_kind;
-            ctx.self_antecedent = prev_self_antecedent;
-            ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
-            ctx.attached_host_antecedent = prev_attached_host_antecedent;
-
-            match res {
-                Ok(rc) if rc.is_trigger_world_evaluable() => (
-                    Some(spellwake_engine::toolbox::ConditionExpr::from_resolution(
-                        rc.clone(),
-                    )),
-                    Some(rc),
-                ),
-                Ok(rc) => (None, Some(rc)),
-                Err(_) => {
-                    // Fail closed if the intervening-if cannot even lower to ConditionExpr.
-                    expr_check?;
-                    (None, None)
-                }
+            (res, expr_check)
+        });
+        let ttc_res = spec.trigger_time_cond.as_ref().map(|cond| {
+            if let Ok(rc) = lower_resolution_condition(cond, ctx)
+                && rc.is_trigger_world_evaluable()
+            {
+                return Ok(spellwake_engine::toolbox::ConditionExpr::from_resolution(
+                    rc,
+                ));
             }
-        }
+            let ce = lower_condition_expr(cond, ctx)?;
+            if is_trigger_time_evaluable_condition(&ce) {
+                Ok(ce)
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:trigger:trigger-time-cond-not-world-evaluable",
+                ))
+            }
+        });
+        ctx.in_trigger = prev;
+        ctx.trigger_is_spell_cast = prev_is_spell_cast;
+        ctx.trigger_is_self_spell_countered_or_fizzled = prev_is_self_spell_countered_or_fizzled;
+        ctx.trigger_is_saga_final_chapter = prev_is_saga_final_chapter;
+        ctx.trigger_is_stack_entry = prev_is_stack_entry;
+        ctx.trigger_has_participant = prev_has_participant;
+        ctx.trigger_has_object_subject = prev_has_object_subject;
+        ctx.trigger_damage_event = prev_damage_event;
+        ctx.trigger_spell_color_mana_symbols = prev_spell_color_mana_symbols;
+        ctx.trigger_event_kind = prev_trigger_event_kind;
+        ctx.self_antecedent = prev_self_antecedent;
+        ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
+        ctx.attached_host_antecedent = prev_attached_host_antecedent;
+
+        let (tc, wrc) = match intervening_res {
+            None => (None, None),
+            Some((Ok(rc), _)) if rc.is_trigger_world_evaluable() => (
+                Some(spellwake_engine::toolbox::ConditionExpr::from_resolution(
+                    rc.clone(),
+                )),
+                Some(rc),
+            ),
+            Some((Ok(rc), _)) => (None, Some(rc)),
+            Some((Err(_), expr_check)) => {
+                // Fail closed if the intervening-if cannot even lower to ConditionExpr.
+                expr_check?;
+                (None, None)
+            }
+        };
+        let ttc = ttc_res.transpose()?;
+        (tc, wrc, ttc)
     };
 
     // Attach any world-evaluable intervening-if condition to each emitted TriggerSpec.
@@ -1677,9 +1772,24 @@ fn lower_trigger_events_inner(
                 }
                 None => cond.clone(),
             });
-            if !had_existing {
+            if !had_existing && trigger_time_only_cond.is_none() {
                 s.recheck_on_resolution = true;
             }
+        }
+    }
+
+    // CR 603.4 / CR 702.171a: attach trigger-time-only conditions (e.g. `while saddled`,
+    // `attacks while ...`) without enabling `recheck_on_resolution`.
+    if let Some(cond) = trigger_time_only_cond {
+        for s in &mut lowered_specs {
+            s.intervening_if = Some(match s.intervening_if.take() {
+                Some(existing) if existing == cond => existing,
+                Some(existing) => {
+                    spellwake_engine::toolbox::ConditionExpr::and(existing, cond.clone())
+                }
+                None => cond.clone(),
+            });
+            s.recheck_on_resolution = false;
         }
     }
 
@@ -2181,6 +2291,50 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
     }
 }
 
+fn value_expr_mentions_source_zone(
+    v: &EngineValueExpr,
+    zone: spellwake_engine::program::SourceZoneKind,
+) -> bool {
+    match v {
+        EngineValueExpr::SourceState(spellwake_engine::program::SourceStateExpr::InZone(z)) => {
+            *z == zone
+        }
+        EngineValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            value_expr_mentions_source_zone(left, zone)
+                || value_expr_mentions_source_zone(right, zone)
+                || value_expr_mentions_source_zone(then_value, zone)
+                || value_expr_mentions_source_zone(else_value, zone)
+        }
+        _ => false,
+    }
+}
+
+fn engine_cond_mentions_source_zone(
+    cond: &EngineConditionExpr,
+    zone: spellwake_engine::program::SourceZoneKind,
+) -> bool {
+    match cond {
+        EngineConditionExpr::Compare { left, right, .. } => {
+            value_expr_mentions_source_zone(left, zone)
+                || value_expr_mentions_source_zone(right, zone)
+        }
+        EngineConditionExpr::Resolution(res) => {
+            value_expr_mentions_source_zone(&res.left, zone)
+                || value_expr_mentions_source_zone(&res.right, zone)
+        }
+        EngineConditionExpr::And(parts) | EngineConditionExpr::Or(parts) => parts
+            .iter()
+            .any(|p| engine_cond_mentions_source_zone(p, zone)),
+        _ => false,
+    }
+}
+
 fn cond_requires_self_in_exile(cond: &v2::ConditionExpr) -> bool {
     match cond {
         v2::ConditionExpr::InZone { subject, zone } => {
@@ -2432,6 +2586,8 @@ fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
+                | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                | AttackTriggerMode::GroupAtLeastAtController(_)
         ),
         _ => false,
     }
@@ -2870,6 +3026,8 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
+                | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                | AttackTriggerMode::GroupAtLeastAtController(_)
         ),
         EngineTriggerEvent::StatusChanged { kind, .. } => {
             matches!(
@@ -3663,12 +3821,14 @@ fn lower_single_trigger_event(
             to,
             subject,
             by_controller_spell_or_ability,
+            entered_tapped,
         } => lower_zone_change_trigger(
             *from,
             *exclude_from,
             *to,
             subject,
             *by_controller_spell_or_ability,
+            *entered_tapped,
             extracted,
             ctx,
         ),
@@ -3907,16 +4067,30 @@ fn lower_single_trigger_event(
                 .collect();
             Ok((specs, grouping))
         }
-        v2::TriggerEvent::LifeChanged { player, gained } => {
+        v2::TriggerEvent::LifeChanged {
+            player,
+            gained,
+            exact_amount,
+            one_or_more,
+        } => {
             let rel = lower_trigger_player_relation(*player)?;
             let kind = if *gained {
                 LifeChangeKind::Gain
             } else {
                 LifeChangeKind::Loss
             };
+            let grouping = if *one_or_more {
+                TriggerGrouping::OneOrMoreTogether
+            } else {
+                TriggerGrouping::EachOccurrence
+            };
             Ok((
-                vec![EngineTriggerSpec::life_changed(kind, rel)],
-                TriggerGrouping::EachOccurrence,
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::LifeChanged {
+                    kind,
+                    player: rel,
+                    exact_amount: *exact_amount,
+                })],
+                grouping,
             ))
         }
         v2::TriggerEvent::CounterPlaced { subject, kind } => {
@@ -4341,11 +4515,17 @@ fn lower_single_trigger_event(
                 TriggerGrouping::OneOrMoreByPlayer,
             ))
         }
-        v2::TriggerEvent::RolledDie { player, value } => {
+        v2::TriggerEvent::RolledDie {
+            player,
+            value,
+            at_least,
+        } => {
             let scope = lower_trigger_player_scope(*player, is_attachment)?;
-            let filter = (*value > 0).then_some(
-                spellwake_engine::program::DieRollTriggerFilter::Exact(u16::from(*value)),
-            );
+            let filter = (*value > 0).then_some(if *at_least {
+                spellwake_engine::program::DieRollTriggerFilter::AtLeast(u16::from(*value))
+            } else {
+                spellwake_engine::program::DieRollTriggerFilter::Exact(u16::from(*value))
+            });
             Ok((
                 vec![player_action_spec(
                     scope,
@@ -4612,6 +4792,10 @@ fn lower_single_trigger_event(
                 v2::ActivationAbilityCategory::Boast => ActivatedAbilityKindFilter::Boast,
                 v2::ActivationAbilityCategory::Ninjutsu => ActivatedAbilityKindFilter::Ninjutsu,
                 v2::ActivationAbilityCategory::PowerUp => ActivatedAbilityKindFilter::PowerUp,
+                v2::ActivationAbilityCategory::Exhaust
+                | v2::ActivationAbilityCategory::ExhaustNonMana => {
+                    ActivatedAbilityKindFilter::Exhaust
+                }
                 v2::ActivationAbilityCategory::Eternalize
                 | v2::ActivationAbilityCategory::Embalm => {
                     ActivatedAbilityKindFilter::EternalizeOrEmbalm
@@ -4649,6 +4833,7 @@ fn lower_single_trigger_event(
             from,
             exclude_from,
             to,
+            entered_tapped,
         } => {
             if exclude_from.as_slice() == [v2::ZoneKind::Battlefield] {
                 lower_zone_change_trigger(
@@ -4657,6 +4842,7 @@ fn lower_single_trigger_event(
                     *to,
                     subject,
                     false,
+                    *entered_tapped,
                     extracted,
                     ctx,
                 )
@@ -4671,6 +4857,11 @@ fn lower_single_trigger_event(
                 let specs = filters
                     .into_iter()
                     .map(|f| {
+                        let f = match *entered_tapped {
+                            Some(true) => f.tapped(),
+                            Some(false) => f.untapped(),
+                            None => f,
+                        };
                         EngineTriggerSpec::new(EngineTriggerEvent::Enters {
                             subject: f,
                             from_zone:
@@ -5102,7 +5293,16 @@ fn lower_single_trigger_event(
             "v2:stage4c:trigger-object-put-into-zone-this-way",
         )),
         v2::TriggerEvent::SubjectPutIntoZoneThisTurn { subject, dest } => {
-            lower_zone_change_trigger(None, None, Some(*dest), subject, false, extracted, ctx)
+            lower_zone_change_trigger(
+                None,
+                None,
+                Some(*dest),
+                subject,
+                false,
+                None,
+                extracted,
+                ctx,
+            )
         }
         v2::TriggerEvent::DieRolledValue { value, sides } => {
             if *value == 0 || sides.is_some_and(|s| s == 0) {
@@ -5414,12 +5614,14 @@ fn lower_single_trigger_event(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_zone_change_trigger(
     from: Option<v2::ZoneKind>,
     exclude_from: Option<v2::ZoneKind>,
     to: Option<v2::ZoneKind>,
     subject: &v2::SubjectRef,
     by_controller_spell_or_ability: bool,
+    entered_tapped: Option<bool>,
     extracted: &ExtractedTriggerHeaderConds,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
@@ -5447,13 +5649,17 @@ fn lower_zone_change_trigger(
             ((f.any_spell || f.is_ability) && *f == bare).then_some((f.any_spell, f.is_ability))
         };
         let stack_kinds = match subject {
-            v2::SubjectRef::Group(f) => is_plain_stack_filter(f),
+            v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                is_plain_stack_filter(f)
+            }
             v2::SubjectRef::Compound(parts) if !parts.is_empty() => {
                 let mut spells = false;
                 let mut abilities = false;
                 let mut all_ok = true;
                 for part in parts {
-                    if let v2::SubjectRef::Group(f) = part
+                    if let v2::SubjectRef::Group(f)
+                    | v2::SubjectRef::Each(f)
+                    | v2::SubjectRef::All(f) = part
                         && let Some((s, a)) = is_plain_stack_filter(f)
                     {
                         spells |= s;
@@ -5516,6 +5722,11 @@ fn lower_zone_change_trigger(
             let specs = filters
                 .into_iter()
                 .map(|f| {
+                    let f = match entered_tapped {
+                        Some(true) => f.tapped(),
+                        Some(false) => f.untapped(),
+                        None => f,
+                    };
                     EngineTriggerSpec::new(EngineTriggerEvent::Enters {
                         subject: f,
                         from_zone,
@@ -6335,14 +6546,24 @@ fn lower_attacks_trigger(
                             capture_defender: true,
                         },
                     },
-                    Some(v2::PlayerRef::You) => AttackTriggerMode::AtController,
+                    Some(v2::PlayerRef::You) => match base_grouping {
+                        TriggerGrouping::OneOrMoreTogether => {
+                            AttackTriggerMode::GroupAtLeastAtController(1)
+                        }
+                        _ => AttackTriggerMode::AtController,
+                    },
                     Some(
                         v2::PlayerRef::AnyOpponent
                         | v2::PlayerRef::EachOpponent
                         | v2::PlayerRef::EachOtherPlayer,
                     ) => AttackTriggerMode::AtOpponent,
                     Some(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) => {
-                        AttackTriggerMode::AtPlayer
+                        match base_grouping {
+                            TriggerGrouping::OneOrMoreTogether => {
+                                AttackTriggerMode::GroupAtLeastAtPlayer(1)
+                            }
+                            _ => AttackTriggerMode::AtPlayer,
+                        }
                     }
                     Some(v2::PlayerRef::EnchantedPlayer) => AttackTriggerMode::AtEnchantedPlayer,
                     Some(v2::PlayerRef::Monarch) => AttackTriggerMode::AtMonarch,
@@ -6358,6 +6579,8 @@ fn lower_attacks_trigger(
                 && matches!(
                     mode,
                     AttackTriggerMode::GroupAtLeast(_)
+                        | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                        | AttackTriggerMode::GroupAtLeastAtController(_)
                         | AttackTriggerMode::AtController
                         | AttackTriggerMode::AtOpponent
                         | AttackTriggerMode::AtPlayer
@@ -6476,6 +6699,24 @@ fn lower_deals_damage_trigger(
             }
         },
     };
+    let single_source_any_recipient = recipient == DamageTriggerRecipient::Any
+        && matches!(
+            source,
+            Some(
+                v2::SubjectRef::SelfObject
+                    | v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                            | v2::AnaphoraRef::EquippedCreature
+                            | v2::AnaphoraRef::EnchantedPermanent
+                    )
+            )
+        );
+    let recipient_is_one_or_more_group = matches!(
+        target,
+        Some(v2::SubjectRef::Player(
+            v2::PlayerRef::EachOpponent | v2::PlayerRef::EachPlayer
+        ))
+    );
     let grouping = if raw_grouping == TriggerGrouping::OneOrMoreTogether
         && is_player_damage_recipient(recipient)
     {
@@ -6485,6 +6726,14 @@ fn lower_deals_damage_trigger(
         && recipient == DamageTriggerRecipient::Any
     {
         TriggerGrouping::EachOccurrence
+    } else if raw_grouping == TriggerGrouping::EachOccurrence
+        && (single_source_any_recipient || recipient_is_one_or_more_group)
+    {
+        // CR 603.2c: "Whenever [this creature / enchanted creature / equipped creature] deals
+        // [combat] damage, ..." with no specific recipient, or "Whenever one or more
+        // opponents/players are dealt [noncombat] damage, ...", triggers ONCE per simultaneous
+        // damage event.
+        TriggerGrouping::OneOrMoreTogether
     } else {
         raw_grouping
     };
@@ -6523,9 +6772,17 @@ fn lower_deals_excess_damage_trigger(
             return Err(LoweringError::Unsupported("v2:trigger-deals-excess-damage"));
         }
     };
-    let (sources, grouping) = match source {
+    let (sources, raw_grouping) = match source {
         None => (vec![ObjectFilter::any()], TriggerGrouping::EachOccurrence),
         Some(subj) => lower_trigger_subject_list(subj, ctx)?,
+    };
+    let grouping = if raw_grouping == TriggerGrouping::EachOccurrence
+        && source.is_none()
+        && matches!(target, Some(v2::SubjectRef::Group(_)))
+    {
+        TriggerGrouping::OneOrMoreTogether
+    } else {
+        raw_grouping
     };
     let (recipient, recipient_cond) = match target {
         None => (DamageTriggerRecipient::Any, None),
@@ -6706,6 +6963,11 @@ fn lower_damage_trigger_recipient(
                 )),
             }
         }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedPermanent
+            | v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature,
+        ) => Ok(DamageTriggerRecipient::AttachedPermanent),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
         ) => Ok(DamageTriggerRecipient::TargetOfSource),
@@ -7579,6 +7841,7 @@ fn is_plain_spell_filter(filter: &v2::ObjectFilter) -> bool {
         predicates,
         any_permanent,
         any_card,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,

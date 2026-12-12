@@ -27,6 +27,11 @@ impl ActivationOriginPath {
         }
     }
 
+    /// Return the original `ActivatedAbilityId` for this activation path.
+    pub(crate) fn original_id(&self) -> ActivatedAbilityId {
+        self.original_id
+    }
+
     /// Return the static granting permanent (e.g. an Equipment or Aura) that granted this
     /// activated ability, if any.
     pub(crate) fn granting_object(&self) -> Option<ObjectId> {

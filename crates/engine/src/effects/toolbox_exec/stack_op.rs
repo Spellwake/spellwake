@@ -890,7 +890,6 @@ impl EffectWindow {
                 if *interactive_retarget
                     && *may_choose_new_targets
                     && !*ability_mode
-                    && copy_controller.is_none()
                     && self.copy_run(entry.id()).is_some()
                 {
                     if self.progress_copy_run(entry, index, ctx.append)? {
@@ -984,36 +983,6 @@ impl EffectWindow {
                                 .spell_object(&target_entry)
                                 .and_then(|obj| self.copiable_program(obj))
                                 .is_some_and(|program| program.cannot_be_copied));
-                    if single_target
-                        && !copy_prohibited
-                        && *interactive_retarget
-                        && *may_choose_new_targets
-                        && !*ability_mode
-                        && copy_controller.is_none()
-                        && is_spell
-                        && !target_entry.targets().targets().is_empty()
-                        && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
-                    {
-                        let effective_copies = self.copy_spell_count(entry.controller(), copies)?;
-                        if effective_copies == 0 {
-                            return Ok(StepOutcome::Continue);
-                        }
-                        copy_src.copy_exceptions = exceptions.clone();
-                        self.start_copy_run(entry.id(), copy_src, effective_copies)?;
-                        if self.progress_copy_run(entry, index, ctx.append)? {
-                            return Ok(StepOutcome::Pending(
-                                crate::effects::EffectDecision::CopyTargets(
-                                    self.copy_resolution_frame()?,
-                                ),
-                            ));
-                        }
-                        if let Some(cursor) = self.resolution_cursor_mut() {
-                            cursor.results.last_action_succeeded = true;
-                            cursor.results.last_action_count =
-                                Some(RulesInteger::from_usize(effective_copies));
-                        }
-                        return Ok(StepOutcome::Continue);
-                    }
                     if !copy_prohibited {
                         let copy_controllers: Vec<SeatId> = match copy_controller {
                             Some(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
@@ -1046,6 +1015,44 @@ impl EffectWindow {
                             }
                             None => vec![entry.controller()],
                         };
+                        if single_target
+                            && *interactive_retarget
+                            && *may_choose_new_targets
+                            && !*ability_mode
+                            && forced_target.is_none()
+                            && forced_target_player.is_none()
+                            && is_spell
+                            && !target_entry.targets().targets().is_empty()
+                            && copy_controllers.len() == 1
+                            && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
+                        {
+                            let copy_seat = copy_controllers[0];
+                            let effective_copies = self.copy_spell_count(copy_seat, copies)?;
+                            if effective_copies == 0 {
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            copy_src.copy_exceptions = exceptions.clone();
+                            self.start_copy_run_for_controller(
+                                entry.id(),
+                                copy_src,
+                                effective_copies,
+                                (copy_seat != entry.controller()).then_some(copy_seat),
+                            )?;
+                            if self.progress_copy_run(entry, index, ctx.append)? {
+                                return Ok(StepOutcome::Pending(
+                                    crate::effects::EffectDecision::CopyTargets(
+                                        self.copy_resolution_frame()?,
+                                    ),
+                                ));
+                            }
+                            if let Some(cursor) = self.resolution_cursor_mut() {
+                                cursor.results.last_action_succeeded = true;
+                                cursor.results.last_action_count =
+                                    Some(RulesInteger::from_usize(effective_copies));
+                            }
+                            return Ok(StepOutcome::Continue);
+                        }
                         'copy_seats: for copy_seat in copy_controllers {
                             let effective_copies = if is_spell {
                                 self.copy_spell_count(copy_seat, copies)?
@@ -1748,14 +1755,18 @@ impl EffectWindow {
         }
         if eligible.is_empty() {
             if let Some(cursor) = self.resolution_cursor_mut() {
-                cursor.results.last_action_succeeded = false;
-                cursor.results.last_action_count = Some(0.into());
+                cursor.results.pending_immediate_cast_queue.clear();
+                let prior_casts = std::mem::take(&mut cursor.results.pending_immediate_cast_count);
+                cursor.results.last_action_succeeded = prior_casts > 0;
+                cursor.results.last_action_count = Some(RulesInteger::from_usize(prior_casts));
                 if let Some(slot) = spec.bind_succeeded {
                     cursor
                         .env
-                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                        .bind(slot, crate::toolbox::ExecValue::Bool(prior_casts > 0));
                 }
-                if let Some(slot) = spec.bind_cast_as_spell {
+                if prior_casts == 0
+                    && let Some(slot) = spec.bind_cast_as_spell
+                {
                     cursor
                         .env
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
@@ -1765,69 +1776,147 @@ impl EffectWindow {
             return Ok(StepOutcome::Continue);
         }
 
-        let mut chosen_mode_indices: Option<Vec<u8>> = None;
-        let chosen_id: Option<ObjectId> = if let Some(saved_card) = self
+        let mut cast_state = if let Some(mut saved) = self
             .resolution_cursor_mut()
-            .and_then(|c| c.results.pending_immediate_cast_card.take())
+            .and_then(|c| c.results.pending_immediate_cast.take())
         {
             let reply = self
                 .resolution_cursor_mut()
                 .and_then(|c| c.pending_prompt_reply.take())
                 .ok_or(EffectError::WrongDecisionKind)?;
-            let crate::toolbox::PromptChoiceReply::Options(idxs) = reply else {
-                return Err(EffectError::WrongDecisionKind);
-            };
-            chosen_mode_indices = Some(idxs);
-            Some(saved_card)
-        } else if let Some(reply) = self
-            .resolution_cursor_mut()
-            .and_then(|c| c.pending_prompt_reply.take())
-        {
-            let crate::toolbox::PromptChoiceReply::Objects(ids) = reply else {
-                return Err(EffectError::WrongDecisionKind);
-            };
-            ids.into_iter().next()
-        } else if spec.optional || eligible.len() > 1 {
-            let min = usize::from(!spec.optional);
-            let frame = crate::toolbox::PromptChoiceFrame {
-                revision: self.revision,
-                entry: entry.id(),
-                instruction: index,
-                chooser: caster,
-                category: crate::toolbox::ChoiceCategory::Generic,
-                domain: crate::toolbox::ResolvedPromptDomain::Objects {
-                    candidates: eligible,
-                    min,
-                    max: 1,
-                    hidden: false,
-                },
-            };
-            if let Some(cursor) = self.resolution_cursor_mut() {
-                cursor.pending_prompt_frame = Some(frame.clone());
+            match reply {
+                crate::toolbox::PromptChoiceReply::Options(idxs)
+                    if saved.chosen_modes.is_none() =>
+                {
+                    saved.chosen_modes = Some(idxs);
+                }
+                crate::toolbox::PromptChoiceReply::Targets(chosen) => {
+                    if let Some(ref idxs) = saved.chosen_modes {
+                        let raw_idx = idxs
+                            .get(saved.resolved_modes.len())
+                            .copied()
+                            .ok_or(EffectError::WrongDecisionKind)?;
+                        saved.resolved_modes.push(crate::mana::CastMode {
+                            mode: raw_idx,
+                            target: chosen.first().copied(),
+                            targets: Vec::new(),
+                        });
+                    } else {
+                        let is_multi = self
+                            .window
+                            .cards()
+                            .get(saved.card_id)
+                            .and_then(GameObject::card_id)
+                            .and_then(|c| self.programs.get(&c))
+                            .is_some_and(|p| {
+                                matches!(
+                                    &p.kind,
+                                    crate::program::ProgramKind::Spell(spell)
+                                        if spell.modes.is_none() && spell.body.target.is_multi_target()
+                                )
+                            });
+                        if is_multi {
+                            saved.slot_targets.push(chosen);
+                        } else {
+                            saved.single_target = chosen.into_iter().next();
+                        }
+                    }
+                }
+                _ => return Err(EffectError::WrongDecisionKind),
             }
-            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+            saved
         } else {
-            eligible.into_iter().next()
-        };
+            let queued_card = self.resolution_cursor_mut().and_then(|c| {
+                while let Some(next_id) = c.results.pending_immediate_cast_queue.pop_front() {
+                    if eligible.contains(&next_id) {
+                        return Some(next_id);
+                    }
+                }
+                None
+            });
+            let chosen_id: Option<ObjectId> = if let Some(next_queued) = queued_card {
+                Some(next_queued)
+            } else if let Some(reply) = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.pending_prompt_reply.take())
+            {
+                let crate::toolbox::PromptChoiceReply::Objects(ids) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let mut iter = ids.into_iter().filter(|id| eligible.contains(id));
+                let first = iter.next();
+                if spec.allow_multiple
+                    && let Some(cursor) = self.resolution_cursor_mut()
+                {
+                    cursor.results.pending_immediate_cast_queue.extend(iter);
+                }
+                first
+            } else if self
+                .resolution_cursor()
+                .is_some_and(|c| c.results.pending_immediate_cast_count > 0)
+            {
+                None
+            } else if spec.optional || eligible.len() > 1 {
+                let min = usize::from(!spec.optional);
+                let max = if spec.allow_multiple {
+                    eligible.len()
+                } else {
+                    1
+                };
+                let frame = crate::toolbox::PromptChoiceFrame {
+                    revision: self.revision,
+                    entry: entry.id(),
+                    instruction: index,
+                    chooser: caster,
+                    category: crate::toolbox::ChoiceCategory::Generic,
+                    domain: crate::toolbox::ResolvedPromptDomain::Objects {
+                        candidates: eligible,
+                        min,
+                        max,
+                        hidden: false,
+                    },
+                };
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.pending_prompt_frame = Some(frame.clone());
+                }
+                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+            } else {
+                eligible.into_iter().next()
+            };
 
-        let Some(card_id) = chosen_id else {
-            if let Some(cursor) = self.resolution_cursor_mut() {
-                cursor.results.last_action_succeeded = false;
-                cursor.results.last_action_count = Some(0.into());
-                if let Some(slot) = spec.bind_succeeded {
-                    cursor
-                        .env
-                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+            let Some(card_id) = chosen_id else {
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.pending_immediate_cast_queue.clear();
+                    let prior_casts =
+                        std::mem::take(&mut cursor.results.pending_immediate_cast_count);
+                    cursor.results.last_action_succeeded = prior_casts > 0;
+                    cursor.results.last_action_count = Some(RulesInteger::from_usize(prior_casts));
+                    if let Some(slot) = spec.bind_succeeded {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(prior_casts > 0));
+                    }
+                    if prior_casts == 0
+                        && let Some(slot) = spec.bind_cast_as_spell
+                    {
+                        cursor
+                            .env
+                            .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                    }
                 }
-                if let Some(slot) = spec.bind_cast_as_spell {
-                    cursor
-                        .env
-                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
-                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+
+            PendingImmediateCastState {
+                card_id,
+                chosen_modes: None,
+                resolved_modes: Vec::new(),
+                single_target: None,
+                slot_targets: Vec::new(),
             }
-            self.advance_instruction()?;
-            return Ok(StepOutcome::Continue);
         };
+        let card_id = cast_state.card_id;
 
         let is_land = self
             .window
@@ -1876,9 +1965,16 @@ impl EffectWindow {
                     )?])
                 },
             )?;
+            let mut has_more = false;
             if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.pending_immediate_cast_count += 1;
+                let total = cursor.results.pending_immediate_cast_count;
+                has_more = !cursor.results.pending_immediate_cast_queue.is_empty();
+                if !has_more {
+                    cursor.results.pending_immediate_cast_count = 0;
+                }
                 cursor.results.last_action_succeeded = true;
-                cursor.results.last_action_count = Some(1.into());
+                cursor.results.last_action_count = Some(RulesInteger::from_usize(total));
                 if let Some(slot) = spec.bind_succeeded {
                     cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
                 }
@@ -1888,7 +1984,9 @@ impl EffectWindow {
                         .bind(slot, crate::toolbox::ExecValue::Bool(false));
                 }
             }
-            self.advance_instruction()?;
+            if !has_more {
+                self.advance_instruction()?;
+            }
             return Ok(StepOutcome::Continue);
         }
 
@@ -1988,84 +2086,160 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             }
         };
-        let mut cast_modes: Vec<crate::mana::CastMode> = Vec::new();
-        if let crate::program::ProgramKind::Spell(spell) = &program.kind
-            && let Some(modal) = &spell.modes
-        {
-            let total_modes = 1usize.saturating_add(modal.additional.len());
-            let boosted_max =
-                usize::from(modal.maximum).saturating_add(usize::from(spec.bonus_max_modes));
-            let capped_max = if modal.allow_repeat {
-                boosted_max
-            } else {
-                boosted_max.min(total_modes)
-            };
-            let min_modes = usize::from(modal.minimum).min(capped_max);
-            let Some(idxs) = chosen_mode_indices.take() else {
-                let labels = (1..=total_modes)
-                    .map(|n| format!("Mode {n}"))
-                    .collect::<Vec<_>>();
-                let frame = crate::toolbox::PromptChoiceFrame {
-                    revision: self.revision,
-                    entry: entry.id(),
-                    instruction: index,
-                    chooser: caster,
-                    category: crate::toolbox::ChoiceCategory::Modal,
-                    domain: crate::toolbox::ResolvedPromptDomain::Options {
-                        labels,
-                        min: u8::try_from(min_modes).unwrap_or(1),
-                        max: u8::try_from(capped_max).unwrap_or(u8::MAX),
-                        allow_repeat: modal.allow_repeat,
-                    },
+        if let crate::program::ProgramKind::Spell(spell) = &program.kind {
+            if let Some(modal) = &spell.modes {
+                let total_modes = 1usize.saturating_add(modal.additional.len());
+                let boosted_max =
+                    usize::from(modal.maximum).saturating_add(usize::from(spec.bonus_max_modes));
+                let capped_max = if modal.allow_repeat {
+                    boosted_max
+                } else {
+                    boosted_max.min(total_modes)
                 };
-                if let Some(cursor) = self.resolution_cursor_mut() {
-                    cursor.results.pending_immediate_cast_card = Some(card_id);
-                    cursor.pending_prompt_frame = Some(frame.clone());
+                let min_modes = usize::from(modal.minimum).min(capped_max);
+                if cast_state.chosen_modes.is_none() {
+                    let labels = (1..=total_modes)
+                        .map(|n| format!("Mode {n}"))
+                        .collect::<Vec<_>>();
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: caster,
+                        category: crate::toolbox::ChoiceCategory::Modal,
+                        domain: crate::toolbox::ResolvedPromptDomain::Options {
+                            labels,
+                            min: u8::try_from(min_modes).unwrap_or(1),
+                            max: u8::try_from(capped_max).unwrap_or(u8::MAX),
+                            allow_repeat: modal.allow_repeat,
+                        },
+                    };
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.pending_immediate_cast = Some(cast_state);
+                        cursor.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
                 }
-                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
-            };
-            let snap = self.rules_snapshot(None)?;
-            let app = snap.view().appearance(card_id);
-            for raw_idx in idxs {
-                let mode_body = if raw_idx == 0 {
-                    Some(&spell.body)
-                } else {
-                    modal.additional.get(usize::from(raw_idx - 1))
-                };
-                let mode_target = if let Some(body) = mode_body
-                    && body.target != crate::program::BodyTarget::None
-                    && !body.target.is_multi_target()
-                {
-                    self.trigger_target_domain(body, caster, app.as_ref())?
-                        .into_iter()
-                        .next()
-                } else {
-                    None
-                };
-                cast_modes.push(crate::mana::CastMode {
-                    mode: raw_idx,
-                    target: mode_target,
-                    targets: Vec::new(),
-                });
-            }
-        }
-        let auto_target = match &program.kind {
-            crate::program::ProgramKind::Spell(spell)
-                if spell.modes.is_none()
-                    && spell.body.target != crate::program::BodyTarget::None
-                    && !spell.body.target.is_multi_target() =>
+                let snap = self.rules_snapshot(None)?;
+                let app = snap.view().appearance(card_id);
+                let idxs = cast_state.chosen_modes.clone().unwrap_or_default();
+                while cast_state.resolved_modes.len() < idxs.len() {
+                    let raw_idx = idxs[cast_state.resolved_modes.len()];
+                    let mode_body = if raw_idx == 0 {
+                        Some(&spell.body)
+                    } else {
+                        modal.additional.get(usize::from(raw_idx - 1))
+                    };
+                    if let Some(body) = mode_body
+                        && body.target != crate::program::BodyTarget::None
+                        && !body.target.is_multi_target()
+                    {
+                        let domain = self.trigger_target_domain(body, caster, app.as_ref())?;
+                        if !domain.is_empty() {
+                            let frame = crate::toolbox::PromptChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: caster,
+                                category: crate::toolbox::ChoiceCategory::Generic,
+                                domain: crate::toolbox::ResolvedPromptDomain::Targets {
+                                    candidates: domain,
+                                    min: 1,
+                                    max: 1,
+                                },
+                            };
+                            if let Some(cursor) = self.resolution_cursor_mut() {
+                                cursor.results.pending_immediate_cast = Some(cast_state);
+                                cursor.pending_prompt_frame = Some(frame.clone());
+                            }
+                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                        }
+                    }
+                    cast_state.resolved_modes.push(crate::mana::CastMode {
+                        mode: raw_idx,
+                        target: None,
+                        targets: Vec::new(),
+                    });
+                }
+            } else if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+                if let Some(view) = evaluated.get(card_id) {
+                    let prot = protection::ProtectionSource::from(view).with_controller(caster);
+                    let src_ctx = TargetSourceContext {
+                        id: Some(card_id),
+                        names: Some(&view.current_names),
+                        related_player: None,
+                    };
+                    let empty_kicker_counts = BTreeMap::new();
+                    if let Some(slots) = self.multi_target_slot_domains(
+                        ms,
+                        caster,
+                        src_ctx,
+                        &prot,
+                        None,
+                        0,
+                        &empty_kicker_counts,
+                        &evaluated,
+                        None,
+                    )? {
+                        while cast_state.slot_targets.len() < slots.len() {
+                            let slot = &slots[cast_state.slot_targets.len()];
+                            if slot.maximum > 0 && !slot.targets.is_empty() {
+                                let frame = crate::toolbox::PromptChoiceFrame {
+                                    revision: self.revision,
+                                    entry: entry.id(),
+                                    instruction: index,
+                                    chooser: caster,
+                                    category: crate::toolbox::ChoiceCategory::Generic,
+                                    domain: crate::toolbox::ResolvedPromptDomain::Targets {
+                                        candidates: slot.targets.clone(),
+                                        min: slot.minimum,
+                                        max: slot.maximum,
+                                    },
+                                };
+                                if let Some(cursor) = self.resolution_cursor_mut() {
+                                    cursor.results.pending_immediate_cast = Some(cast_state);
+                                    cursor.pending_prompt_frame = Some(frame.clone());
+                                }
+                                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(
+                                    frame,
+                                )));
+                            }
+                            cast_state.slot_targets.push(Vec::new());
+                        }
+                    }
+                }
+            } else if spell.body.target != crate::program::BodyTarget::None
+                && cast_state.single_target.is_none()
             {
                 let snap = self.rules_snapshot(None)?;
                 let app = snap.view().appearance(card_id);
-                self.trigger_target_domain(&spell.body, caster, app.as_ref())?
-                    .into_iter()
-                    .next()
+                let domain = self.trigger_target_domain(&spell.body, caster, app.as_ref())?;
+                if !domain.is_empty() {
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: caster,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: crate::toolbox::ResolvedPromptDomain::Targets {
+                            candidates: domain,
+                            min: 1,
+                            max: 1,
+                        },
+                    };
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.pending_immediate_cast = Some(cast_state);
+                        cursor.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                }
             }
-            _ => None,
-        };
+        }
+        let chosen_target = cast_state.single_target;
         let payment = crate::mana::CastingPayment {
             mana: mana_payment,
-            modes: cast_modes,
+            modes: cast_state.resolved_modes,
+            slot_targets: cast_state.slot_targets,
             ..Default::default()
         };
         if spec.copy_card {
@@ -2087,7 +2261,7 @@ impl EffectWindow {
             let traits = CopiableSpellTraits::from_program(&program);
             let payload = match &program.kind {
                 crate::program::ProgramKind::Spell(spell) => {
-                    if let Some(target_ref) = auto_target {
+                    if let Some(target_ref) = chosen_target {
                         let clause_id = crate::targets::TargetClauseId(0);
                         let target_id = crate::TargetId(1);
                         next_window.bind_targets(
@@ -2202,7 +2376,7 @@ impl EffectWindow {
                 self.revision,
                 caster,
                 card_id,
-                auto_target,
+                chosen_target,
                 payment,
                 None,
                 Some(suspend::ResolvingCast {
@@ -2217,9 +2391,16 @@ impl EffectWindow {
         let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
         *self = cast_state;
         ctx.append.append(journal);
+        let mut has_more = false;
         if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.results.pending_immediate_cast_count += 1;
+            let total = cursor.results.pending_immediate_cast_count;
+            has_more = !cursor.results.pending_immediate_cast_queue.is_empty();
+            if !has_more {
+                cursor.results.pending_immediate_cast_count = 0;
+            }
             cursor.results.last_action_succeeded = true;
-            cursor.results.last_action_count = Some(1.into());
+            cursor.results.last_action_count = Some(RulesInteger::from_usize(total));
             if let Some(cast_entry_id) = cast_entry_id {
                 cursor
                     .results
@@ -2233,7 +2414,9 @@ impl EffectWindow {
                 cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
             }
         }
-        self.advance_instruction()?;
+        if !has_more {
+            self.advance_instruction()?;
+        }
         Ok(StepOutcome::Continue)
     }
 
