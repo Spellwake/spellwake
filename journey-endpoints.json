@@ -30,9 +30,9 @@
   "journey-browser-tabletop": {
     "schemaVersion": 1,
     "label": "journey-browser-tabletop",
-    "message": "fail \u00b7 1",
-    "color": "red",
-    "isError": true
+    "message": "pass \u00b7 15",
+    "color": "green",
+    "isError": false
   },
   "journey-live-staging-canary": {
     "schemaVersion": 1,
