@@ -63,6 +63,18 @@ const pets: PetSpec[] = [
       return loadRattle(base);
     },
   },
+  {
+    id: "e0000007-0004-4000-8000-000000000001",
+    action: "Make Gilt flip a coin",
+    async subject(base, trigger, preview) {
+      const { giltSubject } = await import("./gilt");
+      return giltSubject(base, trigger, preview);
+    },
+    async load(base) {
+      const { loadGilt } = await import("./gilt");
+      return loadGilt(base);
+    },
+  },
 ];
 
 export function petForId(id: string | undefined) {
