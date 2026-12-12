@@ -21,11 +21,14 @@ const MTGTOP8: &str = "https://www.mtgtop8.com";
 const GOLDFISH: &str = "https://www.mtggoldfish.com";
 const ARCHIDEKT: &str = "https://archidekt.com/api/decks";
 const MAX_HTML_BYTES: usize = 2_000_000;
-const ARCHIDEKT_PACE_MS: u64 = 600;
+const ARCHIDEKT_PACE_MS: u64 = 1_100;
+const ARCHIDEKT_RATE_LIMIT_BACKOFF_MS: u64 = 4_000;
+const ARCHIDEKT_MAX_DETAIL_FETCHES_PER_RUN: usize = 90;
 const MTGTOP8_PACE_MS: u64 = 120;
-const MTGTOP8_BACKFILL_WATERMARK: u32 = 20;
-const GOLDFISH_BACKFILL_WATERMARK: u32 = 28;
-const ARCHIDEKT_WATERMARK: u32 = 14;
+const TARGET_DECKS_PER_FORMAT: u32 = 32;
+const TARGET_DECKS_PER_BRACKET: u32 = 32;
+const GOLDFISH_BACKFILL_WATERMARK: u32 = 40;
+const ARCHIDEKT_WATERMARK: u32 = TARGET_DECKS_PER_FORMAT;
 
 /// MTGTop8 format codes mapped to Spellwake format keys.
 const MTGTOP8_FORMATS: &[(&str, &str)] = &[
@@ -457,7 +460,7 @@ fn top_goldfish_archetypes<'a>(page: &'a str, format: &str) -> Vec<&'a str> {
             && !slugs.contains(&slug)
         {
             slugs.push(slug);
-            if slugs.len() == 36 {
+            if slugs.len() == 60 {
                 break;
             }
         }
@@ -485,7 +488,7 @@ fn mtgtop8_archetype_links(page: &str) -> Vec<String> {
         let full = format!("archetype?a={clean}");
         if !links.contains(&full) {
             links.push(full);
-            if links.len() == 32 {
+            if links.len() == 48 {
                 break;
             }
         }
@@ -517,7 +520,7 @@ fn mtgtop8_event_links(page: &str) -> Vec<String> {
         let full = format!("event?e={clean}");
         if !links.contains(&full) {
             links.push(full);
-            if links.len() == 16 {
+            if links.len() == 20 {
                 break;
             }
         }
@@ -552,6 +555,7 @@ fn mtgtop8_deck_ids(html: &str, max_ids: usize) -> Vec<String> {
     ids
 }
 
+#[cfg(test)]
 fn mtgtop8_first_deck_id(archetype_html: &str) -> Option<String> {
     mtgtop8_deck_ids(archetype_html, 1).into_iter().next()
 }
@@ -566,9 +570,9 @@ fn mtgtop8_feed(
     let Some(page) = fetch_bounded_text(client, &format!("{MTGTOP8}/format?f={code}")) else {
         return 0;
     };
-    let active = rules.active_count(format, Some("competitive"), None);
-    let target = if active < MTGTOP8_BACKFILL_WATERMARK {
-        16usize
+    let active = rules.active_count(format, None, None);
+    let target = if active < TARGET_DECKS_PER_FORMAT {
+        24usize
     } else {
         6usize
     };
@@ -579,34 +583,44 @@ fn mtgtop8_feed(
     let archetypes = mtgtop8_archetype_links(&page);
     if !archetypes.is_empty() {
         let offset = (day * 2) % archetypes.len();
+        let decks_per_arch = if active < TARGET_DECKS_PER_FORMAT && archetypes.len() < target {
+            2usize
+        } else {
+            1usize
+        };
         for arch in archetypes
             .iter()
             .cycle()
             .skip(offset)
             .take(archetypes.len().min(target))
         {
+            if added >= target {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
             let Some(arch_html) = fetch_bounded_text(client, &format!("{MTGTOP8}/{arch}")) else {
                 continue;
             };
-            let Some(deck_id) = mtgtop8_first_deck_id(&arch_html) else {
-                continue;
-            };
-            if !seen_ids.insert(deck_id.clone()) {
-                continue;
-            }
-            std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
-            let Some(export_text) =
-                fetch_bounded_text(client, &format!("{MTGTOP8}/mtgo?d={deck_id}"))
-            else {
-                continue;
-            };
-            let title = format!("{format} Meta #{deck_id}");
-            if let Some(candidate) =
-                tournament_list("mtgtop8", format, &title, &deck_id, &export_text, rules)
-            {
-                out.push(candidate);
-                added += 1;
+            for deck_id in mtgtop8_deck_ids(&arch_html, decks_per_arch) {
+                if added >= target {
+                    break;
+                }
+                if !seen_ids.insert(deck_id.clone()) {
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(MTGTOP8_PACE_MS));
+                let Some(export_text) =
+                    fetch_bounded_text(client, &format!("{MTGTOP8}/mtgo?d={deck_id}"))
+                else {
+                    continue;
+                };
+                let title = format!("{format} Meta #{deck_id}");
+                if let Some(candidate) =
+                    tournament_list("mtgtop8", format, &title, &deck_id, &export_text, rules)
+                {
+                    out.push(candidate);
+                    added += 1;
+                }
             }
         }
         return added;
@@ -619,7 +633,17 @@ fn mtgtop8_feed(
         return 0;
     }
     let offset = day % events.len();
-    for event_link in events.iter().cycle().skip(offset).take(events.len().min(6)) {
+    let max_events = if active < TARGET_DECKS_PER_FORMAT {
+        10usize
+    } else {
+        4usize
+    };
+    for event_link in events
+        .iter()
+        .cycle()
+        .skip(offset)
+        .take(events.len().min(max_events))
+    {
         if added >= target {
             break;
         }
@@ -654,7 +678,7 @@ fn mtgtop8_feed(
 }
 
 fn goldfish_feed(client: &Client, format: &str, rules: &BracketRules, out: &mut Vec<Value>) {
-    let active = rules.active_count(format, Some("competitive"), None);
+    let active = rules.active_count(format, None, None);
     if active >= GOLDFISH_BACKFILL_WATERMARK {
         return;
     }
@@ -666,10 +690,10 @@ fn goldfish_feed(client: &Client, format: &str, rules: &BracketRules, out: &mut 
     if archetypes.is_empty() {
         return;
     }
-    let target = if active < MTGTOP8_BACKFILL_WATERMARK {
-        14usize
+    let target = if active < TARGET_DECKS_PER_FORMAT {
+        20usize
     } else {
-        4usize
+        6usize
     };
     let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
     let offset = (day * 2) % archetypes.len();
@@ -709,6 +733,14 @@ fn goldfish_feed(client: &Client, format: &str, rules: &BracketRules, out: &mut 
 fn commander_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Value>) {
     let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
     let mut seen_refs = BTreeSet::new();
+    let sparse_brackets: [bool; 5] = [
+        rules.active_count("commander", None, Some(1)) < TARGET_DECKS_PER_BRACKET,
+        rules.active_count("commander", None, Some(2)) < TARGET_DECKS_PER_BRACKET,
+        rules.active_count("commander", None, Some(3)) < TARGET_DECKS_PER_BRACKET,
+        rules.active_count("commander", None, Some(4)) < TARGET_DECKS_PER_BRACKET,
+        rules.active_count("commander", None, Some(5)) < TARGET_DECKS_PER_BRACKET,
+    ];
+    let any_sparse = sparse_brackets.iter().any(|&s| s);
 
     // 1. General Commander index across all 5 brackets (Exhibition B1 through cEDH B5).
     if let Ok(page) = fetch_json(client, &format!("{EDHREC}/commanders/year.json"))
@@ -716,27 +748,33 @@ fn commander_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Value>) {
             .pointer("/container/json_dict/cardlists/0/cardviews")
             .and_then(Value::as_array)
     {
-        let pool_len = top.len().min(80);
+        let pool_len = top.len().min(100);
         let rest = pool_len.saturating_sub(4);
-        let offset = if rest > 0 { (day * 4) % rest } else { 0 };
+        let offset = if rest > 0 { (day * 6) % rest } else { 0 };
+        let take_rot = if any_sparse { 20usize } else { 6usize };
         let rotation = top
             .iter()
             .skip(4)
             .take(rest)
             .cycle()
             .skip(offset)
-            .take(rest.min(6));
-        for commander in top.iter().take(4).chain(rotation) {
+            .take(rest.min(take_rot));
+        for (idx, commander) in top.iter().take(4).chain(rotation).enumerate() {
             let Some(slug) = commander["sanitized"].as_str().filter(|s| slug_ok(s)) else {
                 continue;
             };
             for (variant, bracket) in [
-                ("exhibition", 1),
-                ("core", 2),
-                ("upgraded", 3),
-                ("optimized", 4),
-                ("cedh", 5),
+                ("exhibition", 1u8),
+                ("core", 2u8),
+                ("upgraded", 3u8),
+                ("optimized", 4u8),
+                ("cedh", 5u8),
             ] {
+                let is_sparse = sparse_brackets[usize::from(bracket - 1)];
+                // Keep steady-state refresh light once a bracket already has >= 32 decks.
+                if !is_sparse && idx >= 4 {
+                    continue;
+                }
                 let ref_key = format!("edhrec:{slug}:{variant}");
                 if !seen_refs.insert(ref_key) {
                     continue;
@@ -751,22 +789,23 @@ fn commander_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Value>) {
         }
     }
 
-    // 2. Dedicated cEDH commander index so Bracket 5 (including Partner pairs) is always populated.
+    // 2. Dedicated cEDH commander index so Bracket 5 (including Partner pairs) reaches 32+.
     if let Ok(page) = fetch_json(client, &format!("{EDHREC}/commanders/cedh.json"))
         && let Some(top) = page
             .pointer("/container/json_dict/cardlists/0/cardviews")
             .and_then(Value::as_array)
     {
-        let pool_len = top.len().min(40);
+        let pool_len = top.len().min(80);
         let rest = pool_len.saturating_sub(3);
-        let offset = if rest > 0 { (day * 3) % rest } else { 0 };
+        let offset = if rest > 0 { (day * 4) % rest } else { 0 };
+        let take_rot = if sparse_brackets[4] { 13usize } else { 3usize };
         let rotation = top
             .iter()
             .skip(3)
             .take(rest)
             .cycle()
             .skip(offset)
-            .take(rest.min(3));
+            .take(rest.min(take_rot));
         for commander in top.iter().take(3).chain(rotation) {
             let Some(slug) = commander["sanitized"].as_str().filter(|s| slug_ok(s)) else {
                 continue;
@@ -953,12 +992,12 @@ fn mtgjson_precon_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Valu
                 .cmp(&a.release_date)
                 .then_with(|| a.file_name.cmp(&b.file_name))
         });
-        let cap = if rules.active_count(fmt, Some("starter"), None) < 8 {
-            10
+        let cap = if rules.active_count(fmt, Some("starter"), None) < 10 {
+            12
         } else {
             2
         };
-        let window = list.len().min(60);
+        let window = list.len().min(80);
         if window == 0 {
             continue;
         }
@@ -985,19 +1024,21 @@ fn mtgjson_precon_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Valu
         }
     }
 
-    if rules.active_count("pre-fire-modern", None, None) < 12 && !pre_fire_entries.is_empty() {
+    if rules.active_count("pre-fire-modern", None, None) < TARGET_DECKS_PER_FORMAT
+        && !pre_fire_entries.is_empty()
+    {
         pre_fire_entries.sort_by(|a, b| {
             b.release_date
                 .cmp(&a.release_date)
                 .then_with(|| a.file_name.cmp(&b.file_name))
         });
-        let window = pre_fire_entries.len().min(60);
+        let window = pre_fire_entries.len().min(80);
         let offset = (day * 2) % window;
         for entry in pre_fire_entries[..window]
             .iter()
             .cycle()
             .skip(offset)
-            .take(window.min(10))
+            .take(window.min(16))
         {
             let url = format!("{MTGJSON}/decks/{}.json", entry.file_name);
             let Ok(deck_payload) = fetch_json(client, &url) else {
@@ -1151,68 +1192,136 @@ fn parse_archidekt_deck(
     }))
 }
 
-fn archidekt_extended_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Value>) {
-    let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
-    let page = (day % 5) + 1;
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ArchidektBackfillBucket {
+    format_code: u8,
+    name_query: &'static str,
+    format_key: &'static str,
+    commander_bracket: Option<u8>,
+    active_count: u32,
+}
+
+fn archidekt_backfill_buckets(rules: &BracketRules) -> Vec<ArchidektBackfillBucket> {
+    let mut buckets = Vec::new();
     for &(format_code, name_query, format_key) in ARCHIDEKT_EXTENDED_FORMATS {
         let active = rules.active_count(format_key, None, None);
-        if active >= ARCHIDEKT_WATERMARK {
-            continue;
+        if active < ARCHIDEKT_WATERMARK {
+            buckets.push(ArchidektBackfillBucket {
+                format_code,
+                name_query,
+                format_key,
+                commander_bracket: None,
+                active_count: active,
+            });
         }
-        let take_n = if active < 8 { 6 } else { 3 };
+    }
+    for bracket in 1u8..=5 {
+        let active = rules.active_count("commander", None, Some(bracket));
+        if active < TARGET_DECKS_PER_BRACKET {
+            buckets.push(ArchidektBackfillBucket {
+                format_code: 3,
+                name_query: "",
+                format_key: "commander",
+                commander_bracket: Some(bracket),
+                active_count: active,
+            });
+        }
+    }
+    // Always backfill the sparsest formats and Commander brackets first so high-rejection
+    // formats (e.g. Pauper Commander, Bracket 1) reach 32+ decks without starvation.
+    buckets.sort_by_key(|b| (b.active_count, b.format_key, b.commander_bracket));
+    buckets
+}
+
+fn archidekt_search_url(bucket: &ArchidektBackfillBucket, page: usize) -> String {
+    let mut url = format!(
+        "{ARCHIDEKT}/v3/?deckFormat={}&page={page}&pageSize=24&orderBy=-viewCount",
+        bucket.format_code
+    );
+    if let Some(bracket) = bucket.commander_bracket {
+        url.push_str(&format!("&edhBracket={bracket}"));
+    }
+    if !bucket.name_query.is_empty() {
+        url.push_str(&format!("&name={}", bucket.name_query));
+    }
+    url
+}
+
+fn fetch_archidekt_json_polite(client: &Client, url: &str) -> Result<Option<Value>, ()> {
+    for attempt in 0..2 {
         std::thread::sleep(Duration::from_millis(ARCHIDEKT_PACE_MS));
-        let search_url = if name_query.is_empty() {
-            format!(
-                "{ARCHIDEKT}/v3/?deckFormat={format_code}&page={page}&pageSize=8&orderBy=-viewCount"
-            )
-        } else {
-            format!(
-                "{ARCHIDEKT}/v3/?deckFormat={format_code}&name={name_query}&page={page}&pageSize=8&orderBy=-viewCount"
-            )
-        };
-        let Ok(resp) = client
-            .get(&search_url)
-            .header("Accept", "application/json")
-            .send()
-        else {
-            continue;
+        let Ok(resp) = client.get(url).header("Accept", "application/json").send() else {
+            return Ok(None);
         };
         if resp.status().as_u16() == 429 {
-            // Respect upstream rate limiting immediately without failing the sync.
-            tracing::info!("archidekt rate-limited (429); stopping extended format backfill early");
-            return;
+            if attempt == 0 {
+                tracing::info!("archidekt rate-limited (429); backing off 4s before single retry");
+                std::thread::sleep(Duration::from_millis(ARCHIDEKT_RATE_LIMIT_BACKOFF_MS));
+                continue;
+            }
+            tracing::info!("archidekt rate-limited (429) after retry; stopping backfill cleanly");
+            return Err(());
         }
         if !resp.status().is_success() {
-            continue;
+            return Ok(None);
         }
-        let Ok(listing) = resp.json::<Value>() else {
-            continue;
+        return Ok(resp.json::<Value>().ok());
+    }
+    Ok(None)
+}
+
+fn archidekt_backfill_feed(client: &Client, rules: &BracketRules, out: &mut Vec<Value>) {
+    let buckets = archidekt_backfill_buckets(rules);
+    if buckets.is_empty() {
+        return;
+    }
+    let day = usize::try_from(chrono::Utc::now().timestamp().div_euclid(86_400)).unwrap_or(0);
+    let page = (day % 12) + 1;
+    let mut seen_deck_ids = BTreeSet::new();
+    let mut detail_fetches = 0usize;
+
+    for bucket in buckets {
+        if detail_fetches >= ARCHIDEKT_MAX_DETAIL_FETCHES_PER_RUN {
+            break;
+        }
+        let per_bucket_budget = if bucket.active_count < 16 { 10 } else { 6 };
+        let search_url = archidekt_search_url(&bucket, page);
+        let listing = match fetch_archidekt_json_polite(client, &search_url) {
+            Ok(Some(json)) => json,
+            Ok(None) => continue,
+            Err(()) => return,
         };
         let Some(results) = listing.get("results").and_then(Value::as_array) else {
             continue;
         };
-        for item in results.iter().take(take_n) {
+        let offset = if results.is_empty() {
+            0
+        } else {
+            (day * 3) % results.len()
+        };
+        let mut bucket_fetches = 0usize;
+        for item in results.iter().cycle().skip(offset).take(results.len()) {
+            if bucket_fetches >= per_bucket_budget
+                || detail_fetches >= ARCHIDEKT_MAX_DETAIL_FETCHES_PER_RUN
+            {
+                break;
+            }
             let Some(deck_id) = item.get("id").and_then(Value::as_u64) else {
                 continue;
             };
-            std::thread::sleep(Duration::from_millis(ARCHIDEKT_PACE_MS));
-            let Ok(deck_resp) = client
-                .get(format!("{ARCHIDEKT}/{deck_id}/"))
-                .header("Accept", "application/json")
-                .send()
-            else {
+            if !seen_deck_ids.insert(deck_id) {
                 continue;
+            }
+            bucket_fetches += 1;
+            detail_fetches += 1;
+            let deck_url = format!("{ARCHIDEKT}/{deck_id}/");
+            let deck_json = match fetch_archidekt_json_polite(client, &deck_url) {
+                Ok(Some(json)) => json,
+                Ok(None) => continue,
+                Err(()) => return,
             };
-            if deck_resp.status().as_u16() == 429 {
-                tracing::info!("archidekt rate-limited (429) on deck detail; stopping early");
-                return;
-            }
-            if !deck_resp.status().is_success() {
-                continue;
-            }
-            if let Ok(deck_json) = deck_resp.json::<Value>()
-                && let Some(candidate) =
-                    parse_archidekt_deck(deck_id, format_key, &deck_json, rules)
+            if let Some(candidate) =
+                parse_archidekt_deck(deck_id, bucket.format_key, &deck_json, rules)
             {
                 out.push(candidate);
             }
@@ -1247,14 +1356,14 @@ pub(super) fn sync(
     // Prioritize the most underrepresented MTGTop8 formats first (e.g., canadian-highlander
     // and duel at 0 decks) so upstream rate limits never starve sparse formats.
     let mut mtgtop8_order: Vec<(&str, &str)> = MTGTOP8_FORMATS.to_vec();
-    mtgtop8_order.sort_by_key(|&(_, fmt)| rules.active_count(fmt, Some("competitive"), None));
+    mtgtop8_order.sort_by_key(|&(_, fmt)| rules.active_count(fmt, None, None));
     for (code, format) in mtgtop8_order {
         let _ = mtgtop8_feed(client, code, format, &rules, &mut candidates);
     }
     for &format in GOLDFISH_FORMATS {
         goldfish_feed(client, format, &rules, &mut candidates);
     }
-    archidekt_extended_feed(client, &rules, &mut candidates);
+    archidekt_backfill_feed(client, &rules, &mut candidates);
 
     let mut candidates_by_format: BTreeMap<String, usize> = BTreeMap::new();
     for candidate in &candidates {
@@ -1696,5 +1805,54 @@ mod tests {
             decode_utf8_or_latin1(b"1 Lim-D\xfbl's Vault\r\n".to_vec()),
             "1 Lim-Dûl's Vault\r\n"
         );
+
+        // Verify unified Archidekt priority queue targets < 32 per format & per Commander bracket,
+        // placing the sparsest buckets (e.g. Pauper Commander and Bracket 1) first.
+        let rules = BracketRules {
+            pool_inventory: vec![
+                PoolInventoryBucket {
+                    format_key: "paupercommander".into(),
+                    tier: "competitive".into(),
+                    commander_bracket: None,
+                    active_count: 1,
+                },
+                PoolInventoryBucket {
+                    format_key: "oathbreaker".into(),
+                    tier: "competitive".into(),
+                    commander_bracket: None,
+                    active_count: 35,
+                },
+                PoolInventoryBucket {
+                    format_key: "commander".into(),
+                    tier: "starter".into(),
+                    commander_bracket: Some(1),
+                    active_count: 1,
+                },
+                PoolInventoryBucket {
+                    format_key: "commander".into(),
+                    tier: "competitive".into(),
+                    commander_bracket: Some(4),
+                    active_count: 40,
+                },
+            ],
+            ..BracketRules::default()
+        };
+        let buckets = archidekt_backfill_buckets(&rules);
+        assert!(buckets.iter().all(|b| b.format_key != "oathbreaker"));
+        assert!(
+            buckets
+                .iter()
+                .all(|b| !(b.format_key == "commander" && b.commander_bracket == Some(4)))
+        );
+        let cmd_b1 = buckets
+            .iter()
+            .find(|b| b.format_key == "commander" && b.commander_bracket == Some(1))
+            .expect("sparse Commander B1 must be queued");
+        assert!(
+            archidekt_search_url(cmd_b1, 2)
+                .contains("deckFormat=3&page=2&pageSize=24&orderBy=-viewCount&edhBracket=1")
+        );
+        // 0-count formats sort ahead of 1-count formats.
+        assert_eq!(buckets[0].active_count, 0);
     }
 }
