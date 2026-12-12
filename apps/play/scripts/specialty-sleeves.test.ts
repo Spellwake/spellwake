@@ -17,9 +17,9 @@ test("every Specialty finish ships its studio maps and flat fallback", () => {
   }
   expect(modes.size).toBe(5);
   expect(paths).toHaveLength(17);
-  expect(
+  expect(paths.sort()).toEqual(
     appAssets.filter((path) => path.startsWith("cosmetics/sleeves/")).sort(),
-  ).toEqual(paths.sort());
+  );
   expect(specialtyFinish("blood_ruby_lacquer")).toBeNull();
   expect(specialtyFinish("spellwake_gilded_flagship")).toBeNull();
 });
