@@ -5,27 +5,28 @@ import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 
 /** The two ways to play a deck, and the search that follows one of them. */
 export const choices = style({
-  display: "flex",
-  flexDirection: "column",
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
   gap: "12px",
 });
 export const choice = style({
   appearance: "none",
   display: "flex",
+  flexDirection: "column",
   alignItems: "center",
-  gap: "18px",
-  minHeight: "88px",
-  padding: "14px 18px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.fieldEdge}`,
-  background: t.color.field,
+  minWidth: 0,
+  gap: "16px",
+  padding: "24px 8px 20px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.recessed,
   font: "inherit",
-  color: t.color.ink,
-  textAlign: "left",
+  color: t.ink.primary,
+  textAlign: "center",
   cursor: "pointer",
   selectors: {
-    "&:disabled": { cursor: "default", opacity: 0.55 },
-    "&:hover:not(:disabled)": { borderColor: t.color.goldEdge },
+    "&:disabled": { cursor: "default", color: t.ink.muted },
+    "&:hover:not(:disabled)": { borderColor: t.ink.gold, background: t.chrome.hover },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
@@ -36,7 +37,8 @@ export const choiceIcon = style({
   flexShrink: 0,
   width: "30px",
   height: "30px",
-  color: t.color.gold,
+  color: t.ink.gold,
+  selectors: { [`${choice}:disabled &`]: { color: t.ink.quiet } },
 });
 export const choiceText = style({
   display: "flex",
@@ -44,11 +46,13 @@ export const choiceText = style({
   gap: "4px",
   minWidth: 0,
 });
-export const choiceTitle = style({ fontSize: t.font.small, lineHeight: 1.2 });
+export const choiceTitle = style({ fontSize: t.type.md, fontWeight: 600, lineHeight: 1.2 });
 export const choiceHint = style({
-  fontSize: t.font.hint,
-  lineHeight: 1.25,
-  color: t.color.muted,
+  fontSize: t.type.xs,
+  lineHeight: 1.4,
+  color: t.ink.muted,
+  overflowWrap: "anywhere",
+  textWrap: "balance",
 });
 
 export const options = style({

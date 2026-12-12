@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTableLineup } from "./table-lineup";
 import { formatBotName, isGenericBotName } from "../lib/bot-names";
 import type { ActiveSessionResponse } from "@spellwake/application-contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -602,6 +603,22 @@ export function useConnectedMatch(
     },
   });
 
+  const lineup = useTableLineup(target?.matchId ?? null);
+  const bots = useMemo(() => {
+    const bySeat = new Map<string, { name: string; tier: string | null }>();
+    for (const raw of seatsQuery.data ?? []) {
+      if (raw["controllerKind"] !== "ai" && raw["isAi"] !== true) continue;
+      const id = raw["seatId"] ?? raw["id"];
+      if (typeof id !== "string") continue;
+      const player = lineup?.seats.find((p) => p.controllerKind === "ai" && p.seatIndex === Number(raw["seatIndex"]));
+      const tier = player?.aiTier ?? (typeof raw["aiTier"] === "string" ? raw["aiTier"] : null);
+      const seed = typeof raw["lobbyParticipantId"] === "string" ? raw["lobbyParticipantId"] : id;
+      const username = typeof raw["username"] === "string" ? raw["username"].trim() : null;
+      const name = player?.username || (username && !isGenericBotName(username) ? username : formatBotName(seed, tier));
+      bySeat.set(id, { name, tier });
+    }
+    return bySeat;
+  }, [lineup, seatsQuery.data]);
   const seatBadges = useMemo(() => {
     const map = new Map<string, { portrait: Portrait | null; sealId: ReturnType<typeof resolvePortraitSealId> }>();
     const isCompetitive = matchMetaQuery.data?.competitive === true;
@@ -627,7 +644,7 @@ export function useConnectedMatch(
             : null;
       if (!seatId) continue;
       if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
-        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
+        const tier = bots.get(seatId)?.tier;
         map.set(seatId, {
           portrait: botPortraitForTier(tier),
           sealId: DEFAULT_UNBADGED_SEAL_ID,
@@ -666,7 +683,7 @@ export function useConnectedMatch(
       map.set(seatId, { portrait, sealId });
     }
     return map;
-  }, [seatsQuery.data, seatPortraitUrls.data, matchMetaQuery.data?.competitive]);
+  }, [bots, seatsQuery.data, seatPortraitUrls.data, matchMetaQuery.data?.competitive]);
 
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -686,19 +703,12 @@ export function useConnectedMatch(
       if (!seatId) continue;
       const person = raw["person"] as { username?: unknown } | null;
       const username = person?.username ?? raw["username"];
-      if (typeof username === "string" && username.trim()) {
-        map.set(seatId, username.trim());
-      } else if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
-        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
-        const rawName = typeof raw["username"] === "string" ? raw["username"] : null;
-        map.set(
-          seatId,
-          isGenericBotName(rawName) ? formatBotName(seatId, tier) : rawName!.trim(),
-        );
-      }
+      const bot = bots.get(seatId);
+      if (bot) map.set(seatId, bot.name);
+      else if (typeof username === "string" && username.trim()) map.set(seatId, username.trim());
     }
     return map;
-  }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data, viewerName]);
+  }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data, viewerName, bots]);
 
   // Resolve the scan and treatment together for every visible printing.
   const prints = useMatchPrints(snapshot?.visibleObjects);
@@ -1192,10 +1202,11 @@ export function useConnectedMatch(
         (latestMatch.data && "reserved" in latestMatch.data) ||
         (roomHandoff.data?.state === "admitted" && !roomHandoff.data.game?.contextId))
       return { status: "loading" };
+    if (latestMatch.isError || explicitMatchId) return { status: "unavailable" };
     return { status: "idle" };
   }
   if (directTarget && !target.matchId && activeSessionQuery.isLoading) return { status: "loading" };
-  if (!snapshot) return { status: "loading" };
+  if (!snapshot) return { status: connectionState === "ended" ? "unavailable" : "loading" };
 
   const isSingleGame = matchMetaQuery.data
     ? matchMetaQuery.data.structure === "bo1"
@@ -1208,7 +1219,14 @@ export function useConnectedMatch(
     ...(formatName ? { formatName } : {}),
     ...(isSingleGame !== undefined ? { isSingleGame } : {}),
     snapshot,
-    ...(opening?.gameId === target.gameId ? { opening } : {}),
+    ...(opening?.gameId === target.gameId ? {
+      opening: {
+        ...opening,
+        seats: opening.seats.map((seat) => seat.aiTier
+          ? { ...seat, name: seatNames.get(seat.seatId) ?? seat.name }
+          : seat),
+      },
+    } : {}),
     seatPets,
     seatAppearances,
     seatNames,

@@ -235,6 +235,16 @@ pub(super) async fn detail(
                 Ok(a) => a,
                 Err(e) => return actor_error(e),
             };
+            // This authorized RPC also settles a scheduled lobby at its deadline.
+            // Read the resulting state and roster after it removes unready seats.
+            let handle_resp = match client.authenticated_rpc(
+                &token,
+                "read_event_participant_handles",
+                &json!({ "p_event_id": event_id }),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
             let events = match client.authenticated_table_get(
                 &token,
                 &format!(
@@ -318,14 +328,6 @@ pub(super) async fn detail(
                 Err(e) => return actor_error(e),
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
-            let handle_resp = match client.authenticated_rpc(
-                &token,
-                "read_event_participant_handles",
-                &json!({ "p_event_id": event_id }),
-            ) {
-                Ok(v) => v,
-                Err(e) => return actor_error(e),
-            };
             if let ApiResponse::Success { data: handle_data } = handle_resp {
                 if let (Some(ev_obj), Some(host_name)) = (
                     event_row.as_object_mut(),
@@ -614,17 +616,18 @@ pub(super) async fn add_bot(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "add_event_ai_bot_seat",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_ai_tier": input.ai_tier,
-                            "p_seat_index": input.seat_index,
-                            "p_team_ref": input.team_ref,
-                            "p_pool_id": input.pool_id,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "add_event_ai_bot_seat",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_ai_tier": input.ai_tier,
+                                "p_seat_index": input.seat_index,
+                                "p_team_ref": input.team_ref,
+                                "p_pool_id": input.pool_id,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::CREATED,
@@ -699,9 +702,11 @@ pub(super) async fn start(
     };
     state
         .blocking(move |config| {
+            let started = std::time::Instant::now();
             let start_result = config.actor().and_then(|c| {
-                c.authenticated_rpc(&token, "start_event", &json!({ "p_event_id": event_id }))
+                c.with_commander_pins(config.commander_admission.as_deref()).authenticated_rpc(&token, "start_event", &json!({ "p_event_id": event_id }))
             });
+            tracing::debug!(elapsed_ms = started.elapsed().as_millis() as u64, "lobby start RPC timing");
             let mut data = match start_result {
                 Ok(ApiResponse::Success { data }) => data,
                 other => return relay_event_rpc(other, &["event"], StatusCode::OK),
@@ -752,7 +757,10 @@ pub(super) async fn start(
                 else {
                     return unavailable();
                 };
-                match admit_and_open_single_match(&backend, runtime, manifest, event_id) {
+                let admission = std::time::Instant::now();
+                let launch = admit_and_open_single_match(&backend, runtime, manifest, event_id);
+                tracing::debug!(elapsed_ms = admission.elapsed().as_millis() as u64, "Commander admission and opening timing");
+                match launch {
                     Ok(Launch::Preparing) => {
                         data["preparing"] = json!(true);
                         (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
@@ -793,7 +801,7 @@ impl LaunchError {
     fn message(&self) -> &'static str {
         match self {
             Self::Deck => "A selected deck couldn’t be admitted to this Commander table.",
-            Self::NoBotDeck => "No curated deck fits this table. Lend the bot a deck and retry.",
+            Self::NoBotDeck => "No eligible bot deck is available for this table.",
             Self::Quota => "Daily Advanced Bot limit reached.",
             Self::BasicQuota => "Basic Bots are cooling down. Try again tomorrow.",
             Self::ActiveMatch => "Finish your active match before starting another.",
@@ -1108,14 +1116,15 @@ pub(super) async fn select_deck(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "select_event_deck",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_deck_revision_id": input.deck_revision_id,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "select_event_deck",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_deck_revision_id": input.deck_revision_id,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,
@@ -1130,7 +1139,7 @@ struct SetReadyBody {
     ready: bool,
 }
 
-/// `POST /v1/events/{event}/ready`: seated player toggles Ready state (triggers 5s countdown when full & all ready).
+/// `POST /v1/events/{event}/ready`: seated player toggles Ready state (starts the countdown when enough players are seated and all are ready).
 pub(super) async fn set_ready(
     State(state): State<ApiState>,
     path: IdentifierPath,
@@ -1148,14 +1157,15 @@ pub(super) async fn set_ready(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "set_event_ready",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_ready": input.ready,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "set_event_ready",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_ready": input.ready,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,
@@ -1171,7 +1181,7 @@ struct CountdownBody {
     cancel: bool,
 }
 
-/// `POST /v1/events/{event}/countdown`: host triggers or cancels the 5-second start countdown.
+/// `POST /v1/events/{event}/countdown`: any seated player can stop the countdown by withdrawing readiness.
 pub(super) async fn countdown(
     State(state): State<ApiState>,
     path: IdentifierPath,
@@ -1189,14 +1199,15 @@ pub(super) async fn countdown(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "trigger_event_countdown",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_cancel": input.cancel,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "trigger_event_countdown",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_cancel": input.cancel,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,
@@ -1314,15 +1325,16 @@ pub(super) async fn set_lent_decks(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "set_event_lent_decks",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                            "p_deck_ids": input.deck_ids,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "set_event_lent_decks",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_participant_id": input.participant_id,
+                                "p_deck_ids": input.deck_ids,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,

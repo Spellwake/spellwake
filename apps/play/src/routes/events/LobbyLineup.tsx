@@ -22,8 +22,8 @@ import {
   formatBotName,
   isAdvancedBotTier,
 } from "../../lib/bot-names";
-import { AdvancedBotPip, TableSeatAvatar } from "./TableAvatar";
-import { seatPages, type LobbySeat } from "./table-lineup";
+import { TableSeatAvatar } from "./TableAvatar";
+import { seatReady, seatPages, type LobbySeat } from "./table-lineup";
 import type {
   TableSummary,
   TableParticipantPreview as Player,
@@ -40,6 +40,7 @@ type Props = {
   compact: boolean;
   locked: boolean;
   allowLoanRetry: boolean;
+  selectingDeck: boolean;
   canAdd: boolean;
   advanced: boolean;
   basicAvailable: boolean;
@@ -69,6 +70,7 @@ export function LobbyLineup({
   compact,
   locked,
   allowLoanRetry,
+  selectingDeck,
   canAdd,
   advanced,
   basicAvailable,
@@ -169,9 +171,9 @@ export function LobbyLineup({
     const add = !p && !hidden && canAdd && !assigned;
     const canAddAnyBot = advanced || basicAvailable;
     const seatLabel = "Seat " + (assigned ? position + 1 : index + 1);
-    const isReady = !!p && (isBot || p.isReady);
-    const missing =
-      table.cardSource === "constructed" && !isBot && p && !p.deckSubmitted;
+    const isReady = !!p && seatReady(table, p);
+    const missing = table.cardSource === "constructed" && p &&
+      (isBot ? !isReady : !p.deckSubmitted);
     function seatName() {
       if (hidden) return seatLabel;
       if (!p) {
@@ -191,8 +193,9 @@ export function LobbyLineup({
       }
       if (!isBot && (blind || large)) return seatLabel;
       if (assigned) return "";
+      if (missing && isSelf && selectingDeck) return "Selecting deck…";
+      if (missing) return isBot ? "Deck unavailable" : "No deck";
       if (isBot) return botTierLabel(p.aiTier);
-      if (missing) return "No deck";
       return isReady ? "Ready" : "Not ready";
     }
     const name = seatName();
@@ -241,9 +244,6 @@ export function LobbyLineup({
           {host && !hidden && (
             <Crown size={16} className={s.host} aria-label="Host" />
           )}
-          {isBot && !hidden && isAdvancedBotTier(p?.aiTier) && (
-            <AdvancedBotPip />
-          )}
           <span>{name}</span>
         </span>
         <span
@@ -254,7 +254,7 @@ export function LobbyLineup({
           {ready && <Check size={15} aria-label="Ready" />}
           {status}
         </span>
-        {lent && lent.length > 0 && (
+        {!missing && lent && lent.length > 0 && (
           <span className={s.loan}>
             {lent.length === 1
               ? "Lent deck · " + lent[0]

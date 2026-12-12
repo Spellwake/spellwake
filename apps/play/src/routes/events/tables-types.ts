@@ -210,8 +210,7 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
           ? raw.deckSubmitted
           : raw.deck_revision_id != null,
     deckRevisionId: nullableStr(raw.deck_revision_id),
-    isReady:
-      controllerKind === "ai" ? true : bool(raw.is_ready, false),
+    isReady: bool(raw.is_ready, false),
     ownedPacksUsed: num(raw.owned_packs_used, 0),
   };
 }

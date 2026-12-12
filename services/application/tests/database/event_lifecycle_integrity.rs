@@ -63,7 +63,7 @@ async fn coin_balance(
     Ok(bal)
 }
 
-async fn create_deck_revision(
+pub(super) async fn create_deck_revision(
     c: &tokio_postgres::Client,
     actor: Uuid,
     format_key: &str,
@@ -107,8 +107,8 @@ async fn create_deck_revision(
 }
 
 #[tokio::test]
-#[ignore = "requires isolated migrated Postgres"]
-async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_when_under_enrolled()
+#[ignore = "requires isolated migrated Postgres with a qualified Collection Commander bracket 3 pool"]
+async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_fills_to_minimum()
 -> TestResult {
     let c = connection().await?;
 
@@ -226,7 +226,7 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
     // Move starts_at into the past with 1 ready human (< min_players = 4) -> backfills remaining
     // minimum seats with System Advanced AI bots, consumes the entry hold, and starts immediately.
     c.execute(
-        "UPDATE app.collection_scheduled_occurrence SET starts_at = clock_timestamp() - interval '1 minute' WHERE id=$1",
+        "UPDATE app.collection_scheduled_occurrence SET starts_at = clock_timestamp() - interval '31 minutes' WHERE id=$1",
         &[&occ_id],
     )
     .await?;

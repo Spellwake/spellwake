@@ -916,10 +916,10 @@ export type LocalAiPoolEnsureResult =
 /**
  * Ensures local dev has a populated multi-format AI deck pool after a fresh DB
  * reset or seed by checking `automation_sync_state` + `ai_system_pool_entry`
- * and triggering `/v1/internal/reconcile` only when the pool has not been
- * synced yet (keeping ordinary restarts fast).
+ * and checking actual Commander selection against the service's release.
  */
 export async function ensureLocalAiDeckPool(params: {
+  commanderManifestPath?: string | undefined;
   supabaseUrl: string;
   secretKey: string;
   apiUrl: string;
@@ -956,7 +956,7 @@ export async function ensureLocalAiDeckPool(params: {
     }
 
     const poolRes = await doFetch(
-      `${base}/rest/v1/ai_system_pool_entry?active=eq.true&select=format_key&limit=500`,
+      `${base}/rest/v1/ai_system_pool_entry?active=eq.true&stage2_verified=eq.true&select=format_key&limit=500`,
       { headers },
     );
     if (!poolRes.ok) {
@@ -971,8 +971,43 @@ export async function ensureLocalAiDeckPool(params: {
         .map((r) => r.format_key)
         .filter((k): k is string => typeof k === "string" && k.length > 0),
     );
-    if (syncState?.last_success_at && formats.size >= 2) {
-      return { status: "ready", formatCount: formats.size };
+    if (syncState?.last_success_at && formats.size >= 2 && formats.has("commander")) {
+      const baseQuery: Record<string, unknown> = { formatKey: "commander", playMode: "open" };
+      if (params.commanderManifestPath) {
+        const manifest = JSON.parse(readFileSync(params.commanderManifestPath, "utf8"));
+        if (!manifest?.legalityRevisionId || !manifest.releaseId) {
+          return { status: "error", message: "Commander manifest is missing release or legality IDs" };
+        }
+        baseQuery.legalityRevisionId = manifest.legalityRevisionId;
+        baseQuery.releaseId = manifest.releaseId;
+      }
+      // Verify real selectability across Commander Brackets 1 through 5 (exact match),
+      // not merely non-zero database row counts or unbracketed fallback selection.
+      let allBracketsReady = true;
+      for (const bracket of [1, 2, 3, 4, 5]) {
+        const selection = await doFetch(`${base}/rest/v1/rpc/select_ai_pool_deck`, {
+          method: "POST",
+          headers: { ...headers, "Content-Profile": "app", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            p_query: { ...baseQuery, targetBracket: bracket, exactBracket: true },
+          }),
+        });
+        if (!selection.ok) {
+          return { status: "error", message: `select_ai_pool_deck HTTP ${selection.status}` };
+        }
+        const result = (await selection.json()) as { found: boolean; reason?: string };
+        if (result.found !== true) {
+          if (result.reason !== "empty_pool" && result.reason !== "no_legality_revision") {
+            return {
+              status: "error",
+              message: `Commander bracket ${bracket} deck selection failed (${result.reason})`,
+            };
+          }
+          allBracketsReady = false;
+          break;
+        }
+      }
+      if (allBracketsReady) return { status: "ready", formatCount: formats.size };
     }
 
     // Ensure local catalog has stage2_playable cards before importing AI decks
@@ -1251,6 +1286,7 @@ async function main(): Promise<number> {
       apiEnv.env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
     ) {
       void ensureLocalAiDeckPool({
+        commanderManifestPath: apiEnv.env["SPELLWAKE_COMMANDER_RELEASE_MANIFEST"],
         supabaseUrl: LOCAL_SUPABASE_URL,
         secretKey: keysResult.data.secretKey,
         apiUrl: LOCAL_API_URL,

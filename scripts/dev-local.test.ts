@@ -307,6 +307,9 @@ describe("dev-local AI deck pool auto-sync", () => {
     const fetchImpl = (async (input: string | URL | Request) => {
       const url = String(input);
       calls.push(url);
+      if (url.endsWith("/rpc/select_ai_pool_deck")) {
+        return Response.json({ found: true });
+      }
       if (url.includes("automation_sync_state")) {
         return new Response(
           JSON.stringify([
@@ -333,7 +336,65 @@ describe("dev-local AI deck pool auto-sync", () => {
       fetchImpl,
     });
     expect(result).toEqual({ status: "ready", formatCount: 3 });
+    expect(
+      calls.filter((u) => u.endsWith("/rpc/select_ai_pool_deck")).length,
+    ).toBe(5);
     expect(calls.some((u) => u.includes("/v1/internal/reconcile"))).toBe(false);
+  });
+
+  test("triggers ai_system_pool reconcile when exact Commander Bracket 5 has no selectable deck", async () => {
+    const reconcileBodies: unknown[] = [];
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url.endsWith("/rpc/select_ai_pool_deck")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          p_query?: { targetBracket?: number };
+        };
+        return body.p_query?.targetBracket === 5
+          ? Response.json({ found: false, reason: "empty_pool" })
+          : Response.json({ found: true });
+      }
+      if (url.includes("automation_sync_state")) {
+        return new Response(
+          JSON.stringify([
+            { last_success_at: "2026-12-12T17:00:00Z", lease_owner: null },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("ai_system_pool_entry")) {
+        return new Response(
+          JSON.stringify([
+            { format_key: "commander" },
+            { format_key: "standard" },
+            { format_key: "modern" },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("card_definition")) {
+        return new Response(JSON.stringify([{ id: "c1" }]), { status: 200 });
+      }
+      reconcileBodies.push(JSON.parse(String(init?.body ?? "{}")));
+      return new Response(JSON.stringify({ status: "success" }), {
+        status: 202,
+      });
+    }) as typeof fetch;
+
+    const result = await ensureLocalAiDeckPool({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: "sec",
+      apiUrl: "http://127.0.0.1:58080",
+      reconcileSecret: LOCAL_DEV_RECONCILE_SECRET,
+      fetchImpl,
+    });
+    expect(result).toEqual({ status: "triggered" });
+    expect(reconcileBodies).toEqual([
+      { domains: ["commander_brackets", "canlander_points", "ai_system_pool"] },
+    ]);
   });
 
   test("triggers scryfall_catalog then ai_system_pool when local catalog has 0 stage2_playable cards", async () => {

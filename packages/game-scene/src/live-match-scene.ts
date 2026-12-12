@@ -286,6 +286,8 @@ export type RoomMountRequest = {
 };
 
 export type LiveMatchSceneOptions = {
+  /** For hosts with a required room, skip the disposable studio preview. */
+  waitForRoom?: boolean;
   magicBackUrl: string;
   backSpec: CosmeticSleeve3DSpec | null;
   /** Optional equipped Card Effect (defaults to Near Mint / bypassed). */
@@ -712,14 +714,25 @@ export function mountLiveMatchScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0c0a08);
 
-  // Studio lighting for raw material inspection.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomEnv = new RoomEnvironment();
-  const studioEnvTarget = pmrem.fromScene(roomEnv, 0.04);
-  scene.environment = studioEnvTarget.texture;
+  // Generating the studio probe renders an entire scene. Baked rooms have
+  // their own probe and never need that first pass behind the loading screen.
+  let waitingForRoom = options.waitForRoom === true;
+  let studioEnvTarget: THREE.WebGLRenderTarget | undefined;
+  function studioTexture() {
+    if (!studioEnvTarget) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      try {
+        studioEnvTarget = pmrem.fromScene(roomEnv, 0.04);
+      } finally {
+        roomEnv.dispose();
+        pmrem.dispose();
+      }
+    }
+    return studioEnvTarget.texture;
+  }
+  scene.environment = waitingForRoom ? null : studioTexture();
   scene.environmentIntensity = 0.34;
-  roomEnv.dispose();
-  pmrem.dispose();
 
   // Keep near plane at 1.5 (safely closer than HAND_DEPTH = 3.2) and far at 260
   // for 3x higher 24-bit depth buffer precision across high-altitude Overview framing.
@@ -1354,7 +1367,7 @@ export function mountLiveMatchScene(
       scene.environment =
         isBaked
           ? loadedRoom.envTexture
-          : studioEnvTarget.texture;
+          : studioTexture();
       scene.environmentRotation.set(0, loadedRoom.envRotationY + roomContainer.rotation.y, 0);
       scene.environmentIntensity = isBaked ? 0.65 : 0.4;
       hemiLight.visible = !isBaked;
@@ -1367,7 +1380,7 @@ export function mountLiveMatchScene(
       loadedRoom.applySettings(activeProfile, activeLightingMode);
       loadedRoom.alignChairsToSeatCount(activeSeatCount);
     } else {
-      scene.environment = studioEnvTarget.texture;
+      scene.environment = waitingForRoom ? null : studioTexture();
       scene.environmentRotation.set(0, 0, 0);
       scene.environmentIntensity = activeProfile.quality === "potato" ? 0 : 0.34;
       hemiLight.visible = true;
@@ -2884,7 +2897,7 @@ export function mountLiveMatchScene(
 
   function renderFrame(now: number): void {
     rafId = 0;
-    if (lifetime.disposed) return;
+    if (lifetime.disposed || waitingForRoom) return;
 
     const frameCpuStart = performance.now();
     playmatGlintTime.value = now * 0.001;
@@ -3332,7 +3345,7 @@ export function mountLiveMatchScene(
     if (!request.manifestUrl?.trim()) {
       return { status: "fail", reason: "Room manifest URL required" };
     }
-    if (loadedRoom?.roomId === request.roomId) {
+    if (!waitingForRoom && loadedRoom?.roomId === request.roomId) {
       return { status: "success", data: { roomId: request.roomId } };
     }
 
@@ -3401,6 +3414,40 @@ export function mountLiveMatchScene(
     }
     if (lifetime.disposed || signal.aborted) {
       return { status: "fail", reason: "Room load superseded" };
+    }
+    // Avoid one large group of first-frame GPU uploads. Work only on
+    // decoded static 2D textures owned by this room. Table cards may
+    // change and dispose their textures between animation frames.
+    if (waitingForRoom) {
+      const pending = new Set<THREE.Texture>();
+      roomContainer.traverseVisible((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+          for (const value of Object.values(mat)) {
+            if (value instanceof THREE.Texture && value.image && !value.isRenderTargetTexture &&
+                !Array.isArray(value.image) && value.version > 0) pending.add(value);
+          }
+        }
+      });
+      let slice = performance.now();
+      for (const texture of pending) {
+        if (signal.aborted || lifetime.disposed) return { status: "fail", reason: "Room load superseded" };
+        renderer.initTexture(texture);
+        if (performance.now() - slice > 6) {
+          await new Promise<void>((resolve) => {
+            const finish = () => {
+              signal.removeEventListener("abort", finish);
+              cancelAnimationFrame(frame);
+              resolve();
+            };
+            const frame = requestAnimationFrame(finish);
+            signal.addEventListener("abort", finish, { once: true });
+          });
+          slice = performance.now();
+        }
+      }
+      if (signal.aborted || lifetime.disposed) return { status: "fail", reason: "Room load superseded" };
+      waitingForRoom = false;
     }
     options.onLoadProgress?.(1.0);
     scheduleRender();
@@ -3554,7 +3601,7 @@ export function mountLiveMatchScene(
     for (const geo of ownedGeometries) geo.dispose();
     for (const mat of ownedMaterials) mat.dispose();
     for (const tex of ownedTextures) tex.dispose();
-    studioEnvTarget.dispose();
+    studioEnvTarget?.dispose();
     keyLight.shadow.dispose();
     scene.clear();
     renderer.dispose();

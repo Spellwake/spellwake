@@ -25,7 +25,6 @@ import {
 import type { EventTournamentStructure } from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
-import { isAdvancedBotTier } from "../../lib/bot-names";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { StageEmpty } from "../../components/StageEmpty";
 import {
@@ -47,7 +46,7 @@ import {
 import type { EventCard, HubStandingRow } from "./event-types";
 import { activeEventPath, matchPath } from "./event-paths";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
-import { AdvancedBotPip, TableSeatAvatar } from "./TableAvatar";
+import { TableSeatAvatar } from "./TableAvatar";
 import {
   computeCoinPayoutRows,
   effectivePrizePoolSeats,
@@ -850,9 +849,6 @@ export function TournamentHubPage(): ReactElement {
                               />
                               <span className={s.playerName}>
                                 {row.playerName}
-                                {row.isBot && isAdvancedBotTier(row.aiTier) && (
-                                  <AdvancedBotPip size={12} />
-                                )}
                               </span>
                               {isSelf && (
                                 <span className={s.quietTag} data-tone="self">
@@ -968,9 +964,6 @@ export function TournamentHubPage(): ReactElement {
                                   />
                                   <span className={s.playerName}>
                                     {pl.name}
-                                    {pl.isBot && isAdvancedBotTier(pl.aiTier) && (
-                                      <AdvancedBotPip size={11} />
-                                    )}
                                   </span>
                                 </div>
                               ))}
@@ -997,10 +990,6 @@ export function TournamentHubPage(): ReactElement {
                                   data-loser={p.winnerIndex === 1 ? "true" : undefined}
                                 >
                                   {playerA.name}
-                                  {playerA.isBot &&
-                                    isAdvancedBotTier(playerA.aiTier) && (
-                                      <AdvancedBotPip size={12} />
-                                    )}
                                 </span>
                                 <TableSeatAvatar
                                   accountId={
@@ -1035,10 +1024,6 @@ export function TournamentHubPage(): ReactElement {
                                   data-loser={p.winnerIndex === 0 ? "true" : undefined}
                                 >
                                   {playerB.name}
-                                  {playerB.isBot &&
-                                    isAdvancedBotTier(playerB.aiTier) && (
-                                      <AdvancedBotPip size={12} />
-                                    )}
                                 </span>
                               </>
                             )}

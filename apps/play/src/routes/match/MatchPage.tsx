@@ -14,7 +14,7 @@ import {
   Settings,
   Swords,
 } from "@spellwake/ui/icons";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   parseHarnessScreenshotRequest,
@@ -35,8 +35,6 @@ import {
   ConfirmationDialog,
   designPixels,
   EmptyState,
-  LoadingShape,
-  LoadingState,
   NotificationDot,
   TextField,
 } from "@spellwake/ui";
@@ -1791,6 +1789,15 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                   {heartbeat.label}
                 </span>
               )}
+              {!result && !snapshot.turn && !activeDecision && !source.chooseOpening && !heartbeat.isWarning && (
+                <span className={hud.bottomHudStatus} role="status">
+                  {heartbeat.status === "live" ? "Waiting for opening decisions…" :
+                    heartbeat.status === "ended" ? "Table connection ended" : heartbeat.label}
+                  {heartbeat.status === "ended" && (
+                    <ActionButton treatment="compact-form" onClick={() => window.location.reload()}>Reconnect</ActionButton>
+                  )}
+                </span>
+              )}
               {source.chooseOpening && !activeDecision && !result && (
                 <div className={s.decisionCard}>
                   <p className={s.decisionTitle}>Choose play or draw</p>
@@ -2267,17 +2274,12 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
 }
 
 export function MatchPage({ source }: { source: MatchSource }): ReactElement {
+  const navigate = useNavigate();
   if (source.status === "opening") {
     return <Navigate to={`/events/${encodeURIComponent(source.eventId)}`} replace />;
   }
   if (source.status === "loading") {
-    return (
-      <section className={s.emptyShell} aria-label="Loading match">
-        <LoadingState label="Connecting to table…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
-    );
+    return <MatchLoadingScreen subtitle="Connecting to table" />;
   }
   if (source.status === "idle") {
     return (
@@ -2289,12 +2291,21 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   if (source.status !== "ready") {
     return (
       <section className={s.emptyShell} aria-label="Match unavailable">
-        <EmptyState title="Match unavailable" />
+        <EmptyState
+          title="Match unavailable"
+          action={source.status === "unavailable" ? (
+            <div className={s.decisionRow}>
+              <ActionButton onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>
+              <ActionButton onClick={() => window.location.reload()}>Retry</ActionButton>
+            </div>
+          ) : null}
+        />
       </section>
     );
   }
   return (
     <RequiredRoom
+      loading={<MatchLoadingScreen snapshot={source.snapshot} seatNames={source.seatNames} seatBadges={source.seatBadges} title={source.formatName} />}
       seed={source.matchId ?? source.gameId}
       seatCount={source.snapshot.players.length}
       onBack={source.onLeave}

@@ -250,6 +250,7 @@ export function DeckShelfPage({
             const params = new URLSearchParams({
               host: "1",
               format: playing.format,
+              deck: playing.id,
             });
             void navigate(
               `${mode === "open" ? "/open-play/tables" : "/collection/tables"}?${params.toString()}`,

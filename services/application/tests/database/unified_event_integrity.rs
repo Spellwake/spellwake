@@ -358,6 +358,44 @@ async fn commander_and_2hg_lobbies_enforce_teams_caps_timeout_and_active_session
     Ok(())
 }
 
+// Exercise the real ready transition, then advance the clock for payout tests.
+async fn ready_for_payout(
+    c: &tokio_postgres::Client,
+    event: Uuid,
+    format: Uuid,
+    players: &[(Uuid, Uuid)],
+) -> TestResult {
+    c.batch_execute("RESET ROLE").await?;
+    let key: String = c
+        .query_one("SELECT key FROM app.format WHERE id=$1", &[&format])
+        .await?
+        .get(0);
+    for &(account, subject) in players {
+        let deck = super::event_lifecycle_integrity::create_deck_revision(c, account, &key).await?;
+        set_auth_claims(c, subject).await?;
+        let selected: Value = c
+            .query_one("SELECT app.select_event_deck($1,$2)", &[&event, &deck])
+            .await?
+            .get(0);
+        assert_eq!(selected["status"], "success", "{selected}");
+        let ready: Value = c
+            .query_one("SELECT app.set_event_ready($1,true)", &[&event])
+            .await?
+            .get(0);
+        assert_eq!(ready["status"], "success", "{ready}");
+        c.batch_execute("RESET ROLE").await?;
+    }
+    let changed = c
+        .execute(
+            "UPDATE app.event SET countdown_ends_at=clock_timestamp() \
+             WHERE id=$1 AND countdown_ends_at IS NOT NULL",
+            &[&event],
+        )
+        .await?;
+    assert_eq!(changed, 1);
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout() -> TestResult {
@@ -492,6 +530,8 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
     assert_eq!(added_bot["data"]["hostHoldCoins"].as_str(), Some("200"));
     let bot_part_id = Uuid::parse_str(added_bot["data"]["participantId"].as_str().unwrap())?;
 
+    ready_for_payout(&c, bot_ev_id, fmt, &[(mature_host, mature_sub)]).await?;
+    set_auth_claims(&c, mature_sub).await?;
     let started: Value = c
         .query_one("SELECT app.start_event($1)", &[&bot_ev_id])
         .await?
@@ -580,6 +620,13 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
     let w_part_id = Uuid::parse_str(w_join["data"]["participantId"].as_str().unwrap())?;
     c.batch_execute("RESET ROLE").await?;
 
+    ready_for_payout(
+        &c,
+        ret_ev_id,
+        fmt,
+        &[(mature_host, mature_sub), (retiring_winner, retiring_sub)],
+    )
+    .await?;
     set_auth_claims(&c, mature_sub).await?;
     let started2: Value = c
         .query_one("SELECT app.start_event($1)", &[&ret_ev_id])

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Medal, Users } from "@spellwake/ui/icons";
+import { Medal, Swords, Users } from "@spellwake/ui/icons";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,
@@ -28,8 +28,7 @@ function Elapsed({ since }: { since: number }): ReactElement {
 }
 
 /**
- * Simple two-option Play modal for a deck: jump straight into Ranked
- * matchmaking, or open Create table with this deck's format pre-selected.
+ * Only Collection queues are competitive. Both modes can host a table.
  */
 export function PlayDialog({
   deck,
@@ -63,6 +62,8 @@ export function PlayDialog({
   const lengths = find.lengths;
   const length: MatchLength = lengths?.single ? "single" : "three";
   const canQueue = !!lengths && (lengths.single || lengths.three);
+  const ranked = mode === "collection";
+  const QueueIcon = ranked ? Medal : Swords;
   const isStarting = find.phase === "starting";
 
   const stop = (then?: () => void) => {
@@ -84,7 +85,7 @@ export function PlayDialog({
       <Dialog
         open
         size="compact"
-        title={isFound ? "Match found" : "Finding a ranked match"}
+        title={isFound ? "Match found" : ranked ? "Finding a ranked match" : "Finding a match"}
         {...(find.terms ? { subtitle: find.terms } : {})}
         // Closing the dialog ends the search with it; a found match is not left.
         onClose={() => (isFound ? undefined : stop(onClose))}
@@ -123,7 +124,7 @@ export function PlayDialog({
   return (
     <Dialog
       open
-      size="compact"
+      size="standard"
       title={`Play ${deck.name}`}
       subtitle={deck.format}
       onClose={onClose}
@@ -133,16 +134,18 @@ export function PlayDialog({
         <button
           type="button"
           className={s.choice}
-          disabled={isStarting || (lengths !== null && !canQueue)}
-          onClick={() => void find.find(length, true)}
+          disabled={isStarting || !canQueue}
+          onClick={() => void find.find(length, ranked)}
         >
-          <Medal className={s.choiceIcon} aria-hidden="true" />
+          <QueueIcon className={s.choiceIcon} aria-hidden="true" />
           <span className={s.choiceText}>
-            <span className={s.choiceTitle}>Ranked</span>
+            <span className={s.choiceTitle}>{ranked ? "Ranked" : "Find match"}</span>
             <span className={s.choiceHint}>
-              {lengths !== null && !canQueue
-                ? `Not available for ${deck.format} yet.`
-                : "Competitive matchmaking."}
+              {find.unavailableReason ?? (lengths === null
+                ? "Checking availability…"
+                : !canQueue
+                  ? `Unavailable for ${deck.format}`
+                  : ranked ? "Play for rank" : "Play unranked")}
             </span>
           </span>
         </button>
@@ -156,7 +159,7 @@ export function PlayDialog({
           <span className={s.choiceText}>
             <span className={s.choiceTitle}>Create table</span>
             <span className={s.choiceHint}>
-              Open a custom table with this deck.
+              Host a custom game
             </span>
           </span>
         </button>

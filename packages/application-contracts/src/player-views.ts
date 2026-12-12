@@ -274,6 +274,9 @@ export const playerObjectIdentitySchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("concealed") }),
 ]);
+// Live projections include the engine's Aura and Plan subtypes even when
+// they aren't available in the custom-card editor.
+const playerEnchantmentTypes = [...ENCHANTMENT_SUBTYPES, "Aura", "Plan"] as const;
 export const playerPublicPropertiesSchema = z.strictObject({
   cardTypes: z
     .array(playerCardTypeSchema)
@@ -288,7 +291,7 @@ export const playerPublicPropertiesSchema = z.strictObject({
     .max(17)
     .refine((xs) => uniquePlayerValues(xs, (x) => x)),
   spellTypes: z.array(z.enum(SPELL_SUBTYPES)).max(SPELL_SUBTYPES.length).refine(xs=>new Set(xs).size===xs.length).optional(),
-  enchantmentTypes: z.array(z.enum(ENCHANTMENT_SUBTYPES)).max(ENCHANTMENT_SUBTYPES.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
+  enchantmentTypes: z.array(z.enum(playerEnchantmentTypes)).max(playerEnchantmentTypes.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
   planeswalkerTypes: z.array(z.enum(PLANESWALKER_SUBTYPES))
     .max(PLANESWALKER_SUBTYPES.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
   creatureTypes: z

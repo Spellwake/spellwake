@@ -457,6 +457,7 @@ export function MatchTable({
         const initial = initialCosmeticsRef.current;
         try {
           handle = mountLiveMatchScene(canvas, {
+            waitForRoom: true,
             backSpec: initial.backSpec,
             magicBackUrl: MAGIC_CARD_BACK_URL,
             sleeveFinish: initial.sleeveFinish,
@@ -983,9 +984,6 @@ export function MatchTable({
           data-mark={object ? marks?.get(object.handle) : undefined}
           aria-label={label}
           disabled={inert}
-          onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") setHoveredKey(placement.key);
-          }}
           onPointerLeave={() => {
             setHoveredKey((current) =>
               current === placement.key ? null : current,
@@ -1016,6 +1014,7 @@ export function MatchTable({
             };
           }}
           onPointerMove={(event) => {
+            if (event.pointerType === "mouse" && !event.buttons) setHoveredKey(placement.key);
             const drag = handDragRef.current;
             if (!drag || drag.key !== placement.key) return;
             const dist = Math.hypot(

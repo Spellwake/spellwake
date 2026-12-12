@@ -476,6 +476,17 @@ globalStyle(ranges + " button[aria-current=true]", {
 globalStyle(ranges + " button:hover", { background: chrome.hover });
 globalStyle(ranges + " small", { fontSize: type.xs, color: ink.secondary });
 
+export const issue = style({
+  ...surface,
+  position: "absolute",
+  bottom: "calc(100% + 12px)",
+  right: 0,
+  maxWidth: "85%",
+  padding: "8px 14px",
+  fontSize: t.type.sm,
+  color: ink.ivory,
+  "@media": { [small]: { position: "static", maxWidth: "100%", flexBasis: "100%" } },
+});
 export const dock = style({
   ...row,
   ...surface,
@@ -564,23 +575,38 @@ globalStyle(deckChoice + " button[role=combobox][data-variant=toolbar]", {
   height: "60px",
   borderRadius: radius.md,
 });
+// Reserve one action slot for all states, including the countdown and Stop.
+export const actions = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  flex: "0 0 224px",
+  maxWidth: "100%",
+  minHeight: "57px",
+});
 export const ready = style({
   selectors: {
-    "&&": { minWidth: "197px", height: "57px", fontSize: t.type.lg },
+    "&&": { width: "100%", minWidth: 0, height: "57px", fontSize: t.type.lg },
   },
-  "@media": { [narrow]: { selectors: { "&&": { minWidth: "142px" } } } },
 });
-export const start = style({
+export const countdown = style({
+  flex: "1 1 0",
+  textAlign: "center",
+  whiteSpace: "nowrap",
+  color: ink.gold,
+  font: "500 " + t.type.sm + "/1.3 " + font.face,
+  fontVariantNumeric: "tabular-nums",
+});
+export const stop = style({
   selectors: {
-    "&&:disabled": {
-      background: "transparent",
-      border: "none",
-      boxShadow: "none",
-      color: ink.muted,
-      opacity: 0.76,
-      paddingInline: "8px",
-    },
+    "&&": { flex: "0 0 100px", minWidth: 0, height: "57px", paddingInline: "10px" },
   },
+});
+export const stopIcon = style({
+  width: "0.72em",
+  height: "0.72em",
+  background: "currentColor",
 });
 export const pack = style({
   ...touch,

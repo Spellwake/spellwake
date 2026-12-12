@@ -3,7 +3,7 @@ import {
   tableOpeningSchema,
   openingChoiceResponseSchema,
 } from "@spellwake/application-contracts";
-import { openingScores } from "./opening-roll";
+import { lobbyOpening, openingScores } from "./opening-roll";
 
 const seatIds = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-00000000000${n}`,
@@ -62,4 +62,18 @@ test("opening choice accepts the native response for duels and multiplayer", () 
       rollRounds: opening.rollRounds,
     }).success,
   ).toBe(true);
+});
+
+test("opening rolls preserve the sorted lobby identities through rerolls", () => {
+  const roll = {
+    ...opening,
+    seats: opening.seats.map((s, i) => i ? { ...s, name: null, aiTier: "advanced" } : s),
+  };
+  const players = ["Host", "Onyx", "Alchemist", "Chronicle"].map((username, i) => ({
+    seatIndex: i * 2, username, controllerKind: i ? "ai" : "human",
+  })).reverse();
+  const result = lobbyOpening(roll, players);
+  expect(result.seats.map((s) => s.name)).toEqual(["Player", "Onyx", "Alchemist", "Chronicle"]);
+  expect(openingScores(result)).toEqual(openingScores(roll));
+  expect(lobbyOpening(roll, players.slice(1))).toBe(roll);
 });

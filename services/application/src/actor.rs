@@ -221,6 +221,7 @@ impl ActorConfig {
 pub struct ActorClient {
     http: HttpTransport,
     issuer: String,
+    commander_pins: Option<(Uuid, Uuid)>,
 }
 impl ActorClient {
     pub fn new(config: ActorConfig) -> Result<Self, ActorError> {
@@ -233,6 +234,7 @@ impl ActorClient {
             )
             .map_err(|_| ActorError::Configuration)?,
             issuer: config.issuer,
+            commander_pins: None,
         })
     }
     pub fn resolve(&self, original_bearer: &str) -> Result<RequestActor, ActorError> {
@@ -1433,6 +1435,16 @@ impl ActorClient {
         read_json_body::<Value>(response).map_err(ActorError::caused)
     }
 
+    /// Pass the game service's release to lobby preflight. These hints never
+    /// authorize admission; reservation still verifies the trusted manifest.
+    pub(crate) fn with_commander_pins(
+        mut self,
+        manifest: Option<&crate::native_game::CommanderRelease>,
+    ) -> Self {
+        self.commander_pins = manifest.map(|m| (m.release_id, m.legality_revision_id));
+        self
+    }
+
     fn caller_rpc(
         &self,
         bearer: &str,
@@ -1442,11 +1454,17 @@ impl ActorClient {
         let mut header = HeaderValue::from_str(&format!("Bearer {bearer}"))
             .map_err(|_| ActorError::Unauthorized)?;
         header.set_sensitive(true);
-        let response = self
+        let mut request = self
             .http
             .rpc(name)
             .map_err(ActorError::caused)?
-            .header("Authorization", header)
+            .header("Authorization", header);
+        if let Some((release, legality)) = self.commander_pins {
+            request = request
+                .header("x-commander-release", release.to_string())
+                .header("x-commander-legality", legality.to_string());
+        }
+        let response = request
             .json(payload)
             .send()
             .map_err(|source| ActorError::caused(source.without_url()))?;

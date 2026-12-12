@@ -147,19 +147,6 @@ export const footerSummary = style({
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-  selectors: {
-    '&[data-counting="true"]': {
-      color: t.ink.gold,
-      fontWeight: 500,
-    },
-  },
-});
-
-export const footerActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  flexShrink: 0,
 });
 
 export const countdownTrack = style({

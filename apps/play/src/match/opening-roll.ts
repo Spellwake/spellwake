@@ -21,3 +21,21 @@ export function openingScores(opening: TableOpening) {
     return null;
   return faces;
 }
+
+/** The session RPC orders opening seats by seat_index. Match IDs and lobby
+ * participant IDs differ, so never derive a second identity from a match ID. */
+export function lobbyOpening(
+  opening: TableOpening,
+  participants: readonly {seatIndex: number; controllerKind: string; username: string}[],
+): TableOpening {
+  const seats = [...participants].sort((a, b) => a.seatIndex - b.seatIndex);
+  if (seats.length !== opening.seats.length || opening.seats.some(
+    (seat, i) => Boolean(seat.aiTier) !== (seats[i]?.controllerKind === "ai"),
+  )) return opening;
+  return {
+    ...opening,
+    seats: opening.seats.map((seat, i) =>
+      seat.aiTier && seats[i]?.username ? { ...seat, name: seats[i]!.username } : seat,
+    ),
+  };
+}

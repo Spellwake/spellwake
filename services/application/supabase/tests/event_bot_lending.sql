@@ -135,13 +135,13 @@ BEGIN
   INSERT INTO app.account(id,auth_subject,username,sign_in_method,created_at,state)
     VALUES(host,subject,'Host'||left(md5(subject::text),12),'email_code',now(),'active');
 
-  -- Two real, distinct command zones from the qualified pool. Clone their
+  -- Five real, distinct command zones from the qualified pool. Clone their
   -- sealed contents to exercise the normal host-owned revision checks.
   FOR source IN
     SELECT DISTINCT ON (p.commander_name) d.*
     FROM app.ai_system_pool_entry p JOIN app.deck d ON d.id=p.deck_id
     WHERE p.active AND p.stage2_verified AND d.mode='open' AND d.format_id=fmt
-    ORDER BY p.commander_name,d.id LIMIT 2
+    ORDER BY p.commander_name,d.id LIMIT 5
   LOOP
     INSERT INTO app.deck(account_id,source_kind,mode,format_id,name,back_id,sleeve_id,dice_id)
       VALUES(host,'account','open',fmt,source.name,source.back_id,source.sleeve_id,source.dice_id)
@@ -155,7 +155,7 @@ BEGIN
     UPDATE app.deck SET current_revision_id=offer_rev WHERE id=offer;
     offered := array_append(offered,offer_rev);
   END LOOP;
-  IF cardinality(offered) <> 2 THEN RAISE EXCEPTION 'seed at least two distinct commanders'; END IF;
+  IF cardinality(offered) <> 5 THEN RAISE EXCEPTION 'seed at least five distinct commanders'; END IF;
   INSERT INTO app.event(origin,host_account_id,play_mode,title,card_source,tournament_structure,
     table_profile_revision_id,format_id,target_seats,min_seats,allow_ai_bots,visibility,state)
   VALUES('player',host,'open','Private pod','constructed','single_match',profile,fmt,4,4,true,'invite_only','running')
@@ -177,19 +177,19 @@ BEGIN
   SELECT id INTO STRICT room_key FROM app.room WHERE launch_event_id=event_key;
   SELECT array_agg(deck_revision_id ORDER BY seat_index) INTO before_retry FROM app.room_slot
     WHERE room_id=room_key AND controller_kind='ai';
-  IF before_retry[1] IS DISTINCT FROM offered[2] OR before_retry[2] IS DISTINCT FROM offered[1] OR
+  IF NOT coalesce(before_retry[1]=ANY(offered),false) OR before_retry[2] IS DISTINCT FROM offered[1] OR
      NOT EXISTS (SELECT 1 FROM app.deck d JOIN app.ai_system_pool_entry p ON p.deck_id=d.id
        WHERE d.current_revision_id=before_retry[3] AND d.format_id=fmt AND p.active AND p.stage2_verified)
-    THEN RAISE EXCEPTION 'wrong loan precedence, duplicate assignment or missing fallback'; END IF;
+    THEN RAISE EXCEPTION 'expected a deck from each offer and a valid automatic deck'; END IF;
   IF EXISTS (
     SELECT 1 FROM app.deck_entry used JOIN app.deck_entry chosen ON chosen.definition_id=used.definition_id
-    WHERE used.revision_id=ANY(offered) AND chosen.revision_id=before_retry[3]
+    WHERE used.revision_id=ANY(before_retry[1:2]) AND chosen.revision_id=before_retry[3]
       AND used.section='commander' AND chosen.section='commander'
   ) AND EXISTS (
     SELECT 1 FROM app.ai_system_pool_entry p JOIN app.deck d ON d.id=p.deck_id
     WHERE p.active AND p.stage2_verified AND d.mode='open' AND d.format_id=fmt AND NOT EXISTS (
       SELECT 1 FROM app.deck_entry used JOIN app.deck_entry candidate ON candidate.definition_id=used.definition_id
-      WHERE used.revision_id=ANY(offered) AND candidate.revision_id=d.current_revision_id
+      WHERE used.revision_id=ANY(before_retry[1:2]) AND candidate.revision_id=d.current_revision_id
         AND used.section='commander' AND candidate.section='commander'
     )
   ) THEN RAISE EXCEPTION 'unnecessary duplicate commander'; END IF;

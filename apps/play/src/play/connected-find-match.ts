@@ -93,6 +93,7 @@ export function useConnectedFindMatch(
       },
     })),
     combine: (results) => ({
+      failed: results.some((result) => result.isError),
       settled: results.every((result) => !result.isPending),
       byProfile: new Map(
         results.flatMap((result) => (result.data ? [result.data] : [])),
@@ -297,11 +298,15 @@ export function useConnectedFindMatch(
     phase,
     since: search?.since ?? null,
     terms: search?.terms ?? null,
-    failure:
-      failure ??
-      (hasCustomCards
-        ? "Decks with custom cards are only playable in Open Play Friend Games or Quick Test vs. Bot."
-        : null),
+    failure,
+    unavailableReason: hasCustomCards
+      ? "Custom cards require a table"
+      : !choices?.single.length && !choices?.three.length &&
+          (profiles.isError || configurations.failed || library.isError)
+        ? "Matchmaking unavailable"
+        : !saved && !library.isPending && !hasNextPage
+          ? "Save your deck first"
+          : undefined,
     find,
     cancel,
   };

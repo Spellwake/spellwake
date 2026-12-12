@@ -1,9 +1,18 @@
 import type { ActiveSyncEventSummary } from "@spellwake/application-contracts";
 
-// /match/:gameId expects a game ID. The session and event APIs return match IDs.
-export function matchPath(matchId: string, spectator = false): string {
+// /match/:gameId expects a game ID. Passing game+context skips the extra matchGames lookup.
+export function matchPath(
+  matchId: string,
+  spectator = false,
+  gameId?: string | null,
+  contextId?: string | null,
+): string {
   const id = encodeURIComponent(matchId);
-  return spectator ? `/spectate/${id}` : `/match?match=${id}`;
+  if (spectator) return `/spectate/${id}`;
+  const query = new URLSearchParams({ match: matchId });
+  if (gameId) query.set("game", gameId);
+  if (contextId) query.set("context", contextId);
+  return `/match?${query.toString()}`;
 }
 
 export function activeEventPath(

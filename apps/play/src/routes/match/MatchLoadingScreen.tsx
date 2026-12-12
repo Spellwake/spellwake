@@ -5,6 +5,8 @@ import {
   type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
 import type { Portrait as AccountPortrait } from "../../account/account-sources";
+import { TableSeatAvatar } from "../events/TableAvatar";
+import { useTableLineup, type LaunchLineup, type LaunchSeat } from "../../match/table-lineup";
 import { Portrait } from "../../account/Portrait";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
@@ -17,6 +19,7 @@ export interface MatchSeatBadge {
 
 function LoadingSeatCard({
   seatIndex,
+  participant,
   name,
   isViewer,
   badge,
@@ -27,6 +30,7 @@ function LoadingSeatCard({
   render3D,
 }: {
   seatIndex: number;
+  participant: LaunchSeat | undefined;
   name: string;
   isViewer: boolean;
   badge: MatchSeatBadge | undefined;
@@ -44,7 +48,7 @@ function LoadingSeatCard({
   return (
     <div
       className={s.seatCard}
-      style={{ animationDelay: `${seatIndex * 70}ms` }}
+      style={participant ? { animation: "none" } : { animationDelay: `${seatIndex * 70}ms` }}
       data-viewer={isViewer ? "true" : undefined}
       data-seat-ready={isReady ? "true" : undefined}
       data-connecting={isConnecting ? "true" : undefined}
@@ -61,16 +65,19 @@ function LoadingSeatCard({
     >
       <div className={s.seatTop}>
         <div className={s.avatarWrap}>
-          <Portrait
+          {participant ? (
+            <TableSeatAvatar accountId={participant.accountId} isBot={participant.controllerKind === "ai"}
+              aiTier={participant.aiTier} diameter={76} interactive3D={render3D ? "preview" : false} />
+          ) : <Portrait
             portrait={badge?.portrait ?? null}
             sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
             diameter={76}
             interactive3D={render3D ? "preview" : false}
             hoverTilt={hoverTilt}
-          />
+          />}
         </div>
         <div className={s.identity}>
-          <p className={s.seatName}>{isViewer ? `${name} (You)` : name}</p>
+          <p className={s.seatName}>{isViewer && name !== "You" ? `${name} (You)` : name}</p>
           {commanderText && (
             <p className={s.commanderLine} title={commanderText}>
               {commanderText}
@@ -79,7 +86,7 @@ function LoadingSeatCard({
         </div>
       </div>
 
-      <div className={s.progressRow}>
+      {(isViewer || pct !== null) && <div className={s.progressRow}>
         <div
           className={s.barTrack}
           role="progressbar"
@@ -103,7 +110,7 @@ function LoadingSeatCard({
             <span className={s.barIndeterminate} />
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -116,8 +123,9 @@ function LoadingSeatCard({
  * live commander names, and animated gold-to-green load bars.
  */
 export function MatchLoadingScreen({
-  ready,
+  ready = false,
   viewerLoadProgress,
+  lineup: launching,
   seatLoadProgress,
   snapshot,
   seatNames,
@@ -126,13 +134,14 @@ export function MatchLoadingScreen({
   subtitle,
   spectating = false,
 }: {
-  ready: boolean;
+  ready?: boolean;
+  lineup?: LaunchLineup | undefined;
   /** Real 0..1 asset loading progress for the viewer's client (room + playmats). */
-  viewerLoadProgress: number;
+  viewerLoadProgress?: number;
   /** Optional server-reported per-seat load readiness (0..1) for live multiplayer. */
   seatLoadProgress?: ReadonlyMap<string, number> | undefined;
-  snapshot: PlayerSnapshot;
-  seatNames: ReadonlyMap<string, string>;
+  snapshot?: PlayerSnapshot;
+  seatNames?: ReadonlyMap<string, string>;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   /** Table or format title shown in the serif lockup (e.g. "Friday Night Commander"). */
   title?: string | undefined;
@@ -141,11 +150,14 @@ export function MatchLoadingScreen({
   /** When true, no seat is highlighted or suffixed with "(You)". */
   spectating?: boolean | undefined;
 }): ReactElement {
-  const seats = snapshot.players.map((player) => player.seatId);
+  const carried = useTableLineup();
+  const lineup = launching ?? carried;
+  const seats = lineup?.seats.map((player) => player.id) ?? snapshot?.players.map((player) => player.seatId) ?? [];
+  const viewerId = lineup ? lineup.seats.find((p) => p.accountId === lineup.viewer)?.id : snapshot?.viewerSeatId;
 
   const commandersBySeat = useMemo(() => {
     const map = new Map<string, string[]>();
-    for (const obj of snapshot.visibleObjects) {
+    for (const obj of snapshot?.visibleObjects ?? []) {
       if (obj.zone !== "command" || obj.identity.kind !== "known") continue;
       const name = obj.identity.characteristics.name.trim();
       if (!name) continue;
@@ -154,17 +166,17 @@ export function MatchLoadingScreen({
       map.set(obj.ownerSeatId, list);
     }
     return map;
-  }, [snapshot.visibleObjects]);
+  }, [snapshot?.visibleObjects]);
 
   const isCommanderGame = commandersBySeat.size > 0;
-  const heading = title?.trim() || (isCommanderGame ? "Commander" : "Match");
+  const heading = lineup?.title || title?.trim() || (isCommanderGame ? "Commander" : "Match");
   const subheading = subtitle?.trim() || "Preparing table";
 
   const progressFor = (seatId: string): number | null => {
-    if (ready) return 1;
+    if (ready && seatId === viewerId) return 1;
     const explicit = seatLoadProgress?.get(seatId);
     if (explicit !== undefined) return Math.max(0, Math.min(1, explicit));
-    if (spectating || seatId === snapshot.viewerSeatId) {
+    if (viewerLoadProgress !== undefined && (spectating || seatId === viewerId)) {
       return Math.max(0, Math.min(1, viewerLoadProgress));
     }
     return null;
@@ -191,14 +203,25 @@ export function MatchLoadingScreen({
 
         <div className={s.grid} aria-label="Players">
           {seats.map((seatId, seatIndex) => {
-            const name = seatNames.get(seatId) ?? `Seat ${seatIndex + 1}`;
-            const isViewer = !spectating && seatId === snapshot.viewerSeatId;
-            const badge = seatBadges?.get(seatId);
-            const commanders = commandersBySeat.get(seatId);
+            const participant = lineup?.seats[seatIndex];
+            const snapshotSeatId = snapshot?.players[seatIndex]?.seatId ?? seatId;
+            const name =
+              participant?.username ||
+              seatNames?.get(snapshotSeatId) ||
+              seatNames?.get(seatId) ||
+              `Seat ${seatIndex + 1}`;
+            const isViewer =
+              !spectating &&
+              (seatId === viewerId ||
+                (snapshot?.viewerSeatId !== undefined &&
+                  snapshotSeatId === snapshot.viewerSeatId));
+            const badge = seatBadges?.get(snapshotSeatId) ?? seatBadges?.get(seatId);
+            const commanders =
+              commandersBySeat.get(snapshotSeatId) ?? commandersBySeat.get(seatId);
             const commanderText = commanders?.length
               ? commanders.join(" & ")
               : null;
-            const progress = progressFor(seatId);
+            const progress = progressFor(snapshotSeatId) ?? progressFor(seatId);
             const pct = progress !== null ? Math.round(progress * 100) : null;
             const isReady = pct !== null && pct >= 100;
             const isConnecting = pct === null;
@@ -206,6 +229,7 @@ export function MatchLoadingScreen({
             return (
               <LoadingSeatCard
                 key={seatId}
+                participant={participant}
                 seatIndex={seatIndex}
                 name={name}
                 isViewer={isViewer}

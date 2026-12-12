@@ -122,6 +122,7 @@ export function searchTerms(
 export type FindMatchSource = {
   /** Which match lengths this deck's format can be queued for. Null while that is read. */
   lengths: Record<MatchLength, boolean> | null;
+  unavailableReason?: string | undefined;
   phase: "idle" | "starting" | "searching" | "found";
   /** When the search began, for its timer. */
   since: number | null;

@@ -18,6 +18,7 @@ pub(super) async fn read(
         };
     let result = state
         .blocking_value(move |config| {
+            let started = std::time::Instant::now();
             let auth = match config.actor() {
                 Ok(auth) => auth,
                 Err(error) => return Err(Box::new(actor_error(error))),
@@ -43,11 +44,18 @@ pub(super) async fn read(
                 Ok(repo) => repo,
                 Err(response) => return Err(response),
             };
-            match runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
+            let authorized = started.elapsed();
+            let outcome = runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
                 // Renew the ORIGINAL bearer after private recovery and issuance.
                 // The shared scope then performs its last complete SQL source check.
                 Ok((issued.into_snapshot(), auth.resolve(&token)))
-            }) {
+            });
+            tracing::debug!(
+                auth_ms = authorized.as_millis() as u64,
+                view_ms = started.elapsed().saturating_sub(authorized).as_millis() as u64,
+                "participant view timing"
+            );
+            match outcome {
                 Ok(NativeReadOutcome::Ready((snapshot, fresh))) => {
                     #[derive(Serialize)]
                     struct View {
