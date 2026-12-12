@@ -1915,6 +1915,7 @@ enum PendingWork {
     OptionalEffect(Box<OptionalEffectWork>),
     ResolutionPayment(Box<ResolutionPaymentWork>),
     TokenEntry(Box<TokenEntryWork>),
+    ResolutionExit(Box<ResolutionExitWork>),
     Checks(CheckProcess),
     Combat(CombatCursor),
     Damage(DamageWork),
@@ -2478,6 +2479,13 @@ impl ResolutionResults {
         self.die_roll_reroll_done.clear();
     }
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingZoneOpReplacement {
+    pub(crate) batch: zone_replacement::ZoneReplacementBatch,
+    pub(crate) to_move: Vec<(ObjectId, ObjectDestination)>,
+    pub(crate) awaiting_confirm_optional: Option<zone_replacement::ZoneReplacementFrame>,
+}
+
 /// Points into the owned payload. Tokens never own another mutable program counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ResolutionCursor {
@@ -2485,7 +2493,7 @@ struct ResolutionCursor {
     pub(crate) pending_prompt_frame: Option<crate::toolbox::PromptChoiceFrame>,
     pub(crate) pending_prompt_reply: Option<crate::toolbox::PromptChoiceReply>,
     pub(crate) pending_zone_op_selected: Option<(Vec<ObjectId>, Vec<ObjectId>)>,
-    pub(crate) pending_zone_op_replacement_answers: Vec<bool>,
+    pub(crate) pending_zone_op_batch: Option<Box<PendingZoneOpReplacement>>,
     chosen_opponent: Option<SeatId>,
     chosen_damage_recipient: Option<TargetRef>,
     chosen_damage_source: Option<crate::damage::DamageSourceId>,
@@ -2533,7 +2541,7 @@ impl ResolutionCursor {
             pending_prompt_frame: None,
             pending_prompt_reply: None,
             pending_zone_op_selected: None,
-            pending_zone_op_replacement_answers: Vec::new(),
+            pending_zone_op_batch: None,
             chosen_opponent: None,
             chosen_damage_recipient: None,
             chosen_damage_source: None,
@@ -2589,6 +2597,13 @@ struct LandPlayWork {
     turn: TurnScheduler,
     choice: Option<crate::land::EntryChoice>,
     pay_life_choice: Option<bool>,
+    batch: ZoneReplacementBatch,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolutionExitWork {
+    entry: crate::stack_window::StackEntry,
+    completion: crate::occurrence::EntryCompletion,
+    shuffle_transformed_card: Option<(SeatId, CardId)>,
     batch: ZoneReplacementBatch,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -6660,6 +6675,85 @@ impl EffectWindow {
             .filter(|card| card.zone() == ObjectZone::Battlefield)?;
         Some(self.characteristics.counters(object))
     }
+    /// Physical counter count of any `CounterKind` on `object`.
+    pub fn permanent_counter_count(&self, object: ObjectId, kind: CounterKind) -> RulesInteger {
+        self.characteristics.permanent_counter_count(object, kind)
+    }
+    /// Current unlocked Room doors `(left, right)` on a battlefield permanent, if any.
+    pub fn room_doors(&self, object: ObjectId) -> Option<(bool, bool)> {
+        self.window
+            .cards()
+            .get(object)
+            .filter(|card| card.zone() == ObjectZone::Battlefield)?;
+        self.characteristics
+            .unlocked_doors
+            .get(&object)
+            .map(|doors| (doors.left, doors.right))
+    }
+    /// Seed initial counters on a battlefield permanent before gameplay begins.
+    pub(crate) fn seed_permanent_counter(
+        &mut self,
+        object: ObjectId,
+        kind: CounterKind,
+        count: RulesInteger,
+    ) -> Result<(), EffectError> {
+        let Some(card) = self.window.cards().get(object) else {
+            return Err(EffectError::UnknownObject);
+        };
+        if card.zone() != ObjectZone::Battlefield {
+            return Err(EffectError::InvalidSetup);
+        }
+        if !count.is_positive() {
+            return Ok(());
+        }
+        match kind {
+            CounterKind::PlusOne => {
+                self.characteristics.add_pt_counters(object, true, &count);
+            }
+            CounterKind::MinusOne => {
+                self.characteristics.add_pt_counters(object, false, &count);
+            }
+            other => {
+                let Some(map) = self.characteristics.named_permanent_counters_mut(other) else {
+                    return Err(EffectError::InvalidSetup);
+                };
+                let entry = map.entry(object).or_insert_with(|| RulesInteger::from(0));
+                *entry = entry.plus(&count);
+                self.characteristics.refresh_keyword_counter_grant(
+                    StackEntryId::entry_replacement_creator(),
+                    object,
+                    other,
+                )?;
+            }
+        }
+        Ok(())
+    }
+    /// Seed initial tapped state on a battlefield permanent before gameplay begins.
+    pub(crate) fn seed_permanent_tapped(
+        &mut self,
+        object: ObjectId,
+        tapped: bool,
+    ) -> Result<(), EffectError> {
+        self.window.seed_tapped(object, tapped)?;
+        Ok(())
+    }
+    /// Seed initial face-down orientation on a permanent before gameplay begins.
+    pub(crate) fn seed_permanent_face_down(
+        &mut self,
+        object: ObjectId,
+        kind: Option<crate::face_down::FaceDownKind>,
+    ) -> Result<(), EffectError> {
+        self.window.seed_face_down(object, kind)?;
+        Ok(())
+    }
+    /// Seed continuous control since turn start for all battlefield permanents controlled by `controller`.
+    pub(crate) fn seed_turn_start_control(
+        &mut self,
+        controller: SeatId,
+    ) -> Result<(), EffectError> {
+        self.window.seed_turn_start_control(controller)?;
+        Ok(())
+    }
     /// Creatures dealt positive damage with deathtouch since the last SBA check.
     pub fn deathtouch_damage(&self) -> &BTreeSet<ObjectId> {
         &self.deathtouch_damage
@@ -8335,6 +8429,7 @@ impl EffectWindow {
                 | PendingWork::GraveyardShuffle(_)
                 | PendingWork::ResolutionSelection(_)
                 | PendingWork::TokenEntry(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::OptionalEffect(_)
                 | PendingWork::ResolutionPayment(_)
                 | PendingWork::ManaColor(_)
@@ -11597,7 +11692,7 @@ impl EffectWindow {
                     pending_prompt_frame: None,
                     pending_prompt_reply: None,
                     pending_zone_op_selected: None,
-                    pending_zone_op_replacement_answers: Vec::new(),
+                    pending_zone_op_batch: None,
                     impulse: ImpulseState::default(),
                     entry: entry.id(),
                     instruction: 0,
@@ -11708,12 +11803,25 @@ impl EffectWindow {
                     return next.resolve_permanent_entry(&entry);
                 }
                 let mut append = RulesJournal::default();
-                next.complete_at_cut(
+                if let Some(frame) = next.begin_or_complete_resolution_exit(
                     &entry,
                     crate::occurrence::EntryCompletion::AllTargetsIllegal,
-                    next.entry_exit(&entry, false),
+                    None,
                     &mut append,
-                )?;
+                )? {
+                    return Ok(RuleProgress::new(
+                        next,
+                        RuleResult::Pending {
+                            checks: CheckJournal::default(),
+                            frame,
+                            journal: DamageJournal::default(),
+                            declarations: vec![],
+                            assignments: vec![],
+                            draws: DrawJournal::default(),
+                        },
+                        append,
+                    ));
+                }
                 return Ok(RuleProgress::new(
                     next,
                     RuleResult::Complete {
@@ -11828,7 +11936,7 @@ impl EffectWindow {
             pending_prompt_frame: None,
             pending_prompt_reply: None,
             pending_zone_op_selected: None,
-            pending_zone_op_replacement_answers: Vec::new(),
+            pending_zone_op_batch: None,
             impulse: ImpulseState::default(),
             entry: entry.id(),
             instruction: 0,

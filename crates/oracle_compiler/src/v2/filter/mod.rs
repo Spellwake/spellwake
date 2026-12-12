@@ -2147,7 +2147,18 @@ fn parse_object_filter_opts(
             }
             "card" | "cards" => {
                 ts.next_word();
-                flt.any_card = true;
+                if ts.eat_phrase(&["or", "token"])
+                    || ts.eat_phrase(&["or", "tokens"])
+                    || ts.eat_phrase(&["and/or", "token"])
+                    || ts.eat_phrase(&["and/or", "tokens"])
+                {
+                    // "a card or token" / "cards or tokens" matches both cards and tokens (e.g. Rest in Peace).
+                    flt.any_card = true;
+                    flt.any_card_or_token = true;
+                    flt.token = None;
+                } else {
+                    flt.any_card = true;
+                }
             }
             "spell" | "spells" => {
                 ts.next_word();

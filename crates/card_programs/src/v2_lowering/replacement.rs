@@ -1979,6 +1979,7 @@ fn lower_replacement_with_condition(
                                             predicates,
                                             any_permanent,
                                             any_card,
+                                            any_card_or_token: _,
                                             any_spell,
                                             is_ability,
                                             is_source,
@@ -11217,7 +11218,29 @@ fn try_lower_zone_replacement(
         }
         (_, v2::SubjectRef::SelfObject) => ZoneReplacementSubject::SourceSelf,
         (_, v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
-            if f.is_empty() {
+            let is_unrestricted_card_only = !f.any_card_or_token
+                && f.any_card
+                && f.token.is_none()
+                && objects == ZoneObjectKind::Either
+                && {
+                    let mut stripped = f.clone();
+                    stripped.any_card = false;
+                    stripped.is_empty()
+                };
+            let is_unrestricted_card_or_token = f.is_empty()
+                || (f.any_card_or_token
+                    && f.token.is_none()
+                    && objects == ZoneObjectKind::Either
+                    && {
+                        let mut stripped = f.clone();
+                        stripped.any_card = false;
+                        stripped.any_card_or_token = false;
+                        stripped.is_empty()
+                    });
+            if is_unrestricted_card_or_token {
+                ZoneReplacementSubject::AnyObject
+            } else if is_unrestricted_card_only {
+                objects = ZoneObjectKind::Card;
                 ZoneReplacementSubject::AnyObject
             } else if f
                 .predicates

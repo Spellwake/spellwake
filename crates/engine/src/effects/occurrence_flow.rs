@@ -121,6 +121,193 @@ impl RulesView<'_> {
 }
 
 impl EffectWindow {
+    fn spell_has_self_resolution_exit(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        completion: crate::occurrence::EntryCompletion,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        if entry.has_exile_cast() {
+            return true;
+        }
+        if completion != crate::occurrence::EntryCompletion::Resolved {
+            return false;
+        }
+        let rebound = matches!(
+            entry.kind(),
+            StackKind::CardSpell(object)
+                if entry.cast_from_controllers_hand()
+                    && evaluated.get(*object).is_some_and(|current| {
+                        current.has_keyword(KeywordAbility::Rebound)
+                            || self.spell_has_granted_keyword(
+                                evaluated,
+                                current,
+                                entry.controller(),
+                                KeywordAbility::Rebound,
+                            )
+                    })
+        );
+        if rebound {
+            return true;
+        }
+        self.stack_copiable_spell_subtypes(entry.id())
+            .is_some_and(|types| {
+                types.contains(&crate::program::SpellSubtype::Adventure)
+                    || types.contains(&crate::program::SpellSubtype::Omen)
+                    || types.contains(&crate::program::SpellSubtype::Vengeance)
+            })
+    }
+
+    fn apply_shuffle_transformed_card(
+        &mut self,
+        shuffle_transformed_card: Option<(SeatId, CardId)>,
+    ) {
+        if let Some((owner, cid)) = shuffle_transformed_card {
+            let lib_obj = self
+                .window
+                .cards()
+                .library(owner)
+                .iter()
+                .copied()
+                .find(|&oid| {
+                    self.window
+                        .cards()
+                        .get(oid)
+                        .is_some_and(|o| o.card_id() == Some(cid))
+                });
+            if let Some(oid) = lib_obj {
+                let _ = self.window.set_transformed_in_zone(oid, true);
+            }
+        }
+    }
+
+    /// CR 608.2m & CR 614.6: Route resolving or fizzling card spells leaving the stack
+    /// for a graveyard through the native `ZoneReplacementBatch` pipeline so competing
+    /// replacements (CR 616.1), `MatchingEnchantedPlayer`, `library_placement`,
+    /// `exile_counters`, and replacement followups all execute identically to other moves.
+    pub(super) fn begin_or_complete_resolution_exit(
+        &mut self,
+        entry: &crate::stack_window::StackEntry,
+        completion: crate::occurrence::EntryCompletion,
+        shuffle_transformed_card: Option<(SeatId, CardId)>,
+        append: &mut RulesJournal,
+    ) -> Result<Option<EffectDecision>, EffectError> {
+        let raw_destination = self.entry_exit(
+            entry,
+            completion == crate::occurrence::EntryCompletion::Resolved,
+        );
+        if raw_destination == Some(ObjectDestination::Graveyard)
+            && let StackKind::CardSpell(spell_obj) = entry.kind()
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            if !self.spell_has_self_resolution_exit(entry, completion, &evaluated) {
+                let reason = match completion {
+                    crate::occurrence::EntryCompletion::AllTargetsIllegal => {
+                        crate::occurrence::ZoneReason::AllTargetsIllegalExit
+                    }
+                    crate::occurrence::EntryCompletion::Resolved
+                    | crate::occurrence::EntryCompletion::InterveningIfFalse => {
+                        crate::occurrence::ZoneReason::ResolutionExit
+                    }
+                };
+                let batch = self.begin_zone_replacements_with_entry(
+                    zone_replacement::AuthorizedZoneBatch {
+                        cause: EventCause::ResolutionCompleted {
+                            entry: entry.id(),
+                            completion,
+                        },
+                        action: crate::program::ZoneActionKind::ResolutionExit,
+                        intents: vec![zone_replacement::ZoneMoveIntent {
+                            before: *spell_obj,
+                            reason,
+                        }],
+                    },
+                    None,
+                )?;
+                return self.finish_or_suspend_resolution_exit(
+                    ResolutionExitWork {
+                        entry: entry.clone(),
+                        completion,
+                        shuffle_transformed_card,
+                        batch,
+                    },
+                    append,
+                );
+            }
+        }
+        self.complete_at_cut(entry, completion, raw_destination, append)?;
+        self.apply_shuffle_transformed_card(shuffle_transformed_card);
+        self.pending_work = None;
+        Ok(None)
+    }
+
+    pub(super) fn finish_or_suspend_resolution_exit(
+        &mut self,
+        mut work: ResolutionExitWork,
+        append: &mut RulesJournal,
+    ) -> Result<Option<EffectDecision>, EffectError> {
+        if let Some(frame) = work.batch.progress(self.revision)? {
+            self.pending_work = Some(PendingWork::ResolutionExit(Box::new(work)));
+            return Ok(Some(frame));
+        }
+        let StackKind::CardSpell(spell_obj) = work.entry.kind() else {
+            return Err(EffectError::InconsistentProgram);
+        };
+        let cause = EventCause::ResolutionCompleted {
+            entry: work.entry.id(),
+            completion: work.completion,
+        };
+        let mut shuffle_owner: Option<SeatId> = None;
+        let resolved_dest = match work.batch.destination(*spell_obj)? {
+            crate::program::PublicZoneDestination::Graveyard => ObjectDestination::Graveyard,
+            crate::program::PublicZoneDestination::Command => ObjectDestination::Command,
+            crate::program::PublicZoneDestination::Exile => ObjectDestination::Exile,
+            crate::program::PublicZoneDestination::Hand => ObjectDestination::Hand,
+            crate::program::PublicZoneDestination::Battlefield => {
+                let owner = self
+                    .window
+                    .cards()
+                    .get(*spell_obj)
+                    .map(GameObject::owner)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                ObjectDestination::Battlefield { controller: owner }
+            }
+            crate::program::PublicZoneDestination::Library => {
+                match self.library_placement_for(&work.batch, *spell_obj) {
+                    Some(
+                        crate::program::LibraryPlacement::Bottom
+                        | crate::program::LibraryPlacement::BottomRandom,
+                    ) => ObjectDestination::LibraryBottom,
+                    Some(crate::program::LibraryPlacement::Top) => ObjectDestination::LibraryTop,
+                    Some(crate::program::LibraryPlacement::FromTop(offset)) => {
+                        ObjectDestination::LibraryFromTop(offset)
+                    }
+                    None | Some(crate::program::LibraryPlacement::ChoiceTopOrBottom { .. }) => {
+                        shuffle_owner = self.window.cards().get(*spell_obj).map(GameObject::owner);
+                        ObjectDestination::LibraryTop
+                    }
+                }
+            }
+        };
+        let movement =
+            self.complete_at_cut(&work.entry, work.completion, Some(resolved_dest), append)?;
+        if let Some(owner) = shuffle_owner {
+            self.pending_post_resolution_shuffles
+                .push_back((owner, cause.clone()));
+        }
+        if let Some(mv) = movement {
+            self.apply_zone_replacement_extras_from_movements(
+                Some(&work.batch),
+                &[mv],
+                cause,
+                append,
+            )?;
+        }
+        self.apply_shuffle_transformed_card(work.shuffle_transformed_card);
+        self.pending_work = None;
+        Ok(None)
+    }
+
     fn final_saga_chapter_completed(
         &self,
         entry: StackEntryId,

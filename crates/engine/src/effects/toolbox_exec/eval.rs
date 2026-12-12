@@ -1102,7 +1102,7 @@ impl EffectWindow {
                             pending_prompt_frame: None,
                             pending_prompt_reply: None,
                             pending_zone_op_selected: None,
-                            pending_zone_op_replacement_answers: Vec::new(),
+                            pending_zone_op_batch: None,
                             chosen_opponent: None,
                             chosen_damage_recipient: None,
                             chosen_damage_source: None,

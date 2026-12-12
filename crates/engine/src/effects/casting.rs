@@ -7895,6 +7895,129 @@ impl EffectWindow {
         self.spell_has_granted_keyword_in(evaluated, spell, actor, keyword, None)
     }
 
+    /// Returns `true` when `actor` may cast `card` at instant speed due to flash keywords,
+    /// static flash permissions (e.g. Leyline of Anticipation, Vedalken Orrery), or active
+    /// temporary flash rules (CR 601.3 / CR 702.62a).
+    pub(super) fn card_has_cast_flash_permission(
+        &self,
+        current: &EvaluatedCharacteristics,
+        card: &crate::characteristics::ObjectCharacteristics,
+        actor: SeatId,
+    ) -> bool {
+        if card.has_type(CardType::Instant) || card.has_keyword(KeywordAbility::Flash) {
+            return true;
+        }
+        let Some(physical) = self.window.cards().get(card.object) else {
+            return false;
+        };
+        let aura_or_equipment = self
+            .copiable_program(card.object)
+            .and_then(Program::permanent)
+            .is_some_and(|p| {
+                (card.has_type(CardType::Enchantment)
+                    && matches!(
+                        p.attachment,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    ))
+                    || (card.has_type(CardType::Artifact)
+                        && matches!(
+                            p.attachment,
+                            Some(crate::attachment::AttachmentKind::Equipment)
+                        ))
+            });
+        if self.spell_has_granted_keyword_in(
+            current,
+            card,
+            actor,
+            KeywordAbility::Flash,
+            Some(aura_or_equipment),
+        ) || self.flash_through_cleanup.contains(&actor)
+        {
+            return true;
+        }
+        let temp_flash = self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && active.resolved_players.contains(&actor)
+                && matches!(
+                    &active.rule,
+                    crate::program::TemporaryRuleKind::FilteredFlash { filter, .. }
+                        if self.matches_object_filter(
+                            *filter,
+                            card,
+                            active.controller,
+                            None,
+                            &BTreeSet::new(),
+                            current,
+                        )
+                )
+        });
+        if temp_flash {
+            return true;
+        }
+        let static_flash = current.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.active_battlefield_rules().any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission: crate::characteristics::CastPermissionRule::Flash {
+                                any_player,
+                                matching,
+                            },
+                            ..
+                        } if (*any_player || perm.controller == Some(actor))
+                            && self.spell_filter_matches_cast(
+                                *matching,
+                                card,
+                                physical,
+                                actor,
+                                aura_or_equipment,
+                                perm.entry_creature_type,
+                            )
+                    )
+                })
+        });
+        if static_flash {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            let Some(ab) = self.active_temporary_static(active, current) else {
+                return false;
+            };
+            matches!(
+                ab,
+                crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission: crate::characteristics::CastPermissionRule::Flash {
+                        any_player,
+                        matching,
+                    },
+                    ..
+                } if (*any_player || active.controller == actor)
+                    && self.spell_filter_matches_cast(
+                        *matching,
+                        card,
+                        physical,
+                        actor,
+                        aura_or_equipment,
+                        None,
+                    )
+            )
+        }) || card
+            .printed_text
+            .continuous
+            .iter()
+            .chain(&card.printed_text.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::Restriction {
+                        rule: crate::characteristics::StaticRestriction::FlashSacrificeAtCleanup,
+                        ..
+                    }
+                )
+            })
+    }
+
     fn spell_has_granted_keyword_in(
         &self,
         evaluated: &EvaluatedCharacteristics,

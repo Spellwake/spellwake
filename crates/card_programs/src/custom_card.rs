@@ -314,8 +314,8 @@ pub fn compile_custom_card(
         "normal" | "planeswalker" | "saga" | "class" | "case" | "mutate" | "prototype"
         | "leveler" | "station" | "token" | "emblem" | "meld" | "dungeon" | "plane"
         | "phenomenon" | "scheme" | "conspiracy" => 1,
-        "transform" | "modal_dfc" | "adventure" | "omen" | "split" | "room" | "aftermath"
-        | "flip" => 2,
+        "transform" | "modal_dfc" | "adventure" | "omen" | "prepare" | "split" | "room"
+        | "aftermath" | "flip" => 2,
         other => {
             diagnostics.push(CompileDiagnostic {
                 severity: DiagnosticSeverity::Error,

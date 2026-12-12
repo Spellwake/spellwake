@@ -20664,6 +20664,7 @@ fn is_plain_all_creatures_filter(filter: &v2::ObjectFilter) -> bool {
         predicates,
         any_permanent,
         any_card,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,
@@ -20727,6 +20728,7 @@ fn is_plain_typed_permanent_filter(
         predicates,
         any_permanent,
         any_card,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,
@@ -25157,6 +25159,7 @@ fn lower_activation_cost_modifier_into_program(
                     predicates,
                     any_permanent,
                     any_card,
+                    any_card_or_token: _,
                     any_spell,
                     is_ability,
                     is_source: _,
@@ -29682,6 +29685,7 @@ fn lower_commander_deck_card_filter(
         predicates,
         any_permanent,
         any_card: _,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_triggered_ability,
@@ -30519,14 +30523,24 @@ fn merge_compound_same_selector_battlefield_statics(
         {
             let mut combined = existing_parts.0.clone();
             combined.extend(parts.0.clone());
-            let has_type_part = combined
-                .iter()
-                .any(|p| p.bucket() == spellwake_engine::characteristics::CharacteristicBucket::Type);
+            // CR 613.6: a single static ability applying in an earlier layer (Type, Color,
+            // or Abilities) must keep applying in later layers (e.g. SetPT / ModifyPT) even
+            // if its source loses all abilities in Layer 6 (Humility + Opalescence, Kudo,
+            // Kenrith's Transformation). Merge same-selector parts from one Compound whenever
+            // bucket invariants hold.
+            let has_early_layer_part = combined.iter().any(|p| {
+                matches!(
+                    p.bucket(),
+                    spellwake_engine::characteristics::CharacteristicBucket::Type
+                        | spellwake_engine::characteristics::CharacteristicBucket::Color
+                        | spellwake_engine::characteristics::CharacteristicBucket::Abilities
+                )
+            });
             let abilities_part_count = combined
                 .iter()
                 .filter(|p| matches!(p, StaticPart::Abilities(_)))
                 .count();
-            let buckets_ok = has_type_part
+            let buckets_ok = has_early_layer_part
                 && abilities_part_count <= 1
                 && {
                     let mut seen = BTreeSet::new();

@@ -6608,15 +6608,33 @@ fn apply_part(
         // static instances are collected. No later-layer generator emits one.
         ResolvedPart::Copy(_) => unreachable!("copy part reached a later characteristic layer"),
         ResolvedPart::CompoundAbilities(parts) => {
+            // CR 613.1f: Within a single static ability that both removes abilities and
+            // grants abilities (e.g. "All lands have '{T}: Add one mana of any color' and
+            // lose all other abilities"), apply ability removals before grants so the
+            // effect never strips the very abilities it is granting.
             for part in parts {
-                apply_part(
-                    key,
-                    part,
-                    object,
-                    speeds,
-                    granter_ts,
-                    granted_ts.as_deref_mut(),
-                );
+                if matches!(part, ResolvedPart::Abilities(change) if change.removal.is_some()) {
+                    apply_part(
+                        key,
+                        part,
+                        object,
+                        speeds,
+                        granter_ts,
+                        granted_ts.as_deref_mut(),
+                    );
+                }
+            }
+            for part in parts {
+                if !matches!(part, ResolvedPart::Abilities(change) if change.removal.is_some()) {
+                    apply_part(
+                        key,
+                        part,
+                        object,
+                        speeds,
+                        granter_ts,
+                        granted_ts.as_deref_mut(),
+                    );
+                }
             }
         }
         ResolvedPart::Control(controller) => {

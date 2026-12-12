@@ -70,6 +70,16 @@ impl EffectWindow {
             {
                 self.resume_pile_replacement(expected, frame, actor, reply)
             }
+            EffectDecision::ZoneReplacement(frame)
+                if self.resolution_cursor().is_some_and(|cursor| {
+                    cursor
+                        .pending_zone_op_batch
+                        .as_ref()
+                        .is_some_and(|pending| pending.awaiting_confirm_optional.is_none())
+                }) =>
+            {
+                self.resume_zone_op_replacement(expected, frame, actor, reply)
+            }
             EffectDecision::MyriadDefender(frame) => {
                 let DecisionReply::MyriadDefender(defender) = reply else {
                     return Err(EffectError::WrongDecisionKind);
@@ -681,6 +691,27 @@ impl EffectWindow {
                 };
                 let mut next = self.clone();
                 let Some(PendingWork::GraveyardShuffle(work)) = &mut next.pending_work else {
+                    return Err(EffectError::WrongResolutionFrame);
+                };
+                work.batch.accept(self.revision, bound, actor, reply)?;
+                next.revision = revision;
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )
+            }
+            EffectDecision::ZoneReplacement(bound)
+                if matches!(self.pending_work, Some(PendingWork::ResolutionExit(_))) =>
+            {
+                let revision = self.next_revision(expected)?;
+                let DecisionReply::ZoneReplacement(reply) = reply else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                let mut next = self.clone();
+                let Some(PendingWork::ResolutionExit(work)) = &mut next.pending_work else {
                     return Err(EffectError::WrongResolutionFrame);
                 };
                 work.batch.accept(self.revision, bound, actor, reply)?;
@@ -1515,5 +1546,33 @@ impl EffectWindow {
                 next.progress_rules(journal, vec![], vec![], DrawJournal::default(), append)
             }
         }
+    }
+
+    pub(super) fn resume_zone_op_replacement(
+        &self,
+        expected: u64,
+        frame: &ZoneReplacementFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let revision = self.next_revision(expected)?;
+        let DecisionReply::ZoneReplacement(reply) = reply else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        let mut next = self.clone();
+        let pending = next
+            .resolution_cursor_mut()
+            .and_then(|cursor| cursor.pending_zone_op_batch.as_mut())
+            .filter(|pending| pending.awaiting_confirm_optional.is_none())
+            .ok_or(EffectError::WrongResolutionFrame)?;
+        pending.batch.accept(expected, frame, actor, reply)?;
+        next.revision = revision;
+        next.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            RulesJournal::default(),
+        )
     }
 }
