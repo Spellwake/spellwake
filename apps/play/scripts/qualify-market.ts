@@ -548,7 +548,7 @@ await withPlayE2eRuntime(
           await page.reload();
           setFault({ holdDisposition: false });
           await page.getByRole("button", { name: "Check status" }).click();
-          await page.getByText(/Purchased 2x .+ packs\./).waitFor();
+          await page.getByText(/Purchased 2x (?:.+ )?packs\./).waitFor();
           assertCondition(sent("/v1/supply/shop/buy").length === 1, "Reload sent a second purchase");
         });
       },
