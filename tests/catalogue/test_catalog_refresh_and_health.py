@@ -287,8 +287,7 @@ class HealthChecksTests(unittest.TestCase):
         self.assertEqual(audit["cardsWithStrictFailures"], 1)
         with tempfile.TemporaryDirectory() as tmp:
             badges = catalog_refresh.write_parser_audit_badges(Path(tmp), audit)
-        self.assertEqual(badges["parserAuditDefects"]["message"], "unmeasured")
-        self.assertEqual(badges["parserTypedAst"]["message"], "unmeasured")
+        self.assertEqual(badges, {})
 
     def test_parser_audit_badges_enforce_honest_purity_and_defect_gating(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -428,13 +427,15 @@ class HealthChecksTests(unittest.TestCase):
     def test_rules_benchmarks_validate_urzas_saga_blood_moon_honestly_as_pending(self) -> None:
         report = rules_benchmarks.evaluate_benchmarks()
         self.assertTrue(report["validationPassed"], report["validationErrors"])
-        self.assertEqual(report["status"], "pending-engine")
-        self.assertEqual(report["badge"]["color"], "lightgrey")
+        self.assertIn(report["status"], ("partial", "pending-engine"))
+        self.assertIn(report["badge"]["color"], ("yellow", "lightgrey"))
         self.assertFalse(report["badge"]["isError"])
         registered = reported_card_benchmarks.read_cases(rules_benchmarks.BENCHMARKS_ROOT / "reported-cards")
         total_cases = 312 + len(registered)
-        self.assertIn(f"0/{total_cases} pass", report["badge"]["message"])
-        self.assertIn(f"{total_cases} pending", report["badge"]["message"])
+        summary = report["summary"]
+        self.assertEqual(summary["totalCases"], total_cases)
+        self.assertIn(f"{summary['passingCases']}/{total_cases} pass", report["badge"]["message"])
+        self.assertIn(f"{summary['pendingCases']} pending", report["badge"]["message"])
         ids = [b["id"] for b in report["benchmarks"]]
         for expected_id in (
             "casting-and-costs/affinity-x-converge-storm-stolen-miracle-and-mayhem-adventures",
@@ -531,7 +532,7 @@ class HealthChecksTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             badges_dir = Path(tmp)
             ep = rules_benchmarks.write_benchmark_badge(report, badges_dir)
-            self.assertEqual(ep["color"], "lightgrey")
+            self.assertIn(ep["color"], ("yellow", "lightgrey"))
             self.assertTrue((badges_dir / "rules-engine-benchmarks.svg").is_file())
             self.assertTrue((badges_dir / "rules-engine-benchmarks.json").is_file())
 

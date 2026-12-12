@@ -175,6 +175,20 @@ impl GameObjects {
         let origin = incoming.origin().clone();
         let mutations = new_host.times_mutated();
         let meld_face = new_host.combined.as_ref().and_then(|v| v.meld_face);
+        #[cfg(debug_assertions)]
+        let developer_printings = {
+            let mut printings = new_host
+                .combined
+                .as_ref()
+                .map(|previous| previous.developer_printings.clone())
+                .unwrap_or_default();
+            for card in [host_object, incoming] {
+                if let (Some(id), Some(printing)) = (card.card_id(), &card.developer_printing) {
+                    printings.insert(id, printing.clone());
+                }
+            }
+            printings
+        };
         let mut additional = new_host
             .combined
             .take()
@@ -182,6 +196,8 @@ impl GameObjects {
         additional.push(origin);
         new_host.combined = Some(Box::new(CombinedPermanent {
             additional,
+            #[cfg(debug_assertions)]
+            developer_printings,
             top_face: Box::new(definition.clone()),
             definition,
             mutations,
