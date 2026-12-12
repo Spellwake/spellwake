@@ -41,8 +41,22 @@ enum AsEntersFrame {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum AsEntersOrigin {
+    PermanentSpell {
+        entry: Box<StackEntry>,
+    },
+    LandPlay {
+        actor: SeatId,
+        turn: TurnScheduler,
+        choice: Option<crate::land::EntryChoice>,
+        pay_life_choice: Option<bool>,
+        sacrifices: RulesJournal,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct AsEntersBodyWork {
-    pub(super) entry: StackEntry,
+    pub(super) origin: AsEntersOrigin,
     pub(super) object: ObjectId,
     pub(super) destination: PublicZoneDestination,
     pub(super) spec: AsEntersSpec,
@@ -52,6 +66,39 @@ pub(super) struct AsEntersBodyWork {
     steps: usize,
     pub(super) pending_prompt: Option<PromptChoiceFrame>,
     pub(super) pending_reply: Option<PromptChoiceReply>,
+}
+
+impl AsEntersBodyWork {
+    pub(super) fn entry_id(&self) -> StackEntryId {
+        match &self.origin {
+            AsEntersOrigin::PermanentSpell { entry } => entry.id(),
+            AsEntersOrigin::LandPlay { .. } => StackEntryId::entry_replacement_creator(),
+        }
+    }
+
+    fn controller(&self) -> SeatId {
+        match &self.origin {
+            AsEntersOrigin::PermanentSpell { entry } => entry.controller(),
+            AsEntersOrigin::LandPlay { actor, .. } => *actor,
+        }
+    }
+
+    fn entry_opt(&self) -> Option<&StackEntry> {
+        match &self.origin {
+            AsEntersOrigin::PermanentSpell { entry } => Some(entry),
+            AsEntersOrigin::LandPlay { .. } => None,
+        }
+    }
+
+    fn event_cause(&self) -> EventCause {
+        match &self.origin {
+            AsEntersOrigin::PermanentSpell { entry } => EventCause::ResolutionCompleted {
+                entry: entry.id(),
+                completion: EntryCompletion::Resolved,
+            },
+            AsEntersOrigin::LandPlay { actor, .. } => EventCause::LandPlay { actor: *actor },
+        }
+    }
 }
 
 pub(super) fn as_enters_instructions_need_prompt(instructions: &[Instruction]) -> bool {
@@ -69,6 +116,7 @@ pub(super) fn as_enters_instructions_need_prompt(instructions: &[Instruction]) -
                     | PromptDomain::Objects { .. }
                     | PromptDomain::YesNo { .. }
                     | PromptDomain::Text { .. }
+                    | PromptDomain::Letter { .. }
             )
         }
         Instruction::OptionalSequence { .. } => true,
@@ -119,7 +167,9 @@ impl EffectWindow {
             body: (*spec.body).clone(),
         };
         let work = AsEntersBodyWork {
-            entry: entry.clone(),
+            origin: AsEntersOrigin::PermanentSpell {
+                entry: Box::new(entry.clone()),
+            },
             object,
             destination,
             frames: vec![AsEntersFrame::Block {
@@ -137,19 +187,111 @@ impl EffectWindow {
         self.progress_as_enters_body_work(work, append)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn begin_land_play_as_enters_body_work(
+        self,
+        actor: SeatId,
+        land: ObjectId,
+        turn: TurnScheduler,
+        choice: Option<crate::land::EntryChoice>,
+        pay_life_choice: Option<bool>,
+        destination: PublicZoneDestination,
+        spec: AsEntersSpec,
+        sacrifices: RulesJournal,
+    ) -> Result<RuleProgress, EffectError> {
+        let rep = event_replacement::EventBodyReplacement {
+            source: Some(land),
+            ability: StaticAbilityId(0),
+            controller: actor,
+            affected_player: actor,
+            optional: false,
+            body: (*spec.body).clone(),
+        };
+        let work = AsEntersBodyWork {
+            origin: AsEntersOrigin::LandPlay {
+                actor,
+                turn,
+                choice,
+                pay_life_choice,
+                sacrifices,
+            },
+            object: land,
+            destination,
+            frames: vec![AsEntersFrame::Block {
+                instructions: spec.body.instructions.clone(),
+                pc: 0,
+                optional_end: None,
+            }],
+            spec,
+            rep,
+            inline_env: event_replacement::InlineReplacementEnv::default(),
+            steps: 0,
+            pending_prompt: None,
+            pending_reply: None,
+        };
+        self.progress_as_enters_body_work(work, RulesJournal::default())
+    }
+
+    fn finish_as_enters_origin(
+        self,
+        origin: AsEntersOrigin,
+        object: ObjectId,
+        destination: PublicZoneDestination,
+        append: RulesJournal,
+    ) -> Result<RuleProgress, EffectError> {
+        match origin {
+            AsEntersOrigin::PermanentSpell { entry } => {
+                self.finish_permanent_entry_after_as_enters(&entry, object, destination, append)
+            }
+            AsEntersOrigin::LandPlay {
+                actor,
+                turn,
+                choice,
+                pay_life_choice,
+                mut sacrifices,
+            } => {
+                sacrifices.append(append);
+                let (mut state, record, settled_append) = self
+                    .play_land_settled_inner(
+                        self.revision,
+                        actor,
+                        object,
+                        &turn,
+                        choice,
+                        pay_life_choice,
+                        destination,
+                        true,
+                    )?
+                    .into_parts();
+                sacrifices.append(settled_append);
+                state.completed_land_play = Some(record);
+                Ok(RuleProgress::new(
+                    state,
+                    RuleResult::Complete {
+                        checks: CheckJournal::default(),
+                        completion: RuleCompletion::LandPlay,
+                        journal: DamageJournal::default(),
+                        declarations: vec![],
+                        assignments: vec![],
+                        permanent_entry: None,
+                        draws: DrawJournal::default(),
+                    },
+                    sacrifices,
+                ))
+            }
+        }
+    }
+
     pub(super) fn progress_as_enters_body_work(
         mut self,
         mut work: AsEntersBodyWork,
         mut append: RulesJournal,
     ) -> Result<RuleProgress, EffectError> {
-        let cause = EventCause::ResolutionCompleted {
-            entry: work.entry.id(),
-            completion: EntryCompletion::Resolved,
-        };
+        let cause = work.event_cause();
         let key = (work.rep.source, work.rep.ability);
         if !self.active_event_replacements.insert(key) {
-            return self.finish_permanent_entry_after_as_enters(
-                &work.entry,
+            return self.finish_as_enters_origin(
+                work.origin,
                 work.object,
                 work.destination,
                 append,
@@ -188,12 +330,12 @@ impl EffectWindow {
                             )
                         ) {
                         let lhs = RulesInteger::from(i64::from(inline_succeeded));
-                        let rhs = self.resolve_value_expr(work.entry.controller(), &rc.right)?;
+                        let rhs = self.resolve_value_expr(work.controller(), &rc.right)?;
                         rc.comparison.evaluate(&lhs, &rhs)
                     } else {
                         self.eval_condition_expr_at(
-                            work.entry.controller(),
-                            Some(&work.entry),
+                            work.controller(),
+                            work.entry_opt(),
                             cond,
                             self.resolution_cursor(),
                         )?
@@ -206,12 +348,7 @@ impl EffectWindow {
                     }
                 }
                 self.pending_work = None;
-                self.finish_permanent_entry_after_as_enters(
-                    &work.entry,
-                    work.object,
-                    destination,
-                    append,
-                )
+                self.finish_as_enters_origin(work.origin, work.object, destination, append)
             }
         }
     }
@@ -359,7 +496,7 @@ impl EffectWindow {
                                 .unwrap_or(work.rep.controller);
                             let frame = PromptChoiceFrame {
                                 revision: self.revision,
-                                entry: work.entry.id(),
+                                entry: work.entry_id(),
                                 instruction: cur_pc,
                                 chooser: resolved_chooser,
                                 category: ChoiceCategory::Generic,
@@ -566,6 +703,20 @@ impl EffectWindow {
                                 *optional_end = None;
                                 continue;
                             }
+                            if candidates.len() < min_n
+                                && (spec.require_exact_min || work.spec.require_condition.is_some())
+                            {
+                                work.steps += 1;
+                                work.inline_env.last_moved.clear();
+                                work.inline_env.last_action_count = Some(0);
+                                if let Some(end_pc) = cur_optional_end {
+                                    *pc = end_pc;
+                                    *optional_end = None;
+                                } else {
+                                    *pc = cur_pc + 1;
+                                }
+                                continue;
+                            }
                             if candidates.len() < min_n || max_n == 0 || candidates.is_empty() {
                                 let mut single_steps = work.steps;
                                 self.run_inline_replacement_instructions(
@@ -599,7 +750,7 @@ impl EffectWindow {
                                 .unwrap_or(work.rep.controller);
                             let frame = PromptChoiceFrame {
                                 revision: self.revision,
-                                entry: work.entry.id(),
+                                entry: work.entry_id(),
                                 instruction: cur_pc,
                                 chooser,
                                 category: ChoiceCategory::Generic,
@@ -746,6 +897,25 @@ impl EffectWindow {
                 let hi = min_v.max(max_v);
                 ResolvedPromptDomain::Number { min: lo, max: hi }
             }
+            PromptDomain::Letter { consonants_only } => {
+                let labels = if *consonants_only {
+                    crate::toolbox::choice::CONSONANT_LABELS
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect()
+                } else {
+                    crate::toolbox::choice::ALL_LETTER_LABELS
+                        .iter()
+                        .map(|&s| s.to_owned())
+                        .collect()
+                };
+                ResolvedPromptDomain::Options {
+                    labels,
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                }
+            }
             PromptDomain::Color { allowed } => {
                 let set: BTreeSet<ManaType> = Color::ALL
                     .into_iter()
@@ -849,7 +1019,7 @@ impl EffectWindow {
         };
         Ok(Some(PromptChoiceFrame {
             revision: self.revision,
-            entry: work.entry.id(),
+            entry: work.entry_id(),
             instruction: cur_pc,
             chooser,
             category: spec.category,
@@ -932,6 +1102,29 @@ impl EffectWindow {
                 work.inline_env
                     .bool_bindings
                     .insert(spec.bind_to, idxs.first().copied() == Some(0));
+            }
+            (PromptDomain::Letter { consonants_only }, PromptChoiceReply::Options(idxs)) => {
+                let alphabet_pos = idxs.first().copied().and_then(|idx| {
+                    let i = usize::from(idx);
+                    if *consonants_only {
+                        crate::toolbox::choice::CONSONANT_ALPHABET_INDICES
+                            .get(i)
+                            .copied()
+                    } else if i < 26 {
+                        Some(idx + 1)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(pos) = alphabet_pos {
+                    let val = RulesInteger::from(i64::from(pos));
+                    if let Some(src_id) = src {
+                        self.characteristics
+                            .object_state_track_ints
+                            .insert((src_id, "chosen_letter".to_owned()), val.clone());
+                    }
+                    work.inline_env.int_bindings.insert(spec.bind_to, val);
+                }
             }
             (PromptDomain::Number { .. }, PromptChoiceReply::Number(val)) => {
                 if let Some(src_id) = src

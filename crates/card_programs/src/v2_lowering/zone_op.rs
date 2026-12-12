@@ -612,7 +612,16 @@ pub(crate) fn lower_zone_op(
         return Ok(());
     }
 
-    match op {
+    let prev_that_player = if !ctx.in_loop_player && actor == v2::PlayerRef::DefendingPlayer {
+        let prev = ctx.bindings.that_player_selector.clone();
+        ctx.bindings.that_player_selector =
+            Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer));
+        Some(prev)
+    } else {
+        None
+    };
+
+    let op_result = match op {
         v2::ZoneOpKind::Move => {
             lower_move(actor, subject, from, to, modifiers, except, count, acc, ctx)
         }
@@ -817,26 +826,27 @@ pub(crate) fn lower_zone_op(
                     query,
                     EngineZoneDest::Ante,
                 ))));
-                return Ok(());
+                Ok(())
+            } else {
+                let ante_dest = v2::ZoneDest {
+                    zone: v2::ZoneKind::Ante,
+                    owner: v2::ZoneOwner::Default,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                };
+                lower_move(
+                    actor,
+                    subject,
+                    from,
+                    Some(&ante_dest),
+                    modifiers,
+                    except,
+                    count,
+                    acc,
+                    ctx,
+                )
             }
-            let ante_dest = v2::ZoneDest {
-                zone: v2::ZoneKind::Ante,
-                owner: v2::ZoneOwner::Default,
-                library_position: None,
-                library_order: None,
-                under_control: None,
-            };
-            lower_move(
-                actor,
-                subject,
-                from,
-                Some(&ante_dest),
-                modifiers,
-                except,
-                count,
-                acc,
-                ctx,
-            )
         }
         v2::ZoneOpKind::ShuffleTransformed => {
             let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
@@ -848,7 +858,11 @@ pub(crate) fn lower_zone_op(
             ))));
             Ok(())
         }
+    };
+    if let Some(prev) = prev_that_player {
+        ctx.bindings.that_player_selector = prev;
     }
+    op_result
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -867,6 +881,7 @@ fn lower_move(
     let Some(dest_ir) = to else {
         return Err(LoweringError::Unsupported("v2:zone-move-missing-dest"));
     };
+    let prev_moved_binding = ctx.last_moved_binding;
     let player_attach = if dest_ir.zone == v2::ZoneKind::Battlefield
         && let Some(ref host) = modifiers.attached_to
         && atoms::is_player_subject(host)
@@ -973,6 +988,13 @@ fn lower_move(
         }
     }
     emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
+    if matches!(
+        subject,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile)
+    ) && prev_moved_binding.is_some()
+    {
+        ctx.last_moved_binding = prev_moved_binding;
+    }
     if let Some(player) = player_attach {
         let moved_q = ctx
             .last_moved_binding
@@ -4280,6 +4302,11 @@ fn build_source_and_selection(
                             .stat_bounds
                             .retain(|b| !is_min_distinct_card_types_bound(b));
                     }
+                    Some(SelectionConstraint::MaxTotalManaValue(_)) => {
+                        f_clean
+                            .stat_bounds
+                            .retain(|b| !is_max_total_mana_value_bound(b));
+                    }
                     _ => {}
                 }
                 if let Some((cmp_op, bound_val)) =
@@ -4529,6 +4556,7 @@ fn build_source_and_selection(
         }
         if f.predicates
             .contains(&v2::FilterPredicate::OfChosenCreatureType)
+            && !ctx.has_chosen_creature_type_in_body
             && !acc.instructions.iter().any(|i| {
                 matches!(
                     i,
@@ -4543,6 +4571,7 @@ fn build_source_and_selection(
                 )
             })
         {
+            ctx.has_chosen_creature_type_in_body = true;
             let bind_to = ctx.alloc_binding()?;
             let slot = spellwake_engine::program::CreatureTypeSlot::new(
                 super::mutation::next_free_creature_type_slot_ordinal(acc),
@@ -5436,6 +5465,28 @@ fn extract_min_distinct_card_types(bounds: &[v2::StatBound]) -> Option<u8> {
     })
 }
 
+fn is_max_total_mana_value_bound(b: &v2::StatBound) -> bool {
+    b.total
+        && b.stat == ast::StatKind::ManaValue
+        && matches!(b.op, ast::CompareOp::Le | ast::CompareOp::Lt)
+        && value::lower_value_const(&b.value).is_some()
+}
+
+fn extract_max_total_mana_value(bounds: &[v2::StatBound]) -> Option<u16> {
+    bounds.iter().find_map(|b| {
+        if !b.total || b.stat != ast::StatKind::ManaValue {
+            return None;
+        }
+        let n = value::lower_value_const(&b.value)?;
+        let cap = match b.op {
+            ast::CompareOp::Le => n,
+            ast::CompareOp::Lt => n.saturating_sub(1),
+            _ => return None,
+        };
+        u16::try_from(cap).ok()
+    })
+}
+
 fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionConstraint> {
     if f.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
         Some(SelectionConstraint::DistinctNames)
@@ -5445,6 +5496,8 @@ fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionCon
         Some(SelectionConstraint::DistinctManaValues)
     } else if f.predicates.iter().any(is_distinct_card_types_pred) {
         Some(SelectionConstraint::DistinctCardTypes)
+    } else if let Some(cap) = extract_max_total_mana_value(&f.stat_bounds) {
+        Some(SelectionConstraint::MaxTotalManaValue(cap))
     } else {
         extract_min_distinct_card_types(&f.stat_bounds)
             .map(SelectionConstraint::MinDistinctCardTypes)

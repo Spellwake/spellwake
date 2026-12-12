@@ -6257,7 +6257,43 @@ fn parse_single_clause(
                 let (effs, _) = parse_player_verb_frame(ts, player)?;
                 return Ok((effs, Some(player)));
             }
-            if let Ok((effs, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
+            if let Ok((mut effs, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
+                // Keep per-player creature-type choice scoped inside one `ForEach` when the
+                // same sentence chains `and <verb>` (CR 101.4, e.g. `each player chooses a
+                // creature type and returns any number of cards of that type ...`).
+                if matches!(
+                    player,
+                    PlayerRef::EachPlayer | PlayerRef::EachOpponent | PlayerRef::EachOtherPlayer
+                ) && effs.len() == 1
+                    && matches!(
+                        effs.first(),
+                        Some(Effect::PromptChoice {
+                            kind: ChoiceKind::ChooseCharacteristic(
+                                crate::v2::ir::CharacteristicKind::CreatureType
+                            ),
+                            ..
+                        })
+                    )
+                {
+                    let and_cp = ts.checkpoint();
+                    if ts.eat_word("and")
+                        && let Ok((more, _)) =
+                            try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+                    {
+                        if let Some(Effect::PromptChoice { chooser, .. }) = effs.first_mut() {
+                            *chooser = PlayerRef::ThatPlayer;
+                        }
+                        effs.extend(more);
+                        return Ok((
+                            vec![Effect::ForEach {
+                                over: ForEachDomain::Player(player),
+                                body: effs,
+                            }],
+                            Some(player),
+                        ));
+                    }
+                    ts.restore(and_cp);
+                }
                 return Ok((effs, Some(player)));
             }
         }

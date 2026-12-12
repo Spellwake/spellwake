@@ -3756,6 +3756,7 @@ fn try_lower_primary_source_cost(
                 {
                     let obj_filter = lower_object_filter(&cleaned, ctx)?;
                     let colors = super::atoms::lower_color_mask(*cm);
+                    ctx.last_exiled_cost = true;
                     return Ok(Some(SourceCost::ExileGraveyard {
                         filter: GraveyardExileCost::FilteredWithMinColorSymbols {
                             filter: obj_filter,
@@ -3781,6 +3782,7 @@ fn try_lower_primary_source_cost(
                 }
                 _ => return Ok(None),
             };
+            ctx.last_exiled_cost = true;
             Ok(Some(SourceCost::ExileGraveyard {
                 filter: gy_cost,
                 tap_source: tap_self,

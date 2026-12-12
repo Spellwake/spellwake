@@ -788,6 +788,34 @@ pub(crate) fn lower_temporary_replacement(
                     return Ok(());
                 }
             }
+            let event_has_general_filter = matches!(
+                event,
+                v2::TriggerEvent::Dies {
+                    subject: v2::SubjectRef::All(_)
+                        | v2::SubjectRef::Each(_)
+                        | v2::SubjectRef::Group(_)
+                } | v2::TriggerEvent::ZoneChange {
+                    subject: v2::SubjectRef::All(_)
+                        | v2::SubjectRef::Each(_)
+                        | v2::SubjectRef::Group(_),
+                    ..
+                }
+            );
+            if event_has_general_filter
+                && let Some((ability, extra)) =
+                    try_lower_zone_replacement(event, instead, true, ctx)?
+            {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability: Box::new(ability),
+                            extra: extra.map(Box::new),
+                        },
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
             if let Some(temp_rule) = try_lower_temp_exile_replacement(event, instead, ctx)? {
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(temp_rule, duration),

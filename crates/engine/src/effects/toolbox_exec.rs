@@ -1717,6 +1717,7 @@ impl EffectWindow {
                             ExecValue::Players(seats) => seats.first().copied(),
                             _ => None,
                         };
+                        cur.current_loop_creature_type = None;
                     }
                     if let ExecValue::UnionBoundColor(color) = *value {
                         let next = cur
@@ -3037,9 +3038,9 @@ impl EffectWindow {
                     legacy_slot: Some(slot),
                     ..
                 } = &spec.domain
-                    && self
-                        .resolution_cursor()
-                        .is_some_and(|c| c.values.contains_key(slot))
+                    && self.resolution_cursor().is_some_and(|c| {
+                        c.results.loop_player.is_none() && c.values.contains_key(slot)
+                    })
                 {
                     return Err(EffectError::InconsistentProgram);
                 }

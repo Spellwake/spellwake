@@ -7527,6 +7527,38 @@ fn lower_apply_rule_mutation(
         )));
         return Ok(());
     }
+    if matches!(
+        subject,
+        v2::SubjectRef::Group(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Each(_)
+    ) && let Some(br) = match rule {
+        v2::RuleRestrictionKind::CantAttack => Some(BlockingRestriction::CannotAttack),
+        v2::RuleRestrictionKind::CantBlock => Some(BlockingRestriction::CannotBlock),
+        v2::RuleRestrictionKind::CantAttackOrBlock => {
+            Some(BlockingRestriction::CannotAttackOrBlock)
+        }
+        v2::RuleRestrictionKind::CantBeBlocked => Some(BlockingRestriction::CannotBeBlocked),
+        _ => None,
+    } && let Ok(sel) = super::static_ability::lower_subject_to_permanent_selector(subject, ctx)
+    {
+        // CR 611.2c: Rule-changing continuous effects ("creatures without flying can't block
+        // this turn") apply dynamically throughout the duration, including to permanents entering
+        // later the same turn.
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::temporary_static(
+                    spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: spellwake_engine::characteristics::StaticParts(vec![
+                            spellwake_engine::characteristics::StaticPart::BlockingRestriction(br),
+                        ]),
+                    },
+                ),
+                dur,
+            ),
+        )));
+        return Ok(());
+    }
     let query = lower_mutation_subject_query(subject, acc, ctx)?;
 
     let parts: Vec<ResolvedPartSpec> = match rule {

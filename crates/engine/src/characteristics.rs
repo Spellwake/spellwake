@@ -4216,20 +4216,22 @@ impl CharacteristicState {
             .retain(|object| live.contains(object));
         self.attacked_or_blocked_since_last_upkeep
             .retain(|object| live.contains(object));
+        let keep_entry_state =
+            |object: &ObjectId| live.contains(object) || cards.get(*object).is_some();
         self.entry_chosen_numbers
-            .retain(|object, _| live.contains(object));
+            .retain(|object, _| keep_entry_state(object));
         self.entry_sacrificed_counts
-            .retain(|object, _| live.contains(object));
+            .retain(|object, _| keep_entry_state(object));
         self.entry_chosen_permanents
-            .retain(|source, chosen| live.contains(source) && live.contains(chosen));
+            .retain(|source, chosen| keep_entry_state(source) && live.contains(chosen));
         self.phased_out_by_source
             .retain(|source, _| live.contains(source));
         self.entry_chosen_permanent_snapshots
-            .retain(|source, _| live.contains(source));
+            .retain(|source, _| keep_entry_state(source));
         self.entry_planeswalker_types
-            .retain(|source, _| live.contains(source));
+            .retain(|source, _| keep_entry_state(source));
         self.entry_land_types
-            .retain(|source, _| live.contains(source));
+            .retain(|source, _| keep_entry_state(source));
         self.devoured_counts
             .retain(|object, _| live.contains(object));
         self.paid_alternative_objects

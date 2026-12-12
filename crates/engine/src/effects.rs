@@ -2525,6 +2525,9 @@ struct ResolutionCursor {
     entry: StackEntryId,
     instruction: usize,
     values: ResolutionValues,
+    chosen_creature_types: BTreeSet<CreatureTypeId>,
+    current_loop_creature_type: Option<CreatureTypeId>,
+    prompt_chosen_objects: BTreeSet<ObjectId>,
 }
 
 impl ResolutionCursor {
@@ -2573,6 +2576,9 @@ impl ResolutionCursor {
             entry: StackEntryId::entry_replacement_creator(),
             instruction: 0,
             values: BTreeMap::new(),
+            chosen_creature_types: BTreeSet::new(),
+            current_loop_creature_type: None,
+            prompt_chosen_objects: BTreeSet::new(),
         }
     }
 }
@@ -10512,6 +10518,30 @@ impl EffectWindow {
         pay_life_choice: Option<bool>,
         destination: crate::program::PublicZoneDestination,
     ) -> Result<RulesTransition<Self, LandPlayRecord>, EffectError> {
+        self.play_land_settled_inner(
+            expected,
+            actor,
+            land,
+            turn,
+            choice,
+            pay_life_choice,
+            destination,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn play_land_settled_inner(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        land: ObjectId,
+        turn: &TurnScheduler,
+        choice: Option<crate::land::EntryChoice>,
+        pay_life_choice: Option<bool>,
+        destination: crate::program::PublicZoneDestination,
+        skip_as_enters_body: bool,
+    ) -> Result<RulesTransition<Self, LandPlayRecord>, EffectError> {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
         let (ext_land_allowed, consumed_land_ext) =
@@ -10607,7 +10637,8 @@ impl EffectWindow {
             };
             let skip_color_as_enters = matches!(choice, Some(crate::land::EntryChoice::Color(_)))
                 && Self::definition_chooses_entry_color(land_face);
-            if !skip_color_as_enters
+            if !skip_as_enters_body
+                && !skip_color_as_enters
                 && let Some(spec) = land_face
                     .permanent()
                     .and_then(|permanent| permanent.as_enters_body.as_deref())
@@ -11428,6 +11459,42 @@ impl EffectWindow {
         }
         let mut sacrifices = RulesJournal::default();
         work.batch.commit_devour(&mut self, &mut sacrifices)?;
+        if destination == crate::program::PublicZoneDestination::Battlefield
+            && let Some(front) = self.prospective_definition(work.land)
+        {
+            let land_face = if front.has_type(CardType::Land) {
+                front
+            } else if let Some(back) = front
+                .modal_back
+                .as_deref()
+                .filter(|back| back.has_type(CardType::Land))
+            {
+                back
+            } else {
+                front
+            };
+            let skip_color_as_enters =
+                matches!(work.choice, Some(crate::land::EntryChoice::Color(_)))
+                    && Self::definition_chooses_entry_color(land_face);
+            if !skip_color_as_enters
+                && let Some(spec) = land_face
+                    .permanent()
+                    .and_then(|permanent| permanent.as_enters_body.as_deref())
+                    .cloned()
+                && as_enters_flow::as_enters_instructions_need_prompt(&spec.body.instructions)
+            {
+                return self.begin_land_play_as_enters_body_work(
+                    work.actor,
+                    work.land,
+                    work.turn,
+                    work.choice,
+                    work.pay_life_choice,
+                    destination,
+                    spec,
+                    sacrifices,
+                );
+            }
+        }
         let (mut state, record, append) = self
             .play_land_settled(
                 self.revision,
@@ -11706,6 +11773,9 @@ impl EffectWindow {
                     exiled_target,
                     remembered_permanent: None,
                     values: BTreeMap::new(),
+                    chosen_creature_types: BTreeSet::new(),
+                    current_loop_creature_type: None,
+                    prompt_chosen_objects: BTreeSet::new(),
                 }));
                 return next.progress_rules(
                     DamageJournal::default(),
@@ -11950,6 +12020,9 @@ impl EffectWindow {
             exiled_target,
             remembered_permanent: None,
             values: BTreeMap::new(),
+            chosen_creature_types: BTreeSet::new(),
+            current_loop_creature_type: None,
+            prompt_chosen_objects: BTreeSet::new(),
         }));
         next.progress_rules(
             DamageJournal::default(),
@@ -12477,6 +12550,8 @@ impl EffectWindow {
         if let Some(num) = self.characteristics.entry_chosen_numbers.remove(&old) {
             self.characteristics.entry_chosen_numbers.insert(new, num);
         }
+        self.characteristics
+            .transfer_object_state_track_ints(old, new);
         if let Some(name) = self.characteristics.named_cards.remove(&old) {
             self.characteristics.named_cards.insert(new, name);
         }
@@ -15514,6 +15589,25 @@ impl EffectWindow {
         {
             return false;
         }
+        let cursor_matches_chosen_type = self.resolution_cursor().is_some_and(|cur| {
+            if cur
+                .results
+                .chosen_basic_land_type
+                .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
+            {
+                return true;
+            }
+            if let Some(loop_sub) = cur.current_loop_creature_type {
+                return p.current_creature_subtypes.contains(&loop_sub);
+            }
+            cur.chosen_creature_types
+                .iter()
+                .any(|sub| p.current_creature_subtypes.contains(sub))
+                || cur
+                    .values
+                    .values()
+                    .any(|sub| p.current_creature_subtypes.contains(sub))
+        });
         if clause
             .flags
             .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE)
@@ -15532,22 +15626,14 @@ impl EffectWindow {
                         .get(&src)
                         .is_some_and(|lt| p.current_land_subtypes.contains(lt))
             })
-            && !self.resolution_cursor().is_some_and(|cur| {
-                cur.results
-                    .chosen_basic_land_type
-                    .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
-                    || cur
-                        .values
-                        .values()
-                        .any(|sub| p.current_creature_subtypes.contains(sub))
-            })
+            && !cursor_matches_chosen_type
         {
             return false;
         }
         if clause
             .flags
             .contains(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE)
-            && ability_source.is_some_and(|src| {
+            && (ability_source.is_some_and(|src| {
                 self.entry_creature_type_choices
                     .get(&src)
                     .is_some_and(|kind| p.current_creature_subtypes.contains(kind))
@@ -15561,11 +15647,7 @@ impl EffectWindow {
                         .entry_land_types
                         .get(&src)
                         .is_some_and(|lt| p.current_land_subtypes.contains(lt))
-                    || self
-                        .resolution_cursor()
-                        .and_then(|cur| cur.results.chosen_basic_land_type)
-                        .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
-            })
+            }) || cursor_matches_chosen_type)
         {
             return false;
         }
@@ -16009,18 +16091,9 @@ impl EffectWindow {
                 id,
                 &crate::toolbox::TagKey::Label("already_chosen".to_owned()),
                 None,
-            ) || self.resolution_cursor().is_some_and(|cursor| {
-                cursor.env.iter().any(|(slot, val)| {
-                    slot != crate::toolbox::BindingId::LOOP_OBJECT
-                        && match val {
-                            crate::toolbox::ExecValue::Objects(ids) => ids.contains(&id),
-                            crate::toolbox::ExecValue::Targets(ts) => {
-                                ts.contains(&TargetRef::Object(id))
-                            }
-                            _ => false,
-                        }
-                })
-            });
+            ) || self
+                .resolution_cursor()
+                .is_some_and(|cursor| cursor.prompt_chosen_objects.contains(&id));
             if clause.flags.contains(ObjectFilterFlags::ALREADY_CHOSEN) && !is_chosen {
                 return false;
             }

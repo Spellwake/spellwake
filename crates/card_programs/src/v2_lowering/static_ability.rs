@@ -14686,6 +14686,14 @@ fn lower_rule_restriction_into_program(
                 };
                 if sel.zone_scope
                     != spellwake_engine::characteristics::SelectorZoneScope::Battlefield
+                    || sel.attached_to_source
+                    || !matches!(
+                        sel.controller,
+                        ControllerSelector::SourceController
+                            | ControllerSelector::SourceItself
+                            | ControllerSelector::SelfAtMaxSpeed
+                            | ControllerSelector::SourcePair
+                    )
                 {
                     return push_static_ability(
                         program,

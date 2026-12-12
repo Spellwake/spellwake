@@ -2974,6 +2974,9 @@ impl EffectWindow {
                                 |(ch, n)| crate::program::count_letter_occurrences_in_names(n, ch),
                             )))
                         }
+                        ObjectStatKind::TriggeredAbilityCount => Ok(RulesInteger::from_usize(
+                            live.map_or(0, |o| o.printed_text.triggered.len()),
+                        )),
                         other => {
                             let meta = crate::characteristics::world_eval::printing_metadata_for(
                                 target_id,

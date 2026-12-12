@@ -3567,7 +3567,7 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?;
             }
         }
-        if let Some(x) = chosen_x.as_ref().or(selected_tap_count.as_ref()) {
+        if let Some(x) = effective_x {
             next.window.set_chosen_x(entry, x.clone())?;
         }
         let is_mana_ability_body = !is_loyalty && !body.requires_target() && body.could_add_mana();
