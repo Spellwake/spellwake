@@ -976,6 +976,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       case "untargeted-x":
         setActionSheet({ kind: "untargeted-x", object: obj, ability: ab });
         return;
+      case "cycle-x":
+        setActionSheet({ kind: "cycle-x", object: obj, ability: ab });
+        return;
       case "loyalty-x":
         setActionSheet({ kind: "loyalty-x", object: obj, ability: ab });
         return;
