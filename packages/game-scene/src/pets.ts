@@ -87,6 +87,54 @@ const pets: PetSpec[] = [
       return loadThistle(base);
     },
   },
+  {
+    id: "e0000007-0006-4000-8000-000000000001",
+    action: "Draw in Hollow’s disk",
+    async subject(base, trigger, preview) {
+      const { hollow } = await import("./hollow");
+      return hollow.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { hollow } = await import("./hollow");
+      return hollow.load(base);
+    },
+  },
+  {
+    id: "e0000007-0007-4000-8000-000000000001",
+    action: "Send Morrow flying",
+    async subject(base, trigger, preview) {
+      const { morrow } = await import("./morrow");
+      return morrow.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { morrow } = await import("./morrow");
+      return morrow.load(base);
+    },
+  },
+  {
+    id: "e0000007-0008-4000-8000-000000000001",
+    action: "Make Opal wobble",
+    async subject(base, trigger, preview) {
+      const { opal } = await import("./opal");
+      return opal.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { opal } = await import("./opal");
+      return opal.load(base);
+    },
+  },
+  {
+    id: "e0000007-0009-4000-8000-000000000001",
+    action: "Turn Vesper into stardust",
+    async subject(base, trigger, preview) {
+      const { vesper } = await import("./vesper");
+      return vesper.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { vesper } = await import("./vesper");
+      return vesper.load(base);
+    },
+  },
 ];
 
 export function petForId(id: string | undefined) {
