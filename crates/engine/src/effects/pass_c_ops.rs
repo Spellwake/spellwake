@@ -373,7 +373,8 @@ impl EffectWindow {
                                         && self.window.cards().get(o.object).and_then(
                                             GameObject::has_continuous_control_since_turn_start,
                                         ) == Some(true))
-                                        || o.has_keyword(KeywordAbility::Haste))
+                                        || o.has_keyword(KeywordAbility::Haste)
+                                        || o.has_keyword(KeywordAbility::SuperHaste))
                             })
                             .map(|o| o.object)
                             .collect();

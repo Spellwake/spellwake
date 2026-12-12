@@ -782,18 +782,7 @@ impl EffectWindow {
                         .and_then(|s| s.gift_recipient)
                 })
                 .ok_or(EffectError::InvalidResolvingPlayer)?,
-            ResolvingPlayer::EnchantedPlayer => {
-                let src = match entry.kind() {
-                    StackKind::ActivatedAbility { source, .. }
-                    | StackKind::TriggeredAbility { source, .. } => source.id(),
-                    _ => return Err(EffectError::InvalidResolvingPlayer),
-                };
-                match self.attachment_host_for_ability(src) {
-                    Some(TargetRef::Player(seat)) => seat,
-                    _ => return Err(EffectError::InvalidResolvingPlayer),
-                }
-            }
-            ResolvingPlayer::AttachedHostController => {
+            ResolvingPlayer::EnchantedPlayer | ResolvingPlayer::AttachedHostController => {
                 let src = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
                     | StackKind::TriggeredAbility { source, .. } => source.id(),

@@ -6735,6 +6735,28 @@ pub(crate) fn lower_anaphora_to_query(
             {
                 return Ok(ObjectQuery::AttachedHost);
             }
+            if ctx.self_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                )
+                && acc.instructions.iter().rev().any(|ins| match ins {
+                    Instruction::MutateObject(spec) => {
+                        matches!(spec.source, ObjectQuery::AttachedHost)
+                    }
+                    Instruction::ApplyContinuous(spec) => {
+                        matches!(spec.selector, Some(ObjectQuery::AttachedHost))
+                    }
+                    Instruction::ZoneOp(spec) => matches!(spec.source, ObjectQuery::AttachedHost),
+                    _ => false,
+                })
+            {
+                return Ok(ObjectQuery::AttachedHost);
+            }
             if ctx.in_trigger && ctx.trigger_has_object_subject {
                 return Ok(ObjectQuery::TriggerSubject);
             }

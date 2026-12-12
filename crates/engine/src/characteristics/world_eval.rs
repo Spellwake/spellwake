@@ -810,15 +810,13 @@ fn resolve_world_player(ctx: &WorldEvalCtx<'_>, role: ResolvingPlayer) -> Option
                 .tabletop_external_chooser_seat
                 .unwrap_or(ctx.controller),
         ),
-        ResolvingPlayer::EnchantedPlayer => match ctx.state.attachments.get(&ctx.source) {
-            Some(TargetRef::Player(seat)) => Some(*seat),
-            _ => None,
-        },
-        ResolvingPlayer::AttachedHostController => match ctx.state.attachments.get(&ctx.source) {
-            Some(TargetRef::Player(seat)) => Some(*seat),
-            Some(TargetRef::Object(host)) => ctx.objects.get(host).and_then(|o| o.controller),
-            _ => None,
-        },
+        ResolvingPlayer::EnchantedPlayer | ResolvingPlayer::AttachedHostController => {
+            match ctx.state.attachments.get(&ctx.source) {
+                Some(TargetRef::Player(seat)) => Some(*seat),
+                Some(TargetRef::Object(host)) => ctx.objects.get(host).and_then(|o| o.controller),
+                _ => None,
+            }
+        }
         ResolvingPlayer::UniqueRelatedPlayer => ctx.related_player,
         ResolvingPlayer::DefendingPlayer => ctx.defending_player,
         ResolvingPlayer::TargetController | ResolvingPlayer::TriggerSubjectController => ctx
@@ -3779,6 +3777,7 @@ fn matches_world_clause_with_loop(
     {
         let summoning_sick = p.is_creature()
             && !p.has_keyword(super::KeywordAbility::Haste)
+            && !p.has_keyword(super::KeywordAbility::SuperHaste)
             && !ctx
                 .state
                 .controlled_continuously_since_turn_start
@@ -9921,6 +9920,7 @@ fn matches_selector_state_flags(
     if flags.contains(ObjectFilterFlags::DIDNT_ATTACK_EXCEPT_SUMMONING_SICK) {
         let summoning_sick = p.is_creature()
             && !p.has_keyword(super::KeywordAbility::Haste)
+            && !p.has_keyword(super::KeywordAbility::SuperHaste)
             && !state.is_some_and(|st| st.controlled_continuously_since_turn_start.contains(&id));
         if p.attacked_this_turn || summoning_sick {
             return false;

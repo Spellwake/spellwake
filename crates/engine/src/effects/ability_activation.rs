@@ -1466,24 +1466,22 @@ impl EffectWindow {
                         _ => card.controller() == Some(actor),
                     },
                     crate::program::ResolvingPlayer::SourceOwner => card.owner() == actor,
-                    crate::program::ResolvingPlayer::AttachedHostController => {
+                    crate::program::ResolvingPlayer::AttachedHostController
+                    | crate::program::ResolvingPlayer::EnchantedPlayer => {
                         self.characteristics
                             .attachments
                             .get(&source)
                             .copied()
                             .and_then(|att| match att {
+                                TargetRef::Player(seat) => Some(seat),
                                 TargetRef::Object(host) => self
                                     .window
                                     .cards()
                                     .get(host)
                                     .and_then(GameObject::controller),
-                                TargetRef::Player(_) | TargetRef::Stack(_) => None,
+                                TargetRef::Stack(_) => None,
                             })
                             == Some(actor)
-                    }
-                    crate::program::ResolvingPlayer::EnchantedPlayer => {
-                        self.characteristics.attachments.get(&source).copied()
-                            == Some(TargetRef::Player(actor))
                     }
                     crate::program::ResolvingPlayer::DefendingPlayer => {
                         self.combat.as_ref().is_some_and(|c| {

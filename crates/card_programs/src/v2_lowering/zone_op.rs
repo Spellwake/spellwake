@@ -228,6 +228,7 @@ pub(crate) fn lower_zone_op(
         }
         v2::PlayerRef::EnchantedPlayer => {
             ctx.attached_host_antecedent = true;
+            ctx.last_antecedent_is_source = false;
             if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
                 ctx.last_player_target = Some(rp);
             }
@@ -276,6 +277,7 @@ pub(crate) fn lower_zone_op(
             if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
                 if rp == ResolvingPlayer::AttachedHostController {
                     ctx.attached_host_antecedent = true;
+                    ctx.last_antecedent_is_source = false;
                 }
                 ctx.last_player_target = Some(rp);
             }

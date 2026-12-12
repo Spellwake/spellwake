@@ -1547,29 +1547,67 @@ impl EffectWindow {
                         .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
                         .or_else(|| {
                             if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
-                                && let crate::toolbox::PlayerMutation::BindResolutionX(
-                                    crate::program::ValueExpr::EventValue(
-                                        crate::program::EventValueKind::KickerCount(index),
-                                    ),
-                                ) = &spec.op
+                                && let crate::toolbox::PlayerMutation::BindResolutionX(expr) =
+                                    &spec.op
                             {
-                                let src_id = waiting.source.object.id();
-                                return Some(
-                                    self.characteristics
-                                        .kicker_counts
-                                        .get(&src_id)
-                                        .and_then(|m| m.get(index))
-                                        .cloned()
-                                        .unwrap_or_else(|| {
-                                            if *index == 0
-                                                && self.characteristics.kicked.contains(&src_id)
-                                            {
-                                                1.into()
-                                            } else {
-                                                0.into()
-                                            }
-                                        }),
-                                );
+                                if let crate::program::ValueExpr::EventValue(
+                                    crate::program::EventValueKind::KickerCount(index),
+                                ) = expr
+                                {
+                                    let src_id = waiting.source.object.id();
+                                    return Some(
+                                        self.characteristics
+                                            .kicker_counts
+                                            .get(&src_id)
+                                            .and_then(|m| m.get(index))
+                                            .cloned()
+                                            .unwrap_or_else(|| {
+                                                if *index == 0
+                                                    && self.characteristics.kicked.contains(&src_id)
+                                                {
+                                                    1.into()
+                                                } else {
+                                                    0.into()
+                                                }
+                                            }),
+                                    );
+                                }
+                                if let Ok(evaluated) = self.evaluated_characteristics() {
+                                    let trigger_subject = waiting
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| m.subject_object_id());
+                                    let related_player = waiting
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| m.related_player);
+                                    let defending_player = self.combat.as_ref().and_then(|c| {
+                                        c.attacker(waiting.source.object.id()).map(|a| a.defender())
+                                    });
+                                    let world_ctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &evaluated.objects,
+                                        source: waiting.source.object.id(),
+                                        controller: waiting.controller,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject,
+                                        related_player,
+                                        defending_player,
+                                        mana: Some(&self.mana),
+                                    };
+                                    return Some(crate::characteristics::eval_world_value_expr(
+                                        &world_ctx, expr,
+                                    ));
+                                }
                             }
                             None
                         })

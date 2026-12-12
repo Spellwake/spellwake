@@ -2391,6 +2391,44 @@ impl EffectWindow {
                         }
                         Some((false, false, mana.clone()))
                     }
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                        ..
+                    } if (controller_matches || spec.any_player)
+                        && !spec.plot_from_zone
+                        && !spec.grant_plot_equal_to_mana_cost
+                        && (!spec.own_turn_only || actor == self.window.active_player())
+                        && self.zone_cast_ext_matches_zone(spec, source, actor, Some(source_id))
+                        && self.zone_cast_max_mv_ok(
+                            spec.max_mv.as_deref(),
+                            Some(current_spell),
+                            actor,
+                            source_id,
+                            &current,
+                        )
+                        && self.matches_object_filter(
+                            *spec.filter,
+                            current_spell,
+                            actor,
+                            Some(source_id),
+                            &BTreeSet::new(),
+                            &current,
+                        ) =>
+                    {
+                        match &spec.alt_cost {
+                            crate::characteristics::CastPermissionAltCost::Free => {
+                                Some((spec.once_each_turn, false, ManaCost::free()))
+                            }
+                            crate::characteristics::CastPermissionAltCost::PayLifeEqualToManaValue => {
+                                Some((spec.once_each_turn, true, ManaCost::free()))
+                            }
+                            crate::characteristics::CastPermissionAltCost::Mana(mana) => {
+                                Some((spec.once_each_turn, false, mana.clone()))
+                            }
+                            crate::characteristics::CastPermissionAltCost::None
+                            | crate::characteristics::CastPermissionAltCost::Sneak(_) => None,
+                        }
+                    }
                     _ => None,
                 };
                     if let Some((once, pay_life, alt_mana)) = spec
@@ -3175,19 +3213,51 @@ impl EffectWindow {
                 return Err(EffectError::InvalidCastResource);
             }
         }
+        let resolved_bound_x = if payment.chosen_x.is_none()
+            && program.x_mana_symbols == 0
+            && let Some(body) = payload.body()
+            && (body.has_x_target_count() || body.has_up_to_x_target_count())
+            && let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
+            && let crate::toolbox::PlayerMutation::BindResolutionX(expr) = &spec.op
+        {
+            let world_ctx = crate::characteristics::WorldEvalCtx {
+                active_player: self.window.active_player(),
+                step: self.current_step,
+                participants: self.window.participants(),
+                life: Some(&self.life),
+                combat: self.combat.as_ref(),
+                cards: self.window.cards(),
+                programs: &self.programs,
+                state: &self.characteristics,
+                objects: &current.objects,
+                source: spell,
+                controller: actor,
+                name_rules: &self.name_rules,
+                trigger_subject: None,
+                related_player: None,
+                defending_player: None,
+                mana: Some(&self.mana),
+            };
+            Some(crate::characteristics::eval_world_value_expr(&world_ctx, expr).max(0.into()))
+        } else {
+            None
+        };
+        let effective_x_target_bound = payment
+            .chosen_x
+            .clone()
+            .or(resolved_bound_x)
+            .unwrap_or_else(|| 0.into());
         if payload
             .body()
             .is_some_and(ExecutableBody::has_x_target_count)
-            && payment.chosen_x.clone().unwrap_or_else(|| 0.into())
-                != RulesInteger::from_usize(payment.permanent_targets.len())
+            && effective_x_target_bound != RulesInteger::from_usize(payment.permanent_targets.len())
         {
             return Err(EffectError::InvalidCastResource);
         }
         if payload
             .body()
             .is_some_and(ExecutableBody::has_up_to_x_target_count)
-            && RulesInteger::from_usize(payment.permanent_targets.len())
-                > payment.chosen_x.clone().unwrap_or_else(|| 0.into())
+            && RulesInteger::from_usize(payment.permanent_targets.len()) > effective_x_target_bound
         {
             return Err(EffectError::InvalidCastResource);
         }
@@ -3680,7 +3750,39 @@ impl EffectWindow {
         let mut evoke_hybrid_symbols: Vec<crate::mana::HybridSymbol> = Vec::new();
         let mut selected_hybrid_variant = false;
         let mut via_granted_dash = false;
-        let mut cost = if let Some((_, _, _, alt_mana)) = &external_alternative {
+        let zone_cast_ext_alt = if turn.is_some()
+            && external_alternative.is_none()
+            && !from_free_exile
+            && !from_plot
+            && !from_foretell
+            && !via_flashback
+            && !via_escape
+            && !mayhem
+            && resolving_cast.is_none()
+        {
+            self.zone_cast_ext_alt_cost(
+                &current,
+                current_spell,
+                source,
+                actor,
+                payment.use_alternative,
+            )
+        } else {
+            None
+        };
+        let zone_cast_ext_once_permission = zone_cast_ext_alt.as_ref().and_then(|(once, _)| *once);
+        let mut cost = if let Some((_, alt_cost)) = &zone_cast_ext_alt {
+            match alt_cost {
+                crate::characteristics::CastPermissionAltCost::Free => ManaCost::free(),
+                crate::characteristics::CastPermissionAltCost::PayLifeEqualToManaValue => {
+                    alternative_life = true;
+                    ManaCost::free()
+                }
+                crate::characteristics::CastPermissionAltCost::Mana(mana) => mana.clone(),
+                crate::characteristics::CastPermissionAltCost::None
+                | crate::characteristics::CastPermissionAltCost::Sneak(_) => cost.clone(),
+            }
+        } else if let Some((_, _, _, alt_mana)) = &external_alternative {
             alt_mana.clone()
         } else if from_foretell {
             if let Some(crate::program::ExileAction::Foretell { price, .. }) =
@@ -4163,6 +4265,7 @@ impl EffectWindow {
             && !next_spell_free_used
             && !from_free_exile
             && external_alternative.is_none()
+            && zone_cast_ext_alt.is_none()
             && via_gy_alt_cost.is_none()
             && via_exile_alt_cost.is_none()
             && source.face_down().is_none()
@@ -6840,6 +6943,7 @@ impl EffectWindow {
             .chain(static_exile_once_permission)
             .chain(library_top_once_permission)
             .chain(outside_the_game_once_permission)
+            .chain(zone_cast_ext_once_permission)
             .chain(
                 external_alternative
                     .and_then(|(source, ability, once, _)| once.then_some((source, ability))),
@@ -7306,6 +7410,181 @@ impl EffectWindow {
                 {
                     return Some(mana.clone());
                 }
+            }
+        }
+        None
+    }
+
+    fn zone_cast_ext_matches_zone(
+        &self,
+        spec: &crate::characteristics::ZoneCastPermissionSpec,
+        source: &GameObject,
+        actor: SeatId,
+        grant_source: Option<ObjectId>,
+    ) -> bool {
+        match source.zone() {
+            ObjectZone::Hand(owner) => {
+                owner == actor
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::Hand)
+            }
+            ObjectZone::Graveyard(_) => {
+                spec.zones
+                    .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                    && (spec.any_zone_owner
+                        || self.in_own_or_shared_graveyard(source.zone(), actor))
+                    && self.zone_cast_gy_history_ok(spec, source.id())
+            }
+            ObjectZone::Library(lib_owner) => {
+                self.window.cards().library(lib_owner).first() == Some(&source.id())
+                    && (spec.any_zone_owner || lib_owner == actor)
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+            }
+            ObjectZone::Exile => {
+                spec.zones
+                    .contains(&crate::characteristics::CastPermissionZone::Exile)
+                    && (!spec.linked_to_source
+                        || grant_source
+                            .is_some_and(|src| self.is_linked_exile_of(src, source.id())))
+                    && (!spec.exiled_this_turn || source.id() >= self.turn_start_incarnation)
+            }
+            ObjectZone::OutsideTheGame(_) => {
+                spec.supports_outside_the_game_modifiers()
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::OutsideTheGame)
+            }
+            _ => false,
+        }
+    }
+
+    /// Find a matching `ZoneCastExt` alternative cost (`Free`, `PayLifeEqualToManaValue`, or `Mana`)
+    /// for casting `spell` from its current zone (e.g. Bolas's Citadel, One with the Multiverse,
+    /// Festival of Embers).
+    fn zone_cast_ext_alt_cost(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+        spell: &crate::characteristics::ObjectCharacteristics,
+        source: &GameObject,
+        actor: SeatId,
+        use_alternative: bool,
+    ) -> Option<(
+        Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
+        crate::characteristics::CastPermissionAltCost,
+    )> {
+        let from_hand = matches!(source.zone(), ObjectZone::Hand(_));
+        if from_hand && !use_alternative {
+            return None;
+        }
+        let check_spec =
+            |perm_id: Option<ObjectId>,
+             perm_ctrl: Option<SeatId>,
+             ab_id: crate::characteristics::StaticAbilityId,
+             spec: &crate::characteristics::ZoneCastPermissionSpec| {
+                if spec.plot_from_zone
+                    || spec.grant_plot_equal_to_mana_cost
+                    || matches!(
+                        spec.alt_cost,
+                        crate::characteristics::CastPermissionAltCost::None
+                            | crate::characteristics::CastPermissionAltCost::Sneak(_)
+                    )
+                {
+                    return None;
+                }
+                if !spec.any_player && perm_ctrl != Some(actor) {
+                    return None;
+                }
+                if spec.own_turn_only && self.window.active_player() != actor {
+                    return None;
+                }
+                if spec.once_each_turn
+                    && let Some(src) = perm_id
+                    && self.source_cast_uses.contains(&(src, ab_id))
+                {
+                    return None;
+                }
+                if spec.once_each_turn && !use_alternative && !from_hand {
+                    return None;
+                }
+                if !self.zone_cast_ext_matches_zone(spec, source, actor, perm_id) {
+                    return None;
+                }
+                if !self.zone_cast_max_mv_ok(
+                    spec.max_mv.as_deref(),
+                    Some(spell),
+                    actor,
+                    perm_id.unwrap_or(ObjectId::SENTINEL),
+                    evaluated,
+                ) {
+                    return None;
+                }
+                if !self.matches_object_filter(
+                    *spec.filter,
+                    spell,
+                    actor,
+                    perm_id,
+                    &BTreeSet::new(),
+                    evaluated,
+                ) {
+                    return None;
+                }
+                let once = spec
+                    .once_each_turn
+                    .then(|| (perm_id.unwrap_or(ObjectId::SENTINEL), ab_id));
+                Some((once, spec.alt_cost.clone()))
+            };
+
+        for permanent in evaluated.objects.values() {
+            if permanent.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            for ability in permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+            {
+                let active = permanent.abilities.continuous == Some(ability.id())
+                    || permanent
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ability.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    id,
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                } = ability
+                    && let Some(found) =
+                        check_spec(Some(permanent.object), permanent.controller, *id, spec)
+                {
+                    return Some(found);
+                }
+            }
+        }
+        for (seat, ability) in &evaluated.emblem_rules {
+            if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                id,
+                permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+            } = ability
+                && let Some(found) = check_spec(None, Some(*seat), *id, spec)
+            {
+                return Some(found);
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CastPermission {
+                id,
+                permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+            }) = self.active_temporary_static(active, evaluated)
+                && let Some(found) =
+                    check_spec(active.source_object, Some(active.controller), *id, spec)
+            {
+                return Some(found);
             }
         }
         None
