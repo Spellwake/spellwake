@@ -1,12 +1,16 @@
 import { useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ActionButton, ConfirmationDialog } from "@spellwake/ui";
-import { Play } from "@spellwake/ui/icons";
-import type { ActiveSyncEventSummary } from "@spellwake/application-contracts";
+import { ActionButton, ConfirmationDialog, Dialog, toast } from "@spellwake/ui";
+import { LogOut, Play } from "@spellwake/ui/icons";
+import type {
+  ActiveSessionResponse,
+  ActiveSyncEventSummary,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import * as s from "../../routes/events/event-surfaces.css";
+import * as activeStyles from "./active-session.css";
 
 function routeForEvent(ev: ActiveSyncEventSummary): string {
   switch (ev.state) {
@@ -34,30 +38,41 @@ function phaseLabel(ev: ActiveSyncEventSummary): string {
   }
 }
 
+export type ActiveSessionBarProps = {
+  /** Ends this device's session. Null where there is no account to leave. */
+  signOut?: (() => Promise<boolean>) | null;
+};
+
 /**
  * Active-session recovery backed by `GET /v1/me/active-session`.
- * - Locked-in phases (`activeMatch`, `drafting`, `deckbuilding`, `running`) open
- *   a Rejoin modal immediately if the player reloads or navigates away, keeping
- *   them focused inside their live event.
- * - Pre-start `lobby` stays a quiet resume bar so players can tweak decks while
- *   waiting for seats to fill.
+ * - An active match opens a non-dismissible modal offering only Rejoin match
+ *   or Sign out, avoiding any inline banner that shifts the main layout.
+ * - Locked-in event phases (`drafting`, `deckbuilding`, `running`) open a
+ *   rejoin prompt; pre-start `lobby` stays a resume bar so players can edit
+ *   decks while waiting for seats to fill.
  */
-export function ActiveSessionBar(): ReactElement | null {
+export function ActiveSessionBar({
+  signOut = null,
+}: ActiveSessionBarProps): ReactElement | null {
   const { state: accountState, services } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   const owner =
     accountState.status === "ready" && accountState.session.accountId
       ? { ...accountState.session, accountId: accountState.session.accountId }
       : null;
 
-  const sessionQuery = useQuery({
+  const isOnMatchRoute = location.pathname.startsWith("/match");
+
+  const sessionQuery = useQuery<ActiveSessionResponse | null>({
     queryKey: ["my-active-session", owner?.accountId],
-    enabled: !!owner && !!services,
+    enabled: !!owner && !!services && !isOnMatchRoute,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.activeMatch ? 10_000 : false),
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const res = await services.api.readMyActiveSession(
@@ -72,43 +87,64 @@ export function ActiveSessionBar(): ReactElement | null {
 
   const { activeMatch, activeSyncEvent } = sessionQuery.data;
 
+  function handleSignOut(): void {
+    if (!signOut || isSigningOut) return;
+    setIsSigningOut(true);
+    void signOut()
+      .then((isSignedOut) => {
+        if (isSignedOut) {
+          void navigate("/sign-in", { replace: true });
+        } else {
+          setIsSigningOut(false);
+          toast.error("Couldn’t sign out.", { id: "sign-out-failed" });
+        }
+      })
+      .catch(() => {
+        setIsSigningOut(false);
+        toast.error("Couldn’t sign out.", { id: "sign-out-failed" });
+      });
+  }
+
   if (activeMatch) {
+    if (isOnMatchRoute) return null;
     const targetPath = `/match/${activeMatch.matchId}`;
-    if (location.pathname.startsWith("/match")) return null;
-    const key = `match:${activeMatch.matchId}`;
-    const showModal = dismissedKey !== key;
+    const modeLabel = activeMatch.mode === "open" ? "Open Play" : "Collection";
 
     return (
-      <>
-        <ConfirmationDialog
-          open={showModal}
-          appearance="lobby"
-          title="Rejoin active match?"
-          description={`You have an active ${activeMatch.structure.toUpperCase()} match in progress. Jump back in so you don't time out.`}
-          confirmLabel="Rejoin Match"
-          cancelLabel="Stay here"
-          onConfirm={() => void navigate(targetPath)}
-          onCancel={() => setDismissedKey(key)}
-        />
-        {!showModal && (
-          <div className={s.resumeBar} role="status" aria-label="Active match resume">
-            <div className={s.resumeLeft}>
-              <span className={s.bronzeBadge} data-tone="ready">
-                Match In Progress
-              </span>
-              <span>You have an active {activeMatch.structure.toUpperCase()} match.</span>
-            </div>
+      <Dialog
+        open
+        size="compact"
+        dismissible={false}
+        title="Rejoin active match"
+        subtitle={`${activeMatch.structure.toUpperCase()} · ${modeLabel}`}
+        actions={
+          <>
+            {signOut && (
+              <ActionButton
+                treatment="compact-form"
+                icon={<LogOut />}
+                pending={isSigningOut}
+                onClick={handleSignOut}
+              >
+                Sign out
+              </ActionButton>
+            )}
             <ActionButton
               treatment="compact-form"
               emphasis="primary"
               icon={<Play />}
+              disabled={isSigningOut}
               onClick={() => void navigate(targetPath)}
             >
-              Rejoin Match
+              Rejoin match
             </ActionButton>
-          </div>
-        )}
-      </>
+          </>
+        }
+      >
+        <p className={activeStyles.activeMatchBody}>
+          Your match is still in progress.
+        </p>
+      </Dialog>
     );
   }
 

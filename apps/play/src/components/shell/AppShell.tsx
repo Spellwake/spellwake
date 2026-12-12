@@ -207,7 +207,7 @@ export function AppShell(): ReactElement {
                   sectionNotifications={shellNotifications.sectionNotifications}
                 />
               )}
-              <ActiveSessionBar />
+              <ActiveSessionBar signOut={signOut} />
             </div>
           )}
           <div className={s.workspace}>
