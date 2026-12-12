@@ -113,22 +113,25 @@ BEGIN
     v_target_min := v_target_min + 1;
   END IF;
 
-  -- Count ready humans across the authoritative domain.
+  -- Count ready humans across ALL linked authoritative domains (unified lobby + Swiss + Limited)
+  -- so humans registered via register_swiss_tournament or enroll_limited_event are never missed.
   IF p_unified_event_id IS NOT NULL THEN
-    SELECT count(*) FILTER (WHERE controller_kind = 'human' AND is_ready AND NOT dropped),
-           count(*) FILTER (WHERE NOT dropped)
+    SELECT greatest(v_ready_humans, count(*) FILTER (WHERE controller_kind = 'human' AND is_ready AND NOT dropped)),
+           greatest(v_existing_total, count(*) FILTER (WHERE NOT dropped))
     INTO v_ready_humans, v_existing_total
     FROM app.event_participant
     WHERE event_id = p_unified_event_id;
-  ELSIF p_swiss_tournament_id IS NOT NULL THEN
-    SELECT count(*) FILTER (WHERE controller_kind = 'human' AND NOT dropped),
-           count(*) FILTER (WHERE NOT dropped)
+  END IF;
+  IF p_swiss_tournament_id IS NOT NULL THEN
+    SELECT greatest(v_ready_humans, count(*) FILTER (WHERE controller_kind = 'human' AND NOT dropped)),
+           greatest(v_existing_total, count(*) FILTER (WHERE NOT dropped))
     INTO v_ready_humans, v_existing_total
     FROM app.swiss_registration
     WHERE tournament_id = p_swiss_tournament_id;
-  ELSIF p_limited_event_id IS NOT NULL THEN
-    SELECT count(*) FILTER (WHERE controller_kind = 'human' AND NOT dropped),
-           count(*) FILTER (WHERE NOT dropped)
+  END IF;
+  IF p_limited_event_id IS NOT NULL THEN
+    SELECT greatest(v_ready_humans, count(*) FILTER (WHERE controller_kind = 'human' AND NOT dropped)),
+           greatest(v_existing_total, count(*) FILTER (WHERE NOT dropped))
     INTO v_ready_humans, v_existing_total
     FROM app.limited_enrollment
     WHERE event_id = p_limited_event_id;

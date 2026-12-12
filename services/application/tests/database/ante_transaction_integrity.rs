@@ -30,6 +30,11 @@ async fn reserve_match_with_maturity(
         // and a hidden `system_pool` AI deck revision.
         let src =
             super::admission_integrity::fixture_with_capacity(c, "collection", true, 0, 2).await?;
+        c.execute(
+            "UPDATE app.match SET state = 'failed' WHERE id = $1",
+            &[&src.match_id],
+        )
+        .await?;
         let std_fmt: Uuid = c
             .query_one(
                 "INSERT INTO app.format(key, name) VALUES('standard', 'Standard') ON CONFLICT (key) DO UPDATE SET name = EXCLUDED.name RETURNING id",

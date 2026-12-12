@@ -1185,8 +1185,8 @@ fn runtime_souvenir_tshirt_rolls_stores_and_buffs_equipped_creature() {
         .current_identity(CardId(2))
         .expect("bear");
 
-    // Cast Souvenir T-Shirt; as it enters, it rolls 2 d6 (4 and 2), prompts THS for extra dice (decline=1),
-    // and stores the two chosen results (4 and 2) on itself.
+    // Cast Souvenir T-Shirt; as it enters, it rolls 2 d6 (4 and 2), prompts interactively to
+    // choose 2 of the rolled results in order ("1,2"), and stores them on itself.
     game = advance(
         &game,
         ALICE,
@@ -1200,12 +1200,14 @@ fn runtime_souvenir_tshirt_rolls_stores_and_buffs_equipped_creature() {
         },
     );
     game = resolve_stack(game);
-    if game.pending_decision().is_some() {
-        game = reply(
-            &game,
-            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
-        );
-    }
+    assert!(
+        game.pending_decision().is_some(),
+        "Souvenir T-Shirt should prompt interactively for die result choice as it enters"
+    );
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Text("1,2".to_owned())),
+    );
 
     let tshirt_bf = game
         .execution()
@@ -1763,7 +1765,7 @@ fn runtime_knight_in_armor_protection_from_sticker_starting_letter() {
         .current_identity(CardId(3))
         .expect("Bolt in hand");
 
-    // Cast Knight in _____ Armor -> enters with name sticker "Sassy" (starts with 'S').
+    // Cast Knight in _____ Armor -> enters and prompts to put a name sticker ("Sassy", starts with 'S') on it.
     game = advance(
         &game,
         ALICE,
@@ -1777,6 +1779,14 @@ fn runtime_knight_in_armor_protection_from_sticker_starting_letter() {
         },
     );
     game = resolve_stack(game);
+    assert!(
+        game.pending_decision().is_some(),
+        "Knight in _____ Armor should prompt for optional as-enters name sticker"
+    );
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
 
     let knight_bf = game
         .execution()
