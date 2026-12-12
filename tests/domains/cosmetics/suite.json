@@ -13,7 +13,7 @@
     "SPELLWAKE_SUPABASE_SECRET_KEY",
     "Approved runtime cosmetic assets (Spellwake/spellwake-assets)"
   ],
-  "notes": "Account and deck appearance, entitlement and reversal checks include Wick, Cinder, Rattle and Gilt. All four approved pet bakes are pinned in apps/play/release-assets.json.",
+  "notes": "Account and deck appearance, entitlement and reversal checks include Wick, Cinder, Rattle, Gilt and Thistle. All five approved pet bakes are pinned in apps/play/release-assets.json.",
   "subdomains": [
     {
       "slug": "card-backs",
@@ -81,7 +81,9 @@
         "packages/game-scene/src/cinder.ts",
         "packages/game-scene/src/rattle.ts",
         "packages/game-scene/src/gilt.ts",
+        "packages/game-scene/src/thistle.ts",
         "services/application/supabase/migrations/20261211000900_gilt_store_listing.sql",
+        "services/application/supabase/migrations/20261211001000_thistle_store_listing.sql",
         "packages/game-scene/src/pet-bakes.ts",
         "services/application/supabase/migrations/20261211000800_rattle_and_pet_prices.sql",
         "packages/game-scene/src/wick.ts"
