@@ -472,3 +472,46 @@ fn observed_length_and_truncated_raw_transfers_fail_closed() {
         assert_eq!(mock.finish().len(), 2);
     }
 }
+
+#[test]
+fn retain_new_skips_precheck_get_and_verifies_exact_readback() {
+    let r = reference();
+    let (g, c) = ids();
+    let original = b"private-native-fixture";
+    for upload_status in [200, 409] {
+        let mut upload = Step::json(
+            &format!("/storage/v1/object/native-evidence/{}", r.as_str()),
+            json!({}),
+        );
+        upload.status = upload_status;
+        upload.expect = Some(original.to_vec());
+        // Only bucket check + upload POST + readback GET (no speculative 404 pre-check GET).
+        let mock = Mock::new(vec![bucket(), upload, get(&r, 200, original)]);
+        let store = client(&mock);
+        let retained = store
+            .retain_new(g, c, NativeArtifactRole::Input, original)
+            .unwrap();
+        assert!(retained == r);
+        assert_eq!(mock.finish().len(), 3);
+    }
+
+    // Corrupted readback after upload still fails closed.
+    let mut upload = Step::json(
+        &format!("/storage/v1/object/native-evidence/{}", r.as_str()),
+        json!({}),
+    );
+    upload.status = 200;
+    upload.expect = Some(original.to_vec());
+    let mock = Mock::new(vec![
+        bucket(),
+        upload,
+        get(&r, 200, b"private-native-fixturX"),
+    ]);
+    let store = client(&mock);
+    let err = store
+        .retain_new(g, c, NativeArtifactRole::Input, original)
+        .err()
+        .unwrap();
+    assert_eq!(err.failure(), NativeArtifactFailure::Storage);
+    assert_eq!(mock.finish().len(), 3);
+}

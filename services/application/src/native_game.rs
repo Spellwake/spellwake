@@ -324,7 +324,7 @@ pub use projection::{
 };
 pub use source_reader::{
     CommanderWorker, IssuedNativeCursor, IssuedNativeHumanView, IssuedNativePlayerView,
-    NativeActivityFactSource, NativeArchiveScan, NativeControllerAccess,
+    NativeActingSeat, NativeActivityFactSource, NativeArchiveScan, NativeControllerAccess,
     NativeControllerAccessOutcome, NativeControllerSnapshot, NativeControllerViewOutcome,
     NativeGameRuntime, NativeGameSource, NativeHistoricalObservation, NativeHistoryEvidence,
     NativeHostInputKind, NativeHostOriginalFields, NativeHostOwner, NativeHumanAccess,

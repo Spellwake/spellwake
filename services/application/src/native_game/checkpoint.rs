@@ -420,6 +420,19 @@ impl NativeCheckpoint {
             &self.bytes,
         )?)
     }
+    /// Retain newly generated State bytes without a speculative pre-check GET,
+    /// preserving authenticated exact-byte readback verification.
+    pub(crate) fn retain_new(
+        &self,
+        store: &NativeArtifactStore,
+    ) -> Result<NativeArtifactRef, NativeCheckpointError> {
+        Ok(store.retain_new(
+            self.manifest.basis.game_id,
+            self.manifest.basis.context_id,
+            NativeArtifactRole::State,
+            &self.bytes,
+        )?)
+    }
     /// Construct next proposal by executing an exact already-retained original input.
     /// Caller still must atomically accept this proposal under actual SQL authority.
     /// # Errors

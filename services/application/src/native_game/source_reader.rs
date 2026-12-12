@@ -57,9 +57,10 @@ pub use opening::{NativeOpeningArtifacts, NativeOpeningSource};
 pub use view::{IssuedNativeHumanView, IssuedNativePlayerView};
 pub(crate) use view_runtime::open_commander_game_with_runtime;
 pub use view_runtime::{
-    CommanderWorker, NativeControllerSnapshot, NativeControllerViewOutcome, NativeGameRuntime,
-    NativeProbeOutcome, NativeScreenshotViewOutcome, NativeViewOutcome, ReleaseOpeningWorker,
-    open_commander_game_from_env, open_qualified_game_from_env, probe_candidates_on_scope,
+    CommanderWorker, NativeActingSeat, NativeControllerSnapshot, NativeControllerViewOutcome,
+    NativeGameRuntime, NativeProbeOutcome, NativeScreenshotViewOutcome, NativeViewOutcome,
+    ReleaseOpeningWorker, open_commander_game_from_env, open_qualified_game_from_env,
+    probe_candidates_on_scope,
 };
 pub(crate) use view_runtime::{
     NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead,

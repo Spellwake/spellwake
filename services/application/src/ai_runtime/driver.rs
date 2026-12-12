@@ -443,8 +443,28 @@ impl AiRuntimeService {
             context_id,
         };
 
-        let views = seats.iter().filter_map(|seat| {
-            let proof = self.registry.ensure_possessed(
+        // Cheap cached checkpoint check before projecting full controller views:
+        // on a human player's turn (or another bot's turn), skip projecting views
+        // and writing Storage artifacts for idle bot seats.
+        let target_seat = match self.runtime.acting_seat(&repository, game_id) {
+            Ok(crate::native_game::NativeActingSeat::Terminal) => return DriverStep::Finished,
+            Ok(crate::native_game::NativeActingSeat::Blocked) => {
+                return DriverStep::WaitingForOther;
+            }
+            Ok(crate::native_game::NativeActingSeat::Seat(seat_id)) => {
+                if !seats.iter().any(|s| s.seat_id == seat_id) {
+                    return DriverStep::WaitingForOther;
+                }
+                Some(seat_id)
+            }
+            Ok(crate::native_game::NativeActingSeat::Unavailable) | Err(_) => None,
+        };
+
+        let views = seats
+            .iter()
+            .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
+            .filter_map(|seat| {
+                let proof = self.registry.ensure_possessed(
                 seat.grant_id,
                 seat.binding_id,
                 &seat.epoch,
@@ -556,9 +576,10 @@ impl AiRuntimeService {
                     &view_req,
                     state_map,
                 ) {
-                    return DriverStep::Progressed;
+                    DriverStep::Progressed
+                } else {
+                    DriverStep::WaitingForOther
                 }
-                return DriverStep::WaitingForOther;
             }
         }
     }

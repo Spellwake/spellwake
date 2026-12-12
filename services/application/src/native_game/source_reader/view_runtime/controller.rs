@@ -83,7 +83,51 @@ fn probe_rejection_reason(error: &NativeBridgeError) -> String {
     error.to_string()
 }
 
+/// Cheap cached check of which seat (if any) currently holds priority or a required
+/// decision, so the AI driver avoids projecting full views for idle bot seats.
+pub enum NativeActingSeat {
+    Terminal,
+    Seat(Uuid),
+    Blocked,
+    Unavailable,
+}
+
 impl NativeGameRuntime {
+    /// Inspect the cached checkpoint for `game_id` to identify the single seat (if any)
+    /// that currently needs to act, without projecting views or writing Storage artifacts.
+    pub fn acting_seat(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+    ) -> Result<NativeActingSeat, NativeSourceError> {
+        let Some(recovered) = repository.recover_cached(
+            game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(NativeActingSeat::Unavailable);
+        };
+        let checkpoint = recovered.checkpoint();
+        let Some((first_seat, _, _)) = recovered.source().controllers().next() else {
+            return Ok(NativeActingSeat::Unavailable);
+        };
+        let binding = checkpoint
+            .binding(first_seat)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        match crate::native_game::clocks::waiting(checkpoint.state(), &binding) {
+            Ok(crate::native_game::clocks::Waiting::Terminal) => Ok(NativeActingSeat::Terminal),
+            Ok(
+                crate::native_game::clocks::Waiting::Decision(seat)
+                | crate::native_game::clocks::Waiting::Priority(seat),
+            ) => Ok(NativeActingSeat::Seat(seat)),
+            Ok(crate::native_game::clocks::Waiting::Blocked) => Ok(NativeActingSeat::Blocked),
+            Err(_) => Ok(NativeActingSeat::Unavailable),
+        }
+    }
+
     /// Compose a seat-filtered live player View using actual local possession and the
     /// shared verified checkpoint cache.
     /// Current SQL authority/source are refreshed after all recovery, issuance
@@ -166,13 +210,14 @@ impl NativeGameRuntime {
             };
             #[cfg(test)]
             self.observe_delivery(TestDeliveryStage::Issue, repository, &recovered);
-            let issued = repository.issue_controller_view(
+            let issued = repository.issue_controller_view_cached(
                 &self.store,
                 &access,
                 proof,
                 &recovered,
                 &metadata,
                 &display,
+                Some((&self.views, self.programs.identity().hex())),
             )?;
             // Reuse the authoritative LegalActionSurface already computed during view
             // projection (`populate_cast_offers`) — zero duplicate probing on the same scope.

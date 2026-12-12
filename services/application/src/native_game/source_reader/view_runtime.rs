@@ -12,7 +12,7 @@ pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commande
 mod config;
 mod controller;
 pub use controller::{
-    NativeControllerSnapshot, NativeControllerViewOutcome, NativeProbeOutcome,
+    NativeActingSeat, NativeControllerSnapshot, NativeControllerViewOutcome, NativeProbeOutcome,
     NativeScreenshotViewOutcome, probe_candidates_on_scope,
 };
 mod history;
@@ -81,6 +81,7 @@ pub struct NativeGameRuntime {
     store: NativeArtifactStore,
     recovery: NativeRecoveryBudget,
     checkpoints: lifecycle::CheckpointCache,
+    views: view::VerifiedViewCache,
     revisions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::broadcast::Sender<u64>>>,
     >,
@@ -149,6 +150,7 @@ impl NativeGameRuntime {
             store,
             recovery,
             checkpoints: lifecycle::CheckpointCache::new(),
+            views: view::VerifiedViewCache::new(),
             revisions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             #[cfg(test)]
             hook: None,
@@ -411,12 +413,13 @@ impl NativeGameRuntime {
         };
         #[cfg(test)]
         self.observe_delivery(TestDeliveryStage::Issue, repository, &recovered);
-        let issued = match repository.issue_human_view(
+        let issued = match repository.issue_human_view_cached(
             &self.store,
             &access,
             &recovered,
             &metadata,
             &display,
+            Some((&self.views, self.programs.identity().hex())),
         ) {
             Ok(issued) => issued,
             Err(error) => {

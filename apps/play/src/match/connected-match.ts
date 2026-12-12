@@ -10,6 +10,7 @@ import {
   matchDetailSchema,
   type AppearanceSelection,
   type CustomCardRevisionView,
+  type PlayerBasis,
   type PlayerCursor,
   type PlayerSnapshot,
   type RoomGameHandoff,
@@ -229,6 +230,51 @@ export function useConnectedMatch(
   const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
+  const connectionStateRef = useRef<MatchConnectionState>("connecting");
+  const updateConnectionState = useCallback((next: MatchConnectionState) => {
+    connectionStateRef.current = next;
+    setConnectionState(next);
+  }, []);
+  const latestBasisRef = useRef<PlayerBasis | null>(null);
+  const pendingStreamWaitRef = useRef<{
+    basis: PlayerBasis;
+    resolve: (covered: boolean) => void;
+  } | null>(null);
+  const basisCovers = useCallback(
+    (candidate: PlayerBasis | null, required: PlayerBasis): boolean =>
+      candidate !== null &&
+      candidate.gameId === required.gameId &&
+      candidate.contextId === required.contextId &&
+      (BigInt(candidate.epoch) > BigInt(required.epoch) ||
+        (candidate.epoch === required.epoch &&
+          BigInt(candidate.revision) >= BigInt(required.revision))),
+    [],
+  );
+  const applySnapshot = useCallback(
+    (next: PlayerSnapshot) => {
+      const current = latestBasisRef.current;
+      if (
+        current &&
+        current.gameId === next.basis.gameId &&
+        current.contextId === next.basis.contextId &&
+        basisCovers(current, next.basis) &&
+        !(
+          current.epoch === next.basis.epoch &&
+          current.revision === next.basis.revision
+        )
+      ) {
+        return;
+      }
+      latestBasisRef.current = next.basis;
+      setSnapshot(next);
+      const wait = pendingStreamWaitRef.current;
+      if (wait && basisCovers(next.basis, wait.basis)) {
+        pendingStreamWaitRef.current = null;
+        wait.resolve(true);
+      }
+    },
+    [basisCovers],
+  );
   const [commandPending, setCommandPending] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
   const cursorRef = useRef<PlayerCursor | null>(null);
@@ -330,15 +376,18 @@ export function useConnectedMatch(
   useEffect(() => {
     if (!started || !matchId) return;
     cursorRef.current = null;
+    latestBasisRef.current = null;
+    pendingStreamWaitRef.current?.resolve(false);
+    pendingStreamWaitRef.current = null;
     setSnapshot(null);
     setSeatAppearances(new Map());
-    setConnectionState("connecting");
+    updateConnectionState("connecting");
     setFollowed({
       matchId,
       gameId: started.gameId,
       contextId: started.contextId,
     });
-  }, [started, matchId]);
+  }, [started, matchId, updateConnectionState]);
 
   // Starting the next game at once means answering with the deck already
   // being played. The room this match came from is where that deck is named.
@@ -436,12 +485,12 @@ export function useConnectedMatch(
     if (!owner || !services || !target || finished) return;
     const abort = new AbortController();
     let stopped = false;
-    setConnectionState("connecting");
+    updateConnectionState("connecting");
 
     const confirmActivity = () => {
       if (stopped || abort.signal.aborted) return;
       setLastServerSyncAtMs(Date.now());
-      setConnectionState("live");
+      updateConnectionState("live");
     };
 
     const runLoop = async () => {
@@ -458,7 +507,7 @@ export function useConnectedMatch(
             );
             if (stopped || abort.signal.aborted) return;
             if (view.status === "success") {
-              setSnapshot(view.data);
+              applySnapshot(view.data);
               confirmActivity();
               attempt = 0;
             }
@@ -479,7 +528,7 @@ export function useConnectedMatch(
             if (rec.status === "success") {
               confirmActivity();
               if ("snapshot" in rec.data && rec.data.snapshot) {
-                setSnapshot(rec.data.snapshot);
+                applySnapshot(rec.data.snapshot);
               }
               if ("cursor" in rec.data && rec.data.cursor) {
                 cursorRef.current = rec.data.cursor;
@@ -499,7 +548,7 @@ export function useConnectedMatch(
                 setSeatAppearances(new Map(
                   frame.presentation.seats.map(({ seatId, appearance }) => [seatId, appearance]),
                 ));
-                setSnapshot(frame.snapshot);
+                applySnapshot(frame.snapshot);
                 cursorRef.current = frame.cursor;
               } else if (frame.kind === "gap") {
                 cursorRef.current = frame.cursor;
@@ -510,14 +559,14 @@ export function useConnectedMatch(
           );
           if (stopped || abort.signal.aborted) return;
           if (streamRes.status === "fail") {
-            setConnectionState("ended");
+            updateConnectionState("ended");
             return;
           }
         } catch {
           if (stopped || abort.signal.aborted) return;
         }
         attempt += 1;
-        setConnectionState("reconnecting");
+        updateConnectionState("reconnecting");
         await new Promise((resolve) =>
           window.setTimeout(resolve, Math.min(5000, 800 * attempt)),
         );
@@ -528,8 +577,10 @@ export function useConnectedMatch(
     return () => {
       stopped = true;
       abort.abort();
+      pendingStreamWaitRef.current?.resolve(false);
+      pendingStreamWaitRef.current = null;
     };
-  }, [owner, services, target, finished]);
+  }, [owner, services, target, finished, applySnapshot, updateConnectionState]);
 
   const formats = useDeckFormats();
 
@@ -1079,7 +1130,7 @@ export function useConnectedMatch(
               );
               if (refreshed.status === "success") {
                 current = refreshed.data;
-                setSnapshot(refreshed.data);
+                applySnapshot(refreshed.data);
               }
               if (tapRes.status === "fail") {
                 setCommandError(
@@ -1116,18 +1167,38 @@ export function useConnectedMatch(
             target.gameId,
             target.contextId,
           );
-          if (fresh.status === "success") setSnapshot(fresh.data);
+          if (fresh.status === "success") applySnapshot(fresh.data);
         } else if (res.status === "error") {
           setCommandError("Couldn’t connect. Check your connection and try again.");
         } else {
           onAccepted?.();
-          // Immediately refresh view so responsiveness feels instant even between SSE frames.
-          const fresh = await services.api.gameView(
-            bearer,
-            target.gameId,
-            target.contextId,
-          );
-          if (fresh.status === "success") setSnapshot(fresh.data);
+          // When the live SSE stream is active, give it a brief grace window to
+          // deliver the accepted revision before issuing a duplicate POST /view.
+          const accepted = res.data.basis;
+          let covered = basisCovers(latestBasisRef.current, accepted);
+          if (!covered && connectionStateRef.current === "live") {
+            covered = await new Promise<boolean>((resolve) => {
+              const finish = (hit: boolean) => {
+                window.clearTimeout(timer);
+                resolve(hit);
+              };
+              const timer = window.setTimeout(() => {
+                if (pendingStreamWaitRef.current?.resolve === finish) {
+                  pendingStreamWaitRef.current = null;
+                }
+                resolve(false);
+              }, 220);
+              pendingStreamWaitRef.current = { basis: accepted, resolve: finish };
+            });
+          }
+          if (!covered && !basisCovers(latestBasisRef.current, accepted)) {
+            const fresh = await services.api.gameView(
+              bearer,
+              target.gameId,
+              target.contextId,
+            );
+            if (fresh.status === "success") applySnapshot(fresh.data);
+          }
         }
       } catch {
         setCommandError("Couldn’t send action.");
@@ -1135,7 +1206,7 @@ export function useConnectedMatch(
         setCommandPending(false);
       }
     },
-    [owner, services, target, snapshot, commandPending],
+    [owner, services, target, snapshot, commandPending, applySnapshot, basisCovers],
   );
 
   const sessionMatch = target

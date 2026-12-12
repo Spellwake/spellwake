@@ -102,7 +102,14 @@ impl NativeGameRuntime {
             deadline_at: None,
             disclosure: NativeDisclosure::LiveParticipant,
         };
-        let issued = authority.issue(repository, &self.store, &recovered, &metadata, &display)?;
+        let issued = authority.issue_cached(
+            repository,
+            &self.store,
+            &recovered,
+            &metadata,
+            &display,
+            Some((&self.views, self.programs.identity().hex())),
+        )?;
         #[cfg(debug_assertions)]
         if matches!(
             original.action,
@@ -138,7 +145,7 @@ impl NativeGameRuntime {
             .map_err(|error| NativeSourceError(Failure::Input(error)))?;
         let input = self
             .store
-            .retain(
+            .retain_new(
                 original.basis.game_id,
                 original.basis.context_id,
                 NativeArtifactRole::Input,
@@ -157,14 +164,32 @@ impl NativeGameRuntime {
         if next.candidate() != proposal.candidate() {
             return Err(invalid());
         }
-        next.retain(&self.store)
+        let event_proof = next
+            .prepare_activity_event()
             .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-        next.prepare_activity_event()
-            .and_then(|proof| proof.retain(&self.store))
+        let results_proof = next
+            .prepare_activity_results()
             .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-        next.prepare_activity_results()
-            .and_then(|proof| proof.retain(&self.store))
-            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        // Retain the three independent post-append artifacts concurrently; each
+        // still performs authenticated exact-byte SHA-256 readback verification.
+        let (state_res, event_res, results_res) = std::thread::scope(|scope| {
+            let store = &self.store;
+            let state_handle = scope.spawn(|| next.retain_new(store));
+            let event_handle = scope.spawn(|| event_proof.retain_new(store));
+            let results_res = results_proof.retain_new(store);
+            let state_res = state_handle
+                .join()
+                .map_err(|_| NativeCheckpointError::Invalid)
+                .and_then(|res| res);
+            let event_res = event_handle
+                .join()
+                .map_err(|_| NativeCheckpointError::Invalid)
+                .and_then(|res| res);
+            (state_res, event_res, results_res)
+        });
+        state_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        event_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        results_res.map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
         let candidate = recovered.prepare_activity_candidate(&next)?;
         #[cfg(test)]
         self.observe_delivery(TestDeliveryStage::CommandCommit, repository, &recovered);

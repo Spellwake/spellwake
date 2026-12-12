@@ -610,6 +610,10 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     useState<PriorityShortcutState>(() => createInitialPriorityState());
   const lastAutoPassedSeqRef = useRef<string | null>(null);
   const passInFlightRef = useRef<boolean>(false);
+  const [pendingPass, setPendingPass] = useState(false);
+  const [pendingTappedHandles, setPendingTappedHandles] = useState<
+    readonly string[]
+  >([]);
   const ctrlModifierChordRef = useRef<{
     ctrlDown: boolean;
     shiftSeen: boolean;
@@ -619,9 +623,16 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   const lastTurnNumberRef = useRef<string | null>(currentTurnNumber);
 
   useEffect(() => {
+    setPendingTappedHandles([]);
+    setPendingPass(false);
+  }, [snapshot.throughEventSequence, snapshot.basis.revision]);
+
+  useEffect(() => {
     setPriorityShortcuts(createInitialPriorityState());
     lastAutoPassedSeqRef.current = null;
     passInFlightRef.current = false;
+    setPendingPass(false);
+    setPendingTappedHandles([]);
   }, [source.gameId]);
 
   useEffect(() => {
@@ -967,6 +978,18 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                   : "idle";
   const effectiveCameraCue: CameraEventCue = derivedCameraCue;
 
+  const tableSnapshot = useMemo(() => {
+    if (pendingTappedHandles.length === 0) return snapshot;
+    const pendingSet = new Set(pendingTappedHandles);
+    let changed = false;
+    const visibleObjects = snapshot.visibleObjects.map((obj) => {
+      if (!pendingSet.has(obj.handle) || obj.tapped) return obj;
+      changed = true;
+      return { ...obj, tapped: true };
+    });
+    return changed ? { ...snapshot, visibleObjects } : snapshot;
+  }, [snapshot, pendingTappedHandles]);
+
   const activateAbility = (
     obj: PlayerObject,
     ab: PlayerObject["abilities"][number],
@@ -983,6 +1006,17 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
           if (worldPos) {
             triggerTabletopEffect({ kind: "mana-tap", at: worldPos });
           }
+          if (!obj.tapped) {
+            setPendingTappedHandles((current) =>
+              current.includes(obj.handle) ? current : [...current, obj.handle],
+            );
+          }
+          void source.sendAction(mode.action).finally(() => {
+            setPendingTappedHandles((current) =>
+              current.filter((handle) => handle !== obj.handle),
+            );
+          });
+          return;
         }
         void source.sendAction(mode.action);
         return;
@@ -1249,11 +1283,13 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     }
     lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
     passInFlightRef.current = true;
+    setPendingPass(true);
     setPriorityShortcuts((current) =>
       applyPriorityShortcut(current, { kind: "pass_or_resolve" }),
     );
     void source.sendAction({ kind: "pass" }).finally(() => {
       passInFlightRef.current = false;
+      setPendingPass(false);
     });
   }, [
     hasPriority,
@@ -1881,8 +1917,14 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                       ? declaring.primary
                       : hasPriority && !activeDecision && !source.chooseOpening
                         ? {
-                            label: snapshot.stack.length > 0 ? "Resolve" : "Pass",
-                            pending: source.commandPending,
+                            label: pendingPass
+                              ? snapshot.stack.length > 0
+                                ? "Resolving…"
+                                : "Passing…"
+                              : snapshot.stack.length > 0
+                                ? "Resolve"
+                                : "Pass",
+                            pending: source.commandPending || pendingPass,
                             onActivate: handlePassPriority,
                           }
                         : null
@@ -1908,7 +1950,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         }
       >
         <MatchTable
-          snapshot={snapshot}
+          snapshot={tableSnapshot}
           view={tableView}
           seatNames={shownNames}
           seatBadges={seatBadges}

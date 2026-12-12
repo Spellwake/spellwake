@@ -1,6 +1,56 @@
 //! Issue/load the semantic SQL first-winner View, never regenerate its handles.
 use super::rpc::RecordBudget;
 use super::*;
+use crate::native_game::input_codec::CachedVerifiedView;
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct VerifiedViewCacheKey {
+    view_ref: String,
+    state_ref: String,
+    initial_ref: String,
+    program_source_id: String,
+    viewer: Uuid,
+    disclosure: u8,
+    through_event_sequence: String,
+}
+
+/// Bounded in-process cache of verified `(view_ref, state_ref, program_source_id)`
+/// projections. SQL still authorizes every request and selects the winning `view_ref`;
+/// cache hits only avoid re-running identical engine projection + legal-action probing.
+pub(super) struct VerifiedViewCache {
+    entries:
+        std::sync::Arc<std::sync::Mutex<lru::LruCache<VerifiedViewCacheKey, CachedVerifiedView>>>,
+}
+
+impl VerifiedViewCache {
+    pub(super) fn new() -> Self {
+        Self {
+            entries: std::sync::Arc::new(std::sync::Mutex::new(lru::LruCache::new(
+                std::num::NonZeroUsize::new(256).expect("non-zero view cache capacity"),
+            ))),
+        }
+    }
+
+    fn get(&self, key: &VerifiedViewCacheKey) -> Option<CachedVerifiedView> {
+        self.entries
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.get(key).cloned())
+    }
+
+    fn record(&self, key: VerifiedViewCacheKey, value: CachedVerifiedView) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.put(key, value);
+        }
+    }
+}
+
+fn disclosure_tag(kind: NativeDisclosure) -> u8 {
+    match kind {
+        NativeDisclosure::LiveParticipant => 0,
+        NativeDisclosure::CompletedParticipant => 1,
+    }
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Record {
@@ -122,6 +172,18 @@ impl NativeSourceRepository {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<IssuedNativeHumanView<'a>, NativeSourceError> {
+        self.issue_human_view_cached(store, access, recovered, metadata, display, None)
+    }
+
+    pub(super) fn issue_human_view_cached<'a>(
+        &self,
+        store: &NativeArtifactStore,
+        access: &NativeHumanAccess,
+        recovered: &'a RecoveredNativeGame,
+        metadata: &NativeProjectionMetadata,
+        display: &dyn NativeDisplaySource,
+        cache: Option<(&VerifiedViewCache, &str)>,
+    ) -> Result<IssuedNativeHumanView<'a>, NativeSourceError> {
         let binding = access.bind(recovered)?;
         if metadata.through_event_sequence != *recovered.source().last_event_sequence()
             || metadata.disclosure == NativeDisclosure::CompletedParticipant
@@ -129,7 +191,7 @@ impl NativeSourceRepository {
         {
             return Err(invalid());
         }
-        let (receipt_id, view) = self.issue_verified_view(
+        let (receipt_id, view) = self.issue_verified_view_cached(
             store,
             ViewFrame {
                 checkpoint: recovered.checkpoint(),
@@ -142,6 +204,7 @@ impl NativeSourceRepository {
             metadata,
             display,
             RecordBudget::Unmetered,
+            cache,
         )?;
         Ok(IssuedNativeHumanView {
             receipt_id,
@@ -161,6 +224,20 @@ impl NativeSourceRepository {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<IssuedNativePlayerView<'a>, NativeSourceError> {
+        self.issue_controller_view_cached(store, access, proof, recovered, metadata, display, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn issue_controller_view_cached<'a>(
+        &self,
+        store: &NativeArtifactStore,
+        access: &NativeControllerAccess,
+        proof: &crate::controller_possession::PossessedController,
+        recovered: &'a RecoveredNativeGame,
+        metadata: &NativeProjectionMetadata,
+        display: &dyn NativeDisplaySource,
+        cache: Option<(&VerifiedViewCache, &str)>,
+    ) -> Result<IssuedNativePlayerView<'a>, NativeSourceError> {
         if !access.matches_controller(proof)
             || metadata.disclosure != NativeDisclosure::LiveParticipant
             || metadata.through_event_sequence != *recovered.source().last_event_sequence()
@@ -168,7 +245,7 @@ impl NativeSourceRepository {
             return Err(invalid());
         }
         let binding = access.bind(recovered)?;
-        let (receipt_id, view) = self.issue_verified_view(
+        let (receipt_id, view) = self.issue_verified_view_cached(
             store,
             ViewFrame {
                 checkpoint: recovered.checkpoint(),
@@ -181,6 +258,7 @@ impl NativeSourceRepository {
             metadata,
             display,
             RecordBudget::Unmetered,
+            cache,
         )?;
         Ok(IssuedNativePlayerView {
             receipt_id,
@@ -195,14 +273,26 @@ impl NativeSourceRepository {
         frame: ViewFrame<'a>,
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
+        budget: RecordBudget<'_>,
+    ) -> Result<(Uuid, RestoredNativeView<'a>), NativeSourceError> {
+        self.issue_verified_view_cached(store, frame, metadata, display, budget, None)
+    }
+
+    fn issue_verified_view_cached<'a>(
+        &self,
+        store: &NativeArtifactStore,
+        frame: ViewFrame<'a>,
+        metadata: &NativeProjectionMetadata,
+        display: &dyn NativeDisplaySource,
         mut budget: RecordBudget<'_>,
+        cache: Option<(&VerifiedViewCache, &str)>,
     ) -> Result<(Uuid, RestoredNativeView<'a>), NativeSourceError> {
         let basis = frame.checkpoint.basis().clone();
         let viewer = frame.binding.viewer;
         let kind = disclosure(metadata.disclosure);
         let mut arguments = json!({"p_game":basis.game_id,"p_context":basis.context_id,"p_epoch":basis.epoch,"p_revision":basis.revision,"p_viewer":viewer,"p_disclosure":kind});
         let mut record = self.view_record("read_native_view_source", &arguments, &mut budget)?;
-        let retained = if record.is_none() {
+        let (retained, prepared_verified) = if record.is_none() {
             let proposal = match frame.permit.as_ref() {
                 Some(permit) => crate::native_game::input_codec::prepare_historical_view(
                     frame.checkpoint.state(),
@@ -226,23 +316,21 @@ impl NativeSourceRepository {
                 .checked_mul(2)
                 .ok_or_else(invalid)?;
             budget.charge(1, bytes)?;
-            let retained = if frame.archive {
+            let (artifact, verified) = if frame.archive {
                 let artifact = proposal
                     .retain_for_archive(store)
                     .map_err(|error| NativeSourceError(Failure::View(error)))?;
-                arguments["p_view_ref"] = json!(artifact.reference().as_str());
-                Some(artifact)
+                (artifact, None)
             } else {
-                let reference = proposal
-                    .retain(store)
-                    .map_err(|error| NativeSourceError(Failure::View(error)))?;
-                arguments["p_view_ref"] = json!(reference.as_str());
-                None
+                proposal
+                    .retain_new_with_verified(store)
+                    .map_err(|error| NativeSourceError(Failure::View(error)))?
             };
+            arguments["p_view_ref"] = json!(artifact.reference().as_str());
             record = self.view_record("publish_native_view_source", &arguments, &mut budget)?;
-            retained
+            (Some(artifact), verified)
         } else {
-            None
+            (None, None)
         };
         let record = record.ok_or_else(invalid)?;
         if record.version != "native-view-v1"
@@ -264,10 +352,51 @@ impl NativeSourceRepository {
         )
         .map_err(|error| NativeSourceError(Failure::View(error)))?;
         budget.charge(1, expected.reference().size())?;
-        // Archive builders may race. Reuse authenticated bytes only when SQL
-        // accepted our exact artifact. An earlier winner is opened independently.
-        let retained = retained.filter(|artifact| artifact.reference() == expected.reference());
+        let cache_key = cache.map(|(_, program_source_id)| VerifiedViewCacheKey {
+            view_ref: expected.reference().as_str().to_owned(),
+            state_ref: frame.checkpoint.reference().as_str().to_owned(),
+            initial_ref: frame.checkpoint.initial_reference().as_str().to_owned(),
+            program_source_id: program_source_id.to_owned(),
+            viewer,
+            disclosure: disclosure_tag(metadata.disclosure),
+            through_event_sequence: metadata.through_event_sequence.to_string(),
+        });
+        // Concurrent writers may race. Reuse authenticated bytes / verified projection
+        // only when SQL accepted our exact content-addressed artifact.
+        let sql_accepted_ours = retained
+            .as_ref()
+            .is_some_and(|artifact| artifact.reference() == expected.reference());
         let source = frame.checkpoint.state();
+        if sql_accepted_ours
+            && frame.permit.is_none()
+            && let Some(verified) = prepared_verified
+        {
+            if let (Some((view_cache, _)), Some(key)) = (cache, cache_key) {
+                view_cache.record(key, verified.clone());
+            }
+            let view = RestoredNativeView::from_cached(
+                source,
+                frame.binding,
+                expected.reference().clone(),
+                verified,
+            )
+            .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            return Ok((record.receipt_id, view));
+        }
+        if frame.permit.is_none()
+            && let (Some((view_cache, _)), Some(key)) = (cache, cache_key.as_ref())
+            && let Some(cached) = view_cache.get(key)
+        {
+            let view = RestoredNativeView::from_cached(
+                source,
+                frame.binding,
+                expected.reference().clone(),
+                cached,
+            )
+            .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            return Ok((record.receipt_id, view));
+        }
+        let retained = retained.filter(|artifact| artifact.reference() == expected.reference());
         let view = match (retained, frame.permit.as_ref()) {
             (Some(artifact), Some(permit)) => {
                 crate::native_game::input_codec::restore_historical_view(
@@ -297,6 +426,11 @@ impl NativeSourceRepository {
             (None, None) => load_view(store, &expected, source, frame.binding, display),
         }
         .map_err(|error| NativeSourceError(Failure::View(error)))?;
+        if frame.permit.is_none()
+            && let (Some((view_cache, _)), Some(key)) = (cache, cache_key)
+        {
+            view_cache.record(key, view.to_cached());
+        }
         Ok((record.receipt_id, view))
     }
 

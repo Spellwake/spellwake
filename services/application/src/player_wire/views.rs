@@ -171,6 +171,7 @@ pub struct PlayerAbilityView {
     pub label: String,
 }
 /// Expected source/object/ability-kind relation supplied by the native projector.
+#[derive(Clone)]
 pub struct PlayerAbilityBinding {
     pub source: PlayerHandle,
     pub handle: PlayerHandle,

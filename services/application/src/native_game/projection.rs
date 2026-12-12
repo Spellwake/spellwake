@@ -117,6 +117,7 @@ impl<'a> HistoricalProjectionPermit<'a> {
 /// The native State stays borrowed by the scope; this owner retains only public
 /// values and small source-derived membership/reference metadata. It grants no
 /// participant authority or archive/source qualification by itself.
+#[derive(Clone)]
 pub struct NativeProjectedSnapshot {
     snapshot: PlayerSnapshot,
     roster: Vec<Uuid>,
