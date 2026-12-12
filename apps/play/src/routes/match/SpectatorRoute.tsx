@@ -183,6 +183,18 @@ function ReadySpectator({
     };
   }, [browsedPile, snapshot, source.seatNames]);
 
+  const spectatorSnapshot = useMemo(
+    () =>
+      snapshot
+        ? {
+            ...snapshot,
+            decisions: [],
+            turn: snapshot.turn && { ...snapshot.turn, prioritySeatIds: [] },
+          }
+        : null,
+    [snapshot],
+  );
+
   return (
     <>
       <ImmersiveFrame
@@ -201,14 +213,10 @@ function ReadySpectator({
         }
         trailing={<MatchGlobalTrailing onLeaveTable={onBack} />}
       >
-        {snapshot && shownView ? (
+        {spectatorSnapshot && shownView ? (
           <MatchTable
             prints={source.prints}
-            snapshot={{
-              ...snapshot,
-              decisions: [],
-              turn: snapshot.turn && { ...snapshot.turn, prioritySeatIds: [] },
-            }}
+            snapshot={spectatorSnapshot}
             view={shownView}
             seatNames={source.seatNames}
             seatBadges={source.seatBadges}

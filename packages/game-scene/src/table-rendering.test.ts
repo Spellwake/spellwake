@@ -65,7 +65,7 @@ test("opaque layers retain exact card transforms, distinct hand spaces and visib
   expect(first.instanceMatrix.version).toBe(version);
   const expected = new THREE.Matrix4();
   first.getMatrixAt(10, expected);
-  expect(Array.from(expected.elements)).toEqual(cards[11]!.group.matrix.elements.map(Math.fround));
+  expect(expected.elements).toEqual(cards[11]!.group.matrix.elements.map(Math.fround));
   cards[1]!.group.visible = false;
   hand.add(cards[2]!.group);
   cards[3]!.layers[0]!.material = new THREE.MeshStandardMaterial();
@@ -76,4 +76,83 @@ test("opaque layers retain exact card transforms, distinct hand spaces and visib
   layers.dispose();
   expect(batch(board)).toBeUndefined();
   expect(batch(hand)).toBeUndefined();
+});
+
+test("CardLayers respects layer visibility, renderOrder, uncullable parents, and parent-scoped sync", () => {
+  const scene = new THREE.Scene();
+  const hand = new THREE.Group();
+  const board = new THREE.Group();
+  scene.add(hand, board);
+  const geo = new THREE.BoxGeometry();
+  const mat = new THREE.MeshStandardMaterial();
+  const layers = new CardLayers(new Set([hand]));
+
+  const handGroup = new THREE.Group();
+  handGroup.position.set(1, 2, -3);
+  hand.add(handGroup);
+  const visibleFilm = new THREE.Mesh(geo, mat);
+  visibleFilm.renderOrder = 3;
+  const hiddenFilm = new THREE.Mesh(geo, mat);
+  hiddenFilm.visible = false;
+
+  const boardGroup = new THREE.Group();
+  boardGroup.position.set(4, 0, 5);
+  board.add(boardGroup);
+  const boardMesh = new THREE.Mesh(geo, mat);
+
+  layers.rebuild([
+    { group: handGroup, layers: [visibleFilm, hiddenFilm] },
+    { group: boardGroup, layers: [boardMesh] },
+  ]);
+  scene.updateMatrixWorld();
+  layers.sync();
+
+  const handBatch = hand.children.find(
+    (o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh,
+  )!;
+  const boardBatch = board.children.find(
+    (o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh,
+  )!;
+  expect(handBatch.count).toBe(1);
+  expect(handBatch.renderOrder).toBe(3);
+  expect(handBatch.frustumCulled).toBe(false);
+  expect(boardBatch.count).toBe(1);
+  expect(boardBatch.frustumCulled).toBe(true);
+
+  const boardVerBefore = boardBatch.instanceMatrix.version;
+  const handVerBefore = handBatch.instanceMatrix.version;
+  handGroup.position.y += 0.5;
+  boardGroup.position.x += 0.5;
+  scene.updateMatrixWorld();
+  layers.sync(hand);
+  expect(handBatch.instanceMatrix.version).toBeGreaterThan(handVerBefore);
+  expect(boardBatch.instanceMatrix.version).toBe(boardVerBefore);
+
+  layers.sync();
+  expect(boardBatch.instanceMatrix.version).toBeGreaterThan(boardVerBefore);
+  layers.dispose();
+});
+
+test("tableShadowUpdates skips excluded subtrees such as camera/hand groups", () => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.Group();
+  const handCaster = new THREE.Mesh();
+  handCaster.castShadow = true;
+  camera.add(handCaster);
+  const boardCaster = new THREE.Mesh();
+  boardCaster.castShadow = true;
+  scene.add(camera, boardCaster);
+
+  const update = tableShadowUpdates(scene, new Set([camera]));
+  scene.updateMatrixWorld();
+  expect(update()).toBe(true);
+  expect(update()).toBe(false);
+
+  handCaster.position.x += 2;
+  scene.updateMatrixWorld();
+  expect(update()).toBe(false);
+
+  boardCaster.position.x += 2;
+  scene.updateMatrixWorld();
+  expect(update()).toBe(true);
 });

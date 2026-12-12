@@ -52,7 +52,7 @@ import {
 } from "../../cosmetics/use-active-playmat";
 import { useAccountSummary } from "../../data/account";
 import { useActiveWearEffects } from "../../cosmetics/use-wear-effects";
-import { notifyAnchorsChanged } from "./anchors";
+import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
 import { BoardSeatCrest } from "./BoardSeatCrest";
 import type { CardMark } from "./combat";
 import type { MatchSeatBadge } from "./MatchLoadingScreen";
@@ -98,19 +98,59 @@ function resolveRim(
   return placement.zone === "command" ? "command" : null;
 }
 
-function rectsChanged(
+const offscreenHitNodes = new WeakSet<HTMLElement>();
+
+const snapHalfPx = (value: number): number => Math.round(value * 2) * 0.5;
+
+function positionHitAnchor(
+  node: HTMLElement,
+  rect: ProjectedCardRect,
+  stageWidth: number,
+  stageHeight: number,
+): void {
+  const left = snapHalfPx(rect.left);
+  const top = snapHalfPx(rect.top);
+  const width = snapHalfPx(rect.width);
+  const height = snapHalfPx(rect.height);
+  const offscreen =
+    stageWidth > 0 &&
+    stageHeight > 0 &&
+    (left + width < -24 ||
+      left > stageWidth + 24 ||
+      top + height < -24 ||
+      top > stageHeight + 24);
+  if (offscreen) {
+    if (offscreenHitNodes.has(node)) return;
+    offscreenHitNodes.add(node);
+  } else {
+    offscreenHitNodes.delete(node);
+  }
+  const leftStr = `${left}px`;
+  const topStr = `${top}px`;
+  const widthStr = `${width}px`;
+  const heightStr = `${height}px`;
+  if (node.style.left !== leftStr) node.style.left = leftStr;
+  if (node.style.top !== topStr) node.style.top = topStr;
+  if (node.style.width !== widthStr) node.style.width = widthStr;
+  if (node.style.height !== heightStr) node.style.height = heightStr;
+}
+
+function seatCrestsChanged(
   prev: ReadonlyMap<string, ProjectedCardRect>,
   next: ReadonlyMap<string, ProjectedCardRect>,
 ): boolean {
   if (prev.size !== next.size) return true;
   for (const [key, rect] of next) {
+    if (!key.startsWith("seat-board:") && !key.startsWith("seat-label:")) {
+      if (!prev.has(key)) return true;
+      continue;
+    }
     const old = prev.get(key);
     if (
       !old ||
-      Math.abs(old.left - rect.left) > 0.5 ||
-      Math.abs(old.top - rect.top) > 0.5 ||
-      Math.abs(old.width - rect.width) > 0.5 ||
-      Math.abs(old.height - rect.height) > 0.5
+      Math.abs(old.centerX - rect.centerX) > 0.5 ||
+      Math.abs(old.centerY - rect.centerY) > 0.5 ||
+      Math.abs(old.width - rect.width) > 0.5
     ) {
       return true;
     }
@@ -352,11 +392,35 @@ export function MatchTable({
     diceStyle,
   };
 
+  const hitAnchorNodes = useRef(new Map<string, HTMLElement>());
+  const seatAnchorNodes = useRef(new Map<string, HTMLElement>());
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+
   const handleProject = useCallback(
     (next: ReadonlyMap<string, ProjectedCardRect>) => {
-      if (!rectsChanged(projectedRef.current, next)) return;
+      const { width: stageWidth, height: stageHeight } = stageRef.current;
+      for (const [key, node] of hitAnchorNodes.current) {
+        const rect = next.get(key);
+        if (rect) positionHitAnchor(node, rect, stageWidth, stageHeight);
+      }
+      for (const [key, node] of seatAnchorNodes.current) {
+        const rect = next.get(key);
+        if (rect) {
+          const leftStr = `${snapHalfPx(rect.centerX)}px`;
+          const topStr = `${snapHalfPx(rect.centerY)}px`;
+          if (node.style.left !== leftStr) node.style.left = leftStr;
+          if (node.style.top !== topStr) node.style.top = topStr;
+        }
+      }
+      const prev = projectedRef.current;
       projectedRef.current = next;
-      setProjected(next);
+      if (hasAnchorListeners()) {
+        notifyAnchorsChanged();
+      }
+      if (seatCrestsChanged(prev, next)) {
+        setProjected(next);
+      }
     },
     [],
   );
@@ -364,7 +428,7 @@ export function MatchTable({
   // Immediately sync all DOM-anchored overlays (combat lines, targeting arrows,
   // stack links, and damage pills) on the exact same frame the 3D camera moves.
   useLayoutEffect(() => {
-    notifyAnchorsChanged();
+    if (hasAnchorListeners()) notifyAnchorsChanged();
   }, [projected]);
 
   useLayoutEffect(() => {
@@ -745,6 +809,17 @@ export function MatchTable({
     targetedSeats,
   ]);
 
+  const scenePlaymats = useMemo(
+    () =>
+      layout.playmats.map((mat) => ({
+        ...mat,
+        playmatId: cosmeticsOverride
+          ? undefined
+          : seatAppearances?.get(mat.seatId)?.playmatId,
+      })),
+    [layout.playmats, cosmeticsOverride, seatAppearances],
+  );
+
   useEffect(() => {
     if (!mountedScene || stage.width <= 0 || stage.height <= 0) return;
     mountedScene.update({
@@ -752,10 +827,7 @@ export function MatchTable({
       tilted: layout.tilted,
       roomReversed: layout.roomReversed,
       cards: sceneCards,
-      playmats: layout.playmats.map((mat) => ({
-        ...mat,
-        playmatId: cosmeticsOverride ? undefined : seatAppearances?.get(mat.seatId)?.playmatId,
-      })),
+      playmats: scenePlaymats,
       seatSeals,
       seatPets,
       focusedSeatId: layout.focusedSeatId,
@@ -776,9 +848,7 @@ export function MatchTable({
     stage,
     layout.tilted,
     layout.roomReversed,
-    layout.playmats,
-    seatAppearances,
-    cosmeticsOverride,
+    scenePlaymats,
     seatSeals,
     seatPets,
     layout.focusedSeatId,
@@ -832,10 +902,12 @@ export function MatchTable({
   }, [snapshot]);
 
   const viewerSeat = snapshot.viewerSeatId;
+  const latestProjected =
+    projectedRef.current.size > 0 ? projectedRef.current : projected;
 
   const hitItem = (placement: Placement): ReactElement => {
     const { object, kind, zone } = placement;
-    const rect = projected.get(placement.key);
+    const rect = latestProjected.get(placement.key);
     const fallbackH = placement.width * CARD_RATIO;
     const y =
       placement.y + (handTucked && zone === "hand" ? fallbackH * 0.3 : 0);
@@ -876,6 +948,10 @@ export function MatchTable({
     return (
       <div
         key={placement.key}
+        ref={(node) => {
+          if (node) hitAnchorNodes.current.set(placement.key, node);
+          else hitAnchorNodes.current.delete(placement.key);
+        }}
         className={s.hitAnchor}
         data-anchor={object ? `card:${object.handle}` : undefined}
         style={{
@@ -1086,12 +1162,17 @@ export function MatchTable({
           {/* Persistent 3D seat anchors so seat arrows always track each player's actual
               board seat (both on-screen and off-screen) instead of jumping to the top HUD bar. */}
           {snapshot.players.map((player) => {
-            const proj = projected.get(`seat-board:${player.seatId}`);
+            const seatKey = `seat-board:${player.seatId}`;
+            const proj = latestProjected.get(seatKey);
             if (!proj) return null;
             return (
               <span
                 key={`seat-anchor:${player.seatId}`}
-                data-anchor={`seat-board:${player.seatId}`}
+                ref={(node) => {
+                  if (node) seatAnchorNodes.current.set(seatKey, node);
+                  else seatAnchorNodes.current.delete(seatKey);
+                }}
+                data-anchor={seatKey}
                 aria-hidden="true"
                 style={{
                   position: "absolute",

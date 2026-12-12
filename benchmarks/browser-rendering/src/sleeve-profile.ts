@@ -11,16 +11,18 @@ export type SleeveFilmProfile = {
   openingY: number;
 };
 
+const DEFAULT_SEAM_RINGS = [0, 0.16, 0.36, 0.58, 0.8, 1] as const;
+
 /** Build curved film shoulders and a thin side/bottom seal, leaving the top open. */
 export function createPressedSleeveSeam(
   closedContour: readonly THREE.Vector2[],
   profile: SleeveFilmProfile,
+  rings: readonly number[] = DEFAULT_SEAM_RINGS,
 ): THREE.BufferGeometry {
   const contour = closedContour.slice(0, -1);
   const count = contour.length;
   const vertices: number[] = [];
   const indices: number[] = [];
-  const rings = [0, 0.16, 0.36, 0.58, 0.8, 1];
   const middleZ = (profile.frontZ + profile.backZ) / 2;
 
   for (const panelZ of [profile.frontZ, profile.backZ]) {
