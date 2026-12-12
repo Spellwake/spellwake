@@ -8768,9 +8768,13 @@ fn lower_trigger_subject_list(
             }
             _ => Err(LoweringError::Unsupported("v2:trigger-subject-anaphora")),
         },
-        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
+        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
             let ef = lower_object_filter(f, ctx)?;
             Ok((vec![ef], TriggerGrouping::EachOccurrence))
+        }
+        v2::SubjectRef::Group(f) => {
+            let ef = lower_object_filter(f, ctx)?;
+            Ok((vec![ef], TriggerGrouping::OneOrMoreTogether))
         }
         v2::SubjectRef::Counted { filter, count } => {
             let is_one_or_more = !count.up_to && matches!(count.count, v2::ValueExpr::Const(1));
