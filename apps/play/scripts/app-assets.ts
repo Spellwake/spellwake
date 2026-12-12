@@ -29,6 +29,7 @@ export const portraitSealIds = [
 ] as const;
 
 export const portraitSealAppAssets = [
+  "seals/2d/manifest.json",
   ...portraitSealIds.map((id) => `seals/2d/${id}.webp` as const),
   ...portraitSealIds.map((id) => `seals/glb/${id}.glb` as const),
 ] as const;

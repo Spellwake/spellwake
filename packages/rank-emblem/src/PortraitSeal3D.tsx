@@ -855,7 +855,9 @@ export function PortraitSeal3D({
       });
       apertureMatRef.current = nextApertureMat;
 
-      const gems = buildSealGemOverlays(sealId);
+      const gems = cloned.userData.integratedGems === true
+        ? null
+        : buildSealGemOverlays(sealId);
       if (gems) {
         cloned.add(gems.group);
         gemRef.current = gems;

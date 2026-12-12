@@ -420,7 +420,9 @@ export class SeatSeals3DRig {
                 }
               }
             });
-            const gems = this.buildGems?.(spec.sealId) ?? null;
+            const gems = cloned.userData.integratedGems === true
+              ? null
+              : this.buildGems?.(spec.sealId) ?? null;
             if (gems && gems.group instanceof THREE.Object3D) {
               cloned.add(gems.group);
               targetEntry.gemAttachment = gems;
