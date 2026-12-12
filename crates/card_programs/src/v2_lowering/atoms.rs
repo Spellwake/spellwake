@@ -6551,10 +6551,23 @@ fn immediately_preceded_by_create_tokens(instructions: &[Instruction]) -> bool {
     for ins in instructions.iter().rev() {
         match ins {
             Instruction::CreateTokens { .. } => return true,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::ObjectMutation::TokenAttach(
+                        spellwake_engine::toolbox::TokenAttachOp::CreateCopy(_)
+                    )
+                ) =>
+            {
+                return true;
+            }
             Instruction::ApplyContinuous(spec)
                 if matches!(spec.selector, Some(ObjectQuery::CreatedTokens)) => {}
             Instruction::MutateObject(spec)
                 if matches!(spec.source, ObjectQuery::CreatedTokens) => {}
+            Instruction::SetObjectTag { query, .. }
+                if matches!(&**query, ObjectQuery::CreatedTokens) => {}
+            Instruction::ScheduleDelayedStepTrigger { .. } => {}
             _ => return false,
         }
     }

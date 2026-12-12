@@ -9671,6 +9671,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllSpellsCannotBeCounteredFiltered(filter) => {
                     json!({"tag":"AllSpellsCannotBeCounteredFiltered","id":id.0,"filter":format!("{filter:?}")})
                 }
+                CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered => {
+                    json!({"tag":"AllSpellsAndAbilitiesCannotBeCountered","id":id.0})
+                }
                 CastPermissionRule::LookAtFaceDown { players } => json!({
                     "kind": "LookAtFaceDown",
                     "players": format!("{players:?}"),

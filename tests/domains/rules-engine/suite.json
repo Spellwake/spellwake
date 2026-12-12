@@ -93,6 +93,8 @@
           "--test",
           "systemic_semantic_fixes",
           "--test",
+          "systemic_semantic_wave2",
+          "--test",
           "stage3_phase_b_systemic_fixes",
           "--test",
           "stage3_phase_b2_non_tier3_fixes",

@@ -3183,6 +3183,26 @@ fn lower_face_v2_inner(
         &program,
         &mut ctx,
     );
+    ctx.card_alternative_mana_cost = compiled.statics.iter().find_map(|st| match st {
+        v2::StaticAbility::AlternativeCost(costs)
+        | v2::StaticAbility::ZoneCastPermission {
+            filter: None,
+            zone: None,
+            mode: v2::CastPermissionMode::AlternativeCost(costs),
+            ..
+        } => match costs.as_slice() {
+            [v2::Cost::Mana(mc)] => Some(mc.clone()),
+            _ => None,
+        },
+        v2::StaticAbility::Conditional { inner, .. } => match inner.as_ref() {
+            v2::StaticAbility::AlternativeCost(costs) => match costs.as_slice() {
+                [v2::Cost::Mana(mc)] => Some(mc.clone()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    });
     populate_entry_choice_labels(&compiled.replacements, &mut ctx);
     for st in &compiled.statics {
         if let v2::StaticAbility::EntersSecretChoiceMatch {

@@ -2866,6 +2866,9 @@ pub(crate) fn lower_alternative_cast_costs(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let [v2::Cost::Mana(mc)] = costs {
+        ctx.card_alternative_mana_cost = Some(mc.clone());
+    }
     let (mana, extra) = lower_alternative_cast_cost_parts(costs, ctx)?;
     if program
         .conditional_cost
@@ -2891,6 +2894,9 @@ pub(crate) fn lower_conditional_alternative_cast_costs(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let [v2::Cost::Mana(mc)] = costs {
+        ctx.card_alternative_mana_cost = Some(mc.clone());
+    }
     let res_cond = lower_resolution_condition(cond, ctx)?;
     if !res_cond.is_world_evaluable() {
         return Err(LoweringError::Unsupported("v2:cost:alt-cast-nonworld-cond"));

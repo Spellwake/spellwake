@@ -9987,10 +9987,39 @@ fn patch_token_copy_specs(
                     exile_at_end_step,
                 );
             }
+            Instruction::RepeatLoop(spec) => {
+                patched |= patch_token_copy_specs(
+                    &mut spec.body.instructions,
+                    haste,
+                    sacrifice_at_end_step,
+                    exile_at_end_step,
+                );
+            }
             _ => {}
         }
     }
     patched
+}
+
+fn effect_contains_token_copy(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::CreateToken {
+            spec: v2::TokenSpec::CopyOf { .. },
+            ..
+        }
+        | v2::Effect::CopyObject { .. } => true,
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } if else_body.is_empty() => then_body.iter().any(effect_contains_token_copy),
+        v2::Effect::IfPrevious {
+            succeeded: true,
+            body,
+        }
+        | v2::Effect::Optional { body, .. } => body.iter().any(effect_contains_token_copy),
+        _ => false,
+    }
 }
 
 fn try_absorb_token_copy_followups_after(
@@ -10027,14 +10056,7 @@ fn try_fuse_token_copy_followups(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
-    let is_token_copy = matches!(
-        &effects[i],
-        v2::Effect::CreateToken {
-            spec: v2::TokenSpec::CopyOf { .. },
-            ..
-        } | v2::Effect::CopyObject { .. }
-    );
-    if !is_token_copy {
+    if !effect_contains_token_copy(&effects[i]) {
         return Ok(None);
     }
     let has_followup = effects.get(i + 1).is_some_and(|e| {

@@ -360,10 +360,19 @@ impl EffectWindow {
                 Some(&multi_ctx),
                 |_, mode_body, target| {
                     let bound = mode_body.target.clone().with_ability_source(source);
+                    let source_ctx = TargetSourceContext {
+                        id: Some(source),
+                        names: Some(&current.current_names),
+                        related_player: None,
+                    };
                     let legal_target = if bound == mode_body.target {
-                        self.legal_body_target_in(mode_body, target, actor, &evaluated)
+                        self.legal_body_target_in_with_source(
+                            mode_body, target, actor, source_ctx, &evaluated,
+                        )
                     } else {
-                        self.legal_target_kind_in(&bound, target, actor, &evaluated)
+                        self.legal_target_kind_with_source(
+                            &bound, target, actor, source_ctx, &evaluated,
+                        )
                     };
                     !(matches!(
                         mode_body.target,
@@ -1961,20 +1970,29 @@ impl EffectWindow {
                                         .with_ability_controller(actor),
                                     &evaluated,
                                 )
-                                || if bound_target == selected.body.target {
-                                    !self.legal_body_target_in(
-                                        &selected.body,
-                                        *target,
-                                        actor,
-                                        &evaluated,
-                                    )
-                                } else {
-                                    !self.legal_target_kind_in(
-                                        &bound_target,
-                                        *target,
-                                        actor,
-                                        &evaluated,
-                                    )
+                                || {
+                                    let source_ctx = TargetSourceContext {
+                                        id: Some(source),
+                                        names: Some(&current.current_names),
+                                        related_player: None,
+                                    };
+                                    if bound_target == selected.body.target {
+                                        !self.legal_body_target_in_with_source(
+                                            &selected.body,
+                                            *target,
+                                            actor,
+                                            source_ctx,
+                                            &evaluated,
+                                        )
+                                    } else {
+                                        !self.legal_target_kind_with_source(
+                                            &bound_target,
+                                            *target,
+                                            actor,
+                                            source_ctx,
+                                            &evaluated,
+                                        )
+                                    }
                                 }
                         })
                     {
@@ -2078,10 +2096,27 @@ impl EffectWindow {
                 let x_u32 = u32::try_from(x_usize).unwrap_or(u32::MAX);
                 bound_target = bound_target.with_chosen_x(x_u32);
             }
+            let source_ctx = TargetSourceContext {
+                id: Some(source),
+                names: Some(&current.current_names),
+                related_player: None,
+            };
             let legal_target = if bound_target == selected.body.target {
-                self.legal_body_target_in(&selected.body, target, actor, &evaluated)
+                self.legal_body_target_in_with_source(
+                    &selected.body,
+                    target,
+                    actor,
+                    source_ctx,
+                    &evaluated,
+                )
             } else {
-                self.legal_target_kind_in(&bound_target, target, actor, &evaluated)
+                self.legal_target_kind_with_source(
+                    &bound_target,
+                    target,
+                    actor,
+                    source_ctx,
+                    &evaluated,
+                )
             };
             if (matches!(
                 selected.body.target,

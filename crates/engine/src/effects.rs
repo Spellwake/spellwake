@@ -5033,7 +5033,20 @@ impl EffectWindow {
             return Ok(false);
         };
         let Some(traits) = self.stack_copiable_traits(id) else {
-            return Ok(false);
+            let evaluated = self.evaluated_characteristics()?;
+            return Ok(evaluated.objects.values().any(|source| {
+                source.zone == ObjectZone::Battlefield
+                    && source.active_battlefield_rules().any(|ability| {
+                        matches!(
+                            ability,
+                            crate::characteristics::StaticContinuousAbility::CastPermission {
+                                permission:
+                                    crate::characteristics::CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered,
+                                ..
+                            }
+                        )
+                    })
+            }));
         };
         if traits.cannot_be_countered
             || entry.protected_by_spent_mana()
@@ -5198,6 +5211,11 @@ impl EffectWindow {
                             StackKind::SpellCopy { .. } => filter.matches_card_types(&types),
                             _ => false,
                         },
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                crate::characteristics::CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered,
+                            ..
+                        } => true,
                         crate::characteristics::StaticContinuousAbility::CastPermission {
                             permission:
                                 crate::characteristics::CastPermissionRule::AllSpellsCannotBeCounteredFiltered(

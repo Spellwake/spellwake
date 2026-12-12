@@ -9173,7 +9173,8 @@ pub(super) fn push_static_ability(
                         | CastPermissionRule::GrantSpellCascade { .. }
                         | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
                         | CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(_)
-                        | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_),
+                        | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
+                        | CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered,
                     ..
                 }
         );
@@ -14272,16 +14273,29 @@ fn lower_rule_restriction_into_program(
                 Ok(())
             }
             Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
-                let sf = lower_spell_filter(f, ctx)?;
-                let perm = match f.controller {
-                    Some(ControllerRelation::You) => {
-                        CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(Box::new(sf))
-                    }
-                    None => CastPermissionRule::AllSpellsCannotBeCounteredFiltered(Box::new(sf)),
-                    Some(_) => {
-                        return Err(LoweringError::Unsupported(
-                            "v2:static-uncounterable-controller",
-                        ));
+                let perm = if **f
+                    == (v2::ObjectFilter {
+                        any_spell: true,
+                        is_ability: true,
+                        ..Default::default()
+                    }) {
+                    CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered
+                } else {
+                    let sf = lower_spell_filter(f, ctx)?;
+                    match f.controller {
+                        Some(ControllerRelation::You) => {
+                            CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(Box::new(
+                                sf,
+                            ))
+                        }
+                        None => {
+                            CastPermissionRule::AllSpellsCannotBeCounteredFiltered(Box::new(sf))
+                        }
+                        Some(_) => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-uncounterable-controller",
+                            ));
+                        }
                     }
                 };
                 let cond = lower_opt_static_cond(condition, ctx)?;
@@ -18753,7 +18767,8 @@ fn lower_zone_cast_permission_into_program(
                     && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
                     && subject.is_none()
                 {
-                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                    let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
                     let each_player = match player {
                         v2::PlayerRef::You => false,
                         v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -18783,7 +18798,7 @@ fn lower_zone_cast_permission_into_program(
                                 filter: sf,
                                 mana: ManaCost::free(),
                                 once_each_turn: true,
-                                own_turn_only: false,
+                                own_turn_only,
                                 pay_life_mv: false,
                                 pay_generic_mv: false,
                                 each_player,
@@ -18796,7 +18811,8 @@ fn lower_zone_cast_permission_into_program(
                 }
             }
             if *free && zone.is_none() {
-                let cond = lower_opt_static_cond(condition, ctx)?;
+                let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
                 let each_player = match player {
                     v2::PlayerRef::You => false,
                     v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -18816,7 +18832,7 @@ fn lower_zone_cast_permission_into_program(
                             filter: sf,
                             mana: ManaCost::free(),
                             once_each_turn: true,
-                            own_turn_only: false,
+                            own_turn_only,
                             pay_life_mv: false,
                             pay_generic_mv: false,
                             each_player,
@@ -19217,6 +19233,35 @@ pub(crate) fn is_pay_life_equal_to_mv_cost(costs: &[v2::Cost]) -> bool {
     )
 }
 
+/// Extract a `ConditionFlag::IsYourTurn` conjunct (if present) so `AlternativeForMatching`
+/// enforces `own_turn_only` directly even when an outer Room/Class wrapper overwrites
+/// `program.static_conditions`.
+fn extract_is_your_turn(
+    condition: Option<&v2::ConditionExpr>,
+) -> (bool, Option<v2::ConditionExpr>) {
+    fn strip(expr: &v2::ConditionExpr) -> (bool, Option<v2::ConditionExpr>) {
+        match expr {
+            v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => (true, None),
+            v2::ConditionExpr::And(lhs, rhs) => {
+                let (l_turn, l_rest) = strip(lhs);
+                let (r_turn, r_rest) = strip(rhs);
+                let rest = match (l_rest, r_rest) {
+                    (Some(a), Some(b)) => Some(v2::ConditionExpr::And(Box::new(a), Box::new(b))),
+                    (Some(a), None) => Some(a),
+                    (None, Some(b)) => Some(b),
+                    (None, None) => None,
+                };
+                (l_turn || r_turn, rest)
+            }
+            other => (false, Some(other.clone())),
+        }
+    }
+    match condition {
+        Some(c) => strip(c),
+        None => (false, None),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn lower_static_alt_cost_for_matching(
     player: v2::PlayerRef,
@@ -19229,7 +19274,8 @@ fn lower_static_alt_cost_for_matching(
     ctx: &mut LowerCtx<'_>,
     err_code: &'static str,
 ) -> LowerResult<()> {
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+    let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
     let (mana, pay_life_mv, extra_cost) = if let [v2::Cost::Mana(mc)] = costs {
         let is_energy_only = !mc.symbols.is_empty()
             && mc
@@ -19276,7 +19322,7 @@ fn lower_static_alt_cost_for_matching(
                 filter: sf,
                 mana,
                 once_each_turn,
-                own_turn_only: false,
+                own_turn_only,
                 pay_life_mv,
                 pay_generic_mv: false,
                 each_player,
@@ -19992,7 +20038,8 @@ fn lower_zone_cast_permission_ext_into_program(
                     && zr.zone == v2::ZoneKind::Hand
                     && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
                 {
-                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                    let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
                     let each_player = match player {
                         v2::PlayerRef::You => false,
                         v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -20022,7 +20069,7 @@ fn lower_zone_cast_permission_ext_into_program(
                                 filter: sf,
                                 mana: ManaCost::free(),
                                 once_each_turn: true,
-                                own_turn_only: false,
+                                own_turn_only,
                                 pay_life_mv: false,
                                 pay_generic_mv: false,
                                 each_player,

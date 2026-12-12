@@ -306,10 +306,14 @@ impl EffectWindow {
             cannot_be_countered_if: traits.cannot_be_countered_if.cloned().map(Box::new),
             colors: if let Some(program) = permanent.as_ref() {
                 CopiableSpellTraits::from_program(program).colors
+            } else if let Some(colors) = self.stack_copy_colors(original) {
+                colors.clone()
+            } else if let Some(spell_obj) = self.window.spell_object(&entry)
+                && let Some(program) = self.copiable_program(spell_obj)
+            {
+                CopiableSpellTraits::from_program(program).colors
             } else {
-                self.stack_copy_colors(original)
-                    .cloned()
-                    .ok_or(EffectError::InconsistentProgram)?
+                return Err(EffectError::InconsistentProgram);
             },
             keywords: traits.keywords.clone(),
             names: traits.names.clone(),
