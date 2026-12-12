@@ -3598,6 +3598,19 @@ fn booby_trap_compiles_and_triggers_only_on_chosen_card_name_draw() {
                 }
             }
             RuleFrame::OpponentChoice(_) => DecisionReply::OpponentChoice(BOB),
+            RuleFrame::PromptChoice(frame) => match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::CardName { .. } => {
+                    DecisionReply::PromptChoice(
+                        spellwake_engine::toolbox::PromptChoiceReply::CardName("Shock".to_owned()),
+                    )
+                }
+                spellwake_engine::toolbox::ResolvedPromptDomain::Players { .. } => {
+                    DecisionReply::PromptChoice(
+                        spellwake_engine::toolbox::PromptChoiceReply::Players(vec![BOB]),
+                    )
+                }
+                other => panic!("unexpected Booby Trap prompt domain: {other:?}"),
+            },
             other => panic!("unexpected Booby Trap entry decision: {other:?}"),
         };
         gm = reply(&gm, choice);
@@ -6404,6 +6417,7 @@ fn wave_primitives_fail_closed_validation() {
                             spellwake_engine::program::StatusTriggerKind::Regenerated,
                         )),
                         extra_triggers: Vec::new(),
+                        grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
                         body: Box::new(spellwake_engine::program::ExecutableBody::new(
                             spellwake_engine::program::BodyTarget::None,
                             vec![spellwake_engine::program::Instruction::DrawCards(Box::new(
@@ -21142,6 +21156,22 @@ fn jihad_chosen_player_control_no_state_trigger_end_to_end() {
                             )
                         }
                         other => panic!("unexpected entry choice for Jihad: {other:?}"),
+                    };
+                    g = reply(&g, reply_choice);
+                }
+                RuleFrame::PromptChoice(frame) => {
+                    let reply_choice = match &frame.domain {
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Players { .. } => {
+                            DecisionReply::PromptChoice(
+                                spellwake_engine::toolbox::PromptChoiceReply::Players(vec![BOB]),
+                            )
+                        }
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Color { .. } => {
+                            DecisionReply::PromptChoice(
+                                spellwake_engine::toolbox::PromptChoiceReply::Color(ManaType::Red),
+                            )
+                        }
+                        other => panic!("unexpected prompt domain for Jihad: {other:?}"),
                     };
                     g = reply(&g, reply_choice);
                 }

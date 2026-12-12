@@ -95,6 +95,7 @@ mod amass;
 mod proliferate;
 pub use proliferate::{CounterKind, CustomCounterKey, ProliferateChoice};
 mod activation_cost;
+mod as_enters_flow;
 mod graveyard_exile;
 mod graveyard_shuffle;
 mod protection;
@@ -1915,6 +1916,7 @@ enum PendingWork {
     OptionalEffect(Box<OptionalEffectWork>),
     ResolutionPayment(Box<ResolutionPaymentWork>),
     TokenEntry(Box<TokenEntryWork>),
+    AsEntersBody(Box<as_enters_flow::AsEntersBodyWork>),
     ResolutionExit(Box<ResolutionExitWork>),
     Checks(CheckProcess),
     Combat(CombatCursor),
@@ -8429,6 +8431,7 @@ impl EffectWindow {
                 | PendingWork::GraveyardShuffle(_)
                 | PendingWork::ResolutionSelection(_)
                 | PendingWork::TokenEntry(_)
+                | PendingWork::AsEntersBody(_)
                 | PendingWork::ResolutionExit(_)
                 | PendingWork::OptionalEffect(_)
                 | PendingWork::ResolutionPayment(_)
@@ -12040,19 +12043,38 @@ impl EffectWindow {
         }
         let mut append = RulesJournal::default();
         if destination == crate::program::PublicZoneDestination::Battlefield
-            && let Some(redirect) = self.apply_as_enters_spec(
+            && let Some(spec) = self
+                .prospective_definition(object)
+                .and_then(Program::permanent)
+                .and_then(|permanent| permanent.as_enters_body.as_deref())
+                .cloned()
+        {
+            if as_enters_flow::as_enters_instructions_need_prompt(&spec.body.instructions) {
+                return self.begin_as_enters_body_work(entry, object, destination, spec, append);
+            }
+            if let Some(redirect) = self.apply_as_enters_spec_for(
                 object,
                 entry.controller(),
                 Some(entry),
+                &spec,
                 crate::occurrence::EventCause::ResolutionCompleted {
                     entry: entry.id(),
                     completion: crate::occurrence::EntryCompletion::Resolved,
                 },
                 &mut append,
-            )?
-        {
-            destination = redirect;
+            )? {
+                destination = redirect;
+            }
         }
+        self.finish_permanent_entry_after_as_enters(entry, object, destination, append)
+    }
+    pub(super) fn finish_permanent_entry_after_as_enters(
+        mut self,
+        entry: &crate::stack_window::StackEntry,
+        object: ObjectId,
+        destination: crate::program::PublicZoneDestination,
+        mut append: RulesJournal,
+    ) -> Result<RuleProgress, EffectError> {
         let carried_as_enters_effects =
             if destination == crate::program::PublicZoneDestination::Battlefield {
                 self.characteristics
@@ -12461,8 +12483,28 @@ impl EffectWindow {
         if let Some(text) = self.characteristics.entry_chosen_texts.remove(&old) {
             self.characteristics.entry_chosen_texts.insert(new, text);
         }
+        if let Some(text) = self.characteristics.ext.entry_chosen_text.remove(&old) {
+            self.characteristics.ext.entry_chosen_text.insert(new, text);
+        }
+        if let Some(ty) = self.characteristics.entry_chosen_card_types.remove(&old) {
+            self.characteristics.entry_chosen_card_types.insert(new, ty);
+        }
+        if let Some(mt) = self.entry_color_choices.remove(&old) {
+            self.entry_color_choices.insert(new, mt);
+        }
+        if let Some(ct) = self.entry_creature_type_choices.remove(&old) {
+            self.entry_creature_type_choices.insert(new, ct);
+        }
         if let Some(color) = self.characteristics.entry_color_choices.remove(&old) {
             self.characteristics.entry_color_choices.insert(new, color);
+            let mt = match color {
+                crate::characteristics::Color::White => ManaType::White,
+                crate::characteristics::Color::Blue => ManaType::Blue,
+                crate::characteristics::Color::Black => ManaType::Black,
+                crate::characteristics::Color::Red => ManaType::Red,
+                crate::characteristics::Color::Green => ManaType::Green,
+            };
+            self.entry_color_choices.entry(new).or_insert(mt);
         }
         if let Some(mask) = self.characteristics.entry_color_masks.remove(&old) {
             self.characteristics.entry_color_masks.insert(new, mask);

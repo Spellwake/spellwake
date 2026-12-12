@@ -356,6 +356,11 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::LastMoved)
                 } else if ctx.in_trigger && ctx.trigger_is_saga_final_chapter {
                     Ok(ValueObjectRef::FinalSaga)
+                } else if ctx.in_trigger
+                    && ctx.last_antecedent_is_source
+                    && matches!(anaph, v2::AnaphoraRef::It)
+                {
+                    Ok(ValueObjectRef::AbilitySource)
                 } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.in_trigger {
@@ -5116,6 +5121,11 @@ fn lower_counter_count_expr(
                 CounterSubjectRef::TargetObject
             } else if ctx.attached_host_antecedent {
                 CounterSubjectRef::AttachedHost
+            } else if ctx.in_trigger
+                && ctx.last_antecedent_is_source
+                && matches!(anaph, v2::AnaphoraRef::It)
+            {
+                CounterSubjectRef::AbilitySource
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 CounterSubjectRef::TriggerSubject
             } else if ctx.in_trigger {

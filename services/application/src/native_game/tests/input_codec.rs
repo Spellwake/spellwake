@@ -66,6 +66,7 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
         GameCommand::Transmute { .. } => "transmute",
         GameCommand::DiscardSpecialAction { .. } => "discard-special-action",
         GameCommand::Cycle { .. } => "cycle",
+        GameCommand::CycleWithX { .. } => "cycle-with-x",
         GameCommand::ActivateGranted { .. } => "activate-granted",
         GameCommand::ActivateEmblem { .. } => "activate-emblem",
         GameCommand::ActivatePermanentTargets { .. } => "activate-permanent-targets",

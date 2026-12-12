@@ -3394,9 +3394,7 @@ impl EffectWindow {
             ValueExpr::CounterCount { subject, kind } => match subject {
                 CounterSubjectRef::AbilitySource => {
                     if let Some(source_id) = explicit_source {
-                        if self.window.cards().get(source_id).is_some_and(|card| {
-                            matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Command)
-                        }) {
+                        if self.window.cards().get(source_id).is_some() {
                             return Ok(match kind {
                                 Some(k) => self.counters_of_kind(source_id, *k),
                                 None => self.characteristics.total_permanent_counters(source_id),
@@ -3420,14 +3418,18 @@ impl EffectWindow {
                                     .unwrap_or_else(|| 0.into()),
                             });
                         }
+                        if let Some(res_entry) = explicit_entry.or_else(|| self.window.resolving())
+                            && self.entry_source_object(Some(res_entry)) == Some(source_id)
+                        {
+                            return self.source_counter_value_at_resolution(res_entry, *kind);
+                        }
                         return Ok(match kind {
                             Some(k) => self.counters_of_kind(source_id, *k),
                             None => self.characteristics.total_permanent_counters(source_id),
                         });
                     }
-                    let entry = self
-                        .window
-                        .resolving()
+                    let entry = explicit_entry
+                        .or_else(|| self.window.resolving())
                         .ok_or(EffectError::WrongResolutionFrame)?;
                     self.source_counter_value_at_resolution(entry, *kind)
                 }
@@ -7141,7 +7143,8 @@ impl EffectWindow {
                         && let [member] = binding.causes.members()
                     {
                         match &member.related {
-                            crate::occurrence::TriggerRelated::ZoneChange { before, .. } => {
+                            crate::occurrence::TriggerRelated::ZoneChange { before, .. }
+                            | crate::occurrence::TriggerRelated::Discard { before, .. } => {
                                 return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
                             }
                             crate::occurrence::TriggerRelated::SpellCast(cast) => {

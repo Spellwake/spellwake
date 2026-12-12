@@ -309,6 +309,12 @@ impl EffectWindow {
                 }
                 continue;
             }
+            if matches!(self.pending_work, Some(PendingWork::AsEntersBody(_))) {
+                let Some(PendingWork::AsEntersBody(work)) = self.pending_work.take() else {
+                    return Err(EffectError::WrongResolutionFrame);
+                };
+                return self.progress_as_enters_body_work(*work, append);
+            }
             if matches!(self.pending_work, Some(PendingWork::ResolutionExit(_))) {
                 let Some(PendingWork::ResolutionExit(work)) = self.pending_work.take() else {
                     return Err(EffectError::WrongResolutionFrame);
@@ -2140,6 +2146,7 @@ impl EffectWindow {
         if let Instruction::ScheduleDelayedEventTrigger {
             trigger,
             extra_triggers,
+            grouping,
             body,
             expires,
             once,
@@ -2307,11 +2314,12 @@ impl EffectWindow {
                         }
                         other => other.clone(),
                     };
-                    self.triggers.delay_event_trigger(
+                    self.triggers.delay_event_trigger_grouped(
                         appearance.clone(),
                         entry.controller(),
                         bound_trigger.clone(),
                         bound_extra.clone(),
+                        grouping,
                         materialized_body.clone(),
                         per_target_expires,
                         once,

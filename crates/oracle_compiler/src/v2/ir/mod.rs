@@ -5274,6 +5274,10 @@ pub enum TriggerEvent {
     LifeChanged {
         player: PlayerRef,
         gained: bool,
+        #[serde(default)]
+        exact_amount: Option<u16>,
+        #[serde(default)]
+        one_or_more: bool,
     },
     CounterPlaced {
         subject: SubjectRef,

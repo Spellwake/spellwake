@@ -713,6 +713,7 @@ impl EffectWindow {
         } else {
             printed
         };
+        let mut prepared_preview_spell: Option<ObjectId> = None;
         let proposed_cards =
             if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
                 let mut cards = self.window.cards().clone();
@@ -729,9 +730,10 @@ impl EffectWindow {
             } else if payment.prepare {
                 let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
                 let mut cards = self.window.cards().clone();
-                cards
-                    .preview_spell_copy(spell, spell_def.clone())
+                let copy_id = cards
+                    .insert_spell_copy(actor, spell_def.clone())
                     .map_err(StackWindowError::from)?;
+                prepared_preview_spell = Some(copy_id);
                 Some(cards)
             } else if let Some((_, half)) = selected {
                 let mut cards = self.window.cards().clone();
@@ -1856,7 +1858,10 @@ impl EffectWindow {
         {
             return Err(EffectError::OpponentActionProhibited);
         }
-        let current_spell = current.get(spell).ok_or(EffectError::InconsistentProgram)?;
+        let eval_spell = prepared_preview_spell.unwrap_or(spell);
+        let current_spell = current
+            .get(eval_spell)
+            .ok_or(EffectError::InconsistentProgram)?;
         let aura_or_equipment = ((cast_bestowed
             || matches!(
                 program.permanent().and_then(|p| p.attachment),
@@ -8265,6 +8270,48 @@ impl EffectWindow {
                 return false;
             }
             if c.flags
+                .contains(crate::program::ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER)
+            {
+                let Some(chosen) =
+                    source_object.and_then(|src| self.characteristics.entry_chosen_number(src))
+                else {
+                    return false;
+                };
+                if spell.defined.mana_value != RulesInteger::from(i64::from(chosen)) {
+                    return false;
+                }
+            }
+            if let Some(bound) = c.dynamic_stat_bound {
+                let lhs = match bound.stat {
+                    crate::program::FilterStatKind::ManaValue => {
+                        Some(spell.defined.mana_value.clone())
+                    }
+                    crate::program::FilterStatKind::Power => spell
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone()),
+                    crate::program::FilterStatKind::Toughness => spell
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.toughness.clone()),
+                    _ => None,
+                };
+                if matches!(
+                    bound.value,
+                    crate::program::DynamicBoundValue::EntryChosenNumber(None)
+                ) {
+                    let Some(chosen) =
+                        source_object.and_then(|src| self.characteristics.entry_chosen_number(src))
+                    else {
+                        return false;
+                    };
+                    let expected_rhs = RulesInteger::from(i64::from(chosen));
+                    if !lhs.is_some_and(|val| bound.op.evaluate(&val, &expected_rhs)) {
+                        return false;
+                    }
+                }
+            }
+            if c.flags
                 .contains(crate::program::ObjectFilterFlags::COMMANDER_ONLY)
                 && !is_commander
             {
@@ -8697,7 +8744,7 @@ impl EffectWindow {
             {
                 return false;
             }
-            match c.mana_value {
+            let mv_ok = match c.mana_value {
                 crate::program::ManaValueFilter::Any => true,
                 crate::program::ManaValueFilter::AtMost(max) => self
                     .copiable_program(spell.object)
@@ -8762,7 +8809,56 @@ impl EffectWindow {
                         .is_some_and(|bound| op.evaluate(&mv, &bound))
                 }
                 _ => true,
+            };
+            if !mv_ok {
+                return false;
             }
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::MANA_VALUE_EQUALS_CHOSEN_NUMBER)
+            {
+                let Some(chosen) =
+                    rule_source.and_then(|src| self.characteristics.entry_chosen_number(src))
+                else {
+                    return false;
+                };
+                if spell.defined.mana_value != RulesInteger::from(i64::from(chosen)) {
+                    return false;
+                }
+            }
+            if let Some(bound) = c.dynamic_stat_bound
+                && matches!(
+                    bound.value,
+                    crate::program::DynamicBoundValue::EntryChosenNumber(None)
+                )
+            {
+                let Some(chosen) =
+                    rule_source.and_then(|src| self.characteristics.entry_chosen_number(src))
+                else {
+                    return false;
+                };
+                let lhs = match bound.stat {
+                    crate::program::FilterStatKind::ManaValue => {
+                        Some(spell.defined.mana_value.clone())
+                    }
+                    crate::program::FilterStatKind::Power => spell
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone()),
+                    crate::program::FilterStatKind::Toughness => spell
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.toughness.clone()),
+                    _ => None,
+                };
+                if !lhs.is_some_and(|val| {
+                    bound
+                        .op
+                        .evaluate(&val, &RulesInteger::from(i64::from(chosen)))
+                }) {
+                    return false;
+                }
+            }
+            true
         };
         let clause_ok = |c: crate::program::ObjectClause| -> bool {
             let single = crate::program::SpellFilter {

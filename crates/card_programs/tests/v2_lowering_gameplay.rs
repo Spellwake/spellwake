@@ -339,6 +339,59 @@ fn reply(game: &GameState, choice: DecisionReply) -> GameState {
     .into_state()
 }
 
+fn resolve_as_enters_prompts(mut game: GameState) -> GameState {
+    let mut prompted = false;
+    while let Some(pending) = game.pending_decision() {
+        let choice = match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                prompted = true;
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+            }
+            RuleFrame::PromptChoice(frame) => {
+                prompted = true;
+                let reply = match &frame.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates,
+                        max,
+                        ..
+                    } => spellwake_engine::toolbox::PromptChoiceReply::Objects(
+                        candidates.iter().take(*max).copied().collect(),
+                    ),
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Options { min, .. } => {
+                        spellwake_engine::toolbox::PromptChoiceReply::Options(
+                            (0..(*min).max(1)).collect(),
+                        )
+                    }
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Players {
+                        candidates,
+                        min,
+                        ..
+                    } => spellwake_engine::toolbox::PromptChoiceReply::Players(
+                        candidates.iter().take(usize::from(*min)).copied().collect(),
+                    ),
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Color { allowed } => {
+                        spellwake_engine::toolbox::PromptChoiceReply::Color(
+                            *allowed.iter().next().expect("allowed color"),
+                        )
+                    }
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Number { min, .. } => {
+                        spellwake_engine::toolbox::PromptChoiceReply::Number(min.clone())
+                    }
+                    other => panic!("unexpected as_enters PromptChoice domain: {other:?}"),
+                };
+                DecisionReply::PromptChoice(reply)
+            }
+            _ => break,
+        };
+        game = reply(&game, choice);
+    }
+    assert!(
+        prompted,
+        "expected interactive as_enters_body prompt during permanent entry"
+    );
+    game
+}
+
 fn pay_mana(items: &[(ManaType, i64)]) -> Option<ManaPayment> {
     Some(ManaPayment {
         from_lots: Default::default(),
@@ -19471,7 +19524,7 @@ fn wave30_as_enters_inline_replacement_lowering_and_gameplay() {
         },
     )
     .into_state();
-    let after2 = resolve_top(&cast2);
+    let after2 = resolve_as_enters_prompts(resolve_top(&cast2));
     assert_eq!(
         object(&after2, 2).zone(),
         ObjectZone::Hand(ALICE),
@@ -34109,7 +34162,7 @@ fn wave_b17_taste_of_paradise_multikicker_and_dracoplasm_as_enters_lki_pt() {
         },
     )
     .into_state();
-    dgame = resolve_top(&dgame);
+    dgame = resolve_as_enters_prompts(resolve_top(&dgame));
     let draco_id = object(&dgame, 3).id();
     let draco_pt = dgame
         .execution()
@@ -41556,8 +41609,8 @@ fn wave_b20_archangel_of_strife_and_selective_obliteration_player_choices() {
         },
     )
     .into_state();
-    g_arch = resolve_top(&g_arch);
-    // Inline as-enters records option 0 ("war") for each player -> both Bears get +3/+0 (5/2).
+    g_arch = resolve_as_enters_prompts(resolve_top(&g_arch));
+    // Interactive as-enters records option 0 ("war") for each player -> both Bears get +3/+0 (5/2).
     let arch_eval = g_arch.execution().evaluated_characteristics().unwrap();
     let alice_bear = arch_eval
         .get(object(&g_arch, 2).id())
@@ -42318,7 +42371,7 @@ fn wave_b20_mimeoplasm_and_ninja_teen() {
         },
     )
     .into_state();
-    g_m = resolve_top(&g_m);
+    g_m = resolve_as_enters_prompts(resolve_top(&g_m));
     assert_eq!(
         object(&g_m, 2).zone(),
         ObjectZone::Exile,
@@ -56115,7 +56168,7 @@ fn wave_a26_wood_elemental_as_enters_sacrifice_cda() {
     )
     .into_state();
     // Resolve Wood Elemental: as it enters, it sacrifices only the 2 untapped Forests (leaving tapped Forest #4).
-    g = resolve_top(&g);
+    g = resolve_as_enters_prompts(resolve_top(&g));
     assert_eq!(
         object(&g, 4).zone(),
         ObjectZone::Battlefield,
@@ -57014,7 +57067,7 @@ fn wave_b26_deadpool_as_enters_exchanges_text_box_permanently() {
     )
     .into_state();
     g = pass(&g);
-    g = pass(&g);
+    g = resolve_as_enters_prompts(pass(&g));
 
     // Deadpool entered and exchanged text boxes with Sky Bear.
     let dp_bf_id = object(&g, 1).id();
@@ -57439,7 +57492,7 @@ fn wave_b26_wood_elemental_as_enters_sacrifice_forests_sets_pt() {
     )
     .into_state();
     g = pass(&g);
-    g = pass(&g);
+    g = resolve_as_enters_prompts(pass(&g));
 
     // Wood Elemental enters, sacrificing the 2 untapped Forests (14 and 15) and becoming 2/2!
     assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);

@@ -2381,6 +2381,8 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             event: TriggerEvent::LifeChanged {
                                 player: PlayerRef::You,
                                 gained: true,
+                                exact_amount: None,
+                                one_or_more: false,
                             },
                             instead,
                         },

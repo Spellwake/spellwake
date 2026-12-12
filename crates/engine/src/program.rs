@@ -3575,6 +3575,8 @@ pub enum Instruction {
         /// (e.g. "When you next cast a spell with {X} or activate an ability with {X} this turn").
         /// When `once` is true, firing on any branch consumes the entire delayed trigger.
         extra_triggers: Vec<TriggerSpec>,
+        /// Batching semantics for simultaneous matching occurrences (CR 603.2c).
+        grouping: TriggerGrouping,
         body: Box<ExecutableBody>,
         expires: ResolvedDuration,
         once: bool,

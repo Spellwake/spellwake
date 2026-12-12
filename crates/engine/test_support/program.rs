@@ -12402,8 +12402,8 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
             }
-            Instruction::ScheduleDelayedEventTrigger { trigger, extra_triggers, body: inner, expires, once, bind_target, bind_player_target, bind_objects, bind_env_objects } => {
-                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"extra_triggers":format!("{extra_triggers:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target,"bind_player_target":bind_player_target,"bind_objects":format!("{bind_objects:?}"),"bind_env_objects":format!("{bind_env_objects:?}")})
+            Instruction::ScheduleDelayedEventTrigger { trigger, extra_triggers, grouping, body: inner, expires, once, bind_target, bind_player_target, bind_objects, bind_env_objects } => {
+                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"extra_triggers":format!("{extra_triggers:?}"),"grouping":format!("{grouping:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target,"bind_player_target":bind_player_target,"bind_objects":format!("{bind_objects:?}"),"bind_env_objects":format!("{bind_env_objects:?}")})
             }
         })
         .collect::<Vec<_>>();
@@ -13549,7 +13549,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"TokenCreated","player":format!("{player:?}")})
         }
-        (TriggerEvent::LifeChanged { kind, player }, _, _) => {
+        (TriggerEvent::LifeChanged { kind, player, .. }, _, _) => {
             json!({"tag":"LifeChanged","kind":format!("{kind:?}"),"player":format!("{player:?}")})
         }
         (

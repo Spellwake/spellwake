@@ -500,25 +500,25 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
 }
 
 /// Local execution environment for an inline replacement body.
-#[derive(Default)]
-struct InlineReplacementEnv {
-    subject: Option<ObjectId>,
-    target: Option<TargetRef>,
-    source_emblem: Option<crate::emblem::EmblemId>,
-    bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
-    snapshots: BTreeMap<crate::toolbox::BindingId, Vec<crate::toolbox::ObjectSnapshot>>,
-    player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
-    int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
-    bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
-    last_moved: Vec<ObjectId>,
-    last_moved_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
-    created_tokens: Vec<ObjectId>,
-    revealed: Vec<ObjectId>,
-    last_action_count: Option<usize>,
-    last_die_rolls: Vec<(u16, u16)>,
-    text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
-    entry_redirect: Option<crate::program::PublicZoneDestination>,
-    tag_instance_id: Option<u64>,
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct InlineReplacementEnv {
+    pub(super) subject: Option<ObjectId>,
+    pub(super) target: Option<TargetRef>,
+    pub(super) source_emblem: Option<crate::emblem::EmblemId>,
+    pub(super) bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
+    pub(super) snapshots: BTreeMap<crate::toolbox::BindingId, Vec<crate::toolbox::ObjectSnapshot>>,
+    pub(super) player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
+    pub(super) int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
+    pub(super) bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
+    pub(super) last_moved: Vec<ObjectId>,
+    pub(super) last_moved_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
+    pub(super) created_tokens: Vec<ObjectId>,
+    pub(super) revealed: Vec<ObjectId>,
+    pub(super) last_action_count: Option<usize>,
+    pub(super) last_die_rolls: Vec<(u16, u16)>,
+    pub(super) text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
+    pub(super) entry_redirect: Option<crate::program::PublicZoneDestination>,
+    pub(super) tag_instance_id: Option<u64>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -4224,7 +4224,7 @@ impl EffectWindow {
         )
     }
 
-    fn resolve_inline_value_expr_env(
+    pub(super) fn resolve_inline_value_expr_env(
         &self,
         rep: &EventBodyReplacement,
         expr: &crate::program::ValueExpr,
@@ -4538,7 +4538,7 @@ impl EffectWindow {
         self.resolve_inline_players_env(sel, rep, &InlineReplacementEnv::default())
     }
 
-    fn resolve_inline_players_env(
+    pub(super) fn resolve_inline_players_env(
         &self,
         sel: &crate::toolbox::PlayerSelector,
         rep: &EventBodyReplacement,
@@ -4683,7 +4683,7 @@ impl EffectWindow {
         }
     }
 
-    fn eval_inline_object_query(
+    pub(super) fn eval_inline_object_query(
         &self,
         query: &crate::toolbox::ObjectQuery,
         rep: &EventBodyReplacement,
@@ -4884,7 +4884,7 @@ impl EffectWindow {
         }
     }
 
-    fn eval_inline_condition(
+    pub(super) fn eval_inline_condition(
         &self,
         cond: &crate::toolbox::ConditionExpr,
         rep: &EventBodyReplacement,
@@ -5154,7 +5154,7 @@ impl EffectWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run_inline_replacement_instructions(
+    pub(super) fn run_inline_replacement_instructions(
         &mut self,
         instructions: &[Instruction],
         rep: &EventBodyReplacement,
@@ -7111,6 +7111,7 @@ impl EffectWindow {
                 Instruction::ScheduleDelayedEventTrigger {
                     trigger,
                     extra_triggers,
+                    grouping,
                     body,
                     expires,
                     once,
@@ -7174,11 +7175,12 @@ impl EffectWindow {
                             }
                             other => other.clone(),
                         };
-                        self.triggers.delay_event_trigger(
+                        self.triggers.delay_event_trigger_grouped(
                             appearance.clone(),
                             rep.controller,
                             scoped_trigger.clone(),
                             scoped_extra.clone(),
+                            grouping,
                             scoped_body.clone(),
                             per_target_expires,
                             once,

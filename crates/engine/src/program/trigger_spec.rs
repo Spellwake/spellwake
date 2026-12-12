@@ -767,6 +767,7 @@ pub enum TriggerEvent {
     LifeChanged {
         kind: LifeChangeKind,
         player: PlayerRelation,
+        exact_amount: Option<u16>,
     },
     PlayerLosesGame(PlayerRelation),
     /// Player-loses-game trigger scoped by [`TriggerPlayerScope`] (e.g. Curse of Vengeance: enchanted player loses the game).
@@ -1556,7 +1557,11 @@ impl TriggerSpec {
     /// Trigger when `player` gains or loses life.
     #[must_use]
     pub const fn life_changed(kind: LifeChangeKind, player: PlayerRelation) -> Self {
-        Self::new(TriggerEvent::LifeChanged { kind, player })
+        Self::new(TriggerEvent::LifeChanged {
+            kind,
+            player,
+            exact_amount: None,
+        })
     }
 
     /// Trigger on a player action (draw, discard, sacrifice, cycle, scry, surveil, token created).
