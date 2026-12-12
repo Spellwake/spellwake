@@ -705,27 +705,159 @@ pub(super) async fn start(
                 other => return relay_event_rpc(other, &["event"], StatusCode::OK),
             };
 
-            let is_running = data
-                .get("state")
-                .and_then(Value::as_str)
-                .is_some_and(|s| s == "running");
-            if is_running
-                && let (Some(runtime), Some(manifest)) =
-                    (&config.native_views, &config.commander_admission)
-                && let Ok(backend) =
-                    BackendConfig::new(&config.base, &config.secret_key).and_then(|cfg| {
-                        BackendClient::new(cfg, "spellwake-event-start", Duration::from_secs(60))
-                    })
-                && let Some((match_id, game_id)) =
-                    admit_and_open_single_match(&backend, runtime, manifest, event_id)
-                && let Some(obj) = data.as_object_mut()
+            if data.get("state").and_then(Value::as_str) != Some("running")
+                || data.get("singleMatch").and_then(Value::as_bool) != Some(true)
             {
-                obj.insert("matchId".to_owned(), json!(match_id));
-                obj.insert("gameId".to_owned(), json!(game_id));
+                return success(data);
             }
-            (StatusCode::OK, Json(ApiResponse::Success { data })).into_response()
+            let Some(format_key) = data
+                .get("formatKey")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                tracing::warn!(%event_id, "start_event response missing formatKey");
+                return unavailable();
+            };
+            let Ok(backend) = config.backend("spellwake-event-start") else {
+                return unavailable();
+            };
+
+            if format_key != "commander" {
+                match provision_non_commander_single_match(&backend, event_id) {
+                    Ok(NonCommanderLaunch::Preparing) => {
+                        data["preparing"] = json!(true);
+                        (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
+                    }
+                    Ok(NonCommanderLaunch::Ready { room_id }) => {
+                        data["roomId"] = json!(room_id);
+                        data["backingRoomReady"] = json!(true);
+                        success(data)
+                    }
+                    Ok(NonCommanderLaunch::Opened { match_id, game_id }) => {
+                        data["matchId"] = json!(match_id);
+                        data["gameId"] = json!(game_id);
+                        success(data)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%event_id, %format_key, ?error, "non-commander single match launch failed");
+                        fail(StatusCode::CONFLICT, "event", error.message())
+                    }
+                }
+            } else {
+                let (Some(runtime), Some(manifest)) =
+                    (&config.native_views, &config.commander_admission)
+                else {
+                    return unavailable();
+                };
+                match admit_and_open_single_match(&backend, runtime, manifest, event_id) {
+                    Ok(Launch::Preparing) => {
+                        data["preparing"] = json!(true);
+                        (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
+                    }
+                    Ok(Launch::Opened { match_id, game_id }) => {
+                        data["matchId"] = json!(match_id);
+                        data["gameId"] = json!(game_id);
+                        success(data)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%event_id, ?error, "single match launch failed");
+                        fail(StatusCode::CONFLICT, "event", error.message())
+                    }
+                }
+            }
         })
         .await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Launch {
+    Preparing,
+    Opened { match_id: Uuid, game_id: Uuid },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum LaunchError {
+    Unavailable,
+    Deck,
+    NoBotDeck,
+    Quota,
+    Opening,
+}
+
+impl LaunchError {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::Deck => "A selected deck couldn’t be admitted to this Commander table.",
+            Self::NoBotDeck => "No curated deck fits this table. Lend the bot a deck and retry.",
+            Self::Quota => "Daily Advanced Bot limit reached.",
+            Self::Opening => "The match is reserved but the game couldn’t open. Retry start.",
+            Self::Unavailable => "The table couldn’t start. Retry start.",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "phase"
+)]
+enum EventRoom {
+    Preparing,
+    Ready {
+        room_id: Uuid,
+        revision: crate::amount::Amount,
+    },
+    Reserved {
+        match_id: Uuid,
+        game_id: Uuid,
+    },
+    Active {
+        match_id: Uuid,
+        game_id: Uuid,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NonCommanderLaunch {
+    Preparing,
+    Ready { room_id: Uuid },
+    Opened { match_id: Uuid, game_id: Uuid },
+}
+
+fn provision_non_commander_single_match(
+    backend: &BackendClient,
+    event_id: Uuid,
+) -> Result<NonCommanderLaunch, LaunchError> {
+    let provision: ApiResponse<EventRoom> = backend
+        .rpc(
+            "provision_event_backing_room",
+            &json!({
+                "p_event_id": event_id,
+                "p_profile_id": Value::Null,
+                "p_legality": Value::Null,
+                "p_release": Value::Null,
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
+            LaunchError::Unavailable
+        })?;
+    let room = match provision {
+        ApiResponse::Success { data } => data,
+        ApiResponse::Fail { data } if data.contains_key("botDeck") => {
+            return Err(LaunchError::NoBotDeck);
+        }
+        _ => return Err(LaunchError::Unavailable),
+    };
+    match room {
+        EventRoom::Preparing => Ok(NonCommanderLaunch::Preparing),
+        EventRoom::Ready { room_id, .. } => Ok(NonCommanderLaunch::Ready { room_id }),
+        EventRoom::Active { match_id, game_id } | EventRoom::Reserved { match_id, game_id } => {
+            Ok(NonCommanderLaunch::Opened { match_id, game_id })
+        }
+    }
 }
 
 fn admit_and_open_single_match(
@@ -733,118 +865,109 @@ fn admit_and_open_single_match(
     runtime: &crate::native_game::NativeGameRuntime,
     manifest: &crate::native_game::CommanderRelease,
     event_id: Uuid,
-) -> Option<(Uuid, Uuid)> {
-    let prov: ApiResponse<Value> = match backend.rpc(
-        "provision_event_backing_room",
-        &json!({ "p_event_id": event_id, "p_profile_id": manifest.profile_id }),
-    ) {
-        Ok(res) => res,
-        Err(err) => {
-            tracing::warn!(%event_id, ?err, "provision_event_backing_room transport error");
-            return None;
+) -> Result<Launch, LaunchError> {
+    let provision: ApiResponse<EventRoom> = backend
+        .rpc(
+            "provision_event_backing_room",
+            &json!({
+                "p_event_id": event_id, "p_profile_id": manifest.profile_id,
+                "p_legality": manifest.legality_revision_id, "p_release": manifest.release_id,
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
+            LaunchError::Unavailable
+        })?;
+    let room = match provision {
+        ApiResponse::Success { data } => data,
+        ApiResponse::Fail { data } if data.contains_key("botDeck") => {
+            return Err(LaunchError::NoBotDeck);
+        }
+        _ => return Err(LaunchError::Unavailable),
+    };
+    let (match_id, game_id) = match room {
+        EventRoom::Preparing => return Ok(Launch::Preparing),
+        EventRoom::Active { match_id, game_id } => return Ok(Launch::Opened { match_id, game_id }),
+        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
+        EventRoom::Ready { room_id, revision } => {
+            reserve_event_match(backend, runtime, manifest, room_id, &revision)?
         }
     };
-    let ApiResponse::Success { data: prov_data } = prov else {
-        tracing::warn!(%event_id, ?prov, "provision_event_backing_room returned non-success");
-        return None;
-    };
-    let room_id: Uuid = prov_data
-        .get("roomId")
-        .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())?;
-    let basis_str = prov_data
-        .get("revision")
-        .and_then(Value::as_str)
-        .unwrap_or("0");
-    let basis: crate::amount::Amount = basis_str.parse().ok()?;
-
-    let repo =
-        crate::native_game::preparation_source::NativePreparationRepository::new(backend.clone());
-    let observation = match repo.room(
-        room_id,
-        &basis,
-        manifest.release_id,
-        manifest.legality_revision_id,
-    ) {
-        Ok(Some(obs)) => obs,
-        Ok(None) => {
-            tracing::warn!(%event_id, %room_id, "read_native_room_source returned unavailable");
-            return None;
-        }
-        Err(err) => {
-            tracing::warn!(%event_id, %room_id, ?err, "read_native_room_source error");
-            return None;
-        }
-    };
-    if observation.terms().room.format_id != manifest.format_id {
-        tracing::warn!(%event_id, %room_id, "event format_id does not match commander manifest");
-        return None;
-    }
-    let Some((qualification_ref, inputs)) =
-        runtime.prepare_commander_event_start(manifest, &observation)
-    else {
-        tracing::warn!(%event_id, %room_id, "prepare_commander_event_start rejected decks or terms");
-        return None;
-    };
-
-    let request_id = Uuid::new_v4();
-    let started: ApiResponse<Value> = match backend.rpc(
-        "start_room_match",
-        &json!({
-            "p_room": room_id,
-            "p_expected": basis_str,
-            "p_release": manifest.release_id,
-            "p_legality": manifest.legality_revision_id,
-            "p_qualification": qualification_ref,
-            "p_inputs": inputs,
-            "p_request": request_id,
-        }),
-    ) {
-        Ok(res) => res,
-        Err(err) => {
-            tracing::warn!(%event_id, %room_id, ?err, "start_room_match transport error");
-            return None;
-        }
-    };
-    let ApiResponse::Success { data: start_data } = started else {
-        tracing::warn!(%event_id, %room_id, ?started, "start_room_match rejected single_match event");
-        return None;
-    };
-    let match_id: Uuid = start_data
-        .get("resourceId")
-        .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())?;
-    let game_id: Uuid = start_data
-        .get("gameId")
-        .and_then(Value::as_str)
-        .and_then(|s| Uuid::parse_str(s).ok())?;
-
     let finalized: ApiResponse<Value> = backend
         .rpc(
             "finalize_event_single_match",
-            &json!({
-                "p_event_id": event_id,
-                "p_match_id": match_id,
-                "p_game_id": game_id,
-            }),
+            &json!({"p_event_id": event_id, "p_match_id": match_id, "p_game_id": game_id}),
         )
-        .ok()?;
+        .map_err(|_| LaunchError::Unavailable)?;
     if !matches!(finalized, ApiResponse::Success { .. }) {
-        tracing::warn!(%event_id, %match_id, ?finalized, "finalize_event_single_match failed");
-        return None;
+        return Err(LaunchError::Unavailable);
     }
-
-    // Open Game 1 immediately using the already-loaded NativeGameRuntime (~50ms).
-    if let Err(err) = crate::native_game::open_commander_game_with_runtime(
+    match crate::native_game::open_commander_game_with_runtime(
         backend.clone(),
         runtime,
         manifest,
         game_id,
     ) {
-        tracing::warn!(%event_id, %match_id, %game_id, %err, "initial commander opening returned error");
+        Ok(true) => Ok(Launch::Opened { match_id, game_id }),
+        Ok(false) => Ok(Launch::Preparing),
+        Err(err) => {
+            tracing::warn!(%event_id, %match_id, %game_id, ?err, "commander opening failed");
+            Err(LaunchError::Opening)
+        }
     }
+}
 
-    Some((match_id, game_id))
+fn reserve_event_match(
+    backend: &BackendClient,
+    runtime: &crate::native_game::NativeGameRuntime,
+    manifest: &crate::native_game::CommanderRelease,
+    room_id: Uuid,
+    revision: &crate::amount::Amount,
+) -> Result<(Uuid, Uuid), LaunchError> {
+    let repo =
+        crate::native_game::preparation_source::NativePreparationRepository::new(backend.clone());
+    let observation = repo
+        .room(
+            room_id,
+            revision,
+            manifest.release_id,
+            manifest.legality_revision_id,
+        )
+        .map_err(|err| {
+            tracing::warn!(%room_id, ?err, "read_native_room_source failed");
+            LaunchError::Unavailable
+        })?
+        .ok_or(LaunchError::Unavailable)?;
+    let (qualification, inputs) = runtime
+        .prepare_commander_event_start(manifest, &observation)
+        .ok_or(LaunchError::Deck)?;
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Reservation {
+        resource_id: Uuid,
+        game_id: Uuid,
+    }
+    let started: ApiResponse<Reservation> = backend
+        .rpc(
+            "start_room_match",
+            &json!({
+                "p_room": room_id, "p_expected": revision.to_string(),
+                "p_release": manifest.release_id, "p_legality": manifest.legality_revision_id,
+                "p_qualification": qualification, "p_inputs": inputs, "p_request": Uuid::new_v4(),
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%room_id, ?err, "start_room_match failed");
+            LaunchError::Unavailable
+        })?;
+    match started {
+        ApiResponse::Success { data } => Ok((data.resource_id, data.game_id)),
+        ApiResponse::Fail { data } if data.contains_key("aiQuota") => Err(LaunchError::Quota),
+        other => {
+            tracing::warn!(%room_id, ?other, "room reservation rejected");
+            Err(LaunchError::Unavailable)
+        }
+    }
 }
 
 /// `POST /v1/events/{event}/drop`: drop from a running event (forfeits remaining rounds, frees commitment).

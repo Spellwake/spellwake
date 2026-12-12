@@ -45,15 +45,20 @@ Every test suite and benchmark manifest is registered under [`tests/`](tests/REA
 | --- | --- | --- |
 | **Oracle Parser (Stage 1)** | Strict parse (zero `ParseFailureAst`, `allow_tabletop_honor_system=false`), full-corpus audit, and permanent real-card semantic suite. | ![Parser Strict Parse](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-ast.svg) |
 | **Rules Engine & Benchmarks (Stage 2/3)** | Deterministic rules-engine regression tests, end-to-end playable card support, and declarative MTG interaction benchmarks (`tests/domains/rules-engine/benchmarks/`). | ![Rules Engine](https://raw.githubusercontent.com/Spellwake/spellwake/badges/card-support-engine.svg) ![Rules Benchmarks](https://raw.githubusercontent.com/Spellwake/spellwake/badges/rules-engine-benchmarks.svg) |
-| **Application API & Postgres Integrity** | Isolated Postgres 17 RLS/RPC integrity, Stripe checkout/webhook settlement, Patreon linking/entitlements, matchmaking/rooms, trades/marketplace, predictions, cosmetics, and offline AI bot quotas. | [![Application API](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml) |
+| **Application API & Postgres Integrity** | Isolated Postgres 17 RLS/RPC integrity, Stripe checkout/webhook settlement, Patreon linking/entitlements, matchmaking/rooms, trades/marketplace, predictions, cosmetics, AI system deck pool ingestion/reconciliation/lending, and offline AI bot quotas. | [![Application API](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml/badge.svg?branch=main)](https://github.com/Spellwake/spellwake/actions/workflows/application-api.yml) |
 | **Frontend, 3D Tabletop & Browser E2E** | Strict TypeScript checks (`play:check`), Bun unit tests (`play:test`), Three.js WebGL2 tabletop benchmarks (`play:qualify-3d`), multi-viewport responsive layouts (`play:qualify-responsive`), and Playwright browser E2E suites per domain. | ![Rendering CI](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-rendering.svg) |
 
-Run the permanent real-card semantic suite or full-corpus Stage 1 / Stage 2 auditors locally:
+Run the permanent real-card semantic suite, full-corpus Stage 1 / Stage 2 auditors, or the AI deck pool ingestion and lending edge-case suites locally:
 
 ```sh
 RUST_MIN_STACK=134217728 cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite -- --nocapture
 RUST_MIN_STACK=134217728 cargo run --locked --release -p spellwake-oracle-compiler --bin spellwake-oracle-audit -- audit-corpus --snapshot <oracle-cards.jsonl.gz> --vocab <creature-vocabulary.input.json> --max-critical 0
 RUST_MIN_STACK=134217728 cargo run --locked --release -p spellwake-card-programs --bin spellwake-engine-audit -- --snapshot <default-cards.jsonl.gz> --vocab <creature-vocabulary.input.json>
+cargo test --locked --manifest-path services/application/Cargo.toml --lib automation_sync::ai_pool
+cargo test --locked --manifest-path services/application/Cargo.toml --lib ai_system_pool
+cargo test --locked --manifest-path services/application/Cargo.toml --lib commander_brackets
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f services/application/supabase/tests/ai_deck_pool_edge_cases.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f services/application/supabase/tests/event_bot_lending.sql
 ```
 
 ## System Health
@@ -63,7 +68,7 @@ All 15 domain suites run automatically on `main` and daily CI (`badges` branch),
 | Domain | Scope | CI |
 | --- | --- | --- |
 | **Account & Auth** | OTP/OAuth sign-in, onboarding, sessions, preferences, deletion | ![Account & Auth](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-account-auth.svg) |
-| **AI Bots** | Offline bot runtime, prompt/schema contracts, Postgres quotas/slots | ![AI Bots](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-ai.svg) |
+| **AI Bots** | Offline bot runtime, prompt/schema contracts, multi-format AI deck pool ingestion/selection/lending, Postgres quotas/slots | ![AI Bots](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-ai.svg) |
 | **Cosmetics** | Card backs, sleeves, dice, playmats, wear/mat effects | ![Cosmetics](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-cosmetics.svg) |
 | **Custom Cards** | Compiler, studio vault, set rules plugins, portable PNG/JSON export & import, Patron play gate | ![Custom Cards](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-custom-cards.svg) |
 | **Decks & Collection** | Deck shelf/builder, imports, collection filters, pack opening | ![Decks & Collection](https://raw.githubusercontent.com/Spellwake/spellwake/badges/health-decks-collection.svg) |

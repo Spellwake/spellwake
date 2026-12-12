@@ -12,12 +12,6 @@ import {
   parseSpellbookTwoCardCombos,
 } from "./sync-commander-brackets.ts";
 import {
-  classifyMtgjsonDeck,
-  gateAiDeckCandidate,
-  parseEdhrecAverageDeck,
-  parsePlaintextCompetitiveDeck,
-} from "./sync-ai-system-pool.ts";
-import {
   buildWotcDriftAlerts,
   diffWotcSnapshots,
   extractRustKeywords,
@@ -303,75 +297,6 @@ describe("Commander Brackets live sync (Scryfall oracle_tags + Commander Spellbo
     expect(assessed.deterministicFloor).toBe(4);
     expect(assessed.publicTags).toContain("Mass Land Denial");
     expect(assessed.publicTags).toContain("Late 2-Card Combo");
-  });
-});
-
-describe("AI hidden system_pool 3-source sync & fail-closed admission gate", () => {
-  test("classifies playable MTGJSON decks and filters out Secret Lairs & land packs", () => {
-    expect(classifyMtgjsonDeck({ type: "Secret Lair Drop", name: "SLD" })).toBeNull();
-    expect(classifyMtgjsonDeck({ type: "Bundle Land Pack", name: "FDN" })).toBeNull();
-    expect(classifyMtgjsonDeck({ type: "Commander Deck", name: "Veloci-Ramp-Tor" })).toEqual({
-      formatKey: "commander",
-      tier: "starter",
-      commanderBracket: 2,
-    });
-    expect(classifyMtgjsonDeck({ type: "Arena Starter Deck", name: "Starter" })).toEqual({
-      formatKey: "standard",
-      tier: "starter",
-      commanderBracket: null,
-    });
-  });
-
-  test("parses EDHREC bracket JSON & MTGGoldfish plaintext decks and rejects banned/uncompiled cards", () => {
-    const edhDeck = parseEdhrecAverageDeck(
-      "Atraxa, Praetors' Voice",
-      3,
-      "competitive",
-      "edhrec:atraxa:upgraded",
-      {
-        creature: Array.from({ length: 30 }, (_, i) => ({ name: `Creature ${i}`, quantity: 1 })),
-        land: Array.from({ length: 35 }, (_, i) => ({ name: `Land ${i}`, quantity: 1 })),
-      },
-    );
-    expect(edhDeck).not.toBeNull();
-    expect(edhDeck!.commanderBracket).toBe(3);
-
-    const sixty = parsePlaintextCompetitiveDeck(
-      "mtggoldfish",
-      "goldfish:std:boros",
-      "Boros Burn",
-      "standard",
-      ["4 Lightning Strike", "56 Mountain", "", "Sideboard", "4 Abrade"].join("\n"),
-    );
-    expect(sixty).not.toBeNull();
-
-    // Reject banned card
-    const illegalOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: (_fmt, name) => name !== "Abrade",
-      isStage2Compiled: () => true,
-    });
-    expect(illegalOutcome.admitted).toBe(false);
-    if (!illegalOutcome.admitted) {
-      expect(illegalOutcome.reason).toBe("illegal_cards");
-      expect(illegalOutcome.offendingCards).toEqual(["Abrade"]);
-    }
-
-    // Reject uncompiled spoiler mechanic
-    const uncompiledOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: () => true,
-      isStage2Compiled: (name) => name !== "Lightning Strike",
-    });
-    expect(uncompiledOutcome.admitted).toBe(false);
-    if (!uncompiledOutcome.admitted) {
-      expect(uncompiledOutcome.reason).toBe("unsupported_cards");
-    }
-
-    // Admit 100% legal + 100% Stage 2 compiled deck
-    const okOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: () => true,
-      isStage2Compiled: () => true,
-    });
-    expect(okOutcome.admitted).toBe(true);
   });
 });
 

@@ -48,6 +48,7 @@ const MAX_SCRYFALL_SEARCH_PAGES: usize = 20;
 pub(crate) fn run_domain_sync(
     backend: &BackendClient,
     domain: &str,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
@@ -57,12 +58,12 @@ pub(crate) fn run_domain_sync(
 
     match domain {
         "daily_prices" => sync_daily_prices(),
-        "scryfall_catalog" => sync_scryfall_catalog(&client, backend),
+        "scryfall_catalog" => sync_scryfall_catalog(&client, backend, release),
         "mtgjson_sealed" => sync_mtgjson_sealed(&client, backend),
         "sealed_msrp" => sync_sealed_msrp(&client),
-        "commander_brackets" => sync_commander_brackets(&client, backend),
-        "canlander_points" => sync_canlander_points(&client, backend),
-        "ai_system_pool" => sync_ai_system_pool(&client),
+        "commander_brackets" => sync_commander_brackets(&client, backend, release),
+        "canlander_points" => sync_canlander_points(&client, backend, release),
+        "ai_system_pool" => ai_pool::sync(&client, backend, release),
         _ => Err(format!("unsupported_sync_domain:{domain}")),
     }
 }
@@ -872,7 +873,7 @@ pub fn sync_scryfall_catalog_with_lease(
         .build()
         .map_err(|_| "http_client_init_failed".to_owned())?;
 
-    let result = sync_scryfall_catalog(&client, backend);
+    let result = sync_scryfall_catalog(&client, backend, None);
     let (ok, revision, err_text) = match &result {
         Ok(rev) => (true, rev.clone(), None),
         Err(msg) => (false, None, Some(msg.clone())),
@@ -899,6 +900,7 @@ fn scryfall_sync_fingerprint(bulk_updated: &str) -> String {
 fn sync_scryfall_catalog(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
     let bulk_updated = bulk
@@ -999,6 +1001,18 @@ fn sync_scryfall_catalog(
             .join()
             .map_err(|_| "sync_compiler_thread_panicked".to_owned())?
     })?;
+
+    if let Ok(reconciled) = backend.rpc::<Value>(
+        "reconcile_ai_system_pool_legality",
+        &json!({
+            "p_commander_legality": release.map(|r| r.legality_revision_id),
+        }),
+    ) {
+        tracing::info!(
+            ?reconciled,
+            "reconciled ai_system_pool after scryfall catalog sync"
+        );
+    }
 
     Ok(Some(format!(
         "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}",
@@ -1882,17 +1896,13 @@ fn url_encode_query(raw: &str) -> String {
 }
 
 fn normalize_card_name(raw: &str) -> String {
-    raw.trim()
-        .replace(['\u{2018}', '\u{2019}'], "'")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
+    crate::commander_brackets::normalize_card_lookup_name(raw)
 }
 
 fn sync_commander_brackets(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     // Sequential paced Scryfall queries (respecting Scryfall's 50-100ms policy).
     let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")?;
@@ -2013,6 +2023,18 @@ fn sync_commander_brackets(
         )
         .map_err(|_| "rpc_publish_commander_bracket_manifest_failed".to_owned())?;
 
+    if let Ok(reconciled) = backend.rpc::<Value>(
+        "reconcile_ai_system_pool_legality",
+        &json!({
+            "p_commander_legality": release.map(|r| r.legality_revision_id),
+        }),
+    ) {
+        tracing::info!(
+            ?reconciled,
+            "reconciled ai_system_pool after commander bracket manifest publish"
+        );
+    }
+
     Ok(Some(source_digest))
 }
 
@@ -2069,6 +2091,7 @@ fn strip_html_preserving_lines(raw: &str) -> String {
 fn sync_canlander_points(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     let resp = client
         .get(DEFAULT_CANLANDER_POINTS_SOURCE_URL)
@@ -2113,22 +2136,22 @@ fn sync_canlander_points(
         )
         .map_err(|_| "rpc_record_canlander_sync_run_failed".to_owned())?;
 
+    if let Ok(reconciled) = backend.rpc::<Value>(
+        "reconcile_ai_system_pool_legality",
+        &json!({
+            "p_commander_legality": release.map(|r| r.legality_revision_id),
+        }),
+    ) {
+        tracing::info!(
+            ?reconciled,
+            "reconciled ai_system_pool after canlander points sync"
+        );
+    }
+
     Ok(Some(manifest.content_digest))
 }
 
-fn sync_ai_system_pool(client: &reqwest::blocking::Client) -> Result<Option<String>, String> {
-    let deck_list = fetch_json(client, "https://mtgjson.com/api/v5/DeckList.json")?;
-    let edhrec = fetch_json(client, "https://json.edhrec.com/pages/commanders/year.json")?;
-    let deck_count = deck_list
-        .get("data")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let has_edhrec = edhrec.get("container").is_some();
-    if deck_count == 0 || !has_edhrec {
-        return Err("ai_system_pool_upstream_empty".to_owned());
-    }
-    Ok(Some(format!("ai-pool:decks-{deck_count}")))
-}
+mod ai_pool;
 
 #[cfg(test)]
 mod tests {

@@ -1,11 +1,11 @@
 //! Scale-to-zero background reconciler triggered by Supabase `pg_cron`:
 //! - Transactional domains (`stripe`, `patreon`, `deletion`) run inline within a 20s budget.
 //! - Native Rust external sync domains (`scryfall_catalog`, `mtgjson_sealed`, `sealed_msrp`,
-//!   `commander_brackets`, `canlander_points`, `ai_system_pool`) acquire a single-flight
+//!   `commander_brackets`, `canlander_points`) acquire a single-flight
 //!   Postgres lease (`acquire_automation_sync_lease`) and run inline within the bounded
 //!   request so Fly scale-to-zero never suspends them mid-flight.
-//! - Heavy bulk download domain (`daily_prices`) acquires a process-local `Semaphore(1)` +
-//!   Postgres lease and returns `202 Accepted` while draining up to 20 extraction batches.
+//! - Heavy syncs (`daily_prices`, `ai_system_pool`) acquire a process-local `Semaphore(1)` +
+//!   Postgres lease and return `202 Accepted` while processing upstream feeds.
 //! - Every domain tracks consecutive failures in `app.automation_sync_state` and emits
 //!   DB-deduplicated GitHub Issue + Resend email alerts on `>= 2` consecutive failures.
 use super::*;
@@ -40,9 +40,8 @@ const INLINE_SYNC_DOMAINS: &[&str] = &[
     "sealed_msrp",
     "commander_brackets",
     "canlander_points",
-    "ai_system_pool",
 ];
-const HEAVY_SYNC_DOMAINS: &[&str] = &["daily_prices"];
+const HEAVY_SYNC_DOMAINS: &[&str] = &["daily_prices", "ai_system_pool"];
 
 fn heavy_sync_semaphore() -> &'static Arc<Semaphore> {
     static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
@@ -363,7 +362,11 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
                 )
             {
                 for domain in &inline_sync_domains {
-                    let outcome = execute_leased_sync_domain(&backend, domain);
+                    let outcome = execute_leased_sync_domain(
+                        &backend,
+                        domain,
+                        config.commander_admission.as_deref(),
+                    );
                     sync_results.insert(domain.clone(), outcome);
                 }
             }
@@ -424,13 +427,18 @@ fn dispatch_bounded_heavy_syncs(config: Arc<ApiConfig>, domains: Vec<String>) ->
             return;
         };
         for domain in &domains {
-            let _ = execute_leased_sync_domain(&backend, domain);
+            let _ =
+                execute_leased_sync_domain(&backend, domain, config.commander_admission.as_deref());
         }
     });
     dispatched
 }
 
-fn execute_leased_sync_domain(backend: &BackendClient, domain: &str) -> Value {
+fn execute_leased_sync_domain(
+    backend: &BackendClient,
+    domain: &str,
+    release: Option<&crate::native_game::CommanderRelease>,
+) -> Value {
     let owner = format!("fly-reconcile-{}", Uuid::new_v4());
     let acquired = match backend.rpc::<bool>(
         "acquire_automation_sync_lease",
@@ -451,7 +459,8 @@ fn execute_leased_sync_domain(backend: &BackendClient, domain: &str) -> Value {
         return json!({ "status": "skipped_lease_held" });
     }
 
-    let (ok, revision, err_text) = match automation_sync::run_domain_sync(backend, domain) {
+    let (ok, revision, err_text) = match automation_sync::run_domain_sync(backend, domain, release)
+    {
         Ok(rev) => (true, rev, None),
         Err(msg) => (false, None, Some(msg)),
     };

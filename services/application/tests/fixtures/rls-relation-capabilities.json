@@ -1286,7 +1286,8 @@
         "allow_custom_cards",
         "share_host_decks",
         "target_bracket",
-        "bracket_intent_notes"
+        "bracket_intent_notes",
+        "launch_event_id"
       ],
       "service_role": [
         "id",
@@ -1309,7 +1310,8 @@
         "allow_custom_cards",
         "share_host_decks",
         "target_bracket",
-        "bracket_intent_notes"
+        "bracket_intent_notes",
+        "launch_event_id"
       ],
       "supabase_auth_admin": []
     }
@@ -3708,7 +3710,13 @@
         "legality_revision_id",
         "deactivation_reason",
         "synced_at",
-        "updated_at"
+        "updated_at",
+        "commander_names",
+        "color_identity",
+        "archetype_tags",
+        "includes_ub",
+        "game_changer_count",
+        "points_total"
       ],
       "supabase_auth_admin": []
     }

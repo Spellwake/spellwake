@@ -4,7 +4,7 @@
   "label": "AI Bots",
   "category": "service-domain",
   "readinessStage": "hold-for-rules-engine",
-  "description": "Offline AI bot runtime behavior, prompt/schema contracts, Postgres quota/budget/slot integrity, and frontend bot tier-quota checks. Full gameplay bot testing waits on the rules engine.",
+  "description": "Offline AI bot runtime behavior, prompt/schema contracts, multi-format AI system deck pool ingestion/selection, Commander bracket floors, host-to-AI deck lending, Postgres quota/budget/slot integrity, and frontend bot tier-quota checks. Full gameplay bot testing waits on the rules engine.",
   "localOnly": false,
   "unqualifiedReason": null,
   "hostedCredentials": [
@@ -14,7 +14,7 @@
     "LANGFUSE_SECRET_KEY",
     "LANGFUSE_BASE_URL"
   ],
-  "notes": "Offline scripted AI runtime, compact prompt/schema, quota/budget/slot Postgres integrity, and frontend tier-quota tests; live LLM providers and Langfuse tracing require hosted credentials. Revealed-card bot memory is owned separately.",
+  "notes": "Offline scripted AI runtime, compact prompt/schema, AI system deck pool ingestion/selection/bracket floor unit tests, SQL deck-pool/lending edge-case tests, quota/budget/slot Postgres integrity, and frontend tier-quota tests; live LLM providers and Langfuse tracing require hosted credentials. Revealed-card bot memory is owned separately.",
   "checks": {
     "rust": [
       {
@@ -28,6 +28,51 @@
           "{APP_MANIFEST}",
           "--lib",
           "ai_runtime"
+        ],
+        "cwd": ".",
+        "envExtra": {}
+      },
+      {
+        "kind": "cargo",
+        "label": "application ai_system_pool selection and admission tests",
+        "args": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "{APP_MANIFEST}",
+          "--lib",
+          "ai_system_pool"
+        ],
+        "cwd": ".",
+        "envExtra": {}
+      },
+      {
+        "kind": "cargo",
+        "label": "application ai_pool multi-source ingestion tests",
+        "args": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "{APP_MANIFEST}",
+          "--lib",
+          "automation_sync::ai_pool"
+        ],
+        "cwd": ".",
+        "envExtra": {}
+      },
+      {
+        "kind": "cargo",
+        "label": "application commander_brackets deterministic floor tests",
+        "args": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "{APP_MANIFEST}",
+          "--lib",
+          "commander_brackets"
         ],
         "cwd": ".",
         "envExtra": {}
@@ -58,6 +103,11 @@
   "benchmarks": [],
   "relatedPaths": [
     "services/application/src/ai_runtime",
+    "services/application/src/ai_system_pool.rs",
+    "services/application/src/automation_sync/ai_pool.rs",
+    "services/application/src/commander_brackets.rs",
+    "services/application/supabase/tests/ai_deck_pool_edge_cases.sql",
+    "services/application/supabase/tests/event_bot_lending.sql",
     "apps/play/src/data/ai-tier-quota.test.ts"
   ]
 }
