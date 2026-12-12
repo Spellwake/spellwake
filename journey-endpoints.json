@@ -1,0 +1,44 @@
+{
+  "journey-play-ai-core": {
+    "schemaVersion": 1,
+    "label": "journey-play-ai-core",
+    "message": "pass \u00b7 48",
+    "color": "green",
+    "isError": false
+  },
+  "journey-system-events": {
+    "schemaVersion": 1,
+    "label": "journey-system-events",
+    "message": "pass \u00b7 14",
+    "color": "green",
+    "isError": false
+  },
+  "journey-economy-loop": {
+    "schemaVersion": 1,
+    "label": "journey-economy-loop",
+    "message": "pass \u00b7 162",
+    "color": "green",
+    "isError": false
+  },
+  "journey-supporter-entitlements": {
+    "schemaVersion": 1,
+    "label": "journey-supporter-entitlements",
+    "message": "pass \u00b7 170",
+    "color": "green",
+    "isError": false
+  },
+  "journey-browser-tabletop": {
+    "schemaVersion": 1,
+    "label": "journey-browser-tabletop",
+    "message": "pass \u00b7 15",
+    "color": "green",
+    "isError": false
+  },
+  "journey-live-staging-canary": {
+    "schemaVersion": 1,
+    "label": "journey-live-staging-canary",
+    "message": "pass \u00b7 7",
+    "color": "green",
+    "isError": false
+  }
+}
