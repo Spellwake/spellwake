@@ -42,7 +42,7 @@ fn source(condition: Option<TriggerSpec>) -> Program {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::Literal(1.into()),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 }),
             )],
         ),

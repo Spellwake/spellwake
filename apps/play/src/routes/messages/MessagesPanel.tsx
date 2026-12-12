@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -743,7 +744,7 @@ function FindPeople({
             <li key={person.id}>
               <PersonRow
                 person={person}
-                line={relationshipLabel(person) || "Player"}
+                line={relationshipLabel(person) || null}
                 onOpen={onOpen}
               />
             </li>
@@ -778,10 +779,31 @@ function Thread({
   const eventCount = thread?.events.length ?? 0;
   const restoreScrollRef = useRef<number | null>(null);
 
-  useEffect(() => {
+  // The composer, trade cards and fonts can settle after the thread mounts.
+  // Follow that layout until the reader scrolls up or asks for older messages.
+  useLayoutEffect(() => {
     restoreScrollRef.current = null;
-    history.current?.scrollTo({ top: history.current.scrollHeight });
-  }, [lastEventId, thread?.person.id]);
+    const node = history.current;
+    if (!node) return;
+    let anchored = true;
+    const follow = () => {
+      if (anchored && restoreScrollRef.current === null) {
+        node.scrollTop = node.scrollHeight;
+      }
+    };
+    const track = () => {
+      anchored = node.scrollHeight - node.scrollTop - node.clientHeight <= 2;
+    };
+    follow();
+    const resize = new ResizeObserver(follow);
+    resize.observe(node);
+    for (const child of node.children) resize.observe(child);
+    node.addEventListener("scroll", track);
+    return () => {
+      resize.disconnect();
+      node.removeEventListener("scroll", track);
+    };
+  }, [thread?.person.id, thread?.state, lastEventId]);
 
   useLayoutEffect(() => {
     const distanceFromBottom = restoreScrollRef.current;
@@ -1121,7 +1143,7 @@ function Thread({
   );
 }
 
-function Event({
+const Event = memo(function Event({
   event,
   person,
   groupPos,
@@ -1231,7 +1253,7 @@ function Event({
       )}
     </div>
   );
-}
+});
 
 /** Enter sends; Shift+Enter adds a line; typing in an IME never sends. */
 function Composer({

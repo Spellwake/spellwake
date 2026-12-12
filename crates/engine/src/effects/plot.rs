@@ -148,6 +148,13 @@ impl EffectWindow {
                             && spec
                                 .zones
                                 .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                            && self.zone_cast_max_mv_ok(
+                                spec.max_mv.as_deref(),
+                                Some(card),
+                                actor,
+                                perm.object,
+                                &current,
+                            )
                             && self.matches_object_filter(
                                 *spec.filter,
                                 card,
@@ -196,6 +203,13 @@ impl EffectWindow {
                                         ));
                                 spec.grant_plot_equal_to_mana_cost
                                     && zone_ok
+                                    && self.zone_cast_max_mv_ok(
+                                        spec.max_mv.as_deref(),
+                                        Some(card),
+                                        actor,
+                                        perm.object,
+                                        &current,
+                                    )
                                     && self.matches_object_filter(
                                         *spec.filter,
                                         card,
@@ -336,33 +350,39 @@ impl EffectWindow {
                     grant_suspend_on_exile = true;
                     &free_suspend_cost
                 } else {
-                    if !card.has_type(CardType::Instant) && !card.has_keyword(KeywordAbility::Flash)
-                    {
+                    if !self.card_has_cast_flash_permission(&current, card, actor) {
                         validate_main_phase(&self.window, Some(turn), actor)?;
+                    } else {
+                        self.window.validate_action_actor(actor)?;
                     }
                     match &card.printed_text.exile_action {
                         Some(ExileAction::Suspend { counters, price }) => {
                             time = *counters;
                             price
                         }
-                        Some(ExileAction::SuspendX { price, x_symbols }) => {
+                        Some(ExileAction::SuspendX {
+                            price,
+                            x_symbols,
+                            x_non_zero,
+                        }) => {
                             let base_mv = price.total().to_usize().unwrap_or(0);
                             let x_syms = usize::from(*x_symbols);
-                            let x_nonzero = self
-                                .window
-                                .cards()
-                                .get(source)
-                                .and_then(|obj| obj.card_id())
-                                .and_then(|cid| self.programs.get(&cid))
-                                .and_then(|prog| prog.cast_timing.as_ref())
-                                .is_some_and(|r| {
-                                    matches!(r, crate::program::CastTimingRestriction::XNonZero)
-                                        || matches!(
-                                            r,
-                                            crate::program::CastTimingRestriction::All(items)
-                                                if items.iter().any(|it| matches!(it, crate::program::CastTimingRestriction::XNonZero))
-                                        )
-                                });
+                            let x_nonzero = *x_non_zero
+                                || self
+                                    .window
+                                    .cards()
+                                    .get(source)
+                                    .and_then(|obj| obj.card_id())
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .and_then(|prog| prog.cast_timing.as_ref())
+                                    .is_some_and(|r| {
+                                        matches!(r, crate::program::CastTimingRestriction::XNonZero)
+                                            || matches!(
+                                                r,
+                                                crate::program::CastTimingRestriction::All(items)
+                                                    if items.iter().any(|it| matches!(it, crate::program::CastTimingRestriction::XNonZero))
+                                            )
+                                    });
                             let x_val: usize = if let Some(pay) = payment {
                                 let total_paid: usize =
                                     pay.spend.iter().filter_map(|s| s.amount.to_usize()).sum();
@@ -575,6 +595,12 @@ impl EffectWindow {
             window,
             ..self.clone()
         };
+        if moved.after.zone() == ObjectZone::Battlefield
+            && moved.before.zone() != ObjectZone::Battlefield
+        {
+            next.characteristics
+                .register_battlefield_entry(moved.after.id())?;
+        }
         let mut append = RulesJournal::default();
         next.emit_from(
             cause,
@@ -582,13 +608,16 @@ impl EffectWindow {
             Some(turn),
             &mut append,
             |old, new, controllers| {
-                Ok(vec![zone_occurrence_at(
-                    old,
-                    new,
-                    &moved,
-                    crate::occurrence::ZoneReason::Discard { player: actor },
-                    controllers,
-                )?])
+                Ok(vec![occurrence_flow::madness_replaced(
+                    zone_occurrence_at(
+                        old,
+                        new,
+                        &moved,
+                        crate::occurrence::ZoneReason::Discard { player: actor },
+                        controllers,
+                    )?,
+                    batch.used_madness(source),
+                )])
             },
         )?;
         Ok(RulesTransition::new(next, (), append))

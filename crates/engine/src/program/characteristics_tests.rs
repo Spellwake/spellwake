@@ -548,7 +548,7 @@ fn choice_ability(targetless: bool) -> ActivatedAbility {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     1.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         )));
     }

@@ -335,6 +335,7 @@ impl EffectWindow {
                     crate::program::Instruction::ScheduleDelayedEventTrigger {
                         trigger,
                         extra_triggers,
+                        grouping,
                         body,
                         expires: _,
                         once,
@@ -346,11 +347,12 @@ impl EffectWindow {
                         if bind_objects.is_some() || !bind_env_objects.is_empty() {
                             return Err(EffectError::InconsistentProgram);
                         }
-                        next.triggers.delay_event_trigger(
+                        next.triggers.delay_event_trigger_grouped(
                             appearance.clone(),
                             player,
                             (**trigger).clone(),
                             extra_triggers.clone(),
+                            *grouping,
                             (**body).clone(),
                             crate::characteristics::ResolvedDuration::NoStatedDuration,
                             *once,

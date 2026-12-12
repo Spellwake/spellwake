@@ -975,6 +975,12 @@ pub enum ResolvedPromptDomain {
     Text {
         prompt: String,
     },
+    /// Choose `min..=max` legal targets (objects, players, or stack entries).
+    Targets {
+        candidates: Vec<crate::targets::TargetRef>,
+        min: usize,
+        max: usize,
+    },
 }
 
 /// Single generic immutable choice frame emitted by the universal toolbox.
@@ -1013,6 +1019,7 @@ pub enum PromptChoiceReply {
     Partition(Vec<Vec<ObjectId>>),
     Distribution(std::collections::BTreeMap<ObjectId, u16>),
     Text(String),
+    Targets(Vec<crate::targets::TargetRef>),
 }
 
 /// Immutable history record appended whenever a [`PromptChoiceSpec`] resolves.
@@ -1224,6 +1231,29 @@ pub fn validate_prompt_domain_reply(
         (ResolvedPromptDomain::Text { .. }, PromptChoiceReply::Text(text)) => {
             if text.trim().is_empty() {
                 return Err(EffectError::SelectionOutsideDomain);
+            }
+            Ok(())
+        }
+        (
+            ResolvedPromptDomain::Targets {
+                candidates,
+                min,
+                max,
+            },
+            PromptChoiceReply::Targets(chosen),
+        ) => {
+            if chosen.len() < *min || chosen.len() > *max {
+                return Err(EffectError::InvalidSelectionCount);
+            }
+            let allowed: BTreeSet<crate::targets::TargetRef> = candidates.iter().copied().collect();
+            let mut seen = BTreeSet::new();
+            for target in chosen {
+                if !allowed.contains(target) {
+                    return Err(EffectError::SelectionOutsideDomain);
+                }
+                if !seen.insert(*target) {
+                    return Err(EffectError::DuplicateSelection);
+                }
             }
             Ok(())
         }

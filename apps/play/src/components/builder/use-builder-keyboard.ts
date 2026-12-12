@@ -167,7 +167,7 @@ export function useBuilderArrowNavigation<T extends BuilderGroupItem>({
         target.tagName === "SELECT" ||
         target.isContentEditable ||
         target.closest(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tablist"], [role="radiogroup"]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="tablist"], [role="radiogroup"], [data-builder-curve-dock]',
         ) ||
         searchWrapRef.current?.contains(target) ||
         searchListRef.current?.contains(target))

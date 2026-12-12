@@ -195,6 +195,12 @@ pub(crate) fn build_base_program(
             }),
         );
         p.artifact_subtypes = types.artifact_subtypes;
+        if p.artifact_subtypes.contains(&ArtifactSubtype::Attraction) {
+            // CR 717.2: Every Attraction card has six lights numbered 1..=6; light 1 is never lit
+            // and light 6 is always lit, with additional lights among 2..=5 varying by printing.
+            // Oracle-level compilation has no per-printing light mask, so light 2..=6 (0b0111_1100).
+            p.attraction_lights = (1u8 << 2) | (1u8 << 3) | (1u8 << 4) | (1u8 << 5) | (1u8 << 6);
+        }
         p.enchantment_subtypes = types.enchantment_subtypes;
         p.planeswalker_subtypes = types.planeswalker_subtypes;
         p.planar_subtypes = types.planar_subtypes;
@@ -227,7 +233,11 @@ pub(crate) fn build_base_program(
 
     program.extra_cast_costs.extend(extra_mana_costs);
 
-    if let Some(ind) = opts.color_indicator.as_deref() {
+    let effective_indicator = opts
+        .color_indicator
+        .as_deref()
+        .or(face.color_indicator.as_deref());
+    if let Some(ind) = effective_indicator {
         let colors = parse_color_indicator(ind)?;
         if !colors.is_empty() {
             program.color_indicator = Some(colors);

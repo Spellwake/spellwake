@@ -2812,18 +2812,19 @@ pub(super) fn parse_player_static_ability(
                         return Ok(wrap_compound(perms));
                     }
                     if ts.eat_phrase(&["as", "though", "it", "had", "flash"]) {
-                        let any_spell_flt = Some(ObjectFilter {
-                            any_spell: true,
-                            ..Default::default()
-                        });
+                        let self_flash = |mode, cond| StaticAbility::ZoneCastPermission {
+                            player,
+                            filter: None,
+                            subject: Some(SubjectRef::SelfObject),
+                            zone: None,
+                            mode,
+                            condition: cond,
+                        };
                         if ts.eat_phrase(&["if", "you", "pay"])
                             && let Some(mc) = ts.eat_mana_cost()
                             && ts.eat_phrase(&["more", "to", "cast", "it"])
                         {
-                            return Ok(zone_cast_perm(
-                                player,
-                                any_spell_flt,
-                                None,
+                            return Ok(self_flash(
                                 CastPermissionMode::AsThoughFlash {
                                     extra_cost: Some(Box::new(crate::v2::ir::Cost::Mana(mc))),
                                 },
@@ -2838,10 +2839,7 @@ pub(super) fn parse_player_static_ability(
                                 && ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"])
                                 && (ts.eat_word("it") || ts.eat_tilde())
                             {
-                                return Ok(zone_cast_perm(
-                                    player,
-                                    any_spell_flt,
-                                    None,
+                                return Ok(self_flash(
                                     CastPermissionMode::AsThoughFlash {
                                         extra_cost: Some(Box::new(crate::v2::ir::Cost::Behold(
                                             flt,
@@ -2871,10 +2869,7 @@ pub(super) fn parse_player_static_ability(
                                 if let Some(extra_cost) = cost_opt
                                     && ts.eat_in_addition_to_other_costs()
                                 {
-                                    return Ok(zone_cast_perm(
-                                        player,
-                                        any_spell_flt,
-                                        None,
+                                    return Ok(self_flash(
                                         CastPermissionMode::AsThoughFlash {
                                             extra_cost: Some(Box::new(extra_cost)),
                                         },
@@ -2889,10 +2884,7 @@ pub(super) fn parse_player_static_ability(
                         } else {
                             None
                         };
-                        return Ok(zone_cast_perm(
-                            player,
-                            any_spell_flt,
-                            None,
+                        return Ok(self_flash(
                             CastPermissionMode::AsThoughFlash { extra_cost: None },
                             merge_cond(condition, cond),
                         ));
@@ -3876,6 +3868,7 @@ fn parse_opening_hand_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<crate:
                     caster,
                 )],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         });

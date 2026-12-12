@@ -580,11 +580,14 @@ fn mark_rounding_in_effects(effects: &mut [Effect], target: crate::ast::Rounding
                     mark_rounding_in_value(toughness, target);
                 }
                 ObjectMutation::PutCounters { count, .. }
-                | ObjectMutation::MoveCounters { count, .. }
+                | ObjectMutation::PutUpToCounters { count, .. }
                 | ObjectMutation::DistributeCounters { count, .. } => {
                     mark_rounding_in_value(count, target);
                 }
                 ObjectMutation::RemoveCounters {
+                    count: Some(count), ..
+                }
+                | ObjectMutation::MoveCounters {
                     count: Some(count), ..
                 } => {
                     mark_rounding_in_value(count, target);
@@ -2727,6 +2730,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                     event: crate::v2::ir::SubjectTriggerKind::Regenerates,
                 }],
                 intervening_if: None,
+                trigger_time_cond: None,
             }),
             body,
         }]);
@@ -2812,7 +2816,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     {
         let wcp = ts.checkpoint();
         let hdr_start = ts.pos;
-        if let Ok(trig) = try_parse(ts, parse_trigger_header) {
+        if let Ok(mut trig) = try_parse(ts, parse_trigger_header) {
             let hdr_end = ts.pos;
             let scoped_dur = if hdr_end >= hdr_start + 2
                 && matches!(
@@ -2831,20 +2835,27 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             } else {
                 None
             };
-            if ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                let delayed = Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(trig),
-                    body,
-                };
-                return Ok(vec![match scoped_dur {
-                    Some(duration) => Effect::ScopedDuration {
-                        duration,
-                        body: vec![delayed],
-                    },
-                    None => delayed,
-                }]);
+            if ts.eat_comma() {
+                let body_starts_with_if =
+                    ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("if"));
+                if let Ok(mut body) = try_parse(ts, parse_sentence_top) {
+                    crate::v2::trigger::hoist_leading_intervening_if(
+                        &mut trig,
+                        &mut body,
+                        body_starts_with_if,
+                    );
+                    let delayed = Effect::DelayedTrigger {
+                        trigger: DelayedTriggerKind::Event(trig),
+                        body,
+                    };
+                    return Ok(vec![match scoped_dur {
+                        Some(duration) => Effect::ScopedDuration {
+                            duration,
+                            body: vec![delayed],
+                        },
+                        None => delayed,
+                    }]);
+                }
             }
         }
         ts.restore(wcp);
@@ -2862,6 +2873,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         value: n,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body,
             }]);
@@ -3326,6 +3338,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                             from_outside_hand: false,
                         }],
                         intervening_if: None,
+                        trigger_time_cond: None,
                     }),
                     body,
                 };
@@ -5274,7 +5287,13 @@ fn parse_single_clause(
         if let Some(actor) = spend_actor {
             let _ = ts.eat_word("colorless");
             if ts.eat_phrase(&["mana", "as", "though", "it", "were", "mana", "of", "any"])
-                && ts.eat_any_word(&["color", "type"])
+                && let Some(action) = if ts.eat_word("type") {
+                    Some(PlayerActionKind::SpendManaAsAnyType)
+                } else if ts.eat_word("color") {
+                    Some(PlayerActionKind::SpendManaAsAnyColor)
+                } else {
+                    None
+                }
             {
                 let mut ok = true;
                 if ts.eat_phrase(&["to", "cast"]) {
@@ -5305,20 +5324,19 @@ fn parse_single_clause(
                 if ok {
                     let dur = subject_combat::parse_trailing_duration(ts)
                         .unwrap_or(Duration::UntilEndOfTurn);
-                    return Ok((
-                        vec![player_action(
-                            actor,
-                            PlayerActionKind::SpendManaAsAnyType,
-                            dur,
-                        )],
-                        Some(actor),
-                    ));
+                    return Ok((vec![player_action(actor, action, dur)], Some(actor)));
                 }
             }
         }
         ts.restore(scp);
         if ts.eat_phrase(&["mana", "of", "any"])
-            && ts.eat_any_word(&["type", "color"])
+            && let Some(action) = if ts.eat_word("type") {
+                Some(PlayerActionKind::SpendManaAsAnyType)
+            } else if ts.eat_word("color") {
+                Some(PlayerActionKind::SpendManaAsAnyColor)
+            } else {
+                None
+            }
             && ts.eat_phrase(&["can", "be", "spent", "to", "cast"])
             && (ts.eat_any_phrase(&[
                 &["a", "spell", "this", "way"],
@@ -5334,7 +5352,7 @@ fn parse_single_clause(
             return Ok((
                 vec![player_action(
                     inherited_actor.unwrap_or(PlayerRef::You),
-                    PlayerActionKind::SpendManaAsAnyType,
+                    action,
                     Duration::UntilEndOfTurn,
                 )],
                 inherited_actor,
@@ -6239,7 +6257,43 @@ fn parse_single_clause(
                 let (effs, _) = parse_player_verb_frame(ts, player)?;
                 return Ok((effs, Some(player)));
             }
-            if let Ok((effs, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
+            if let Ok((mut effs, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
+                // Keep per-player creature-type choice scoped inside one `ForEach` when the
+                // same sentence chains `and <verb>` (CR 101.4, e.g. `each player chooses a
+                // creature type and returns any number of cards of that type ...`).
+                if matches!(
+                    player,
+                    PlayerRef::EachPlayer | PlayerRef::EachOpponent | PlayerRef::EachOtherPlayer
+                ) && effs.len() == 1
+                    && matches!(
+                        effs.first(),
+                        Some(Effect::PromptChoice {
+                            kind: ChoiceKind::ChooseCharacteristic(
+                                crate::v2::ir::CharacteristicKind::CreatureType
+                            ),
+                            ..
+                        })
+                    )
+                {
+                    let and_cp = ts.checkpoint();
+                    if ts.eat_word("and")
+                        && let Ok((more, _)) =
+                            try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+                    {
+                        if let Some(Effect::PromptChoice { chooser, .. }) = effs.first_mut() {
+                            *chooser = PlayerRef::ThatPlayer;
+                        }
+                        effs.extend(more);
+                        return Ok((
+                            vec![Effect::ForEach {
+                                over: ForEachDomain::Player(player),
+                                body: effs,
+                            }],
+                            Some(player),
+                        ));
+                    }
+                    ts.restore(and_cp);
+                }
                 return Ok((effs, Some(player)));
             }
         }

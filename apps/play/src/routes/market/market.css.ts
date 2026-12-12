@@ -1085,8 +1085,23 @@ export const myMarketRowPrice = style({
 });
 
 export const myMarketEmpty = style({
-  padding: "28px 12px",
-  fontSize: "12px",
+  flex: 1,
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  padding: "16px 12px",
+  fontSize: t.type.xs,
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const dangerPillSmall = style({

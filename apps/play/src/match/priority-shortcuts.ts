@@ -10,6 +10,7 @@ export interface PriorityShortcutState {
   readonly fullControl: boolean;
   readonly holdFullControlOnce: boolean;
   readonly alwaysYieldSources: ReadonlySet<string>;
+  readonly stops: ReadonlySet<string>;
 }
 
 export function createInitialPriorityState(): PriorityShortcutState {
@@ -18,6 +19,7 @@ export function createInitialPriorityState(): PriorityShortcutState {
     fullControl: false,
     holdFullControlOnce: false,
     alwaysYieldSources: new Set<string>(),
+    stops: new Set<string>(),
   };
 }
 
@@ -186,6 +188,16 @@ export function toggleAlwaysYieldSource(
   return { ...state, alwaysYieldSources: next };
 }
 
+export function togglePhaseStop(
+  state: PriorityShortcutState,
+  stopKey: string,
+): PriorityShortcutState {
+  const next = new Set(state.stops);
+  if (next.has(stopKey)) next.delete(stopKey);
+  else next.add(stopKey);
+  return { ...state, stops: next };
+}
+
 export function resetYieldsOnNewTurn(
   state: PriorityShortcutState,
 ): PriorityShortcutState {
@@ -203,11 +215,14 @@ export interface AutoPassContext {
   readonly opponentActedOnStack: boolean;
   readonly blockersRequired: boolean;
   readonly mandatoryChoicePending: boolean;
+  readonly currentPhaseKey?: string | null;
+  readonly currentStepKey?: string | null;
 }
 
 /**
  * Decides whether the client should automatically emit a Pass Priority action.
- * Never auto-passes during Full Control, mandatory choices, or blocker declaration.
+ * Never auto-passes during Full Control, mandatory choices, blocker declaration,
+ * or on a phase/step where the player has armed a stop (unless Hard Yield).
  */
 export function shouldAutoPassPriority(
   state: PriorityShortcutState,
@@ -219,6 +234,12 @@ export function shouldAutoPassPriority(
 
   if (state.yieldMode === "hard_eot") return true;
   if (state.yieldMode === "smart_eot") {
+    if (
+      (context.currentPhaseKey && state.stops.has(context.currentPhaseKey)) ||
+      (context.currentStepKey && state.stops.has(context.currentStepKey))
+    ) {
+      return false;
+    }
     return !context.opponentActedOnStack;
   }
   if (

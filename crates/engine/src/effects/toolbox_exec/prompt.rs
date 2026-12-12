@@ -1096,6 +1096,7 @@ impl EffectWindow {
                         .record_entry_chosen_permanent(source.id(), *chosen_id);
                 }
                 if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.prompt_chosen_objects.extend(chosen.iter().copied());
                     if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());
                         cur.results.last_action_lki = chosen_lki;
@@ -1381,8 +1382,13 @@ impl EffectWindow {
                 if let Some(slot) = legacy_slot {
                     let before = self.rules_snapshot(None)?;
                     if let Some(cur) = self.resolution_cursor_mut() {
-                        if cur.values.insert(slot, sub).is_some() {
+                        let in_loop = cur.results.loop_player.is_some();
+                        if cur.values.insert(slot, sub).is_some() && !in_loop {
                             return Err(EffectError::InconsistentProgram);
+                        }
+                        cur.chosen_creature_types.insert(sub);
+                        if in_loop {
+                            cur.current_loop_creature_type = Some(sub);
                         }
                         cur.env
                             .bind(spec.bind_to, ExecValue::Subtypes(BTreeSet::from([sub])));
@@ -1406,6 +1412,10 @@ impl EffectWindow {
                         },
                     )?;
                 } else if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.chosen_creature_types.insert(sub);
+                    if cur.results.loop_player.is_some() {
+                        cur.current_loop_creature_type = Some(sub);
+                    }
                     cur.env
                         .bind(spec.bind_to, ExecValue::Subtypes(BTreeSet::from([sub])));
                 }
@@ -1525,6 +1535,14 @@ impl EffectWindow {
                     cur.results.last_action_count = Some(RulesInteger::from(1));
                     cur.results.last_action_succeeded = true;
                     cur.env.bind(spec.bind_to, ExecValue::Text(text));
+                }
+            }
+            PromptChoiceReply::Targets(targets) => {
+                chosen_count = targets.len();
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_count = Some(RulesInteger::from_usize(chosen_count));
+                    cur.results.last_action_succeeded = chosen_count > 0;
+                    cur.env.bind(spec.bind_to, ExecValue::Targets(targets));
                 }
             }
         }

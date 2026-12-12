@@ -52,8 +52,7 @@ export interface BoardSeatCrestProps {
  * Lightweight interactive overlay anchored directly over each seat's native 3D
  * Portrait Seal in the WebGL tabletop scene:
  * - Transparent circular hitbox matching the 3D seal (portrait stays 100% unobstructed)
- * - Compact life badge cleanly below the seal's lower rim (never covers the face)
- * - Clean understated serif name beneath
+ * - One shared name and life caption beneath the seal
  * - Icon-only player counter chips (Skull, Zap, Sparkles, Radiation, etc. + count)
  */
 export function BoardSeatCrest({
@@ -80,13 +79,16 @@ export function BoardSeatCrest({
         className={s.seatCrestHitbox}
         style={{ width: hitDiameter, height: hitDiameter }}
       />
-      {/* Compact life total sitting cleanly BELOW the 3D seal rim (never covers portrait) */}
-      {showLife && player && (
-        <span className={s.seatCrestLifeBadge} aria-label={`${player.life} life`}>
-          {player.life}
+      {(!hideName || showLife) && (
+        <span className={s.seatCrestCaption}>
+          {!hideName && <span className={s.seatCrestName}>{name}</span>}
+          {showLife && player && (
+            <span className={s.seatCrestLifeBadge} aria-label={`${player.life} life`}>
+              {player.life}
+            </span>
+          )}
         </span>
       )}
-      {!hideName && <span className={s.seatCrestName}>{name}</span>}
       {/* Icon-only player counters flanking neatly to the right of the 3D seal */}
       {counters.length > 0 && (
         <span className={s.seatCrestCounters} aria-label="Player counters">

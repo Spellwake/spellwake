@@ -67,7 +67,13 @@ describe("stored settings", () => {
       roomId: "cozy-attic",
       spikeFastMode: true,
     };
-    expect(readPreferences(kept)).toEqual(kept);
+    expect(readPreferences(kept, true)).toEqual(kept);
+    expect(readPreferences({ ...kept, cameraAngle: "classic" }, false)).toEqual({
+      ...kept,
+      cameraAngle: DEFAULT_PREFERENCES.cameraAngle,
+      roomId: DEFAULT_PREFERENCES.roomId,
+      graphicsQuality: DEFAULT_PREFERENCES.graphicsQuality,
+    });
   });
   test("fall back for anything missing, damaged or out of range", () => {
     expect(readPreferences(null)).toEqual(DEFAULT_PREFERENCES);

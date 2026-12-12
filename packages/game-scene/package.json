@@ -8,6 +8,7 @@
                     "./graphics":  "./src/graphics.ts",
                     "./room-manifest":  "./src/room-manifest.ts",
                     "./vfx":  "./src/vfx.ts",
+                    "./dice":  "./src/cosmetic-dice-3d.ts",
                     "./harness":  "./src/harness.ts"
                 },
     "dependencies":  {

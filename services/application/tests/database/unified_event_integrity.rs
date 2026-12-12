@@ -93,7 +93,7 @@ async fn seed_format(
 async fn commander_and_2hg_lobbies_enforce_teams_caps_timeout_and_active_session() -> TestResult {
     let c = connection().await?;
     let (host, host_sub) = account(&c).await?;
-    let (_p2, p2_sub) = account(&c).await?;
+    let (p2, p2_sub) = account(&c).await?;
     let (_spectator_host, spec_sub) = account(&c).await?;
     let fmt = seed_format(&c).await?;
     let ffa_prof = seed_profile(&c, "solo", None, 2, 6, true, true).await?;
@@ -233,24 +233,24 @@ async fn commander_and_2hg_lobbies_enforce_teams_caps_timeout_and_active_session
     assert_eq!(spec_dup["status"], "fail", "{spec_dup}");
     c.batch_execute("RESET ROLE").await?;
 
-    // Joining 2HG without teamRef fails; joining with team_a succeeds.
+    // Joining player-hosted 2HG without teamRef auto-assigns the first open team (team_a).
     set_auth_claims(&c, p2_sub).await?;
-    let no_team: Value = c
+    let auto_team: Value = c
         .query_one(
             "SELECT app.join_event_lobby($1, NULL, NULL, 0::smallint, NULL, NULL)",
             &[&thg_id],
         )
         .await?
         .get(0);
-    assert_eq!(no_team["status"], "fail", "{no_team}");
-    let with_team: Value = c
+    assert_eq!(auto_team["status"], "success", "{auto_team}");
+    let assigned_team: String = c
         .query_one(
-            "SELECT app.join_event_lobby($1, 'team_a', NULL, 0::smallint, NULL, NULL)",
-            &[&thg_id],
+            "SELECT team_ref FROM app.event_participant WHERE event_id=$1 AND account_id=$2",
+            &[&thg_id, &p2],
         )
         .await?
         .get(0);
-    assert_eq!(with_team["status"], "success", "{with_team}");
+    assert_eq!(assigned_team, "team_a");
     c.batch_execute("RESET ROLE").await?;
 
     // 3. Enforce friends_only and invite_only visibility in join_event_lobby.

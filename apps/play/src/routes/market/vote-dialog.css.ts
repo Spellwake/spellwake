@@ -184,6 +184,8 @@ export const stepCount = style({
 });
 
 export const gridScroll = style({
+  display: "flex",
+  flexDirection: "column",
   maxHeight: "min(430px, 48dvh)",
   overflowY: "auto",
   overscrollBehavior: "contain",
@@ -349,11 +351,26 @@ export const cardSymbol = style({
 });
 
 export const emptyText = style({
+  flex: 1,
+  minHeight: "240px",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   margin: 0,
-  padding: "48px 16px",
+  padding: "24px 16px",
   textAlign: "center",
   fontSize: t.type.sm,
   color: t.ink.muted,
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const dock = style([
@@ -527,11 +544,23 @@ export const saveBtn = style({
 });
 
 export const quietState = style({
-  display: "grid",
-  justifyItems: "center",
+  minHeight: "260px",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   gap: "12px",
-  padding: "56px 24px",
+  padding: "24px",
   textAlign: "center",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const quietTitle = style({

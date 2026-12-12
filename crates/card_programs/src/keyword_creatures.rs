@@ -499,7 +499,9 @@ pub(crate) fn compile_current_card_program(
         );
     }
     if let Err(err) = program.validate(vocabulary) {
-        if let Ok(mut v2_program) = crate::v2_lowering::compile_v2_with_reason(card, vocabulary) {
+        if let Ok(mut v2_program) =
+            crate::v2_lowering::compile_v2_with_inventory(card, Some(inventory), vocabulary, true)
+        {
             if v2_program.split.is_none() {
                 let primary_name = if v2_program.back_face().is_some()
                     || v2_program.adventure.is_some()
@@ -566,7 +568,8 @@ fn compile_card_for_profile(
             let indicator = card
                 .oracle_id
                 .as_deref()
-                .and_then(|id| inventory.back_color_indicator(id));
+                .and_then(|id| inventory.back_color_indicator(id))
+                .or_else(|| card.faces.get(1).and_then(|f| f.color_indicator.as_deref()));
             daybound::compile(card, vocabulary, indicator)
                 .or_else(|| battles::compile(card, inventory, vocabulary))
                 .or_else(|| disturb::compile(card, vocabulary, indicator))
@@ -597,7 +600,8 @@ fn compile_card_for_profile(
             let indicator = card
                 .oracle_id
                 .as_deref()
-                .and_then(|id| inventory.back_color_indicator(id));
+                .and_then(|id| inventory.back_color_indicator(id))
+                .or_else(|| card.faces.get(1).and_then(|f| f.color_indicator.as_deref()));
             crate::v2_lowering::compile_v2_modal_dfc(
                 card,
                 inventory,

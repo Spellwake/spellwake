@@ -7,6 +7,7 @@ import type {
 import {
   defaultPackThicknessForProductLine,
   productLineToModelKind,
+  resolveSealedModelKind,
   type SealedLegalityScope,
   type SealedProductLine,
   type SealedProductModelKind,
@@ -448,17 +449,73 @@ export function classifyMtgjsonProductLine(
   const sub = subtype?.toLowerCase() ?? "";
   const title = name.toLowerCase();
 
+  // 1. Wholesale master cases / cartons
   if (cat === "booster_case" || /\bcase\b|\bcarton\b/.test(title)) {
     return "sealed_case";
   }
+
+  // 2. Secret Lair Commander Decks are full 100-card Commander precons; all other Secret Lairs
+  //    (including Secret Lair Bundles, Festival in a Box, and Drop Decks) stay on secret_lair.
+  if (sub.includes("secret_lair") || title.includes("secret lair")) {
+    if (sub.includes("commander") || title.includes("commander deck")) {
+      return "commander_deck";
+    }
+    return "secret_lair";
+  }
+
+  // 3. Individual packs that happen to contain "box", "bundle", or "prerelease" in their name
+  if (title.includes("booster battle pack")) {
+    return "starter_kit";
+  }
+  if (
+    title.includes("3-booster") ||
+    title.includes("3 booster") ||
+    title.includes("draft pack") ||
+    title.includes("blister pack") ||
+    title.includes("multipack")
+  ) {
+    return "prerelease_pack";
+  }
+  if (
+    title.includes("box topper") ||
+    title.includes("promo pack") ||
+    title.includes("showdown") ||
+    title.includes("buy a box") ||
+    title.includes("apac lands") ||
+    title.includes("euro lands")
+  ) {
+    return "promo_pack";
+  }
+  if (
+    title.includes("land pack") ||
+    title.includes("prerelease booster") ||
+    title.includes("bundle booster") ||
+    title.includes("booster kit")
+  ) {
+    return "play_booster";
+  }
+
+  // 4. Booster display boxes (and Mythic Edition 24-pack collector displays), excluding deck displays
+  const isDeckDisplay =
+    title.includes("deck display") ||
+    title.includes("duel deck") ||
+    title.includes("challenger deck") ||
+    title.includes("event deck") ||
+    title.includes("intro pack") ||
+    title.includes("planeswalker deck") ||
+    title.includes("theme deck") ||
+    title.includes("starter deck");
   if (
     cat === "booster_box" ||
     title.includes("booster box") ||
     title.includes("booster display") ||
-    (title.includes("display") && !title.includes("deck display"))
+    title.includes("mythic edition") ||
+    (title.includes("display") && !isDeckDisplay)
   ) {
     return "booster_box";
   }
+
+  // 5. Individual booster packs
   if (
     cat === "booster_pack" ||
     (cat === "" &&
@@ -466,20 +523,19 @@ export function classifyMtgjsonProductLine(
       !title.includes("bundle") &&
       !title.includes("fat pack") &&
       !title.includes("box") &&
-      (title.includes("booster") ||
-        title.includes("tournament pack") ||
-        title.includes("promo pack") ||
-        title.includes("showdown")))
+      title.includes("booster"))
   ) {
-    if (sub.includes("collector") || title.includes("collector")) return "collector_booster";
-    if (sub.includes("play") || title.includes("play booster")) return "play_booster";
+    if (title.includes("sample pack") || sub.includes("collector") || title.includes("collector")) {
+      return "collector_booster";
+    }
+    if (sub.includes("jumpstart") || title.includes("jumpstart")) return "jumpstart_booster";
     if (
       sub.includes("set") ||
       (title.includes("set booster") && !title.includes("core set booster"))
     ) {
       return "set_booster";
     }
-    if (sub.includes("jumpstart") || title.includes("jumpstart")) return "jumpstart_booster";
+    if (sub.includes("play") || title.includes("play booster")) return "play_booster";
     if (sub.includes("theme") || title.includes("theme booster")) return "theme_booster";
     if (
       sub.includes("epilogue") ||
@@ -489,67 +545,16 @@ export function classifyMtgjsonProductLine(
     ) {
       return "micro_booster";
     }
-    if (
-      sub.includes("promo") ||
-      sub.includes("buyabox") ||
-      sub.includes("showdown") ||
-      title.includes("promo") ||
-      title.includes("showdown")
-    ) {
+    if (sub.includes("promo") || sub.includes("buyabox") || title.includes("promo")) {
       return "promo_pack";
-    }
-    if (
-      sub.includes("tournament") ||
-      title.includes("tournament pack") ||
-      title.includes("starter deck")
-    ) {
-      return "tournament_pack";
-    }
-    return "draft_booster";
-  }
-  if (
-    sub.includes("tournament") ||
-    title.includes("tournament pack") ||
-    title.includes("starter deck")
-  ) {
-    return "tournament_pack";
-  }
-  if (cat === "limited_aid_tool" || sub.includes("prerelease") || title.includes("prerelease")) {
-    return "prerelease_pack";
-  }
-  if (cat === "bundle" || title.includes("bundle") || title.includes("fat pack") || title.includes("gift box")) {
-    return sub.includes("gift") || title.includes("gift") ? "gift_bundle" : "bundle";
-  }
-  if (cat === "deck" || cat === "decks" || cat === "deck_box" || cat === "multiple_decks" || cat === "kit" || cat === "subset") {
-    if (sub.includes("commander") || sub.includes("brawl") || title.includes("commander")) {
-      return "commander_deck";
-    }
-    if (sub.includes("duel") || title.includes("duel deck") || title.includes("vs.")) {
-      return "duel_deck";
-    }
-    if (
-      sub.includes("starter") ||
-      sub.includes("battle_pack") ||
-      title.includes("starter kit") ||
-      title.includes("two-player") ||
-      title.includes("two player")
-    ) {
-      return "starter_kit";
     }
     if (sub.includes("tournament") || title.includes("tournament pack")) {
       return "tournament_pack";
     }
-    return "precon_deck";
+    return "draft_booster";
   }
-  if (sub.includes("secret_lair") || title.includes("secret lair")) return "secret_lair";
-  if (
-    sub.includes("from_the_vault") ||
-    sub.includes("spellbook") ||
-    title.includes("anthology") ||
-    title.includes("from the vault")
-  ) {
-    return "anthology_box";
-  }
+
+  // 6. Multiplayer / board-game / Draft Night boxes (must precede deck & anthology)
   if (
     cat === "multiplayer" ||
     sub.includes("planechase") ||
@@ -560,10 +565,116 @@ export function classifyMtgjsonProductLine(
     title.includes("game night") ||
     title.includes("planechase") ||
     title.includes("archenemy") ||
-    title.includes("draft night")
+    title.includes("draft night") ||
+    title.includes("clue edition") ||
+    title.includes("explorers of ixalan") ||
+    title.includes("battle royale")
   ) {
     return "multiplayer_box";
   }
+
+  // 7. Duel Decks & Two-Player Starter Kits (must precede single Starter Deck / Tournament Pack)
+  if (
+    sub.includes("duel") ||
+    title.includes("duel deck") ||
+    title.includes(" vs. ") ||
+    title.includes(" vs ")
+  ) {
+    return "duel_deck";
+  }
+  if (
+    sub.includes("battle_pack") ||
+    title.includes("starter kit") ||
+    title.includes("two-player") ||
+    title.includes("two player") ||
+    title.includes("clash pack")
+  ) {
+    return "starter_kit";
+  }
+
+  // 8. Classic 1993-2008 Starter Decks & Tournament Packs (must precede limited_aid_tool!)
+  if (
+    sub.includes("tournament") ||
+    title.includes("tournament pack") ||
+    (title.includes("starter deck") && !title.includes("commander"))
+  ) {
+    return "tournament_pack";
+  }
+
+  // 9. Prerelease Packs
+  if (cat === "limited_aid_tool" || sub.includes("prerelease") || title.includes("prerelease")) {
+    return "prerelease_pack";
+  }
+
+  // 10. Deck Builder's Toolkits & Bundles / Fat Packs / Gift Bundles
+  if (
+    title.includes("deck builder's toolkit") ||
+    title.includes("deck builders toolkit") ||
+    title.includes("toolkit")
+  ) {
+    return "bundle";
+  }
+  if (cat === "bundle" || title.includes("bundle") || title.includes("fat pack") || title.includes("gift box")) {
+    return sub.includes("gift") ||
+      title.includes("gift") ||
+      title.includes("compleat") ||
+      title.includes("chocobo") ||
+      title.includes("codex") ||
+      title.includes("arcanum") ||
+      title.includes("beam me up")
+      ? "gift_bundle"
+      : "bundle";
+  }
+
+  // 11. Commander / Brawl Decks (works with or without MTGJSON category)
+  if (
+    sub.includes("commander") ||
+    sub.includes("brawl") ||
+    title.includes("commander deck") ||
+    title.includes("commander kit") ||
+    title.includes("commander pack") ||
+    title.includes("brawl deck") ||
+    (cat === "deck" && title.includes("commander"))
+  ) {
+    return "commander_deck";
+  }
+
+  // 12. Precon / Theme / Intro / Planeswalker / Event / Challenger / Sample / World Champ Decks
+  if (
+    cat === "deck" ||
+    cat === "decks" ||
+    cat === "deck_box" ||
+    cat === "multiple_decks" ||
+    cat === "kit" ||
+    cat === "subset" ||
+    title.includes("theme deck") ||
+    title.includes("intro pack") ||
+    title.includes("planeswalker deck") ||
+    title.includes("event deck") ||
+    title.includes("challenger deck") ||
+    title.includes("sample deck") ||
+    title.includes("welcome deck") ||
+    title.includes("world championship deck") ||
+    title.includes("pro tour deck") ||
+    /\bdecks?\b/.test(title)
+  ) {
+    if (sub.includes("starter") || title.includes("starter kit")) {
+      return "starter_kit";
+    }
+    return "precon_deck";
+  }
+
+  // 13. Anthologies / From the Vault / Signature Spellbook
+  if (
+    sub.includes("from_the_vault") ||
+    sub.includes("spellbook") ||
+    title.includes("anthology") ||
+    title.includes("from the vault") ||
+    title.includes("signature spellbook")
+  ) {
+    return "anthology_box";
+  }
+
   if (cat === "box_set") return "box_set";
   return "box_set";
 }
@@ -1209,7 +1320,7 @@ export function compileMtgjsonSetToSealedProducts(
       releaseYear,
       era: releaseYear <= 1998 ? "Vintage" : releaseYear <= 2019 ? "Modern" : "Current",
       productLine,
-      physicalModelKind: productLineToModelKind(productLine),
+      physicalModelKind: resolveSealedModelKind(productLine, sealed.name, sealed.subtype),
       legalityScope,
       packCount,
       cardCount: sealed.cardCount ?? null,
@@ -1256,7 +1367,7 @@ export function compileMtgjsonSetListToIndex(
 
     for (const sp of set.sealedProduct ?? []) {
       const productLine = classifyMtgjsonProductLine(sp.category, sp.subtype, sp.name);
-      const physicalModelKind = productLineToModelKind(productLine);
+      const physicalModelKind = resolveSealedModelKind(productLine, sp.name, sp.subtype);
       const baseSku = `${setCode.toLowerCase()}_${slugifySkuSegment(sp.name) || "product"}`;
       let skuKey = baseSku;
       if (seenSkus.has(skuKey)) {

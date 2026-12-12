@@ -267,7 +267,7 @@ fn damage_any_instant(amount: i64) -> Program {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::Literal(amount.into()),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 }),
             )],
         ),

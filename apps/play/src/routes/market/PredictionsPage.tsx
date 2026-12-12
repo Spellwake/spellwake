@@ -19,7 +19,11 @@ import {
 } from "@spellwake/ui";
 import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import { InspectorStage, tiltHoverHandlers } from "../../components/stage";
+import {
+  InspectorStage,
+  SplitStageSkeleton,
+  tiltHoverHandlers,
+} from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
@@ -676,6 +680,13 @@ export function PredictionsPage({
         </div>
       </div>
 
+      {shown.length === 0 && isLoading ? (
+        <SplitStageSkeleton
+          label="Loading predictions"
+          variant="predictions"
+          gridId="market-predictions-grid"
+        />
+      ) : (
       <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
         <div
           className={m.productScroll}
@@ -871,9 +882,7 @@ export function PredictionsPage({
             </>
           ) : (
             <StageEmpty>
-              {isLoading ? (
-                <EmblemLoader label="Loading predictions" />
-              ) : source.status === "signed-out" ||
+              {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" ? (
@@ -961,6 +970,7 @@ export function PredictionsPage({
           </InspectorStage>
         )}
       </div>
+      )}
 
       {isCompact && ready && selected && (
         <Dialog
@@ -975,9 +985,9 @@ export function PredictionsPage({
         </Dialog>
       )}
 
-      {ready && (
+      {ready && isCreating && (
         <CreatePredictionDialog
-          open={isCreating}
+          open
           source={ready}
           returnFocusRef={createButton}
           onClose={() => {

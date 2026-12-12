@@ -828,6 +828,13 @@ impl EffectWindow {
             self.regeneration_shields.clear();
             self.half_prevention_shields
                 .retain(|shield| !shield.duration.expires_at_cleanup(active, number));
+            self.card_play_permissions.retain(|grant| {
+                !matches!(
+                    grant.duration,
+                    super::CardPlayDuration::ThroughTurn
+                        | super::CardPlayDuration::DuringNextTurnActive(_)
+                )
+            });
         }
         let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty()
             && self.damage_half.is_empty()
@@ -1260,9 +1267,7 @@ impl EffectWindow {
         {
             return Ok(None);
         }
-        if (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
-            && per_clause.len() == 2
-        {
+        if body.has_multi_target_constraints() && per_clause.len() == 2 {
             let evaluated = self.evaluated_characteristics()?;
             let mut found_pair = false;
             'pair_check: for &a in &per_clause[0] {
@@ -1387,7 +1392,7 @@ impl EffectWindow {
             let min_targets = bounds.map_or(1, |(minimum, _)| minimum);
             let pair_ok = !target_required
                 || min_targets < 2
-                || self.has_legal_multi_target_pair(body, &targets)?;
+                || self.has_legal_multi_target_subset(body, &targets, min_targets)?;
             if (!target_required || targets.len() >= min_targets) && pair_ok {
                 modes.push(crate::occurrence::TriggerModeOption {
                     index: mode_idx,
@@ -1496,6 +1501,11 @@ impl EffectWindow {
                 crate::occurrence::TriggerRelated::ReflexiveTrigger {
                     chosen_x: Some(x), ..
                 } => Some(x.clone()),
+                crate::occurrence::TriggerRelated::Discard { before, .. }
+                    if before.spell_x.is_some() =>
+                {
+                    before.spell_x.clone()
+                }
                 _ => None,
             })
             .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
@@ -1527,34 +1537,77 @@ impl EffectWindow {
                                 chosen_x: Some(x),
                                 ..
                             } => Some(x.clone()),
+                            crate::occurrence::TriggerRelated::Discard { before, .. }
+                                if before.spell_x.is_some() =>
+                            {
+                                before.spell_x.clone()
+                            }
                             _ => None,
                         })
                         .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
                         .or_else(|| {
                             if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
-                                && let crate::toolbox::PlayerMutation::BindResolutionX(
-                                    crate::program::ValueExpr::EventValue(
-                                        crate::program::EventValueKind::KickerCount(index),
-                                    ),
-                                ) = &spec.op
+                                && let crate::toolbox::PlayerMutation::BindResolutionX(expr) =
+                                    &spec.op
                             {
-                                let src_id = waiting.source.object.id();
-                                return Some(
-                                    self.characteristics
-                                        .kicker_counts
-                                        .get(&src_id)
-                                        .and_then(|m| m.get(index))
-                                        .cloned()
-                                        .unwrap_or_else(|| {
-                                            if *index == 0
-                                                && self.characteristics.kicked.contains(&src_id)
-                                            {
-                                                1.into()
-                                            } else {
-                                                0.into()
-                                            }
-                                        }),
-                                );
+                                if let crate::program::ValueExpr::EventValue(
+                                    crate::program::EventValueKind::KickerCount(index),
+                                ) = expr
+                                {
+                                    let src_id = waiting.source.object.id();
+                                    return Some(
+                                        self.characteristics
+                                            .kicker_counts
+                                            .get(&src_id)
+                                            .and_then(|m| m.get(index))
+                                            .cloned()
+                                            .unwrap_or_else(|| {
+                                                if *index == 0
+                                                    && self.characteristics.kicked.contains(&src_id)
+                                                {
+                                                    1.into()
+                                                } else {
+                                                    0.into()
+                                                }
+                                            }),
+                                    );
+                                }
+                                if let Ok(evaluated) = self.evaluated_characteristics() {
+                                    let trigger_subject = waiting
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| m.subject_object_id());
+                                    let related_player = waiting
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| m.related_player);
+                                    let defending_player = self.combat.as_ref().and_then(|c| {
+                                        c.attacker(waiting.source.object.id()).map(|a| a.defender())
+                                    });
+                                    let world_ctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &evaluated.objects,
+                                        source: waiting.source.object.id(),
+                                        controller: waiting.controller,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject,
+                                        related_player,
+                                        defending_player,
+                                        mana: Some(&self.mana),
+                                    };
+                                    return Some(crate::characteristics::eval_world_value_expr(
+                                        &world_ctx, expr,
+                                    ));
+                                }
                             }
                             None
                         })
@@ -1578,11 +1631,29 @@ impl EffectWindow {
             .or_else(|| body.is_up_to_one_target().then_some((0, 1)))
     }
 
-    fn has_legal_multi_target_pair(
+    fn has_legal_multi_target_subset(
         &self,
         body: &ExecutableBody,
         domain: &[TargetRef],
+        min_targets: usize,
     ) -> Result<bool, EffectError> {
+        if !body.has_multi_target_constraints() || min_targets < 2 {
+            return Ok(true);
+        }
+        if body.targets_must_share_graveyard() {
+            let mut by_owner: BTreeMap<SeatId, usize> = BTreeMap::new();
+            for target in domain {
+                if let TargetRef::Object(id) = target
+                    && let Some(ObjectZone::Graveyard(owner)) =
+                        self.window.cards().get(*id).map(GameObject::zone)
+                {
+                    *by_owner.entry(owner).or_default() += 1;
+                }
+            }
+            if !by_owner.values().any(|&count| count >= min_targets) {
+                return Ok(false);
+            }
+        }
         if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
             return Ok(true);
         }
@@ -1701,7 +1772,8 @@ impl EffectWindow {
             let min_targets = bounds.map_or(1, |(min, _)| min);
             if domain.len() < min_targets
                 || body.target == BodyTarget::None
-                || (min_targets >= 2 && !self.has_legal_multi_target_pair(body, &domain)?)
+                || (min_targets >= 2
+                    && !self.has_legal_multi_target_subset(body, &domain, min_targets)?)
             {
                 return Ok(None);
             }
@@ -1930,11 +2002,12 @@ impl EffectWindow {
                 target: None,
                 targets,
             };
-            let (expanded_body, selected, choices) = self.compose_modes_with_wrap(
+            let (expanded_body, selected, choices, _) = self.compose_modes_with_wrap(
                 &[&bound_body],
                 &[mode_choice],
                 (1, 1),
                 false,
+                None,
                 None,
                 None,
                 |_, clause, target| {
@@ -2135,13 +2208,35 @@ impl EffectWindow {
         } else {
             (usize::from(modal.minimum), usize::from(modal.maximum))
         };
-        let (body, selected, choices) = self.compose_modes_with_wrap(
+        let evaluated = self.evaluated_characteristics()?;
+        let empty_kicker_counts = BTreeMap::new();
+        let protection = source
+            .map(|s| self.waiting_protection_source(s, &evaluated))
+            .unwrap_or_default()
+            .with_ability_controller(frame.chooser());
+        let multi_ctx = super::modes::ModalMultiTargetContext {
+            actor: frame.chooser(),
+            source_ctx: TargetSourceContext {
+                id: source.map(|s| s.object.id()),
+                names: source.map(|s| &s.current_names),
+                related_player: None,
+            },
+            protection,
+            chosen_x: None,
+            kicker_count: 0,
+            kicker_counts: &empty_kicker_counts,
+            target_division: &[],
+            evaluated: &evaluated,
+            excluding_stack_entry: Some(frame.entry()),
+        };
+        let (body, selected, choices, mode_multi) = self.compose_modes_with_wrap(
             &bodies,
             modes,
             bounds,
             spec.allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
+            Some(&multi_ctx),
             |index, clause, target| {
                 if bodies
                     .get(usize::from(index))
@@ -2196,7 +2291,8 @@ impl EffectWindow {
         if has_targets {
             let clauses = selected
                 .iter()
-                .filter_map(|mode| mode.clause.clone())
+                .flat_map(super::modes::SelectedMode::clauses)
+                .cloned()
                 .collect();
             next.window = next.window.bind_trigger_mode_targets(
                 next.window.revision(),
@@ -2214,6 +2310,15 @@ impl EffectWindow {
         }
         let entry = placement.entry;
         next.finish_trigger_with_modes(placement, None, Some((body, selected)), &mut append)?;
+        if let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&entry) {
+            payload.slot_bindings = mode_multi.slot_bindings;
+            payload.slot_clauses = mode_multi.slot_clauses;
+            payload.slot_target_lki = mode_multi.slot_target_lki;
+            payload.target_division.extend(mode_multi.target_division);
+            payload
+                .target_controllers
+                .extend(mode_multi.target_controllers);
+        }
         if has_targets {
             let before = next.rules_snapshot(turn)?;
             next.emit_from(
@@ -2477,7 +2582,11 @@ impl EffectWindow {
                     .map_or(1, |(min, _)| min);
                 domain.len() >= min_targets
                     && (min_targets < 2
-                        || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
+                        || self.has_legal_multi_target_subset(
+                            &waiting.body,
+                            &domain,
+                            min_targets,
+                        )?)
             };
             if !emblem_has_legal_choice {
                 self.window = self
@@ -2640,7 +2749,8 @@ impl EffectWindow {
                 .trigger_effective_target_bounds(&waiting.body, placement.instance)
                 .map_or(1, |(min, _)| min);
             domain.len() >= min_targets
-                && (min_targets < 2 || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
+                && (min_targets < 2
+                    || self.has_legal_multi_target_subset(&waiting.body, &domain, min_targets)?)
         };
         if !has_legal_choice {
             self.window = self

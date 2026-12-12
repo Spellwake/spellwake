@@ -39,6 +39,8 @@ mod cube_routes;
 mod custom_card_routes;
 mod deck_routes;
 mod deletion_routes;
+#[cfg(debug_assertions)]
+mod developer_routes;
 mod economy_routes;
 mod event_routes;
 mod feature_routes;
@@ -83,6 +85,8 @@ fn parse_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, serde
 
 /// Validated startup configuration. Deliberately neither Debug nor serializable.
 pub struct ApiConfig {
+    #[cfg(debug_assertions)]
+    developer_tools: bool,
     base: String,
     public_key: String,
     secret_key: String,
@@ -141,6 +145,8 @@ impl ApiConfig {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            #[cfg(debug_assertions)]
+            developer_tools: false,
             base,
             public_key,
             secret_key,
@@ -256,13 +262,33 @@ impl ApiConfig {
                 config.ai_worker_token = Some(trimmed.to_owned());
             }
         }
-        config.commander_admission =
-            crate::native_game::CommanderRelease::from_env()?.map(Arc::new);
+        let mut commander = crate::native_game::CommanderRelease::from_env()?;
         config.admission = crate::native_game::AdmissionManifest::from_env()?.map(Arc::new);
-        config.native_views =
-            crate::native_game::NativeGameRuntime::from_env(&config.base, &config.secret_key)
-                .map_err(|_| ActorError::Configuration)?
-                .map(Arc::new);
+        config.native_views = crate::native_game::NativeGameRuntime::from_env_with_release(
+            &config.base,
+            &config.secret_key,
+            commander.as_mut(),
+        )
+        .map_err(|_| ActorError::Configuration)?
+        .map(Arc::new);
+        config.commander_admission = commander.map(Arc::new);
+        if let Some(runtime) = &config.native_views
+            && config.commander_admission.is_some()
+            && std::env::var("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH").as_deref() == Ok("1")
+        {
+            let vocabulary = crate::custom_cards::load_vocabulary_from_bytes(
+                runtime.admission_programs().vocabulary_input(),
+            )
+            .map_err(|_| ActorError::Configuration)?;
+            if config.custom_compiler.vocabulary().id() != vocabulary.id() {
+                config.custom_compiler = Arc::new(
+                    crate::custom_cards::CustomCardCompilerPool::with_configured_workers(Arc::new(
+                        vocabulary,
+                    ))
+                    .map_err(|_| ActorError::Configuration)?,
+                );
+            }
+        }
         if (config.admission.is_some() || config.commander_admission.is_some())
             && config.native_views.is_none()
         {
@@ -346,6 +372,17 @@ impl ApiConfig {
             registry,
             provider,
         ))))
+    }
+
+    /// Current rules for a managed dynamic table. Fixed pilots do not participate.
+    pub fn dynamic_table_rules(
+        &self,
+    ) -> Option<Arc<spellwake_contracts::creature_types::CreatureTypeVocabulary>> {
+        (self.commander_admission.is_some()
+            && std::env::var("SPELLWAKE_NATIVE_VIEWS_POOL").as_deref()
+                == Ok(spellwake_card_programs::DYNAMIC_CATALOG_PROFILE)
+            && std::env::var("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH").as_deref() == Ok("1"))
+        .then(|| Arc::clone(self.custom_compiler.vocabulary()))
     }
 
     /// Build the background matchmaking supervisor that pairs queued players and claims rooms.
@@ -599,12 +636,46 @@ impl TableChatLimiter {
 }
 
 #[derive(Clone)]
+pub(crate) struct CachedSealedStill {
+    pub(crate) mime_type: String,
+    pub(crate) sha256: String,
+    pub(crate) bytes: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub(crate) struct SealedStillCache {
+    entries: Arc<Mutex<lru::LruCache<String, CachedSealedStill>>>,
+}
+
+impl SealedStillCache {
+    fn new(capacity: usize) -> Self {
+        let cap =
+            std::num::NonZeroUsize::new(capacity.max(1)).unwrap_or(std::num::NonZeroUsize::MIN);
+        Self {
+            entries: Arc::new(Mutex::new(lru::LruCache::new(cap))),
+        }
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<CachedSealedStill> {
+        let mut guard = self.entries.lock().ok()?;
+        guard.get(key).cloned()
+    }
+
+    pub(crate) fn insert(&self, key: String, value: CachedSealedStill) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.put(key, value);
+        }
+    }
+}
+
+#[derive(Clone)]
 struct ApiState {
     config: Arc<ApiConfig>,
     permits: Arc<Semaphore>,
     stream_permits: Arc<Semaphore>,
     account_streams: AccountStreamTracker,
     chat_limiter: TableChatLimiter,
+    sealed_stills: SealedStillCache,
 }
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
@@ -623,6 +694,7 @@ impl ApiState {
                 DEFAULT_MAX_STREAMS_PER_ACCOUNT,
             )),
             chat_limiter: TableChatLimiter::new(),
+            sealed_stills: SealedStillCache::new(256),
         }
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
@@ -663,10 +735,28 @@ pub fn router(config: ApiConfig) -> Router {
 fn router_with_state(state: ApiState) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(state.config.origins.clone())
-        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::IF_NONE_MATCH,
+        ])
+        .expose_headers([header::ETAG])
         .max_age(Duration::from_secs(600));
-    Router::new()
+    let router = Router::new();
+    #[cfg(debug_assertions)]
+    let router = if state.config.developer_tools {
+        router.route("/v1/games/{game}/developer", post(developer_routes::search))
+    } else {
+        router
+    };
+    router
         .route(
             "/health",
             get(|State(state): State<ApiState>| async move {
@@ -689,6 +779,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(opening_choice_routes::handle),
         )
         .route("/v1/games/{game}/view", post(native_view_routes::read))
+        .route(
+            "/v1/games/{game}/spectator-view",
+            post(native_view_routes::read_spectator),
+        )
         .route("/v1/games/{game}/stream", post(native_stream_routes::read))
         .route(
             "/v1/games/{game}/reconnect",
@@ -1157,6 +1251,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/events/{event}/leave", post(event_routes::leave))
         .route("/v1/events/{event}/cancel", post(event_routes::cancel))
         .route("/v1/events/{event}/bots", post(event_routes::add_bot))
+        .route(
+            "/v1/events/{event}/bots/tier",
+            post(event_routes::set_bot_tier),
+        )
         .route("/v1/events/{event}/start", post(event_routes::start))
         .route(
             "/v1/events/{event}/visibility",
@@ -1274,6 +1372,11 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/sealed/catalog",
             get(feature_routes::sealed_product_catalog),
         )
+        .route(
+            "/v1/sealed/stills/{still_key}",
+            get(feature_routes::sealed_product_still_get)
+                .put(feature_routes::sealed_product_still_put),
+        )
         .route("/v1/supply/shop", get(feature_routes::set_supply_shop))
         .route(
             "/v1/supply/shop/quote",
@@ -1362,6 +1465,10 @@ fn router_with_state(state: ApiState) -> Router {
             crate::ai_runtime::worker_provider::AI_WORKER_PROBE_PATH,
             post(native_ai_probe_routes::probe),
         )
+        .route(
+            crate::ai_runtime::worker_provider::AI_WORKER_SCREENSHOT_PATH,
+            post(native_ai_probe_routes::screenshot),
+        )
         .fallback(|| async { fail(StatusCode::NOT_FOUND, "route", "not_found") })
         .method_not_allowed_fallback(|| async {
             fail(StatusCode::METHOD_NOT_ALLOWED, "method", "not_allowed")
@@ -1415,7 +1522,9 @@ fn router_with_state(state: ApiState) -> Router {
                     }
                     apply_security_headers(response.headers_mut());
                     if is_private
-                        && !(status == 200 && custom_card_routes::is_immutable_art_path(&path))
+                        && !(method == Method::GET
+                            && matches!(status, 200 | 304)
+                            && custom_card_routes::is_immutable_art_path(&path))
                     {
                         command_routes::private(response)
                     } else {

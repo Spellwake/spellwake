@@ -389,9 +389,9 @@ await withPlayE2eRuntime(
             );
             assertCondition(
               (await row(
-                /Cosmetic Nov 3, 2026 \$2\.99 USD Refunded/,
+                /— Nov 3, 2026 \$2\.99 USD Refunded/,
               ).count()) === 1,
-              "Expected Refunded fallback Cosmetic row",
+              "Expected Refunded fallback row",
             );
             assertCondition(
               (await row(

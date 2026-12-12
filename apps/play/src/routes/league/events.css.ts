@@ -505,11 +505,25 @@ export const dayEvents = style({
 });
 
 export const dayEmpty = style({
-  margin: "auto 0",
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  margin: 0,
   textAlign: "center",
   fontSize: "12px",
   color: "rgba(179, 171, 156, 0.42)",
   padding: "12px 0",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 export const eventCell = style({

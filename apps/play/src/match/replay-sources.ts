@@ -3,6 +3,7 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import type { SourceGap } from "../decks/deck-sources";
+import type { SeatBadgeDisplay } from "./match-sources";
 import type { ShuffleProofBundle } from "./shuffle-verifier";
 
 /** A game of the match being replayed. */
@@ -14,10 +15,14 @@ export type ReplaySource =
       status: "ready";
       /** "vs Alex · Modern". */
       title: string;
+      /** True for single-game matches (e.g. Commander / BO1), false for multi-game series (BO3/BO5). */
+      isSingleGame?: boolean;
       games: readonly ReplayGame[];
       gameIndex: number;
       chooseGame: (index: number) => void;
       seatNames: ReadonlyMap<string, string>;
+      /** Seat portraits and resolved 3D metallic portrait seals. */
+      seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
       faceOf: (object: PlayerObject) => string | undefined;
       /** The table after the current step; null while it is read. */
       snapshot: PlayerSnapshot | null;

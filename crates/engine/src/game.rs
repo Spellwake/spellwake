@@ -371,6 +371,9 @@ impl DecisionState {
 /// Only commands supported by the current closed-world executor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameCommand {
+    /// Local debug adjustments go through the same priority and state-based checks as play.
+    #[cfg(debug_assertions)]
+    Developer(crate::effects::developer::DeveloperAction),
     /// Cast a face-down creature using morph/megamorph or disguise for {3}.
     CastFaceDown {
         spell: ObjectId,
@@ -431,6 +434,13 @@ pub enum GameCommand {
         ability: ActivatedAbilityId,
         payment: Option<ManaPayment>,
     },
+    /// Activate a cycling ability with `{X}` in its cycling cost (CR 702.29).
+    CycleWithX {
+        source: ObjectId,
+        ability: ActivatedAbilityId,
+        chosen_x: spellwake_contracts::RulesInteger,
+        payment: Option<ManaPayment>,
+    },
     /// Reveal a card from hand and return the selected unblocked attacker.
     Ninjutsu {
         source: ObjectId,
@@ -442,6 +452,12 @@ pub enum GameCommand {
     Transmute {
         source: ObjectId,
         ability: ActivatedAbilityId,
+        payment: Option<ManaPayment>,
+    },
+    /// Activate an Unstable Augment card's augment ability from hand onto a Host creature you control.
+    Augment {
+        source: ObjectId,
+        host: ObjectId,
         payment: Option<ManaPayment>,
     },
     /// Activate a nontargeted ability of a permanent on the battlefield.
@@ -716,6 +732,8 @@ pub struct GameState {
     )>,
     cascade_reveals: Vec<crate::object_identity::GameObject>,
     conclusion: Option<GameConclusion>,
+    #[cfg(debug_assertions)]
+    developer_adjusted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -765,6 +783,13 @@ impl From<EffectError> for GameError {
 }
 
 impl GameState {
+    /// Whether a local developer command has changed this game, including on replay.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn developer_adjusted(&self) -> bool {
+        self.developer_adjusted
+    }
+
     /// Root counter fault injection, absent from production builds.
     #[cfg(test)]
     pub(crate) fn set_test_input_revision(&mut self, revision: u64) {
@@ -992,6 +1017,28 @@ impl GameState {
     ) -> Result<NativeCandidate, GameError> {
         let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
+    }
+    /// Initialize a scheduled game and run `setup` on the pre-drive state (to attach initial
+    /// Auras/Equipment, seed initial counters/tapped/face-down state, and mark continuous control)
+    /// before the initial state-based-action and trigger drive executes.
+    pub fn initialize_scheduled_with_setup<F>(
+        game: GameId,
+        context: GameContext,
+        seed: GameSeed,
+        start: TurnStart,
+        setup: F,
+    ) -> Result<NativeCandidate, GameError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), GameError>,
+    {
+        let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        Self::initialize_boundary_with_setup(
+            game,
+            context,
+            seed,
+            InitialBoundary::Turn(scheduler),
+            setup,
+        )
     }
     /// Attach an explicit deterministic [`EntropyTape`] to a scheduled [`GameState`] for
     /// tests and scenarios exercising die rolls, coin flips, random picks, or library shuffles.
@@ -1249,6 +1296,18 @@ impl GameState {
         seed: GameSeed,
         boundary: InitialBoundary,
     ) -> Result<NativeCandidate, GameError> {
+        Self::initialize_boundary_with_setup(game, context, seed, boundary, |_| Ok(()))
+    }
+    fn initialize_boundary_with_setup<F>(
+        game: GameId,
+        context: GameContext,
+        seed: GameSeed,
+        boundary: InitialBoundary,
+        setup: F,
+    ) -> Result<NativeCandidate, GameError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), GameError>,
+    {
         if context.creature_vocabulary != seed.creature_vocabulary.id()
             || context.rules != seed.creature_vocabulary.rules_revision()
             || context.name_rules != seed.name_rules.id()
@@ -1358,6 +1417,8 @@ impl GameState {
             random,
             attack_mana: None,
             conclusion: None,
+            #[cfg(debug_assertions)]
+            developer_adjusted: false,
         };
         if next.opening.is_some() {
             let order = next.opening_order()?;
@@ -1368,6 +1429,7 @@ impl GameState {
                 next.draw_opening(player, &mut facts)?;
             }
         }
+        setup(&mut next)?;
         let mut next = next.drive(&mut facts)?;
         next.capture_face_down_reveals(&facts.rules_journal);
         next.finalize_checked_losses();
@@ -1617,6 +1679,43 @@ impl GameState {
     /// Attach a multi-host Aura (`EnchantRestriction::Multiple`, e.g. `Soulmates`) to multiple hosts.
     pub fn attach_multiple(&mut self, attachment: ObjectId, hosts: Vec<crate::targets::TargetRef>) {
         self.execution.attach_multiple(attachment, hosts);
+    }
+    /// Seed initial counters on a permanent in a constructed starting game state.
+    pub fn seed_permanent_counter(
+        &mut self,
+        object: ObjectId,
+        kind: crate::effects::CounterKind,
+        count: spellwake_contracts::RulesInteger,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_counter(object, kind, count)
+            .map_err(GameError::Effect)
+    }
+    /// Seed initial tapped status on a battlefield permanent in a constructed starting game state.
+    pub fn seed_permanent_tapped(
+        &mut self,
+        object: ObjectId,
+        tapped: bool,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_tapped(object, tapped)
+            .map_err(GameError::Effect)
+    }
+    /// Seed initial face-down orientation on a permanent in a constructed starting game state.
+    pub fn seed_permanent_face_down(
+        &mut self,
+        object: ObjectId,
+        kind: Option<crate::face_down::FaceDownKind>,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_face_down(object, kind)
+            .map_err(GameError::Effect)
+    }
+    /// Mark all currently controlled battlefield permanents of `controller` as controlled since turn start.
+    pub fn seed_turn_start_control(&mut self, controller: SeatId) -> Result<(), GameError> {
+        self.execution
+            .seed_turn_start_control(controller)
+            .map_err(GameError::Effect)
     }
     pub fn turn(&self) -> Option<&TurnScheduler> {
         self.turn.as_ref()
@@ -2036,8 +2135,9 @@ impl GameState {
                     let DecisionReply::ManaColor(color) = choice else {
                         return Err(EffectError::WrongDecisionKind.into());
                     };
-                    let completed = self.execution.resume_mana_color_with_rules(
-                        self.execution.revision(),
+                    next.execution.set_cost_entropy(next.random.clone());
+                    let completed = next.execution.resume_mana_color_with_rules(
+                        next.execution.revision(),
                         frame,
                         input.actor,
                         color,
@@ -2062,9 +2162,10 @@ impl GameState {
                         }
                     }
                 } else {
+                    next.execution.set_cost_entropy(next.random.clone());
                     Some(
-                        self.execution.resume_rule(
-                            self.execution.revision(),
+                        next.execution.resume_rule(
+                            next.execution.revision(),
                             &pending
                                 .frame
                                 .effect_decision()
@@ -2278,6 +2379,12 @@ impl GameState {
             }
             (Some(_), _) => return Err(GameError::DecisionRequired),
             (None, GameCommand::Reply { .. }) => return Err(GameError::NoDecision),
+            #[cfg(debug_assertions)]
+            (None, GameCommand::Developer(change)) => {
+                next.execution.apply_developer(input.actor, change)?;
+                next.developer_adjusted = true;
+                None
+            }
             (None, GameCommand::Pass) => {
                 next.execution = Box::new(
                     self.execution
@@ -2353,6 +2460,26 @@ impl GameState {
                     payment,
                     &mut facts,
                 )?;
+                None
+            }
+            (
+                None,
+                GameCommand::Augment {
+                    source,
+                    host,
+                    payment,
+                },
+            ) => {
+                let augmented = self.execution.activate_augment(
+                    self.execution.revision(),
+                    input.actor,
+                    source,
+                    host,
+                    payment.as_ref(),
+                    self.turn.as_ref(),
+                )?;
+                let receipt = next.accept_execution(augmented, &mut facts);
+                facts.mana_payment = Some(receipt);
                 None
             }
             (None, GameCommand::PlayLand { land }) => {
@@ -2664,6 +2791,29 @@ impl GameState {
             }
             (
                 None,
+                GameCommand::CycleWithX {
+                    source,
+                    ability,
+                    chosen_x,
+                    payment,
+                },
+            ) => {
+                next.activate_for_input(
+                    input.actor,
+                    crate::activated::ActivationRequest {
+                        granting_effect: None,
+                        chosen_x: Some(chosen_x),
+                        source,
+                        ability,
+                        origin: crate::activated::ActivationOrigin::Cycling,
+                    },
+                    payment,
+                    &mut facts,
+                )?;
+                None
+            }
+            (
+                None,
                 GameCommand::Transmute {
                     source,
                     ability,
@@ -2834,8 +2984,9 @@ impl GameState {
                     payment,
                 },
             ) => {
-                let cast = self.execution.cast_with_resources(
-                    self.execution.revision(),
+                next.execution.set_cost_entropy(next.random.clone());
+                let cast = next.execution.cast_with_resources(
+                    next.execution.revision(),
                     input.actor,
                     spell,
                     target,
@@ -2856,8 +3007,9 @@ impl GameState {
                     payment,
                 },
             ) => {
-                let cast = self.execution.cast_face_down(
-                    self.execution.revision(),
+                next.execution.set_cost_entropy(next.random.clone());
+                let cast = next.execution.cast_face_down(
+                    next.execution.revision(),
                     input.actor,
                     spell,
                     kind,
@@ -2892,8 +3044,9 @@ impl GameState {
                 None
             }
             (None, GameCommand::Cast { spell, target }) => {
-                let cast = self.execution.cast_on_turn(
-                    self.execution.revision(),
+                next.execution.set_cost_entropy(next.random.clone());
+                let cast = next.execution.cast_on_turn(
+                    next.execution.revision(),
                     input.actor,
                     spell,
                     Some(target),
@@ -2914,8 +3067,9 @@ impl GameState {
                     payment,
                 },
             ) => {
-                let cast = self.execution.cast_on_turn(
-                    self.execution.revision(),
+                next.execution.set_cost_entropy(next.random.clone());
+                let cast = next.execution.cast_on_turn(
+                    next.execution.revision(),
                     input.actor,
                     spell,
                     Some(target),
@@ -2929,8 +3083,9 @@ impl GameState {
                 None
             }
             (None, GameCommand::CastUntargeted { spell, payment }) => {
-                let cast = self.execution.cast_on_turn(
-                    self.execution.revision(),
+                next.execution.set_cost_entropy(next.random.clone());
+                let cast = next.execution.cast_on_turn(
+                    next.execution.revision(),
                     input.actor,
                     spell,
                     None,
@@ -3003,8 +3158,10 @@ impl GameState {
             ),
             _ => return Err(GameError::UnexpectedKernelPhase),
         };
-        let (cast, updated_frame) = source_exec.cast_while_searching_library(
-            source_exec.revision(),
+        let mut source_exec_with_entropy = source_exec.clone();
+        source_exec_with_entropy.set_cost_entropy(self.random.clone());
+        let (cast, updated_frame) = source_exec_with_entropy.cast_while_searching_library(
+            source_exec_with_entropy.revision(),
             actor,
             spell,
             target,
@@ -3087,7 +3244,10 @@ impl GameState {
                     && frame.position().additional_damage == additional
             }),
             (
-                RuleFrame::Damage(_) | RuleFrame::ZoneReplacement(_) | RuleFrame::RevealedPiles(_),
+                RuleFrame::Damage(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::RevealedPiles(_)
+                | RuleFrame::Proliferate(_),
                 TurnWork::CombatDamage { additional },
             ) => {
                 matches!(self.execution.original_damage_origin(), Some(DamageOrigin::Combat { position })
@@ -3114,6 +3274,7 @@ impl GameState {
         restricted: &[crate::mana::RestrictedManaSpend],
         facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
+        self.execution.set_cost_entropy(self.random.clone());
         let activated = self.execution.activate_ability_on_turn_restricted(
             self.execution.revision(),
             actor,
@@ -3134,8 +3295,11 @@ impl GameState {
         transition: RulesTransition<EffectWindow, R>,
         facts: &mut TransitionFacts,
     ) -> R {
-        let (state, result, append) = transition.into_boxed_parts();
+        let (mut state, result, append) = transition.into_boxed_parts();
         facts.rules_journal.append(append);
+        if let Some(entropy) = state.take_cost_entropy() {
+            self.random = Some(entropy);
+        }
         self.execution = state;
         result
     }
@@ -3146,6 +3310,9 @@ impl GameState {
     ) -> Result<(), GameError> {
         let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        if let Some(entropy) = state.take_cost_entropy() {
+            self.random = Some(entropy);
+        }
         if let Some(record) = state.take_completed_land_play() {
             facts.land_play = Some(record);
         }
@@ -3349,8 +3516,11 @@ impl GameState {
         progress: ManaActivationProgress,
         facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
-        let (state, result, append) = progress.into_boxed_parts();
+        let (mut state, result, append) = progress.into_boxed_parts();
         facts.rules_journal.append(append);
+        if let Some(entropy) = state.take_cost_entropy() {
+            self.random = Some(entropy);
+        }
         match result {
             ManaActivationResult::Complete { production } => {
                 self.execution = state;
@@ -3452,12 +3622,22 @@ impl GameState {
                 self.drive_opening(facts)?;
                 continue;
             }
+            if matches!(self.execution.window().phase(), WindowPhase::Priority(_))
+                && self.execution.has_waiting_triggered_mana_ability()
+            {
+                let transition = self
+                    .execution
+                    .begin_next_triggered_mana_ability(self.execution.revision())?;
+                self.accept_execution(transition, facts);
+                continue;
+            }
             match self.execution.window().phase() {
                 WindowPhase::Priority(PriorityPhase::RequiresChecks { .. }) => {
                     let progress = self.execution.begin_checks(self.execution.revision())?;
                     self.accept_rule_progress(progress, facts)?;
                 }
                 WindowPhase::CheckingTargets(_) | WindowPhase::Resolving(_) => {
+                    self.execution.set_cost_entropy(self.random.clone());
                     let progress = self.execution.begin_resolution(self.execution.revision())?;
                     self.accept_rule_progress(progress, facts)?;
                 }
@@ -3932,6 +4112,8 @@ mod tests {
             random: None,
             attack_mana: None,
             conclusion: None,
+            #[cfg(debug_assertions)]
+            developer_adjusted: false,
             turn: if cleanup {
                 Some(
                     TurnScheduler::new(
@@ -4101,7 +4283,7 @@ mod tests {
                                             amount: crate::program::DamageAmountSpec::Expr(
                                                 crate::program::ValueExpr::Literal(1.into()),
                                             ),
-                                            exile_if_dies: false,
+                                            exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                         },
                                     ))],
                                 ),
@@ -4632,7 +4814,7 @@ mod tests {
                                         amount: crate::program::DamageAmountSpec::Expr(
                                             crate::program::ValueExpr::Literal(1.into()),
                                         ),
-                                        exile_if_dies: false,
+                                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                     },
                                 ))],
                             ),
@@ -4744,7 +4926,7 @@ mod tests {
                                             amount: crate::program::DamageAmountSpec::Expr(
                                                 crate::program::ValueExpr::Literal(2.into()),
                                             ),
-                                            exile_if_dies: false,
+                                            exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                         },
                                     )),
                                     Instruction::ApplyContinuous(Box::new(crate::toolbox::ApplyContinuousSpec {
@@ -4772,7 +4954,7 @@ mod tests {
                                             amount: crate::program::DamageAmountSpec::Expr(
                                                 crate::program::ValueExpr::Literal(5.into()),
                                             ),
-                                            exile_if_dies: false,
+                                            exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                         },
                                     )),
                                 ],
@@ -4884,7 +5066,7 @@ mod tests {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     5.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             })),
         ];
         let mut cards: Vec<_> = instructions
@@ -5134,7 +5316,7 @@ mod tests {
                                 amount: crate::program::DamageAmountSpec::Expr(
                                     crate::program::ValueExpr::Literal(3.into()),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                         BodyTarget::SINGLE_CREATURE,
@@ -5328,7 +5510,7 @@ mod combat_tests {
                             amount: crate::program::DamageAmountSpec::Expr(
                                 crate::program::ValueExpr::Literal(1.into()),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                         },
                     ))],
                 ),

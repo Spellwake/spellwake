@@ -33,6 +33,8 @@ test("an amount is shown in whole units of its own currency", () => {
 
 test("a currency that cannot be formatted is not given a guessed figure", () => {
   expect(purchaseAmount({ currency: "zz1", minorUnits: "299" })).toBeNull();
+  expect(purchaseAmount({ currency: "usd", minorUnits: "" })).toBeNull();
+  expect(purchaseAmount({ currency: "usd", minorUnits: "-5" })).toBeNull();
   expect(
     purchaseRows(
       [purchase({ price: { currency: "zz1", minorUnits: "299" } })],
@@ -55,7 +57,7 @@ test("rows carry the catalogue name, the day in UTC and the server's status", ()
   );
   expect(rows.map((row) => [row.item, row.status])).toEqual([
     ["Midnight sleeve", "Paid"],
-    ["Cosmetic", "Reversed"],
+    ["—", "Reversed"],
   ]);
   expect(purchaseDate(rows[0]?.date ?? "")).toBe("Nov 1, 2026");
   expect(purchaseDate("not a date")).toBe("—");

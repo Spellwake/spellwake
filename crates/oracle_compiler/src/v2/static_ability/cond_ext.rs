@@ -546,6 +546,7 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
                     stat: StatKind::Power,
                 }),
                 total: false,
+                base: false,
             });
         }
         if ts.eat_word("also") {

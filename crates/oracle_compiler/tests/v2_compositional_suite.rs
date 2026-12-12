@@ -482,7 +482,7 @@ fn v2_parses_all_20_adversarial_custom_cards_strictly() {
         Effect::MutateObject {
             mutation: ObjectMutation::MoveCounters {
                 kind: CounterKind::Any,
-                count: ValueExpr::Const(1),
+                count: Some(ValueExpr::Const(1)),
                 ..
             },
             ..
@@ -966,6 +966,7 @@ fn v2_fails_closed_on_unparsed_trailing_tokens_and_unknown_grammar() {
             op: CompareOp::Le,
             value: Box::new(ValueExpr::Const(1)),
             total: false,
+            base: false,
         },
         TokenSpec::CopyOf {
             source: Box::new(SubjectRef::SelfObject),
@@ -6234,7 +6235,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                 }] if matches!(
                     trig.events.as_slice(),
                     [TriggerEvent::DealsDamage {
-                        source: Some(SubjectRef::Group(_)),
+                        source: Some(SubjectRef::Each(_)),
                         target: Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature)),
                         ..
                     }]
@@ -10570,4 +10571,267 @@ fn v2_c7_phase_a0_ir_disambiguation_fixes() {
         "Doomsday Excruciator must emit ExileAllButBottom player EachPlayer, got: {:#?}",
         doomsday.faces[0].abilities
     );
+}
+
+#[test]
+fn partner_with_preserves_exact_card_name_punctuation() {
+    use spellwake_oracle_compiler::v2::ir::{KeywordParam, KeywordSpec};
+    let vocab = v2_vocab();
+
+    let cases = [
+        (
+            "Regna, the Redeemer",
+            "Legendary Creature — Angel",
+            "Partner with Krav, the Unredeemed\nFlying",
+            "Krav, the Unredeemed",
+        ),
+        (
+            "Sam, Loyal Attendant",
+            "Legendary Creature — Halfling Peasant",
+            "Partner with Frodo, Adventurous Hobbit",
+            "Frodo, Adventurous Hobbit",
+        ),
+        (
+            "Rocksteady, Mutant Marauder",
+            "Legendary Creature — Rhino Mutant",
+            "Partner with Bebop, Skull & Crossbones",
+            "Bebop, Skull & Crossbones",
+        ),
+        (
+            "Kratos, God of War",
+            "Legendary Creature — God Warrior",
+            "Partner—Father & Son",
+            "Father & Son",
+        ),
+    ];
+
+    for (name, type_line, oracle, expected_partner) in cases {
+        let compiled = compile_v2_strict(name, type_line, oracle, &vocab);
+        assert!(
+            compiled.faces[0].keywords.iter().any(|kw| matches!(
+                kw,
+                KeywordSpec {
+                    kind: KeywordKind::Partner,
+                    param: Some(KeywordParam::PartnerName(partner)),
+                } if partner == expected_partner
+            )),
+            "{name}: expected PartnerName({expected_partner:?}), got: {:#?}",
+            compiled.faces[0].keywords
+        );
+    }
+}
+
+#[test]
+fn named_tokens_preserve_explicit_name_and_supertypes() {
+    use spellwake_oracle_compiler::ast::SupertypeMask;
+    use spellwake_oracle_compiler::v2::ir::{Ability, ChoiceKind, Effect, TokenSpec};
+    let vocab = v2_vocab_or_env();
+
+    fn collect_creature_tokens(effects: &[Effect], out: &mut Vec<(Option<String>, SupertypeMask)>) {
+        for eff in effects {
+            match eff {
+                Effect::CreateToken {
+                    spec:
+                        TokenSpec::Creature {
+                            name, supertypes, ..
+                        },
+                    ..
+                } => out.push((name.clone(), *supertypes)),
+                Effect::PromptChoice {
+                    kind: ChoiceKind::Modal { modes, .. },
+                    ..
+                } => {
+                    for mode in modes {
+                        collect_creature_tokens(&mode.body, out);
+                    }
+                }
+                Effect::BranchCondition {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    collect_creature_tokens(then_body, out);
+                    collect_creature_tokens(else_body, out);
+                }
+                Effect::Optional { body, .. }
+                | Effect::DelayedTrigger { body, .. }
+                | Effect::ForEach { body, .. } => collect_creature_tokens(body, out),
+                _ => {}
+            }
+        }
+    }
+
+    let cases: &[(&str, &str, &str, &str, SupertypeMask)] = &[
+        (
+            "Battle at the Helvault",
+            "Enchantment — Saga",
+            "III — Create Avacyn, a legendary 8/8 white Angel creature token with flying, vigilance, and indestructible.",
+            "Avacyn",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Tolsimir Wolfblood",
+            "Legendary Creature — Elf Warrior",
+            "{T}: Create Voja, a legendary 2/2 green and white Wolf creature token.",
+            "Voja",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Volo, Itinerant Scholar",
+            "Legendary Creature — Human Wizard",
+            "When Volo, Itinerant Scholar enters, create Volo's Journal, a legendary colorless Book artifact token with hexproof and \"Whenever you cast a creature spell, note one of its creature types that hasn't been noted for Volo's Journal.\"",
+            "Volo's Journal",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Tolsimir, Friend to Wolves",
+            "Legendary Creature — Elf Scout",
+            "When Tolsimir, Friend to Wolves enters, create Voja, Friend to Elves, a legendary 3/3 green and white Wolf creature token.",
+            "Voja, Friend to Elves",
+            SupertypeMask::LEGENDARY,
+        ),
+        (
+            "Koma, World-Eater",
+            "Legendary Creature — Serpent",
+            "Whenever Koma, World-Eater deals combat damage to a player, create four 3/3 blue Serpent creature tokens named Koma's Coil.",
+            "Koma's Coil",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Yotia Declares War",
+            "Enchantment — Saga",
+            "I — Create a 0/2 colorless Thopter artifact creature token with flying named Ornithopter.",
+            "Ornithopter",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Crow Storm",
+            "Sorcery",
+            "Create a 1/2 blue Bird creature token with flying named Storm Crow.",
+            "Storm Crow",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Kwia Vigorbloom",
+            "Legendary Creature — Dryad",
+            "Whenever you gain life, create a colorless artifact token named Lotus with \"{T}, Sacrifice this token: Add three mana of any one color.\" This ability triggers only once each turn.",
+            "Lotus",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Everquill Phoenix",
+            "Creature — Phoenix",
+            "Whenever this creature mutates, create a red artifact token named Feather with \"{1}, Sacrifice this token: Return target Phoenix card from your graveyard to the battlefield tapped.\"",
+            "Feather",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Farid, Enterprising Salvager",
+            "Legendary Creature — Human Artificer",
+            "Whenever a nontoken artifact you control is put into a graveyard from the battlefield, create a colorless artifact token named Scrap.",
+            "Scrap",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Stingerquill Charm",
+            "Instant",
+            "Choose one —\n• Target creature gets +2/+2 until end of turn.\n• Create a 2/2 colorless Wizard Soldier creature token named Cadet. It gains haste until end of turn.",
+            "Cadet",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Castle Doom",
+            "Legendary Land",
+            "{3}, {T}: Create a 3/3 colorless Robot Villain artifact creature token named Doombot.",
+            "Doombot",
+            SupertypeMask::EMPTY,
+        ),
+        (
+            "Svella, Ice Shaper",
+            "Legendary Snow Creature — Troll Warrior",
+            "{3}, {T}: Create a colorless snow artifact token named Icy Manalith with \"{T}: Add one mana of any color.\"",
+            "Icy Manalith",
+            SupertypeMask::SNOW,
+        ),
+    ];
+
+    for &(card_name, type_line, oracle, expected_name, expected_supertypes) in cases {
+        let compiled = compile_v2_strict(card_name, type_line, oracle, &vocab);
+        let mut found = Vec::new();
+        collect_creature_tokens(&compiled.faces[0].spell_effects, &mut found);
+        for ab in &compiled.faces[0].abilities {
+            match ab {
+                Ability::Activated { body: effs, .. }
+                | Ability::Triggered { body: effs, .. }
+                | Ability::Loyalty { body: effs, .. }
+                | Ability::SagaChapter { body: effs, .. } => {
+                    collect_creature_tokens(effs, &mut found);
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            found
+                .iter()
+                .any(|(n, s)| n.as_deref() == Some(expected_name) && *s == expected_supertypes),
+            "{card_name}: expected token ({expected_name:?}, {expected_supertypes:?}), got: {found:#?}"
+        );
+    }
+}
+
+#[test]
+fn forecast_emits_upkeep_and_once_each_turn_restrictions() {
+    let vocab = v2_vocab_or_env();
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "Writ of Passage",
+            "Enchantment — Aura",
+            "Enchant creature\nWhenever enchanted creature attacks, if its power is 2 or less, it can't be blocked this turn.\nForecast — {1}{U}, Reveal Writ of Passage from your hand: Target creature with power 2 or less can't be blocked this turn. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Sky Hussar",
+            "Creature — Human Knight",
+            "Flying\nWhen Sky Hussar enters, untap all creatures you control.\nForecast — Tap two untapped white and/or blue creatures you control, Reveal Sky Hussar from your hand: Draw a card. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Plumes of Peace",
+            "Enchantment — Aura",
+            "Enchant creature\nEnchanted creature doesn't untap during its controller's untap step.\nForecast — {W}{U}, Reveal Plumes of Peace from your hand: Tap target creature. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Pride of the Clouds",
+            "Creature — Elemental Cat",
+            "Flying\nPride of the Clouds gets +1/+1 for each other creature with flying on the battlefield.\nForecast — {2}{W}{U}, Reveal Pride of the Clouds from your hand: Create a 1/1 white and blue Bird creature token with flying. (Activate only during your upkeep and only once each turn.)",
+        ),
+        (
+            "Piercing Rays",
+            "Sorcery",
+            "Exile target tapped creature.\nForecast — {2}{W}, Reveal Piercing Rays from your hand: Tap target untapped creature.",
+        ),
+    ];
+
+    for &(card_name, type_line, oracle) in cases {
+        let compiled = compile_v2_strict(card_name, type_line, oracle, &vocab);
+        assert!(
+            compiled.strictly_compiled,
+            "{card_name} failed strict compile: {:#?}",
+            compiled.faces[0].errors
+        );
+        let activated = compiled.faces[0]
+            .abilities
+            .iter()
+            .find_map(|ab| match ab {
+                Ability::Activated { restrictions, .. } => Some(restrictions),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{card_name}: expected Forecast activated ability"));
+        assert!(
+            activated.contains(&ActivationRestriction::DuringYourUpkeep),
+            "{card_name}: missing DuringYourUpkeep restriction: {activated:#?}"
+        );
+        assert!(
+            activated.contains(&ActivationRestriction::OnceEachTurn),
+            "{card_name}: missing OnceEachTurn restriction: {activated:#?}"
+        );
+    }
 }

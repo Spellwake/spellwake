@@ -781,10 +781,12 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
 
     // `Remove <N | all | any number of | one or more> [<kind>] counter(s) from [among] <subj>`
     if ts.eat_word("remove") || ts.eat_word("removing") {
-        let count = if ts.eat_word("all")
-            || ts.eat_phrase(&["any", "number", "of"])
-            || ts.eat_phrase(&["one", "or", "more"])
-        {
+        let mut all = false;
+        let count = if ts.eat_word("all") {
+            let _ = ts.eat_word("the");
+            all = true;
+            ValueExpr::Const(0)
+        } else if ts.eat_phrase(&["any", "number", "of"]) || ts.eat_phrase(&["one", "or", "more"]) {
             ValueExpr::Var(crate::v2::ir::VarName::X)
         } else if let Some(n) = ts.next_number(true) {
             ValueExpr::Const(n)
@@ -844,6 +846,7 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
                 kind,
                 count,
                 subject,
+                all,
             });
         }
         return Err(ts.err("expected `from <subj>` in remove-counter cost"));

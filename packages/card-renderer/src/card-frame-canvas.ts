@@ -16,10 +16,118 @@ import {
   type CardFrameRenderInput,
 } from "./card-frame-svg";
 import {
+  composeResolvedCardFrameCanvas,
   composeResolvedCardFrameUrl,
   loadEmbeddedFontCss,
+  loadEmbeddedFontRules,
+  selectEmbeddedFontCss,
+  type EmbeddedFontRule,
 } from "./card-frame-compositor";
 import { resolveCardFrameSpec } from "./card-frame-resolver";
+
+const FRAME_LAYER_SENTINEL = "__SPELLWAKE_FRAME_LAYER__";
+const FRAME_LAYER_MARKER = `<image href="${FRAME_LAYER_SENTINEL}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="none"/>`;
+const MAX_UNDERLAY_CANVAS_CACHE = 12;
+const underlayCanvasCache = new Map<string, HTMLCanvasElement>();
+
+function hashStringFast(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+  }
+  return `${text.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
+
+async function rasterizeSvgToImage(svgMarkup: string): Promise<HTMLImageElement> {
+  const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    return await loadImage(objectUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function getCachedUnderlayCanvas(
+  underlaySvg: string,
+  width: number,
+  height: number,
+): Promise<HTMLCanvasElement> {
+  const key = `${width}x${height}:${hashStringFast(underlaySvg)}`;
+  const cached = underlayCanvasCache.get(key);
+  if (cached) {
+    underlayCanvasCache.delete(key);
+    underlayCanvasCache.set(key, cached);
+    return cached;
+  }
+  const img = await rasterizeSvgToImage(underlaySvg);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("2D canvas context unavailable for card underlay");
+  }
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  underlayCanvasCache.set(key, canvas);
+  if (underlayCanvasCache.size > MAX_UNDERLAY_CANVAS_CACHE) {
+    const oldestKey = underlayCanvasCache.keys().next().value;
+    if (oldestKey) underlayCanvasCache.delete(oldestKey);
+  }
+  return canvas;
+}
+
+/**
+ * Splits a composited card SVG into a font-free art/backing underlay SVG and a
+ * frame/art-free text/symbol overlay SVG so `renderCardFrameToCanvas` can draw
+ * the cached 1062x1482 raster frame canvas directly with zero PNG encode/decode.
+ */
+function splitCompositedSvgLayers(
+  svgMarkup: string,
+  explicitFontCss: string | null | undefined,
+  fontRules: readonly EmbeddedFontRule[] | null,
+): { underlaySvg: string; overlaySvg: string } | null {
+  const markerIdx = svgMarkup.indexOf(FRAME_LAYER_MARKER);
+  if (markerIdx < 0) return null;
+  const defsStartTag = "<defs>";
+  const defsEndTag = "</defs>";
+  const defsStartIdx = svgMarkup.indexOf(defsStartTag);
+  const defsEndIdx = svgMarkup.indexOf(defsEndTag);
+  if (
+    defsStartIdx < 0 ||
+    defsEndIdx < 0 ||
+    defsEndIdx > markerIdx ||
+    defsStartIdx > defsEndIdx
+  ) {
+    return null;
+  }
+
+  const openAndDefs = svgMarkup.slice(0, defsEndIdx + defsEndTag.length);
+  const defsInner = svgMarkup.slice(defsStartIdx + defsStartTag.length, defsEndIdx);
+  const underlayBody = svgMarkup.slice(defsEndIdx + defsEndTag.length, markerIdx);
+  const overlayBody = svgMarkup.slice(markerIdx + FRAME_LAYER_MARKER.length);
+
+  const svgOpenEnd = openAndDefs.indexOf(">");
+  if (svgOpenEnd < 0) return null;
+  const svgOpenTag = openAndDefs.slice(0, svgOpenEnd + 1);
+
+  const subsetCss =
+    explicitFontCss !== undefined
+      ? explicitFontCss
+      : selectEmbeddedFontCss(fontRules, overlayBody);
+  const overlayDefs =
+    defsInner.trim().length > 0 || subsetCss
+      ? `<defs>${subsetCss ? `<style>${subsetCss}</style>` : ""}${defsInner}</defs>`
+      : "";
+
+  const underlaySvg = `${openAndDefs}${underlayBody}</svg>`;
+  const overlaySvg = `${svgOpenTag}${overlayDefs}${overlayBody}`;
+  return { underlaySvg, overlaySvg };
+}
 
 export interface CardCanvasRenderOptions {
   width?: number;
@@ -158,6 +266,77 @@ export async function renderCardFrameToCanvas(
     (options.width
       ? Math.round(options.width * (CARD_HEIGHT / CARD_WIDTH))
       : CARD_HEIGHT);
+
+  // Fast direct-canvas composite path for raster-framed cards: draws the cached
+  // 1062x1482 frame canvas directly onto the 2D output canvas and caches the
+  // art underlay across text edits, completely skipping synchronous PNG
+  // data-URL encoding and multi-megabyte SVG decoding.
+  if (input.kind !== "stack_trigger" && input.compositedFrameUrl === undefined) {
+    const spec = resolveCardFrameSpec(input);
+    const [faceArt, secondaryArt, frameCanvas, fontRules, copyrightIconUrl] =
+      await Promise.all([
+        inlineArtUrl(input.face.artUrl),
+        input.secondaryFace
+          ? inlineArtUrl(input.secondaryFace.artUrl)
+          : Promise.resolve(null),
+        composeResolvedCardFrameCanvas(
+          spec,
+          options.frameAssetBaseUrl
+            ? { baseUrl: options.frameAssetBaseUrl }
+            : undefined,
+        ),
+        input.embeddedFontCss !== undefined
+          ? Promise.resolve(null)
+          : loadEmbeddedFontRules(options.fontBaseUrl),
+        inlineStaticAssetUrl(input.collector?.copyrightIconUrl),
+      ]);
+
+    if (frameCanvas) {
+      const sentinelInput: CardFaceFrameInput = {
+        ...input,
+        compositedFrameUrl: FRAME_LAYER_SENTINEL,
+        compositedFrameGeometry: spec.geometry,
+        embeddedFontCss: null,
+        ...(input.collector
+          ? {
+              collector: {
+                ...input.collector,
+                copyrightIconUrl,
+              },
+            }
+          : {}),
+        face: { ...input.face, artUrl: faceArt },
+        ...(input.secondaryFace
+          ? { secondaryFace: { ...input.secondaryFace, artUrl: secondaryArt } }
+          : {}),
+      };
+      const fullSvg = renderCardFrameSvg(sentinelInput);
+      const layers = splitCompositedSvgLayers(
+        fullSvg,
+        input.embeddedFontCss,
+        fontRules,
+      );
+      if (layers) {
+        const [underlayCanvas, overlayImg] = await Promise.all([
+          getCachedUnderlayCanvas(layers.underlaySvg, width, height),
+          rasterizeSvgToImage(layers.overlaySvg),
+        ]);
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          throw new Error("2D canvas context unavailable for card frame export");
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(underlayCanvas, 0, 0, width, height);
+        ctx.drawImage(frameCanvas, 0, 0, width, height);
+        ctx.drawImage(overlayImg, 0, 0, width, height);
+        return canvas;
+      }
+    }
+  }
+
   // Browsers block external <image href="blob:..."> fetches and host @font-face rules inside SVG-in-<img>.
   const resolvedInput = await resolveInlineArtInput(
     input,
@@ -165,25 +344,17 @@ export async function renderCardFrameToCanvas(
     options.fontBaseUrl,
   );
   const svgMarkup = renderCardFrameSvg(resolvedInput);
-
-  const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
-  const objectUrl = URL.createObjectURL(blob);
-
-  try {
-    const img = await loadImage(objectUrl);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("2D canvas context unavailable for card frame export");
-    }
-    ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
-    return canvas;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
+  const img = await rasterizeSvgToImage(svgMarkup);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("2D canvas context unavailable for card frame export");
   }
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas;
 }
 
 /** Render a card frame to raw PNG bytes (`Uint8Array`) at 300-DPI (`1062x1482` by default). */

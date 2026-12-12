@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -17,13 +18,14 @@ import {
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
-import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   BrowseTile,
   InspectorStage,
   SealedPreviewStage,
+  SplitStageSkeleton,
   stageStyles,
+  useSignalFoldReady,
 } from "../../components/stage";
 import {
   PRODUCT_CATEGORIES,
@@ -41,7 +43,7 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { PackOpening } from "./PackOpening";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
 } from "@spellwake/sealed-products";
 import { SealedProductStill } from "./SealedProductStill";
 import { useSetShowcaseArt } from "./pack-assets";
@@ -226,6 +228,41 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         : [],
   );
 
+  const isDataLoading =
+    source.status === "loading" ||
+    (ready?.isAppending && ready.packs.length === 0);
+  const firstFoldIds = useMemo(
+    () => visible.slice(0, 6).map((pack) => pack.id),
+    [visible],
+  );
+  const [readyFoldIds, setReadyFoldIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const markStillReady = useCallback((id: string) => {
+    setReadyFoldIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+  const readyFoldCount = useMemo(
+    () =>
+      firstFoldIds.reduce(
+        (acc, id) => acc + (readyFoldIds.has(id) ? 1 : 0),
+        0,
+      ),
+    [firstFoldIds, readyFoldIds],
+  );
+  const foldReady = useSignalFoldReady(
+    firstFoldIds.length,
+    readyFoldCount,
+    !isDataLoading,
+    3500,
+  );
+  const showSkeletonOverlay =
+    !isDataLoading && firstFoldIds.length > 0 && !foldReady;
+
   return (
     <section className={stageStyles.page} aria-labelledby="packs-heading">
       <h1
@@ -289,18 +326,46 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         </div>
       </div>
 
+      {isDataLoading ? (
+        <SplitStageSkeleton label="Loading packs" variant="wide" />
+      ) : (
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+      {showSkeletonOverlay && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 2,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <SplitStageSkeleton label="Loading packs" variant="wide" />
+        </div>
+      )}
       <div
         className={
           showDesktopInspector
             ? stageStyles.splitGrid
             : stageStyles.splitGridSolo
         }
+        aria-hidden={showSkeletonOverlay || undefined}
+        inert={showSkeletonOverlay || undefined}
+        style={
+          showSkeletonOverlay
+            ? { opacity: 0, pointerEvents: "none" }
+            : undefined
+        }
       >
-        {source.status === "loading" ? (
-          <StageEmpty>
-            <EmblemLoader label="Loading packs" />
-          </StageEmpty>
-        ) : visible.length > 0 ? (
+        {visible.length > 0 ? (
           <div
             ref={scrollRef}
             className={stageStyles.scroll}
@@ -347,7 +412,8 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                             pack.product,
                           );
                         const modelKind =
-                          pack.modelKind ?? productLineToModelKind(productLine);
+                          pack.modelKind ??
+                          resolveSealedModelKind(productLine, pack.product);
                         return (
                           <SealedProductStill
                             setCode={pack.setCode ?? "MTG"}
@@ -358,6 +424,11 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                             artUrl={pack.keyArtUrl ?? null}
                             packCount={pack.packCount ?? null}
                             eager={index < 12}
+                            onReady={
+                              index < 6 && !foldReady
+                                ? () => markStillReady(pack.id)
+                                : undefined
+                            }
                           />
                         );
                       })()}
@@ -434,7 +505,8 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
                     selected.product,
                   );
                 const modelKind =
-                  selected.modelKind ?? productLineToModelKind(productLine);
+                  selected.modelKind ??
+                  resolveSealedModelKind(productLine, selected.product);
                 return (
                   <SealedPreviewStage
                     setCode={selected.setCode ?? "MTG"}
@@ -492,6 +564,8 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           </InspectorStage>
         )}
       </div>
+      </div>
+      )}
       {opening && ready && (
         <PackOpening
           opening={opening}

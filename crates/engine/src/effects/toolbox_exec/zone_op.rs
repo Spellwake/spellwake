@@ -5,6 +5,7 @@ use crate::{
     effects::StackPayload,
     effects::{
         CounterKind, EffectDecision, EffectError, EffectWindow, LinkedReturnOrigin,
+        PendingZoneOpReplacement,
         progress_rules::{RuleStepContext, StepOutcome},
         zone_replacement,
     },
@@ -39,7 +40,7 @@ fn query_scans_library(query: &crate::toolbox::ObjectQuery) -> bool {
 }
 
 impl EffectWindow {
-    fn reorder_library_cards(
+    pub(in crate::effects) fn reorder_library_cards(
         &mut self,
         owner: SeatId,
         entry: crate::stack_window::StackEntryId,
@@ -150,6 +151,23 @@ impl EffectWindow {
         &mut self,
         to_move: &[(ObjectId, ObjectDestination)],
     ) -> Result<Vec<crate::object_identity::ObjectMovement>, EffectError> {
+        // CR 111.8 / CR 707.10a: a token that has left the battlefield (or a spell copy that has
+        // left the stack) cannot move to another zone and remains in its current zone instead.
+        let filtered: Vec<(ObjectId, ObjectDestination)> = to_move
+            .iter()
+            .copied()
+            .filter(|(id, _)| {
+                !self
+                    .window
+                    .cards()
+                    .get(*id)
+                    .is_some_and(|obj| self.window.cards().is_departed_token_or_copy(obj))
+            })
+            .collect();
+        if filtered.is_empty() {
+            return Ok(Vec::new());
+        }
+        let to_move = filtered.as_slice();
         let has_stack_card = to_move.iter().any(|(id, _)| {
             self.window
                 .cards()
@@ -425,12 +443,56 @@ impl EffectWindow {
             None
         };
 
-        let mut candidates = self.eval_object_query_at(
-            controller,
-            Some(entry),
-            &spec.source,
-            self.resolution_cursor(),
-        )?;
+        let mut candidates = if matches!(
+            spec.destination,
+            ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Mill
+            }
+        ) && let crate::toolbox::ObjectQuery::ZoneScan {
+            zone: crate::toolbox::QueryZone::Library(players),
+            filter,
+            slice: crate::toolbox::QuerySlice::Top(expr),
+        } = &spec.source
+        {
+            let cursor = self.resolution_cursor();
+            let evaluated = self.evaluated_characteristics()?;
+            let bound_filter =
+                self.bind_filter_chosen_x(**filter, controller, Some(entry), cursor, source_id);
+            let raw_amount =
+                self.resolve_value_expr_with_source(controller, expr, cursor, source_id)?;
+            let seats = self.eval_player_selector_at(controller, Some(entry), players, cursor)?;
+            let cards = self.window.cards();
+            let mut collected = Vec::new();
+            let mut seen = BTreeSet::new();
+            for seat in seats {
+                let adjusted = self.adjusted_library_action_amount(
+                    crate::effects::library_top::LibraryActionKind::Mill,
+                    seat,
+                    raw_amount.clone(),
+                )?;
+                let count = adjusted.to_usize().unwrap_or(0);
+                for &id in cards.library(seat).iter().take(count) {
+                    if self.object_passes_filter(
+                        id,
+                        bound_filter,
+                        controller,
+                        source_id,
+                        &evaluated,
+                    ) && seen.insert(id)
+                    {
+                        collected.push(id);
+                    }
+                }
+            }
+            collected
+        } else {
+            self.eval_object_query_at(
+                controller,
+                Some(entry),
+                &spec.source,
+                self.resolution_cursor(),
+            )?
+        };
         // CR 400.7e / 603.10a: When a triggered ability (such as an Aura's "When enchanted
         // creature dies, return this card from its owner's graveyard to the battlefield")
         // triggers while its source is on the battlefield and the source subsequently moves to
@@ -852,350 +914,402 @@ impl EffectWindow {
                 moved_ids = selected;
             }
             ZoneDest::Graveyard { semantics } => {
-                let mut to_move = Vec::new();
-                let mut regenerated_occurrences: Vec<RulesOccurrence> = Vec::new();
-                let regen_before = matches!(
-                    semantics,
-                    GraveyardSemantics::Destroy {
-                        allow_regenerate: true
+                let resumed_zone_op = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.pending_zone_op_batch.take())
+                    .map(|b| *b);
+                let (mut to_move, batch_opt) = if let Some(mut resumed) = resumed_zone_op {
+                    if let Some(zframe) = resumed.awaiting_confirm_optional.take() {
+                        let apply = match self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.pending_prompt_reply.take())
+                        {
+                            Some(PromptChoiceReply::Options(idxs)) => {
+                                idxs.first().copied() == Some(0)
+                            }
+                            _ => return Err(EffectError::WrongResolutionFrame),
+                        };
+                        let ans = if apply {
+                            zone_replacement::ZoneOptionalAnswer::Apply
+                        } else {
+                            zone_replacement::ZoneOptionalAnswer::Decline
+                        };
+                        resumed.batch.accept(
+                            zframe.revision(),
+                            &zframe,
+                            zframe.chooser(),
+                            zone_replacement::ZoneReplacementReply::Optional(ans),
+                        )?;
                     }
-                )
-                .then(|| self.rules_snapshot(None))
-                .transpose()?;
-                for &id in &selected {
-                    if self.window.cards().get(id).is_none() {
-                        continue;
-                    }
-                    if self
-                        .window
-                        .cards()
-                        .get(id)
-                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                        && evaluated.get(id).is_some_and(|c| c.cant_die)
-                    {
-                        continue;
-                    }
-                    if let GraveyardSemantics::Destroy { allow_regenerate } = semantics {
-                        if !self
+                    (resumed.to_move, Some(resumed.batch))
+                } else {
+                    let mut to_move = Vec::new();
+                    let mut regenerated_occurrences: Vec<RulesOccurrence> = Vec::new();
+                    let regen_before = matches!(
+                        semantics,
+                        GraveyardSemantics::Destroy {
+                            allow_regenerate: true
+                        }
+                    )
+                    .then(|| self.rules_snapshot(None))
+                    .transpose()?;
+                    for &id in &selected {
+                        if self.window.cards().get(id).is_none() {
+                            continue;
+                        }
+                        if self
                             .window
                             .cards()
                             .get(id)
                             .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                            && evaluated.get(id).is_some_and(|c| c.cant_die)
                         {
                             continue;
                         }
-                        if evaluated.get(id).is_some_and(|c| {
-                            c.has_keyword(KeywordAbility::Indestructible)
-                                || c.cant_die
-                                || c.controller_effects_cant_affect
-                                    .get(&controller)
-                                    .is_some_and(|&(cant_destroy, _, _, _)| cant_destroy)
-                        }) {
-                            continue;
-                        }
-                        if self.try_replace_destroy_permanent(id)? {
-                            continue;
-                        }
-                        if *allow_regenerate
-                            && let Some(shields) = self.regeneration_shields.get_mut(&id)
-                            && let Some(first) = shields.iter().next().copied()
-                        {
-                            shields.remove(&first);
-                            if shields.is_empty() {
-                                self.regeneration_shields.remove(&id);
-                            }
-                            let removed_damage =
-                                self.damage.remove(&id).unwrap_or_else(|| 0.into());
-                            self.deathtouch_damage.remove(&id);
-                            let in_combat = self.combat.as_ref().is_some_and(|combat| {
-                                combat.attacker(id).is_some() || combat.blocker(id).is_some()
-                            });
-                            if in_combat && let Some(combat) = &mut self.combat {
-                                combat.reconcile(|combatant, _| combatant.object() != id);
-                            }
-                            if let Some(before_obj) = self
+                        if let GraveyardSemantics::Destroy { allow_regenerate } = semantics {
+                            if !self
                                 .window
                                 .cards()
                                 .get(id)
-                                .filter(|o| o.zone() == ObjectZone::Battlefield)
-                                .cloned()
-                                && before_obj.tapped() == Some(false)
+                                .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
                             {
-                                let after_obj = self.window.enter_tapped(id)?;
-                                regenerated_occurrences.push(RulesOccurrence::StatusChange {
-                                    change: crate::object_identity::ObjectStatusChange {
-                                        before: before_obj,
-                                        after: after_obj,
+                                continue;
+                            }
+                            if evaluated.get(id).is_some_and(|c| {
+                                c.has_keyword(KeywordAbility::Indestructible)
+                                    || c.cant_die
+                                    || c.controller_effects_cant_affect
+                                        .get(&controller)
+                                        .is_some_and(|&(cant_destroy, _, _, _)| cant_destroy)
+                            }) {
+                                continue;
+                            }
+                            if self.try_replace_destroy_permanent(id)? {
+                                continue;
+                            }
+                            let cant_regenerate = evaluated.get(id).is_some_and(|c| {
+                                c.blocking_restrictions.contains(
+                                    &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
+                                )
+                            });
+                            if *allow_regenerate
+                                && !cant_regenerate
+                                && let Some(shields) = self.regeneration_shields.get_mut(&id)
+                                && let Some(first) = shields.iter().next().copied()
+                            {
+                                shields.remove(&first);
+                                if shields.is_empty() {
+                                    self.regeneration_shields.remove(&id);
+                                }
+                                let removed_damage =
+                                    self.damage.remove(&id).unwrap_or_else(|| 0.into());
+                                self.deathtouch_damage.remove(&id);
+                                let in_combat = self.combat.as_ref().is_some_and(|combat| {
+                                    combat.attacker(id).is_some() || combat.blocker(id).is_some()
+                                });
+                                if in_combat && let Some(combat) = &mut self.combat {
+                                    combat.reconcile(|combatant, _| combatant.object() != id);
+                                }
+                                if let Some(before_obj) = self
+                                    .window
+                                    .cards()
+                                    .get(id)
+                                    .filter(|o| o.zone() == ObjectZone::Battlefield)
+                                    .cloned()
+                                    && before_obj.tapped() == Some(false)
+                                {
+                                    let after_obj = self.window.enter_tapped(id)?;
+                                    regenerated_occurrences.push(RulesOccurrence::StatusChange {
+                                        change: crate::object_identity::ObjectStatusChange {
+                                            before: before_obj,
+                                            after: after_obj,
+                                        },
+                                        reason: crate::occurrence::StatusReason::Regeneration,
+                                    });
+                                }
+                                regenerated_occurrences.push(
+                                    RulesOccurrence::PermanentRegenerated {
+                                        object: id,
+                                        entry: first.0,
+                                        instruction: first.1,
+                                        removed_damage,
+                                        removed_from_combat: in_combat,
                                     },
-                                    reason: crate::occurrence::StatusReason::Regeneration,
+                                );
+                                continue;
+                            }
+                        }
+                        if matches!(semantics, GraveyardSemantics::Discard)
+                            && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
+                            && self.opposing_discard_prohibited(&evaluated, owner, controller)?
+                        {
+                            continue;
+                        }
+                        if matches!(semantics, GraveyardSemantics::Sacrifice) {
+                            if evaluated.sacrifice_prohibited(id)
+                                || self
+                                    .triggered_ability_prohibits_zone_action(&evaluated, id, false)
+                            {
+                                continue;
+                            }
+                            if let Some(obj_ctrl) = evaluated.get(id).and_then(|o| o.controller)
+                                && self.opposing_sacrifice_prohibited(
+                                    &evaluated, obj_ctrl, controller,
+                                )?
+                            {
+                                continue;
+                            }
+                        }
+                        to_move.push((id, ObjectDestination::Graveyard));
+                    }
+                    if !regenerated_occurrences.is_empty()
+                        && let Some(ref regen_cut) = regen_before
+                    {
+                        let regen_occs = std::mem::take(&mut regenerated_occurrences);
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            regen_cut,
+                            None,
+                            ctx.append,
+                            |_, _, _| Ok(regen_occs),
+                        )?;
+                    }
+                    let created_batch = if !to_move.is_empty() {
+                        let action = match semantics {
+                            GraveyardSemantics::Move => ZoneActionKind::EffectRevealedToGraveyard,
+                            GraveyardSemantics::Destroy { .. } => ZoneActionKind::EffectDestroy,
+                            GraveyardSemantics::Sacrifice => ZoneActionKind::EffectSacrifice,
+                            GraveyardSemantics::Discard => ZoneActionKind::EffectDiscard,
+                            GraveyardSemantics::Mill => ZoneActionKind::EffectMill,
+                        };
+                        if matches!(semantics, GraveyardSemantics::Discard)
+                            && let Ok(current) = self.evaluated_characteristics()
+                            && let Some(cur) = self.resolution_cursor_mut()
+                        {
+                            for &(obj_id, _) in &to_move {
+                                if let Some(card) = current.get(obj_id) {
+                                    cur.results
+                                        .discarded_types_by_player
+                                        .entry(card.owner)
+                                        .or_default()
+                                        .extend(card.current_types.iter().copied());
+                                }
+                            }
+                        }
+                        let mut intents = Vec::with_capacity(to_move.len());
+                        for &(obj_id, _) in &to_move {
+                            if let Some(obj) = self.window.cards().get(obj_id) {
+                                let reason = match semantics {
+                                    GraveyardSemantics::Move => {
+                                        ZoneReason::PutLibraryCohortIntoGraveyard
+                                    }
+                                    GraveyardSemantics::Destroy { .. } => ZoneReason::Destroyed,
+                                    GraveyardSemantics::Sacrifice => ZoneReason::Sacrifice {
+                                        player: obj.controller().unwrap_or_else(|| obj.owner()),
+                                    },
+                                    GraveyardSemantics::Discard => ZoneReason::Discard {
+                                        player: obj.owner(),
+                                    },
+                                    GraveyardSemantics::Mill => ZoneReason::Mill {
+                                        player: obj.owner(),
+                                    },
+                                };
+                                intents.push(zone_replacement::ZoneMoveIntent {
+                                    before: obj_id,
+                                    reason,
                                 });
                             }
-                            regenerated_occurrences.push(RulesOccurrence::PermanentRegenerated {
-                                object: id,
-                                entry: first.0,
-                                instruction: first.1,
-                                removed_damage,
-                                removed_from_combat: in_combat,
-                            });
-                            continue;
                         }
-                    }
-                    if matches!(semantics, GraveyardSemantics::Discard)
-                        && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
-                        && self.opposing_discard_prohibited(&evaluated, owner, controller)?
-                    {
-                        continue;
-                    }
-                    if matches!(semantics, GraveyardSemantics::Sacrifice) {
-                        if evaluated.sacrifice_prohibited(id)
-                            || self.triggered_ability_prohibits_zone_action(&evaluated, id, false)
-                        {
-                            continue;
-                        }
-                        if let Some(obj_ctrl) = evaluated.get(id).and_then(|o| o.controller)
-                            && self
-                                .opposing_sacrifice_prohibited(&evaluated, obj_ctrl, controller)?
-                        {
-                            continue;
-                        }
-                    }
-                    to_move.push((id, ObjectDestination::Graveyard));
-                }
-                if !regenerated_occurrences.is_empty()
-                    && let Some(ref regen_cut) = regen_before
-                {
-                    let regen_occs = std::mem::take(&mut regenerated_occurrences);
-                    self.emit_from(
-                        EventCause::Instruction {
-                            entry: entry.id(),
-                            instruction: index,
-                        },
-                        regen_cut,
-                        None,
-                        ctx.append,
-                        |_, _, _| Ok(regen_occs),
-                    )?;
-                }
-                let mut replacement_batch = None;
-                if !to_move.is_empty() {
-                    let action = match semantics {
-                        GraveyardSemantics::Move => ZoneActionKind::EffectRevealedToGraveyard,
-                        GraveyardSemantics::Destroy { .. } => ZoneActionKind::EffectDestroy,
-                        GraveyardSemantics::Sacrifice => ZoneActionKind::EffectSacrifice,
-                        GraveyardSemantics::Discard => ZoneActionKind::EffectDiscard,
-                        GraveyardSemantics::Mill => ZoneActionKind::EffectMill,
-                    };
-                    if matches!(semantics, GraveyardSemantics::Discard)
-                        && !to_move.is_empty()
-                        && let Ok(current) = self.evaluated_characteristics()
-                        && let Some(cur) = self.resolution_cursor_mut()
-                    {
-                        for &(obj_id, _) in &to_move {
-                            if let Some(card) = current.get(obj_id) {
-                                cur.results
-                                    .discarded_types_by_player
-                                    .entry(card.owner)
-                                    .or_default()
-                                    .extend(card.current_types.iter().copied());
-                            }
-                        }
-                    }
-                    let mut intents = Vec::with_capacity(to_move.len());
-                    for &(obj_id, _) in &to_move {
-                        if let Some(obj) = self.window.cards().get(obj_id) {
-                            let reason = match semantics {
-                                GraveyardSemantics::Move => {
-                                    ZoneReason::PutLibraryCohortIntoGraveyard
+                        if !intents.is_empty() {
+                            let mut created = self.begin_zone_replacements_with_entry(
+                                zone_replacement::AuthorizedZoneBatch {
+                                    cause: EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    action,
+                                    intents,
+                                },
+                                None,
+                            )?;
+                            if matches!(
+                                semantics,
+                                GraveyardSemantics::Destroy {
+                                    allow_regenerate: false
                                 }
-                                GraveyardSemantics::Destroy { .. } => ZoneReason::Destroyed,
-                                GraveyardSemantics::Sacrifice => ZoneReason::Sacrifice {
-                                    player: obj.controller().unwrap_or_else(|| obj.owner()),
-                                },
-                                GraveyardSemantics::Discard => ZoneReason::Discard {
-                                    player: obj.owner(),
-                                },
-                                GraveyardSemantics::Mill => ZoneReason::Mill {
-                                    player: obj.owner(),
-                                },
-                            };
-                            intents.push(zone_replacement::ZoneMoveIntent {
-                                before: obj_id,
-                                reason,
-                            });
+                            ) {
+                                created.set_prohibit_regenerate(true);
+                            }
+                            Some(created)
+                        } else {
+                            None
                         }
-                    }
-                    if !intents.is_empty() {
-                        let mut batch = self.begin_zone_replacements_with_entry(
-                            zone_replacement::AuthorizedZoneBatch {
-                                cause: EventCause::Instruction {
+                    } else {
+                        None
+                    };
+                    (to_move, created_batch)
+                };
+                let mut replacement_batch = None;
+                if let Some(mut batch) = batch_opt {
+                    let batch_ready = match batch.progress(self.revision)? {
+                        None => true,
+                        Some(EffectDecision::ZoneReplacement(zframe)) => {
+                            if matches!(
+                                zframe.request(),
+                                zone_replacement::ZoneReplacementRequest::ConfirmOptional { .. }
+                            ) {
+                                let frame = PromptChoiceFrame {
+                                    revision: self.revision,
                                     entry: entry.id(),
                                     instruction: index,
-                                },
-                                action,
-                                intents,
-                            },
-                            None,
-                        )?;
-                        let mut answers = self
-                            .resolution_cursor_mut()
-                            .map(|c| std::mem::take(&mut c.pending_zone_op_replacement_answers))
-                            .unwrap_or_default();
-                        if let Some(PromptChoiceReply::Options(idxs)) = self
-                            .resolution_cursor_mut()
-                            .and_then(|c| c.pending_prompt_reply.take())
-                        {
-                            answers.push(idxs.first().copied() == Some(0));
-                        }
-                        let mut replay_idx = 0usize;
-                        let mut batch_ready = false;
-                        loop {
-                            match batch.progress(self.revision)? {
-                                None => {
-                                    batch_ready = true;
-                                    break;
+                                    chooser: zframe.chooser(),
+                                    category: ChoiceCategory::Generic,
+                                    domain: ResolvedPromptDomain::Options {
+                                        labels: vec![
+                                            "Put on top of library".to_owned(),
+                                            "Put into graveyard".to_owned(),
+                                        ],
+                                        min: 1,
+                                        max: 1,
+                                        allow_repeat: false,
+                                    },
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.pending_zone_op_selected =
+                                        Some((selected.clone(), unchosen.clone()));
+                                    cur.pending_prompt_frame = Some(frame.clone());
+                                    cur.pending_zone_op_batch =
+                                        Some(Box::new(PendingZoneOpReplacement {
+                                            batch,
+                                            to_move,
+                                            awaiting_confirm_optional: Some(zframe),
+                                        }));
                                 }
-                                Some(EffectDecision::ZoneReplacement(zframe)) => {
-                                    if matches!(
-                                        zframe.request(),
-                                        zone_replacement::ZoneReplacementRequest::ConfirmOptional { .. }
-                                    ) {
-                                        if let Some(&apply) = answers.get(replay_idx) {
-                                            replay_idx += 1;
-                                            let ans = if apply {
-                                                zone_replacement::ZoneOptionalAnswer::Apply
-                                            } else {
-                                                zone_replacement::ZoneOptionalAnswer::Decline
+                                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(
+                                    frame,
+                                )));
+                            }
+                            if matches!(
+                                zframe.request(),
+                                zone_replacement::ZoneReplacementRequest::Select { .. }
+                            ) {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.pending_zone_op_selected =
+                                        Some((selected.clone(), unchosen.clone()));
+                                    cur.pending_zone_op_batch =
+                                        Some(Box::new(PendingZoneOpReplacement {
+                                            batch,
+                                            to_move,
+                                            awaiting_confirm_optional: None,
+                                        }));
+                                }
+                                return Ok(StepOutcome::Pending(EffectDecision::ZoneReplacement(
+                                    zframe,
+                                )));
+                            }
+                            false
+                        }
+                        _ => false,
+                    };
+                    if batch_ready {
+                        if batch.has_destruction_saves() {
+                            let before = self.rules_snapshot(None)?;
+                            let regenerated = self.apply_regenerations(Some(&batch))?;
+                            if !regenerated.is_empty() {
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(regenerated),
+                                )?;
+                            }
+                        }
+                        to_move.retain(|(obj_id, _)| !batch.saved_from_destruction(*obj_id));
+                        for (obj_id, dest) in &mut to_move {
+                            if let Ok(replaced) = batch.destination(*obj_id) {
+                                match replaced {
+                                    PublicZoneDestination::Graveyard => {}
+                                    PublicZoneDestination::Command => {
+                                        *dest = ObjectDestination::Command;
+                                    }
+                                    PublicZoneDestination::Exile => {
+                                        *dest = ObjectDestination::Exile;
+                                    }
+                                    PublicZoneDestination::Hand => {
+                                        *dest = ObjectDestination::Hand;
+                                    }
+                                    PublicZoneDestination::Battlefield => {
+                                        if let Some(owner) =
+                                            self.window.cards().get(*obj_id).map(GameObject::owner)
+                                        {
+                                            *dest = ObjectDestination::Battlefield {
+                                                controller: owner,
                                             };
-                                            batch.accept(
-                                                self.revision,
-                                                &zframe,
-                                                zframe.chooser(),
-                                                zone_replacement::ZoneReplacementReply::Optional(
-                                                    ans,
-                                                ),
-                                            )?;
-                                            continue;
                                         }
-                                        let frame = PromptChoiceFrame {
-                                            revision: self.revision,
-                                            entry: entry.id(),
-                                            instruction: index,
-                                            chooser: zframe.chooser(),
-                                            category: ChoiceCategory::Generic,
-                                            domain: ResolvedPromptDomain::Options {
-                                                labels: vec![
-                                                    "Put on top of library".to_owned(),
-                                                    "Put into graveyard".to_owned(),
-                                                ],
-                                                min: 1,
-                                                max: 1,
-                                                allow_repeat: false,
-                                            },
-                                        };
-                                        if let Some(cur) = self.resolution_cursor_mut() {
-                                            cur.pending_zone_op_selected =
-                                                Some((selected.clone(), unchosen.clone()));
-                                            cur.pending_zone_op_replacement_answers = answers;
-                                            cur.pending_prompt_frame = Some(frame.clone());
-                                        }
-                                        return Ok(StepOutcome::Pending(
-                                            EffectDecision::PromptChoice(frame),
-                                        ));
                                     }
-                                    break;
-                                }
-                                _ => break,
-                            }
-                        }
-                        if batch_ready {
-                            if batch.has_destruction_saves() {
-                                let before = self.rules_snapshot(None)?;
-                                let regenerated = self.apply_regenerations(Some(&batch))?;
-                                if !regenerated.is_empty() {
-                                    self.emit_from(
-                                        EventCause::Instruction {
-                                            entry: entry.id(),
-                                            instruction: index,
-                                        },
-                                        &before,
-                                        None,
-                                        ctx.append,
-                                        |_, _, _| Ok(regenerated),
-                                    )?;
-                                }
-                            }
-                            to_move.retain(|(obj_id, _)| !batch.saved_from_destruction(*obj_id));
-                            for (obj_id, dest) in &mut to_move {
-                                if let Ok(replaced) = batch.destination(*obj_id) {
-                                    match replaced {
-                                        PublicZoneDestination::Graveyard => {}
-                                        PublicZoneDestination::Command => {
-                                            *dest = ObjectDestination::Command;
-                                        }
-                                        PublicZoneDestination::Exile => {
-                                            *dest = ObjectDestination::Exile;
-                                        }
-                                        PublicZoneDestination::Hand => {
-                                            *dest = ObjectDestination::Hand;
-                                        }
-                                        PublicZoneDestination::Battlefield => {
-                                            if let Some(owner) = self
-                                                .window
-                                                .cards()
-                                                .get(*obj_id)
-                                                .map(GameObject::owner)
-                                            {
-                                                *dest = ObjectDestination::Battlefield {
-                                                    controller: owner,
-                                                };
+                                    PublicZoneDestination::Library => {
+                                        match self.library_placement_for(&batch, *obj_id) {
+                                            Some(
+                                                crate::program::LibraryPlacement::Bottom
+                                                | crate::program::LibraryPlacement::BottomRandom,
+                                            ) => {
+                                                *dest = ObjectDestination::LibraryBottom;
                                             }
-                                        }
-                                        PublicZoneDestination::Library => {
-                                            match self.library_placement_for(&batch, *obj_id) {
-                                                Some(
-                                                    crate::program::LibraryPlacement::Bottom
-                                                    | crate::program::LibraryPlacement::BottomRandom,
-                                                ) => {
-                                                    *dest = ObjectDestination::LibraryBottom;
-                                                }
-                                                Some(crate::program::LibraryPlacement::Top) => {
-                                                    *dest = ObjectDestination::LibraryTop;
-                                                }
-                                                Some(crate::program::LibraryPlacement::FromTop(
-                                                    offset,
-                                                )) => {
-                                                    *dest =
-                                                        ObjectDestination::LibraryFromTop(offset);
-                                                }
-                                                None
-                                                | Some(
-                                                    crate::program::LibraryPlacement::ChoiceTopOrBottom {
-                                                        ..
-                                                    },
-                                                ) => {
-                                                    *dest = ObjectDestination::LibraryTop;
-                                                    if let Some(owner) = self
-                                                        .window
-                                                        .cards()
-                                                        .get(*obj_id)
-                                                        .map(GameObject::owner)
-                                                    {
-                                                        shuffle_owners.insert(owner);
-                                                    }
+                                            Some(crate::program::LibraryPlacement::Top) => {
+                                                *dest = ObjectDestination::LibraryTop;
+                                            }
+                                            Some(crate::program::LibraryPlacement::FromTop(
+                                                offset,
+                                            )) => {
+                                                *dest = ObjectDestination::LibraryFromTop(offset);
+                                            }
+                                            None
+                                            | Some(
+                                                crate::program::LibraryPlacement::ChoiceTopOrBottom {
+                                                    ..
+                                                },
+                                            ) => {
+                                                *dest = ObjectDestination::LibraryTop;
+                                                if let Some(owner) = self
+                                                    .window
+                                                    .cards()
+                                                    .get(*obj_id)
+                                                    .map(GameObject::owner)
+                                                {
+                                                    shuffle_owners.insert(owner);
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                            replacement_batch = Some(batch);
                         }
+                        replacement_batch = Some(batch);
                     }
                 }
                 self.apply_exile_if_leaves_replacement(&mut to_move);
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let movements = self.move_zone_op_batch(&to_move)?;
+                    let newly_entered_battlefield: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|m| {
+                            m.after.zone() == ObjectZone::Battlefield
+                                && m.before.zone() != ObjectZone::Battlefield
+                        })
+                        .map(|m| m.after.id())
+                        .collect();
+                    if !newly_entered_battlefield.is_empty() {
+                        self.characteristics
+                            .register_battlefield_entries(&newly_entered_battlefield)?;
+                    }
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
                     if let Some(cur) = self.resolution_cursor_mut() {
@@ -1256,10 +1370,13 @@ impl EffectWindow {
                                             player: mv.before.owner(),
                                         },
                                     };
+                                    let madness = replacement_batch
+                                        .as_ref()
+                                        .is_some_and(|b| b.used_madness(mv.before.id()));
                                     occs.push(RulesOccurrence::ZoneChange(Box::new(
                                         ZoneOccurrence {
                                             additional_arrivals: Vec::new(),
-                                            madness: false,
+                                            madness,
                                             before: b,
                                             after: a,
                                             reason,
@@ -1632,10 +1749,12 @@ impl EffectWindow {
                                 player: owner,
                                 duration: crate::effects::CardPlayDuration::WhileInZone,
                                 any_color: false,
+                                any_type: false,
                                 free: false,
                                 cast_only: true,
                                 one_shot_group: None,
                                 alt_cost: Some(grant.owner_alt_cost.clone()),
+                                exile_if_would_go_to_graveyard: false,
                             });
                         }
                     }
@@ -1761,7 +1880,9 @@ impl EffectWindow {
                             deferred_self = true;
                             false
                         } else {
-                            self.window.cards().get(*id).is_some()
+                            self.window.cards().get(*id).is_some_and(|obj| {
+                                !self.window.cards().is_departed_token_or_copy(obj)
+                            })
                         }
                     })
                     .map(|id| (id, ObjectDestination::Hand))
@@ -1944,6 +2065,9 @@ impl EffectWindow {
                         continue;
                     }
                     if let Some(obj) = self.window.cards().get(id) {
+                        if self.window.cards().is_departed_token_or_copy(obj) {
+                            continue;
+                        }
                         if matches!(
                             effective_pos,
                             LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
@@ -2072,6 +2196,9 @@ impl EffectWindow {
                 let mut to_move = Vec::new();
                 for id in selected {
                     if let Some(obj) = self.window.cards().get(id) {
+                        if self.window.cards().is_departed_token_or_copy(obj) {
+                            continue;
+                        }
                         let from_zone = obj.zone();
                         let matches_prohibition =
                             |ab: &crate::characteristics::StaticContinuousAbility,
@@ -2705,8 +2832,14 @@ impl EffectWindow {
         let before_controllers: Vec<SeatId> = snapshots.iter().map(|s| s.controller).collect();
 
         if let Some((tag_key, tag_val)) = &spec.tag_moved {
-            for &id in &moved_ids {
-                self.object_tags.set(id, tag_key.clone(), tag_val.clone());
+            let source_id = self.entry_source_object(Some(entry));
+            if let Some(resolved_key) =
+                tag_key.resolve_for_context(source_id, Some(entry.id().raw()))
+            {
+                for &id in &moved_ids {
+                    self.object_tags
+                        .set(id, resolved_key.clone(), tag_val.clone());
+                }
             }
         }
 

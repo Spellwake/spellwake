@@ -39,6 +39,8 @@ export const page = style({
   containerType: "inline-size",
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
@@ -456,8 +458,8 @@ export const starting = style({
 /** Lobby closed, full or unavailable: one card in the middle, with Back. */
 export const gap = style({
   ...panel,
+  width: "100%",
   maxWidth: "560px",
-  margin: "12vh auto 0",
   padding: "40px 44px",
   textAlign: "center",
 });

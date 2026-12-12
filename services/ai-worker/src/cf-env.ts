@@ -74,6 +74,7 @@ export interface Env {
   AI_MODEL_NORMAL?: string;
   AI_MODEL_ADVANCED?: string;
   AI_STRATEGY_ISOLATE_MODULE?: string;
+  AI_CODE_MODE?: string;
 }
 
 const textEncoder = new TextEncoder();

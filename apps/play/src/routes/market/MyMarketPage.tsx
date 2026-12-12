@@ -134,30 +134,43 @@ export function MyMarketPage({
   const setNameOf = (code: string | null | undefined): string | null =>
     code ? (setNameByCode.get(code.toLowerCase()) ?? null) : null;
 
+  const rawListings = ready?.listings;
+  const rawListingHistory = ready?.myListingHistory;
+  const rawBuyOrders = ready?.buyOrders;
+  const rawBuyOrderHistory = ready?.myBuyOrderHistory;
+  const rawPredictionItems =
+    predictionsSource.status === "ready"
+      ? predictionsSource.mine.bets.items
+      : null;
+  const rawOpenPredictionOrders =
+    predictionsSource.status === "ready"
+      ? (predictionsSource.openOrders ?? null)
+      : null;
+
   const myListings = useMemo(
-    () => (ready?.listings ?? []).filter((entry) => entry.isMine),
-    [ready],
+    () => (rawListings ?? []).filter((entry) => entry.isMine),
+    [rawListings],
   );
   const myListingHistory = useMemo(
-    () => ready?.myListingHistory ?? [],
-    [ready],
+    () => rawListingHistory ?? [],
+    [rawListingHistory],
   );
   const myOrders = useMemo(
-    () => (ready?.buyOrders ?? []).filter((entry) => entry.isMine),
-    [ready],
+    () => (rawBuyOrders ?? []).filter((entry) => entry.isMine),
+    [rawBuyOrders],
   );
   const myBuyOrderHistory = useMemo(
-    () => ready?.myBuyOrderHistory ?? [],
-    [ready],
+    () => rawBuyOrderHistory ?? [],
+    [rawBuyOrderHistory],
   );
-  const myPredictions = useMemo(() => {
-    if (predictionsSource.status !== "ready") return [];
-    return predictionsSource.mine.bets.items;
-  }, [predictionsSource]);
-  const openPredictionOrders = useMemo(() => {
-    if (predictionsSource.status !== "ready") return [];
-    return predictionsSource.openOrders ?? [];
-  }, [predictionsSource]);
+  const myPredictions = useMemo(
+    () => rawPredictionItems ?? [],
+    [rawPredictionItems],
+  );
+  const openPredictionOrders = useMemo(
+    () => rawOpenPredictionOrders ?? [],
+    [rawOpenPredictionOrders],
+  );
 
   const shownListings = useMemo(() => {
     if (listingStatus === "completed") {
@@ -193,32 +206,41 @@ export function MyMarketPage({
     [openPredictionOrders, predictionStatus],
   );
 
-  const openPredictionCount =
-    myPredictions.filter((p) => phaseOf(p) !== "resolved").length +
-    openPredictionOrders.length;
+  const openPredictionCount = useMemo(
+    () =>
+      myPredictions.filter((p) => phaseOf(p) !== "resolved").length +
+      openPredictionOrders.length,
+    [myPredictions, openPredictionOrders.length],
+  );
 
-  const tabs: readonly { id: TabId; label: string; count: number }[] = [
-    { id: "listings", label: "Listings", count: myListings.length },
-    { id: "orders", label: "Buy orders", count: myOrders.length },
-    {
-      id: "predictions",
-      label: "Predictions",
-      count: openPredictionCount,
-    },
-  ];
+  const tabs: readonly { value: TabId; label: string; count: number }[] =
+    useMemo(
+      () => [
+        { value: "listings", label: "Listings", count: myListings.length },
+        { value: "orders", label: "Buy orders", count: myOrders.length },
+        {
+          value: "predictions",
+          label: "Predictions",
+          count: openPredictionCount,
+        },
+      ],
+      [myListings.length, myOrders.length, openPredictionCount],
+    );
 
-  const messages = [
-    ...(notice
-      ? [
-          {
-            id: "my-market-notice",
-            tone: "success" as const,
-            text: notice,
-            onDismiss: () => setNotice(null),
-          },
-        ]
-      : []),
-  ];
+  const messages = useMemo(
+    () =>
+      notice
+        ? [
+            {
+              id: "my-market-notice",
+              tone: "success" as const,
+              text: notice,
+              onDismiss: () => setNotice(null),
+            },
+          ]
+        : [],
+    [notice],
+  );
   useToastFeedback(messages);
 
   const handleConfirmCancelOrder = async () => {
@@ -268,11 +290,7 @@ export function MyMarketPage({
             layoutId="my-listings-tab-indicator"
             value={activeTab}
             onValueChange={setActiveTab}
-            tabs={tabs.map((tab) => ({
-              value: tab.id,
-              label: tab.label,
-              count: tab.count,
-            }))}
+            tabs={tabs}
           />
 
           <div className={s.headerFilter}>

@@ -197,6 +197,7 @@ import {
   openingChoiceResponseSchema,
   playerViewSchema,
   playerCommandAckSchema,
+  developerCardsSchema,
   playerStreamFrameSchema,
   playerReconnectRequestSchema,
   playerReconnectSchema,
@@ -1203,10 +1204,14 @@ export class ApplicationApi {
     if (
       result.status === "fail" &&
       result.data.body === "invalid" &&
-      "facePrintingId" in parsed.data &&
-      parsed.data.facePrintingId !== undefined
+      parsed.data.settings.facePrintingId !== undefined
     ) {
-      const { facePrintingId: _ignored, ...legacyBody } = parsed.data;
+      const { facePrintingId: _ignored, ...legacySettings } =
+        parsed.data.settings;
+      const legacyBody = {
+        ...parsed.data,
+        settings: legacySettings,
+      };
       const retry = await this.request(
         `/v1/decks/${parsed.data.deckId}/settings`,
         bearer,
@@ -2060,6 +2065,40 @@ export class ApplicationApi {
       : result;
   }
 
+  async spectatorGameView(
+    bearer: string,
+    gameId: string,
+    contextId: string,
+    everyHand = false,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<PlayerSnapshot>> {
+    const result = await this.request(
+      `/v1/games/${encodeURIComponent(gameId)}/spectator-view`,
+      bearer,
+      playerViewSchema,
+      { gameId, contextId, everyHand },
+      signal,
+    );
+    return result.status === "success"
+      ? { status: "success", data: result.data.snapshot }
+      : result;
+  }
+
+  developerCards(
+    bearer: string,
+    gameId: string,
+    request: { contextId: string; query: string; random: boolean },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/games/${encodeURIComponent(gameId)}/developer`,
+      bearer,
+      developerCardsSchema,
+      request,
+      signal,
+    );
+  }
+
   gameCommand(
     bearer: string,
     gameId: string,
@@ -2082,6 +2121,7 @@ export class ApplicationApi {
     cursor: PlayerCursor | null,
     onFrame: (frame: PlayerStreamFrame) => void,
     signal?: AbortSignal,
+    onKeepalive?: () => void,
   ): Promise<ApiResponse<{ closed: true }>> {
     if (bearer.length < 1 || bearer.length > 16384 || /\s/.test(bearer)) {
       return { status: "fail", data: { session: "unauthorized" } };
@@ -2123,7 +2163,9 @@ export class ApplicationApi {
         while (boundary !== -1) {
           const chunk = buffer.slice(0, boundary).trim();
           buffer = buffer.slice(boundary + 2);
-          if (chunk.startsWith("data:")) {
+          if (chunk === ": keepalive") {
+            onKeepalive?.();
+          } else if (chunk.startsWith("data:")) {
             const raw = chunk.slice(5).trim();
             const envelope = apiResponseSchema(
               playerStreamFrameSchema,
@@ -3634,15 +3676,30 @@ export class ApplicationApi {
     );
   }
 
-  sealedPurchaseReceipt(bearer: string, body: Parameters<ApplicationApi["buySealedProduct"]>[1]) {
-    const rejected = z.strictObject({ status: z.literal("fail"), data: z.record(z.string(), z.string()) });
-    return this.request("/v1/supply/shop/buy/disposition", bearer, z.discriminatedUnion("state", [
-      z.object({ state: z.literal("accepted"), response: z.object({
-        status: z.literal("success"), data: z.object({ operationId: identifierSchema }),
-      }) }),
-      z.object({ state: z.literal("rejected"), response: rejected }),
-      z.object({ state: z.enum(["unknown", "pending"]), response: z.null() }),
-    ]), body);
+  sealedPurchaseReceipt(
+    bearer: string,
+    body: Parameters<ApplicationApi["buySealedProduct"]>[1],
+  ) {
+    const rejected = z.strictObject({
+      status: z.literal("fail"),
+      data: z.record(z.string(), z.string()),
+    });
+    return this.request(
+      "/v1/supply/shop/buy/disposition",
+      bearer,
+      z.discriminatedUnion("state", [
+        z.object({
+          state: z.literal("accepted"),
+          response: z.object({
+            status: z.literal("success"),
+            data: z.object({ operationId: identifierSchema }),
+          }),
+        }),
+        z.object({ state: z.literal("rejected"), response: rejected }),
+        z.object({ state: z.enum(["unknown", "pending"]), response: z.null() }),
+      ]),
+      body,
+    );
   }
 
   /** Purchase a sealed product directly from an active shared set supply pool. */
@@ -3677,11 +3734,7 @@ export class ApplicationApi {
   }
 
   /** Read spoiler-free Commander Bracket badge for a deck revision. */
-  deckBracketBadge(
-    bearer: string,
-    revisionId: string,
-    signal?: AbortSignal,
-  ) {
+  deckBracketBadge(bearer: string, revisionId: string, signal?: AbortSignal) {
     if (!identifierSchema.safeParse(revisionId).success) {
       return Promise.resolve<
         ApiResponse<z.infer<typeof deckBracketBadgeSchema>>
@@ -3697,11 +3750,7 @@ export class ApplicationApi {
   }
 
   /** Read pre-game SHA-256 entropy commitment for a match participant. */
-  gameEntropyCommitment(
-    bearer: string,
-    gameId: string,
-    signal?: AbortSignal,
-  ) {
+  gameEntropyCommitment(bearer: string, gameId: string, signal?: AbortSignal) {
     if (!identifierSchema.safeParse(gameId).success) {
       return Promise.resolve<
         ApiResponse<z.infer<typeof gameEntropyCommitmentSchema>>
@@ -3844,11 +3893,7 @@ export class ApplicationApi {
   }
 
   /** Read authoritative anti-snipe delayed spectator window for a match. */
-  spectatorStreamWindow(
-    bearer: string,
-    matchId: string,
-    signal?: AbortSignal,
-  ) {
+  spectatorStreamWindow(bearer: string, matchId: string, signal?: AbortSignal) {
     if (!identifierSchema.safeParse(matchId).success) {
       return Promise.resolve<
         ApiResponse<z.infer<typeof spectatorStreamWindowSchema>>
@@ -4089,7 +4134,9 @@ export class ApplicationApi {
       hasCustomCards: z.boolean(),
       playable: z.boolean(),
     });
-    const entriesParsed = z.array(cubeEntryInputSchema).safeParse(input.entries);
+    const entriesParsed = z
+      .array(cubeEntryInputSchema)
+      .safeParse(input.entries);
     const customParsed =
       input.customEntries === undefined
         ? { success: true as const }
@@ -4489,6 +4536,7 @@ export class ApplicationApi {
     bearer: string,
     eventId: string,
     input: {
+      seatIndex?: number;
       aiTier?: "normal" | "advanced";
       teamRef?: string | null;
       poolId?: string | null;
@@ -4511,6 +4559,36 @@ export class ApplicationApi {
     );
   }
 
+  /** Preserve the participant, loans and funding while changing a bot's tier. */
+  setEventAiBotTier(
+    bearer: string,
+    eventId: string,
+    participantId: string,
+    aiTier: "normal" | "advanced",
+    signal?: AbortSignal,
+  ) {
+    const ack = z.object({
+      participantId: identifierSchema,
+      aiTier: z.enum(["normal", "advanced"]),
+    });
+    if (
+      !identifierSchema.safeParse(eventId).success ||
+      !identifierSchema.safeParse(participantId).success
+    ) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ack>>>({
+        status: "fail",
+        data: { participant: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/bots/tier`,
+      bearer,
+      ack,
+      { participantId, aiTier },
+      signal,
+    );
+  }
+
   /** Host starts a filled event lobby atomically. */
   startEventLobby(bearer: string, eventId: string, signal?: AbortSignal) {
     const ackSchema = z.record(z.string(), z.unknown());
@@ -4526,6 +4604,8 @@ export class ApplicationApi {
       ackSchema,
       {},
       signal,
+      "POST",
+      60_000,
     );
   }
 

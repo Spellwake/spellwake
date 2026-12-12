@@ -22,6 +22,30 @@ import { openNativeCheckout } from "../lib/checkout";
 
 const id = "7b0ab1bc-8bf0-4159-b951-4d15ca766c1d";
 const other = "8b0ab1bc-8bf0-4159-b951-4d15ca766c1d";
+test("idle match keepalives survive packet boundaries without creating game frames", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder();
+      for (const packet of [": keep", "alive\n", "\n: comment\n\n: keepalive\n\n"]) {
+        controller.enqueue(encoder.encode(packet));
+      }
+      controller.close();
+    },
+  });
+  const api = ApplicationApi.create("https://api.example", async () => new Response(body))!;
+  let heartbeats = 0;
+  let frames = 0;
+  const result = await api.gameStream(
+    "session", id, other, null,
+    () => { frames++; },
+    undefined,
+    () => { heartbeats++; },
+  );
+  expect(result.status).toBe("success");
+  expect(heartbeats).toBe(2);
+  expect(frames).toBe(0);
+});
+
 test("social protocol preserves Unicode scalar bounds and denies caller identity", () => {
   const input = {
     kind: "send_dm",

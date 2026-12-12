@@ -292,7 +292,7 @@ export function useConnectedLeague(format: string | null): LeagueSource {
           ends: endsOf(season.endAt),
           endAt: season.endAt,
         }
-      : seasonOf(new Date()),
+      : null,
     formats,
     ranks: {
       rows: rankData ? formatRanks : [],

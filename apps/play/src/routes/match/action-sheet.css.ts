@@ -1,5 +1,6 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 
 /* Action Sheet & Modal Fallback Picker — 100% tokenized Obsidian Glass & Gold */
 
@@ -23,9 +24,8 @@ export const sheetPanel = style({
   gap: t.space.md,
   padding: t.space.lg,
   borderRadius: t.size.radius,
-  border: `${t.preference.thin} solid ${t.color.goldEdge}`,
-  background: t.glass.elevated,
-  backdropFilter: t.glass.blurPanel,
+  border: `${t.preference.thin} solid ${glassEdge}`,
+  ...navigationGlass,
   color: t.ink.primary,
   fontFamily: t.font.face,
   overflowY: "auto",
@@ -92,7 +92,7 @@ export const optionButton = style({
   padding: `${t.space.sm} ${t.space.md}`,
   borderRadius: t.preference.adjustRadius,
   border: `${t.preference.thin} solid ${t.glass.border}`,
-  background: t.glass.control,
+  background: t.glass.recessed,
   color: t.ink.primary,
   fontFamily: t.font.face,
   fontSize: t.type.sm,
@@ -127,7 +127,7 @@ export const chipButton = style({
   padding: `${t.space.xs} ${t.space.md}`,
   borderRadius: t.preference.pill,
   border: `${t.preference.thin} solid ${t.glass.border}`,
-  background: t.glass.control,
+  background: t.glass.recessed,
   color: t.ink.primary,
   fontFamily: t.font.face,
   fontSize: t.type.sm,
@@ -169,7 +169,7 @@ export const stepperButton = style({
   justifyContent: "center",
   borderRadius: t.preference.adjustRadius,
   border: `${t.preference.thin} solid ${t.glass.border}`,
-  background: t.glass.control,
+  background: t.glass.recessed,
   color: t.ink.primary,
   fontFamily: t.font.mono,
   fontSize: t.type.md,
@@ -231,9 +231,8 @@ export const inspectActionButton = style({
   gap: t.space.xs,
   padding: `${t.space.sm} ${t.space.md}`,
   borderRadius: t.preference.adjustRadius,
-  border: `${t.preference.thin} solid ${t.color.goldEdge}`,
-  background: t.glass.elevated,
-  backdropFilter: t.glass.blurControl,
+  border: `${t.preference.thin} solid ${glassEdge}`,
+  ...navigationGlass,
   color: t.ink.primary,
   fontFamily: t.font.display,
   fontSize: t.type.sm,
@@ -294,9 +293,8 @@ export const fallbackModeCard = style({
   gap: t.space.md,
   padding: t.space.lg,
   borderRadius: t.size.radius,
-  border: `${t.preference.thin} solid ${t.color.goldEdge}`,
-  background: t.glass.elevated,
-  backdropFilter: t.glass.blurPanel,
+  border: `${t.preference.thin} solid ${glassEdge}`,
+  ...navigationGlass,
   color: t.ink.primary,
 });
 

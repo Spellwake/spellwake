@@ -157,6 +157,375 @@ impl EffectWindow {
         frozen
     }
 
+    /// Apply non-body static/temporary life-gain modifiers (`ModifyLifeGain`,
+    /// `ConditionalModifyLifeGain`, `InvertToLifeLoss`, and life-gain prohibitions) to a
+    /// single lifelink gain without clamping against pre-loss `max_life_caps` or silently
+    /// swallowing optional/mandatory body replacements.
+    pub(super) fn adjust_lifelink_life_gain(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        player: SeatId,
+        raw: RulesInteger,
+        spell_or_ability_controller: Option<SeatId>,
+    ) -> Result<Option<crate::life::LifeAdjustment>, EffectError> {
+        if !raw.is_positive() {
+            return Ok(None);
+        }
+        if self
+            .life_total_cant_change_players(current)
+            .contains(&player)
+            || self.life_gain_prohibitions(current)?.contains(&player)
+        {
+            return Ok(None);
+        }
+        let mut total_add = 0i64;
+        let mut factors: Vec<u8> = Vec::new();
+        let mut lose_instead = false;
+        let mut skip_event = false;
+
+        for active in &self.temporary_rules {
+            let Some(ability) = self.active_temporary_static(active, current) else {
+                continue;
+            };
+            match ability {
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ModifyLifeGain {
+                            player: relation,
+                            add,
+                            multiply,
+                            lose_instead: invert,
+                        },
+                    ..
+                } => {
+                    let applies = match relation {
+                        crate::program::PlayerRelation::Controller => player == active.controller,
+                        crate::program::PlayerRelation::Opponent => self
+                            .combat_rules
+                            .opponents(self.window.participants(), active.controller)?
+                            .contains(&player),
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if applies {
+                        if *multiply == 0 {
+                            skip_event = true;
+                        } else {
+                            total_add = total_add.saturating_add(i64::from(*add));
+                            if *multiply > 1 {
+                                factors.push(*multiply);
+                            }
+                            if *invert {
+                                lose_instead = true;
+                            }
+                        }
+                    }
+                }
+                crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::LifeGain { player: relation },
+                    condition,
+                    action,
+                    ..
+                } => {
+                    let applies = match relation {
+                        crate::program::AffectedPlayers::BoundSlot(_) => false,
+                        crate::program::AffectedPlayers::One(rp) => match rp {
+                            crate::program::ResolvingPlayer::Controller => {
+                                player == active.controller
+                            }
+                            crate::program::ResolvingPlayer::TargetPlayer => {
+                                if !active.resolved_players.is_empty() {
+                                    active.resolved_players.contains(&player)
+                                } else {
+                                    matches!(
+                                        active.target,
+                                        Some(TargetRef::Player(tp)) if tp == player
+                                    )
+                                }
+                            }
+                            crate::program::ResolvingPlayer::TargetController => {
+                                if !active.resolved_players.is_empty() {
+                                    active.resolved_players.contains(&player)
+                                } else {
+                                    match active.target {
+                                        Some(TargetRef::Player(tp)) => tp == player,
+                                        Some(TargetRef::Object(obj)) => {
+                                            current.get(obj).and_then(|v| v.controller)
+                                                == Some(player)
+                                        }
+                                        _ => false,
+                                    }
+                                }
+                            }
+                            _ => {
+                                if !active.resolved_players.is_empty() {
+                                    active.resolved_players.contains(&player)
+                                } else {
+                                    true
+                                }
+                            }
+                        },
+                        crate::program::AffectedPlayers::EachOpponent
+                        | crate::program::AffectedPlayers::EachOtherPlayer => self
+                            .combat_rules
+                            .opponents(self.window.participants(), active.controller)?
+                            .contains(&player),
+                        crate::program::AffectedPlayers::YourTeam => {
+                            crate::variants::are_teammates(
+                                &self.seat_teams,
+                                active.controller,
+                                player,
+                            )
+                        }
+                        crate::program::AffectedPlayers::StonedPlayers => {
+                            self.is_player_stoned(player)
+                        }
+                        crate::program::AffectedPlayers::EachPlayer
+                        | crate::program::AffectedPlayers::OpponentsOf(_)
+                        | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+                    };
+                    let cond_ok = condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            current,
+                            cond,
+                            active.source_object,
+                            active.controller,
+                            Some(player),
+                        )
+                    });
+                    if applies && cond_ok {
+                        match action {
+                            crate::characteristics::StaticReplacementAction::ModifyAmount {
+                                add,
+                                multiply,
+                            } => {
+                                if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                                    && let Some(u) = v.to_usize()
+                                {
+                                    total_add = total_add
+                                        .saturating_add(i64::try_from(u).unwrap_or(i64::MAX));
+                                }
+                                if *multiply > 1 {
+                                    factors.push(*multiply);
+                                }
+                            }
+                            crate::characteristics::StaticReplacementAction::Skip => {
+                                skip_event = true;
+                            }
+                            crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
+                                spell_or_ability_controller_only,
+                            } if !*spell_or_ability_controller_only
+                                || spell_or_ability_controller == Some(player) =>
+                            {
+                                lose_instead = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for source in current
+            .objects
+            .values()
+            .filter(|perm| perm.zone == ObjectZone::Battlefield)
+        {
+            let Some(source_ctrl) = source.controller else {
+                continue;
+            };
+            for ability in source
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&source.printed_text.additional_battlefield_abilities)
+            {
+                let active = source.abilities.continuous == Some(ability.id())
+                    || source
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ability.id());
+                if !active {
+                    continue;
+                }
+                match ability {
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::ModifyLifeGain {
+                                player: relation,
+                                add,
+                                multiply,
+                                lose_instead: invert,
+                            },
+                        ..
+                    } => {
+                        let applies = match relation {
+                            crate::program::PlayerRelation::Controller => player == source_ctrl,
+                            crate::program::PlayerRelation::Opponent => self
+                                .combat_rules
+                                .opponents(self.window.participants(), source_ctrl)?
+                                .contains(&player),
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        };
+                        if applies {
+                            if *multiply == 0 {
+                                skip_event = true;
+                            } else {
+                                total_add = total_add.saturating_add(i64::from(*add));
+                                if *multiply > 1 {
+                                    factors.push(*multiply);
+                                }
+                                if *invert {
+                                    lose_instead = true;
+                                }
+                            }
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::ConditionalModifyLifeGain {
+                                condition,
+                                player: relation,
+                                add,
+                                multiply,
+                            },
+                        ..
+                    } => {
+                        let applies = match relation {
+                            crate::program::PlayerRelation::Controller => player == source_ctrl,
+                            crate::program::PlayerRelation::Opponent => self
+                                .combat_rules
+                                .opponents(self.window.participants(), source_ctrl)?
+                                .contains(&player),
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        };
+                        if applies {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &current.objects,
+                                source: source.object,
+                                controller: source_ctrl,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            if crate::characteristics::eval_world_condition(&ctx, condition) {
+                                total_add = total_add.saturating_add(i64::from(*add));
+                                if *multiply > 1 {
+                                    factors.push(*multiply);
+                                }
+                            }
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        event: crate::characteristics::ReplaceableEvent::LifeGain { player: rel },
+                        condition,
+                        action,
+                        ..
+                    } => {
+                        let applies = match rel {
+                            crate::program::AffectedPlayers::BoundSlot(_) => false,
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::Controller,
+                            ) => player == source_ctrl,
+                            crate::program::AffectedPlayers::EachOpponent
+                            | crate::program::AffectedPlayers::EachOtherPlayer => self
+                                .combat_rules
+                                .opponents(self.window.participants(), source_ctrl)?
+                                .contains(&player),
+                            crate::program::AffectedPlayers::YourTeam => {
+                                crate::variants::are_teammates(
+                                    &self.seat_teams,
+                                    source_ctrl,
+                                    player,
+                                )
+                            }
+                            crate::program::AffectedPlayers::StonedPlayers => {
+                                self.is_player_stoned(player)
+                            }
+                            crate::program::AffectedPlayers::EachPlayer
+                            | crate::program::AffectedPlayers::One(_)
+                            | crate::program::AffectedPlayers::OpponentsOf(_)
+                            | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
+                        };
+                        let cond_ok = condition.as_deref().is_none_or(|cond| {
+                            self.eval_static_source_condition_at(
+                                current,
+                                cond,
+                                Some(source.object),
+                                source_ctrl,
+                                Some(player),
+                            )
+                        });
+                        if applies && cond_ok {
+                            match action {
+                                crate::characteristics::StaticReplacementAction::ModifyAmount {
+                                    add,
+                                    multiply,
+                                } => {
+                                    if let crate::program::ValueExpr::Literal(v) = add.as_ref()
+                                        && let Some(u) = v.to_usize()
+                                    {
+                                        total_add = total_add
+                                            .saturating_add(i64::try_from(u).unwrap_or(i64::MAX));
+                                    }
+                                    if *multiply > 1 {
+                                        factors.push(*multiply);
+                                    }
+                                }
+                                crate::characteristics::StaticReplacementAction::Skip => {
+                                    skip_event = true;
+                                }
+                                crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
+                                    spell_or_ability_controller_only,
+                                } if !*spell_or_ability_controller_only
+                                    || spell_or_ability_controller == Some(player) =>
+                                {
+                                    lose_instead = true;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        if skip_event {
+            return Ok(None);
+        }
+        let mut amount = raw;
+        if total_add != 0 {
+            amount = amount.plus(&RulesInteger::from(total_add)).max(0.into());
+        }
+        let double_doublers = self.count_double_doubling_effects(current);
+        for factor in factors {
+            let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
+            amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
+        }
+        if !amount.is_positive() {
+            return Ok(None);
+        }
+        if lose_instead {
+            if self.life_loss_prohibitions().contains(&player) {
+                return Ok(None);
+            }
+            Ok(Some(crate::life::LifeAdjustment::Lose(amount)))
+        } else {
+            Ok(Some(crate::life::LifeAdjustment::Gain(amount)))
+        }
+    }
+
     pub(super) fn restrict_life_gains(
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,

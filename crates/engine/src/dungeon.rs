@@ -541,6 +541,9 @@ pub fn incubator_token_creation(
     let mut back = Program::creature(None, 0.into(), 0.into(), back_subtypes);
     back.card_types.insert(CardType::Artifact);
     back.effect_defined_colors = Some(BTreeSet::new());
+    if let Ok(name) = spellwake_contracts::names::EnglishCardName::new("Phyrexian Token".into()) {
+        back.names = spellwake_contracts::names::ObjectNames::single(name);
+    }
     let mut front = Program::artifact(
         None,
         vec![ActivatedAbility {

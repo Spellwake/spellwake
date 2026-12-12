@@ -314,8 +314,8 @@ pub fn compile_custom_card(
         "normal" | "planeswalker" | "saga" | "class" | "case" | "mutate" | "prototype"
         | "leveler" | "station" | "token" | "emblem" | "meld" | "dungeon" | "plane"
         | "phenomenon" | "scheme" | "conspiracy" => 1,
-        "transform" | "modal_dfc" | "adventure" | "omen" | "split" | "room" | "aftermath"
-        | "flip" => 2,
+        "transform" | "modal_dfc" | "adventure" | "omen" | "prepare" | "split" | "room"
+        | "aftermath" | "flip" => 2,
         other => {
             diagnostics.push(CompileDiagnostic {
                 severity: DiagnosticSeverity::Error,
@@ -532,6 +532,7 @@ pub fn compile_custom_card(
             mana_cost: Some(f.mana_cost.clone().unwrap_or_default()),
             power: f.power.clone(),
             toughness: f.toughness.clone(),
+            color_indicator: f.color_indicator.clone().filter(|v| !v.is_empty()),
         })
         .collect();
     let card = InventoryCard {

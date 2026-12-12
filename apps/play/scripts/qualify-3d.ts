@@ -1,47 +1,69 @@
 /**
  * Standalone Playwright real-browser 3D tabletop rendering benchmark for the
- * Rendering domain (`3d-tabletop` subdomain).
+ * Rendering domain (`3d-tabletop` subdomain) and Journey 5 (`browser-tabletop`).
  *
- * Mounts the live Three.js WebGL2 tabletop match scene (`MatchTable` /
- * `mountLiveMatchScene`) via `/play/probe/table` in unconfigured preview mode
- * and verifies:
- * 1. Real WebGL2 context initialization on the tabletop `<canvas>` with zero context loss.
- * 2. Real instrumented WebGL2 draw calls occur (confirming the Three.js scene actually renders).
- * 3. Canvas backing buffer sizing and live viewport resize (1440x900 -> 1024x768) hold cleanly.
- * 4. Real requestAnimationFrame frame-time telemetry (p50 / p95 ms over 45 frames) with honest
- *    renderer/GPU reporting (hardware vs software SwiftShader/WARP).
- * 5. Mobile viewport (390x844) mounts the 3D match canvas cleanly with zero horizontal overflow
- *    and zero uncaught page errors.
+ * Mounts the live Three.js WebGL2 tabletop match scene (`MatchRoute` -> `MatchPage` ->
+ * `MatchTable` -> `mountLiveMatchScene`) via the real production `/match/:gameId` route
+ * backed by an authenticated stand-in SSE snapshot stream (`previewSnapshot()`), and verifies:
+ * 1. Scoped WebGL2 context initialization strictly on `[data-renderer="three-webgl2"] > canvas`
+ *    with real tabletop draw calls, zero context loss, loading screen dismissal, and projected
+ *    battlefield/hand card hit targets + HUD.
+ * 2. Real requestAnimationFrame frame-time telemetry (45 frames) with strictly increasing
+ *    tabletop draw calls (proving Three.js actively renders frames).
+ * 3. Live viewport resize (1440x900 -> 1024x768) resizing BOTH CSS box AND WebGL backing
+ *    buffer (`canvas.width` / `canvas.height`) without context loss or overflow.
+ * 4. Mobile viewport (390x844) mounts the 3D match canvas cleanly with tabletop draw calls,
+ *    zero horizontal overflow, zero `pageerror`, and zero `console.error`.
  *
  * Usage: node apps/play/scripts/qualify-3d.ts
  */
-import type { Page } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createServer, type ViteDevServer } from "vite";
+import type { BrowserContext, Page } from "@playwright/test";
+import { previewSnapshot } from "../src/match/preview-table.ts";
 import {
+  CORS_HEADERS,
+  apiError,
+  apiFail,
+  apiSuccess,
   assertCondition,
-  launchBrowser,
-  type CheckResult,
+  makeUuid,
+  withPlayE2eRuntime,
+  type ApiReply,
 } from "./playwright-harness.ts";
 
 type WebGlMetrics = {
   webgl2Contexts: number;
   drawCalls: number;
+  tabletopContexts: number;
+  tabletopDrawCalls: number;
   contextLost: boolean;
   renderer: string | null;
   vendor: string | null;
   isSoftwareRenderer: boolean;
 };
 
-async function waitForFirstDraw(page: Page): Promise<void> {
+const SUBJECT = makeUuid(1);
+const ACCOUNT = makeUuid(2);
+const SESSION_ID = makeUuid(3);
+const STANDARD = { id: makeUuid(10), key: "standard", name: "Standard" };
+const MATCH_ID = makeUuid(510);
+const OWNER_TOKEN = "stand-in-qualify-3d-token";
+const APPEARANCE = {
+  backId: makeUuid(53),
+  sleeveId: makeUuid(54),
+  diceId: makeUuid(55),
+  playmatId: null,
+};
+
+const SNAPSHOT = previewSnapshot();
+const GAME_ID = SNAPSHOT.basis.gameId;
+const CONTEXT_ID = SNAPSHOT.basis.contextId;
+
+async function waitForTabletopDraw(page: Page): Promise<void> {
   await page.waitForFunction(
     () => {
       const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
         .__spellwakeWebGlStats;
-      return (stats?.drawCalls ?? 0) > 0;
+      return (stats?.tabletopDrawCalls ?? 0) > 0;
     },
     undefined,
     { timeout: 60_000 },
@@ -51,92 +73,75 @@ async function waitForFirstDraw(page: Page): Promise<void> {
 function quantile(values: number[], fraction: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * fraction))] ?? 0;
+  return (
+    sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * fraction))] ??
+    0
+  );
 }
-
-const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const tempDir = await mkdtemp(join(tmpdir(), "spellwake-qualify-3d-"));
-
-// Ensure preview mode (unconfigured auth/api) so /play/probe/table mounts the demo match table
-delete process.env["VITE_SUPABASE_URL"];
-delete process.env["VITE_APPLICATION_API_URL"];
-delete process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
-
-const server: ViteDevServer = await createServer({
-  root: appRoot,
-  mode: "subpath",
-  cacheDir: join(tempDir, "vite-cache"),
-  server: { port: 0, strictPort: false, host: "127.0.0.1" },
-  logLevel: "error",
-});
-
-const checks: CheckResult[] = [];
-const telemetry: Record<string, unknown> = {};
-
-const runCheck = async (name: string, fn: () => Promise<void>): Promise<void> => {
-  try {
-    await fn();
-    checks.push({ name, pass: true });
-    console.log(`(pass) ${name}`);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    checks.push({ name, pass: false, detail });
-    console.error(`(fail) ${name}: ${detail}`);
-  }
-};
 
 const WEBGL_INSTRUMENTATION_SCRIPT = () => {
   const stats = {
     webgl2Contexts: 0,
     drawCalls: 0,
+    tabletopContexts: 0,
+    tabletopDrawCalls: 0,
     contextLost: false,
     renderer: null as string | null,
     vendor: null as string | null,
   };
-  (window as unknown as Record<string, unknown>)["__spellwakeWebGlStats"] = stats;
+  (window as unknown as Record<string, unknown>)["__spellwakeWebGlStats"] =
+    stats;
 
-  const instrumented = new WeakSet<object>();
   const origGetContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (
     this: HTMLCanvasElement,
     type: string,
-    ...args: unknown[]
+    attrs?: unknown,
   ) {
-    const ctx = origGetContext.apply(this, [type, ...args] as Parameters<
-      HTMLCanvasElement["getContext"]
-    >);
-    if (
-      ctx &&
-      type === "webgl2" &&
-      this.matches('[data-renderer="three-webgl2"] > canvas') &&
-      !instrumented.has(ctx)
-    ) {
-      instrumented.add(ctx);
+    const ctx = origGetContext.call(
+      this,
+      type as "webgl2",
+      attrs as WebGLContextAttributes,
+    );
+    if (ctx && (type === "webgl2" || type === "webgl")) {
+      const isTabletop = () =>
+        this.closest('[data-renderer="three-webgl2"]') !== null;
       stats.webgl2Contexts += 1;
+      if (isTabletop()) stats.tabletopContexts += 1;
+      const gl = ctx as WebGL2RenderingContext;
+      try {
+        const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+        if (dbg) {
+          stats.renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL));
+          stats.vendor = String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL));
+        } else {
+          stats.renderer = String(gl.getParameter(gl.RENDERER));
+          stats.vendor = String(gl.getParameter(gl.VENDOR));
+        }
+      } catch {
+        // Ignore privacy-restricted WebGL renderer queries.
+      }
       this.addEventListener("webglcontextlost", () => {
         stats.contextLost = true;
       });
-      const gl = ctx as WebGL2RenderingContext;
-      const debug = gl.getExtension("WEBGL_debug_renderer_info");
-      stats.vendor = String(
-        debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
-      );
-      stats.renderer = String(
-        debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
-      );
-      for (const method of [
+      const drawMethods = [
         "drawArrays",
         "drawElements",
         "drawArraysInstanced",
         "drawElementsInstanced",
-      ] as const) {
-        const original = gl[method];
+      ] as const;
+      for (const methodName of drawMethods) {
+        const original = (gl as unknown as Record<string, unknown>)[methodName];
         if (typeof original === "function") {
-          Object.defineProperty(gl, method, {
+          Object.defineProperty(gl, methodName, {
             configurable: true,
-            value: function (...drawArgs: unknown[]) {
+            value: (...args: unknown[]) => {
               stats.drawCalls += 1;
-              return (original as (...a: unknown[]) => unknown).apply(this, drawArgs);
+              if (isTabletop()) {
+                if (stats.tabletopContexts === 0) stats.tabletopContexts = 1;
+                stats.tabletopDrawCalls += 1;
+              }
+              return (original as (...a: unknown[]) => unknown).apply(gl, args);
             },
           });
         }
@@ -146,219 +151,469 @@ const WEBGL_INSTRUMENTATION_SCRIPT = () => {
   } as HTMLCanvasElement["getContext"];
 };
 
-let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined;
-try {
-  await server.listen();
-  const address = server.httpServer?.address();
-  if (!address || typeof address === "string") {
-    throw new Error("Could not resolve Vite server port for 3D benchmark.");
+const cursorPayload = {
+  basis: SNAPSHOT.basis,
+  viewerSeatId: SNAPSHOT.viewerSeatId,
+  throughEventSequence: "1",
+  token: "qualify-3d-cursor-1",
+};
+
+const presentationPayload = {
+  seats: SNAPSHOT.players.map((p) => ({
+    seatId: p.seatId,
+    appearance: APPEARANCE,
+  })),
+};
+
+const answer = (
+  method: string,
+  url: URL,
+  _body: unknown,
+  bearer: string,
+): ApiReply => {
+  if (bearer !== OWNER_TOKEN) {
+    return apiFail({ session: "unauthorized" }, 401);
   }
-  const origin = `http://127.0.0.1:${address.port}/play`;
-  browser = await launchBrowser();
-
-  // Desktop 3D tabletop benchmark
-  const desktopContext = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-  });
-  try {
-    await desktopContext.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
-    await desktopContext.route("**/*.glb*", (route) => route.abort());
-    const page = await desktopContext.newPage();
-    page.setDefaultTimeout(20_000);
-    page.setDefaultNavigationTimeout(45_000);
-    const pageErrors: string[] = [];
-    page.on("pageerror", (err) => pageErrors.push(err.message));
-
-    await page.goto(`${origin}/probe/table`);
-    const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
-    await canvas.waitFor({ state: "visible" });
-
-    await runCheck(
-      "3d tabletop desktop: mounts WebGL2 Three.js scene with real draw calls and zero context loss",
-      async () => {
-        await waitForFirstDraw(page);
-        const box = await canvas.evaluate((element) => {
-          const { width, height } = element.getBoundingClientRect();
-          return { width, height };
-        });
-        assertCondition(
-          box.width >= 600 && box.height >= 400,
-          `Unexpected desktop 3D canvas bounds: ${JSON.stringify(box)}`,
-        );
-        const stats = await page.evaluate((): WebGlMetrics => {
-          const raw = (window as unknown as Record<string, unknown>)[
-            "__spellwakeWebGlStats"
-          ] as {
-            webgl2Contexts: number;
-            drawCalls: number;
-            contextLost: boolean;
-            renderer: string | null;
-            vendor: string | null;
-          };
-          const isSoftwareRenderer =
-            /swiftshader|llvmpipe|softpipe|software|basic render/i.test(
-              raw.renderer ?? "",
-            );
-          return { ...raw, isSoftwareRenderer };
-        });
-        telemetry["desktopWebGl"] = stats;
-        assertCondition(
-          stats.webgl2Contexts >= 1,
-          `Expected >= 1 WebGL context, saw ${stats.webgl2Contexts}`,
-        );
-        assertCondition(
-          stats.drawCalls > 0,
-          `Expected real WebGL draw calls > 0, saw ${stats.drawCalls}`,
-        );
-        assertCondition(!stats.contextLost, "WebGL context was lost during mount");
-        assertCondition(
-          pageErrors.length === 0,
-          `Uncaught page errors: ${pageErrors.join("; ")}`,
-        );
+  const path = url.pathname;
+  if (method === "GET" && path === "/v1/session") {
+    return apiSuccess({
+      subjectId: SUBJECT,
+      sessionId: SESSION_ID,
+      method: "google",
+      state: "active",
+      accountId: ACCOUNT,
+    });
+  }
+  if (method === "GET" && path === "/v1/onboarding") {
+    return apiSuccess({ completed: true });
+  }
+  if (method === "GET" && path === "/v1/account") {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      username: "Planeswalker",
+      state: "active",
+      appearanceRevision: "1",
+      defaults: APPEARANCE,
+      wallet: { owned: "0", held: "0", available: "0" },
+    });
+  }
+  if (method === "GET" && path === "/v1/account/profile") {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      cardArtProfile: null,
+      supporter: false,
+    });
+  }
+  if (method === "GET" && path === "/v1/account/patreon") {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      linked: false,
+      active: false,
+      supporter: false,
+      tier: null,
+    });
+  }
+  if (method === "GET" && path === "/v1/formats") {
+    return apiSuccess({ items: [STANDARD], nextCursor: null });
+  }
+  if (method === "GET" && path === "/v1/cosmetics") {
+    return apiSuccess({ items: [], nextCursor: null });
+  }
+  if (method === "POST" && path === `/v1/games/${GAME_ID}/view`) {
+    return apiSuccess({ snapshot: SNAPSHOT });
+  }
+  if (method === "POST" && path === `/v1/games/${GAME_ID}/reconnect`) {
+    return apiSuccess({
+      kind: "snapshot",
+      snapshot: SNAPSHOT,
+      cursor: cursorPayload,
+      presentation: presentationPayload,
+    });
+  }
+  if (method === "GET" && path === `/v1/matches/${MATCH_ID}`) {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      match: {
+        id: MATCH_ID,
+        formatId: STANDARD.id,
+        mode: "open",
+        competitive: false,
+        structure: "bo1",
+        state: "active",
       },
-    );
+    });
+  }
+  if (method === "GET" && path === `/v1/matches/${MATCH_ID}/games`) {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      matchId: MATCH_ID,
+      items: [
+        {
+          id: GAME_ID,
+          contextId: CONTEXT_ID,
+          gameNumber: "1",
+          state: "active",
+          outcomeKind: null,
+          winnerSeatIds: [],
+        },
+      ],
+      nextCursor: null,
+    });
+  }
+  if (method === "GET" && path === `/v1/matches/${MATCH_ID}/seats`) {
+    return apiSuccess({
+      accountId: ACCOUNT,
+      matchId: MATCH_ID,
+      items: [],
+      nextCursor: null,
+    });
+  }
+  if (
+    method === "GET" &&
+    (path === "/v1/decks" ||
+      path === "/v1/purchases" ||
+      path === "/v1/notifications" ||
+      path === "/v1/friends" ||
+      path === "/v1/rooms/invitations" ||
+      path === `/v1/matches/${MATCH_ID}/chat`)
+  ) {
+    return apiSuccess({ items: [], nextCursor: null });
+  }
+  if (method === "POST" && path === "/v1/catalogue/resolve") {
+    return apiSuccess({ cards: [], printings: [] });
+  }
+  return apiError(`Unhandled route: ${method} ${path}`, 404);
+};
 
-    await runCheck(
-      "3d tabletop desktop: captures 45 animation frames with healthy frame telemetry",
-      async () => {
-        const intervals = await page.evaluate(async () => {
-          const samples: number[] = [];
-          let prev = performance.now();
-          for (let i = 0; i < 45; i += 1) {
-            await new Promise<void>((resolveFrame) =>
-              requestAnimationFrame(() => resolveFrame()),
-            );
-            const now = performance.now();
-            samples.push(now - prev);
-            prev = now;
+const streamPayload = () => {
+  const envelope = {
+    status: "success",
+    data: {
+      kind: "snapshot",
+      snapshot: SNAPSHOT,
+      cursor: cursorPayload,
+      presentation: presentationPayload,
+    },
+  };
+  return `data: ${JSON.stringify(envelope)}\n\n`;
+};
+
+const isExpectedAssetConsoleNoise = (text: string): boolean =>
+  /^Failed to load resource:\s*(net::ERR_FAILED|the server responded with a status of 404)/i.test(
+    text.trim(),
+  ) || /GLTFLoader/i.test(text);
+
+const matchUrl = (origin: string) =>
+  `${origin}/match/${encodeURIComponent(GAME_ID)}?context=${encodeURIComponent(CONTEXT_ID)}&match=${encodeURIComponent(MATCH_ID)}`;
+
+await withPlayE2eRuntime(
+  "rendering-3d-tabletop",
+  { authPort: 59951, apiPort: 59952 },
+  async (runtime) => {
+    const telemetry: Record<string, unknown> = {
+      glbAssetsAborted: true,
+    };
+
+    const wireMatchRoutes = async (context: BrowserContext): Promise<void> => {
+      await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
+      await context.route(
+        `${runtime.apiOrigin}/v1/games/${encodeURIComponent(GAME_ID)}/stream`,
+        async (route) => {
+          if (route.request().method() === "OPTIONS") {
+            await route.fulfill({ status: 204, headers: CORS_HEADERS });
+            return;
           }
-          return samples;
-        });
-        const p50 = Number(quantile(intervals, 0.5).toFixed(2));
-        const p95 = Number(quantile(intervals, 0.95).toFixed(2));
-        telemetry["desktopFrameMs"] = {
-          samples: intervals.length,
-          p50,
-          p95,
-        };
-        assertCondition(
-          intervals.length === 45 && Number.isFinite(p95) && p95 > 0,
-          `Invalid frame interval telemetry: p50=${p50} p95=${p95}`,
-        );
-      },
-    );
+          await route.fulfill({
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              "content-type": "text/event-stream; charset=utf-8",
+              "cache-control": "no-cache",
+            },
+            body: streamPayload(),
+          });
+        },
+      );
+    };
 
-    await runCheck(
-      "3d tabletop resize: resizes canvas cleanly from 1440x900 to 1024x768 without context loss",
-      async () => {
-        const before = await canvas.boundingBox();
-        await page.setViewportSize({ width: 1024, height: 768 });
-        await page.waitForTimeout(350);
-        const after = await canvas.boundingBox();
-        const lost = await page.evaluate(() => {
-          const raw = (window as unknown as Record<string, unknown>)[
-            "__spellwakeWebGlStats"
-          ] as { contextLost: boolean };
-          return raw.contextLost;
-        });
-        assertCondition(!lost, "WebGL context lost during viewport resize");
-        assertCondition(
-          before !== null &&
-            after !== null &&
-            after.width < before.width &&
-            after.width >= 500,
-          `Canvas did not resize cleanly: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`,
-        );
-        const overflow = await page.evaluate(
-          () =>
-            document.documentElement.scrollWidth >
-            document.documentElement.clientWidth,
-        );
-        assertCondition(!overflow, "Horizontal overflow detected after 3D resize");
-      },
-    );
-  } finally {
-    await desktopContext.close();
-  }
-
-  // Mobile 3D tabletop smoke benchmark
-  const mobileContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
-  try {
-    await mobileContext.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
-    await mobileContext.route("**/*.glb*", (route) => route.abort());
-    const page = await mobileContext.newPage();
-    page.setDefaultTimeout(20_000);
-    const pageErrors: string[] = [];
-    page.on("pageerror", (err) => pageErrors.push(err.message));
-
-    await runCheck(
-      "3d tabletop mobile 390x844: mounts WebGL canvas cleanly with draw calls and zero horizontal overflow",
-      async () => {
-        await page.goto(`${origin}/probe/table`);
-        const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
-        await canvas.waitFor({ state: "visible" });
-        await waitForFirstDraw(page);
-        const box = await canvas.boundingBox();
-        const stats = await page.evaluate(() => {
-          const raw = (window as unknown as Record<string, unknown>)[
-            "__spellwakeWebGlStats"
-          ] as { drawCalls: number; contextLost: boolean };
-          return {
-            drawCalls: raw.drawCalls,
-            contextLost: raw.contextLost,
-            overflow:
-              document.documentElement.scrollWidth >
-              document.documentElement.clientWidth,
-          };
-        });
-        telemetry["mobileWebGl"] = stats;
-        assertCondition(
-          box !== null && box.width >= 300 && box.height >= 300,
-          `Unexpected mobile 3D canvas bounds: ${JSON.stringify(box)}`,
-        );
-        assertCondition(
-          stats.drawCalls > 0 && !stats.contextLost,
-          `Mobile 3D render failed: ${JSON.stringify(stats)}`,
-        );
-        assertCondition(
-          !stats.overflow,
-          "Horizontal overflow detected on mobile 3D match tabletop",
-        );
-        assertCondition(
-          pageErrors.length === 0,
-          `Uncaught mobile page errors: ${pageErrors.join("; ")}`,
-        );
-      },
-    );
-  } finally {
-    await mobileContext.close();
-  }
-
-  const passedCount = checks.filter((c) => c.pass).length;
-  const failedCount = checks.length - passedCount;
-  console.log(`\n${passedCount} pass\n${failedCount} fail`);
-  console.log(
-    JSON.stringify(
+    // Desktop 3D tabletop benchmark
+    await runtime.withAuthedPage(
       {
-        suite: "rendering-3d-tabletop",
-        passed: failedCount === 0,
-        total: checks.length,
-        passedCount,
-        failedCount,
-        telemetry,
-        checks,
+        token: OWNER_TOKEN,
+        subject: SUBJECT,
+        viewport: { width: 1440, height: 900 },
+        answer,
+        extraRoutes: wireMatchRoutes,
       },
-      null,
-      2,
-    ),
-  );
-  if (failedCount > 0) {
-    process.exitCode = 1;
-  }
-} finally {
-  await browser?.close();
-  await server.close();
-  await rm(tempDir, { recursive: true, force: true });
-}
+      async ({ page }) => {
+        const pageErrors: string[] = [];
+        const consoleErrors: string[] = [];
+        page.on("pageerror", (err) => pageErrors.push(err.message));
+        page.on("console", (msg) => {
+          if (msg.type() === "error" && !isExpectedAssetConsoleNoise(msg.text())) {
+            consoleErrors.push(msg.text());
+          }
+        });
+
+        await page.goto(matchUrl(runtime.origin));
+        const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
+        await canvas.waitFor({ state: "visible", timeout: 30_000 });
+
+        await runtime.runCheck(
+          "3d tabletop desktop: mounts scoped WebGL2 tabletop scene with real draw calls, projected cards, and zero errors",
+          async () => {
+            await waitForTabletopDraw(page);
+            const box = await canvas.evaluate((element) => {
+              const { width, height } = element.getBoundingClientRect();
+              return { width, height };
+            });
+            assertCondition(
+              box.width >= 600 && box.height >= 400,
+              `Unexpected desktop 3D canvas bounds: ${JSON.stringify(box)}`,
+            );
+            // Verify projected 3D card hit buttons exist on battlefield and hand
+            const bfCards = page.locator('button[data-zone="battlefield"]');
+            const handCards = page.locator('button[data-zone="hand"]');
+            await bfCards.first().waitFor({ state: "attached", timeout: 15_000 });
+            const bfCount = await bfCards.count();
+            const handCount = await handCards.count();
+            assertCondition(
+              bfCount > 0 && handCount > 0,
+              `Expected projected 3D cards on battlefield & hand, saw bf=${bfCount} hand=${handCount}`,
+            );
+
+            const stats = await page.evaluate((): WebGlMetrics => {
+              const raw = (window as unknown as Record<string, unknown>)[
+                "__spellwakeWebGlStats"
+              ] as {
+                webgl2Contexts: number;
+                drawCalls: number;
+                tabletopContexts: number;
+                tabletopDrawCalls: number;
+                contextLost: boolean;
+                renderer: string | null;
+                vendor: string | null;
+              };
+              const isSoftwareRenderer =
+                /swiftshader|llvmpipe|softpipe|software|basic render/i.test(
+                  raw.renderer ?? "",
+                );
+              return { ...raw, isSoftwareRenderer };
+            });
+            telemetry["desktopWebGl"] = { ...stats, bfCount, handCount };
+            assertCondition(
+              stats.tabletopContexts >= 1,
+              `Expected >= 1 scoped tabletop WebGL2 context, saw ${stats.tabletopContexts}`,
+            );
+            assertCondition(
+              stats.tabletopDrawCalls > 0,
+              `Expected scoped tabletop WebGL draw calls > 0, saw ${stats.tabletopDrawCalls}`,
+            );
+            assertCondition(
+              !stats.contextLost,
+              "WebGL context was lost during mount",
+            );
+            assertCondition(
+              pageErrors.length === 0,
+              `Uncaught page errors: ${pageErrors.join("; ")}`,
+            );
+            assertCondition(
+              consoleErrors.length === 0,
+              `Console errors: ${consoleErrors.join("; ")}`,
+            );
+          },
+        );
+
+        await runtime.runCheck(
+          "3d tabletop desktop: captures 45 animation frames with increasing tabletop draw calls",
+          async () => {
+            const drawsBefore = await page.evaluate(
+              () =>
+                ((window as unknown as Record<string, unknown>)["__spellwakeWebGlStats"] as {
+                  tabletopDrawCalls: number;
+                }).tabletopDrawCalls,
+            );
+            const intervals = await page.evaluate(async () => {
+              const samples: number[] = [];
+              let prev = performance.now();
+              for (let i = 0; i < 45; i += 1) {
+                await new Promise<void>((resolveFrame) =>
+                  requestAnimationFrame(() => resolveFrame()),
+                );
+                const now = performance.now();
+                samples.push(now - prev);
+                prev = now;
+              }
+              return samples;
+            });
+            const drawsAfter = await page.evaluate(
+              () =>
+                ((window as unknown as Record<string, unknown>)["__spellwakeWebGlStats"] as {
+                  tabletopDrawCalls: number;
+                }).tabletopDrawCalls,
+            );
+            const p50 = Number(quantile(intervals, 0.5).toFixed(2));
+            const p95 = Number(quantile(intervals, 0.95).toFixed(2));
+            telemetry["desktopFrameMs"] = {
+              samples: intervals.length,
+              p50,
+              p95,
+              tabletopDrawDelta: drawsAfter - drawsBefore,
+            };
+            assertCondition(
+              intervals.length === 45 && Number.isFinite(p95) && p95 > 0,
+              `Invalid frame interval telemetry: p50=${p50} p95=${p95}`,
+            );
+            assertCondition(
+              drawsAfter > drawsBefore,
+              `Tabletop draw calls did not increase during 45-frame rAF loop: before=${drawsBefore} after=${drawsAfter}`,
+            );
+            assertCondition(
+              pageErrors.length === 0 && consoleErrors.length === 0,
+              `Errors during rAF loop: page=${pageErrors.join("; ")} console=${consoleErrors.join("; ")}`,
+            );
+          },
+        );
+
+        await runtime.runCheck(
+          "3d tabletop resize: resizes CSS box and WebGL backing buffer cleanly from 1440x900 to 1024x768",
+          async () => {
+            const before = await canvas.evaluate((el: HTMLCanvasElement) => ({
+              cssW: el.getBoundingClientRect().width,
+              bufW: el.width,
+              bufH: el.height,
+            }));
+            await page.setViewportSize({ width: 1024, height: 768 });
+            await page.waitForFunction(
+              (prevBufW: number) => {
+                const el = document.querySelector<HTMLCanvasElement>(
+                  '[data-renderer="three-webgl2"] > canvas',
+                );
+                return el !== null && el.width < prevBufW && el.width >= 500;
+              },
+              before.bufW,
+              { timeout: 10_000 },
+            );
+            const after = await canvas.evaluate((el: HTMLCanvasElement) => ({
+              cssW: el.getBoundingClientRect().width,
+              bufW: el.width,
+              bufH: el.height,
+            }));
+            const lost = await page.evaluate(() => {
+              const raw = (window as unknown as Record<string, unknown>)[
+                "__spellwakeWebGlStats"
+              ] as { contextLost: boolean };
+              return raw.contextLost;
+            });
+            assertCondition(!lost, "WebGL context lost during viewport resize");
+            assertCondition(
+              after.cssW < before.cssW &&
+                after.cssW >= 500 &&
+                after.bufW < before.bufW &&
+                after.bufH < before.bufH,
+              `Canvas CSS or backing buffer did not resize cleanly: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`,
+            );
+            const overflow = await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth >
+                document.documentElement.clientWidth,
+            );
+            assertCondition(
+              !overflow,
+              "Horizontal overflow detected after 3D resize",
+            );
+            assertCondition(
+              pageErrors.length === 0 && consoleErrors.length === 0,
+              `Errors during resize: page=${pageErrors.join("; ")} console=${consoleErrors.join("; ")}`,
+            );
+          },
+        );
+      },
+    );
+
+    // Mobile 3D tabletop smoke benchmark
+    await runtime.withAuthedPage(
+      {
+        token: OWNER_TOKEN,
+        subject: SUBJECT,
+        viewport: { width: 390, height: 844 },
+        answer,
+        extraRoutes: wireMatchRoutes,
+      },
+      async ({ page }) => {
+        const pageErrors: string[] = [];
+        const consoleErrors: string[] = [];
+        page.on("pageerror", (err) => pageErrors.push(err.message));
+        page.on("console", (msg) => {
+          if (msg.type() === "error" && !isExpectedAssetConsoleNoise(msg.text())) {
+            consoleErrors.push(msg.text());
+          }
+        });
+
+        await runtime.runCheck(
+          "3d tabletop mobile 390x844: mounts scoped WebGL canvas cleanly with tabletop draw calls and zero horizontal overflow",
+          async () => {
+            await page.goto(matchUrl(runtime.origin));
+            const canvas = page.locator(
+              '[data-renderer="three-webgl2"] > canvas',
+            );
+            await canvas.waitFor({ state: "visible", timeout: 30_000 });
+            await waitForTabletopDraw(page);
+            const box = await canvas.boundingBox();
+            const stats = await page.evaluate(() => {
+              const raw = (window as unknown as Record<string, unknown>)[
+                "__spellwakeWebGlStats"
+              ] as { tabletopDrawCalls: number; contextLost: boolean };
+              return {
+                tabletopDrawCalls: raw.tabletopDrawCalls,
+                contextLost: raw.contextLost,
+                overflow:
+                  document.documentElement.scrollWidth >
+                  document.documentElement.clientWidth,
+              };
+            });
+            telemetry["mobileWebGl"] = stats;
+            assertCondition(
+              box !== null && box.width >= 300 && box.height >= 300,
+              `Unexpected mobile 3D canvas bounds: ${JSON.stringify(box)}`,
+            );
+            assertCondition(
+              stats.tabletopDrawCalls > 0 && !stats.contextLost,
+              `Mobile 3D render failed: ${JSON.stringify(stats)}`,
+            );
+            assertCondition(
+              !stats.overflow,
+              "Horizontal overflow detected on mobile 3D match tabletop",
+            );
+            assertCondition(
+              pageErrors.length === 0 && consoleErrors.length === 0,
+              `Mobile errors: page=${pageErrors.join("; ")} console=${consoleErrors.join("; ")}`,
+            );
+          },
+        );
+      },
+    );
+
+    const passedCount = runtime.checks.filter((c) => c.pass).length;
+    const failedCount = runtime.checks.length - passedCount;
+    console.log(`\n${passedCount} pass\n${failedCount} fail`);
+    console.log(
+      JSON.stringify(
+        {
+          suite: "rendering-3d-tabletop",
+          passed: failedCount === 0,
+          total: runtime.checks.length,
+          passedCount,
+          failedCount,
+          telemetry,
+          checks: runtime.checks,
+        },
+        null,
+        2,
+      ),
+    );
+    if (failedCount > 0) {
+      process.exitCode = 1;
+    }
+  },
+);

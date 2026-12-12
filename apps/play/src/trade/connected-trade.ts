@@ -674,7 +674,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
               queryKey: ["account-summary", owner.accountId],
             }),
             queries.invalidateQueries({
-              queryKey: ["inventory", owner.accountId],
+              queryKey: ["economy-inventory", owner.accountId],
             }),
           ]);
         }

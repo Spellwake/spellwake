@@ -19,6 +19,9 @@ pub enum DrawReplacementDomain {
     /// Another player may pay `life_cost` life to put the revealed card into its owner's graveyard
     /// instead of the drawing player drawing it (Zur's Weirding).
     RevealOpponentPayLife { card: ObjectId, life_cost: u8 },
+    /// CR 702.52a: Choose a card with Dredge in your graveyard (whose dredge N <= library size)
+    /// to mill N and return to hand instead of drawing, or decline to draw normally.
+    Dredge(Vec<ObjectId>),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawReplacementFrame {
@@ -36,6 +39,8 @@ pub enum DrawReplacementChoice {
     Bottom(Vec<ObjectId>),
     OpponentLibrary(SeatId),
     PayLifeToMill(bool),
+    /// `Some(card_id)` dredges that graveyard card; `None` declines dredging for this draw.
+    Dredge(Option<ObjectId>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +85,8 @@ pub(super) struct DrawReplacement {
     pending_weirding: Option<PendingWeirding>,
     body_reply: Option<OptionalEffectChoice>,
     declined_body: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    pending_dredge: bool,
+    dredge_declined: bool,
 }
 impl DrawReplacement {
     fn new(origin: DrawOrigin, library_owner: Option<SeatId>) -> Self {
@@ -101,6 +108,8 @@ impl DrawReplacement {
             pending_weirding: None,
             body_reply: None,
             declined_body: BTreeSet::new(),
+            pending_dredge: false,
+            dredge_declined: false,
         }
     }
     fn spend_one(&mut self) -> Result<(), EffectError> {
@@ -113,6 +122,7 @@ impl DrawReplacement {
             self.queue.pop_front();
         }
         self.declined_body.clear();
+        self.dredge_declined = false;
         Ok(())
     }
     fn prompt(
@@ -211,6 +221,9 @@ impl EffectWindow {
                         DrawReplacementDomain::RevealOpponentPayLife { .. },
                         DrawReplacementChoice::PayLifeToMill(_),
                     ) => true,
+                    (DrawReplacementDomain::Dredge(cards), DrawReplacementChoice::Dredge(opt)) => {
+                        opt.is_none_or(|id| cards.contains(&id))
+                    }
                     _ => false,
                 };
                 if !valid {
@@ -352,21 +365,36 @@ impl EffectWindow {
         if self.draw_replacement.is_none()
             && !self.has_draw_body_replacement_source()
             && !self.programs.values().any(|program| {
-                program.miracle.is_some() || program
+                program.miracle.is_some()
+                    || program.dredge.is_some()
+                    || program
                     .continuous
                     .iter()
                     .chain(&program.additional_battlefield_abilities)
-                    .any(|rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::SplitOpponentsMultipleDraw, .. }
-                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::ReplaceWithLandKind, .. }
-                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. }, .. }
-                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::ExileDrawn { .. }, .. }
-                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::DrawFromExiledPile { .. }, .. }
-                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::RevealOptionalOpponentPayLife { .. }, .. }
-                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::OptionalSkipDraw { .. }, .. }
-                        )
+                    .any(|rule| match rule {
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule:
+                                crate::characteristics::StaticDrawRule::SplitOpponentsMultipleDraw
+                                | crate::characteristics::StaticDrawRule::ReplaceWithLandKind
+                                | crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. }
+                                | crate::characteristics::StaticDrawRule::ExileDrawn { .. }
+                                | crate::characteristics::StaticDrawRule::DrawFromExiledPile { .. }
+                                | crate::characteristics::StaticDrawRule::RevealOptionalOpponentPayLife { .. }
+                                | crate::characteristics::StaticDrawRule::OptionalSkipDraw { .. },
+                            ..
+                        } => true,
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                                    grant,
+                                    ..
+                                },
+                            ..
+                        } => matches!(
+                            grant.as_ref(),
+                            crate::characteristics::GrantedSpellKeyword::Dredge(_)
+                        ),
+                        _ => false,
                     })
             })
         {
@@ -428,6 +456,100 @@ impl EffectWindow {
                 player,
                 origin: work.origin,
             };
+            if work.pending_dredge {
+                work.pending_dredge = false;
+                let Some(DrawReplacementChoice::Dredge(chosen)) = work.reply.take() else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                if let Some(card_id) = chosen {
+                    let current = self.evaluated_characteristics()?;
+                    let Some(n) = self.dredge_value_for_graveyard_card(&current, player, card_id)
+                    else {
+                        return Err(EffectError::WrongResolutionFrame);
+                    };
+                    let lib_cards: Vec<ObjectId> = self
+                        .window
+                        .cards()
+                        .library(player)
+                        .iter()
+                        .copied()
+                        .take(usize::from(n))
+                        .collect();
+                    if lib_cards.len() < usize::from(n) {
+                        return Err(EffectError::WrongResolutionFrame);
+                    }
+                    if !lib_cards.is_empty() {
+                        let mill_moves: Vec<(ObjectId, ObjectDestination)> = lib_cards
+                            .iter()
+                            .map(|&id| (id, ObjectDestination::Graveyard))
+                            .collect();
+                        let before = self.rules_snapshot(None)?;
+                        let (window, movements) =
+                            self.window.record_linked_return_moves(&mill_moves)?;
+                        self.window = window;
+                        if !movements.is_empty() {
+                            self.emit_from(
+                                cause.clone(),
+                                &before,
+                                None,
+                                append,
+                                |old, new, controllers| {
+                                    movements
+                                        .iter()
+                                        .map(|m| {
+                                            zone_occurrence_at(
+                                                old,
+                                                new,
+                                                m,
+                                                ZoneReason::Mill { player },
+                                                controllers,
+                                            )
+                                        })
+                                        .collect()
+                                },
+                            )?;
+                        }
+                    }
+                    if self
+                        .window
+                        .cards()
+                        .get(card_id)
+                        .is_some_and(|c| c.zone() == ObjectZone::Graveyard(player))
+                    {
+                        let before = self.rules_snapshot(None)?;
+                        let (window, movements) = self
+                            .window
+                            .record_linked_return_moves(&[(card_id, ObjectDestination::Hand)])?;
+                        self.window = window;
+                        if !movements.is_empty() {
+                            self.emit_from(
+                                cause.clone(),
+                                &before,
+                                None,
+                                append,
+                                |old, new, controllers| {
+                                    movements
+                                        .iter()
+                                        .map(|m| {
+                                            zone_occurrence_at(
+                                                old,
+                                                new,
+                                                m,
+                                                ZoneReason::ReturnToOwnersHand,
+                                                controllers,
+                                            )
+                                        })
+                                        .collect()
+                                },
+                            )?;
+                        }
+                    }
+                    work.spend_one()?;
+                } else {
+                    work.dredge_declined = true;
+                }
+                continue;
+            }
             if let Some((source_id, ability_id)) = work.pending_skip_draw.take() {
                 let Some(choice) = work.body_reply.take() else {
                     return Err(EffectError::WrongDecisionKind);
@@ -717,6 +839,7 @@ impl EffectWindow {
                     )));
                 };
                 work.queue.pop_front();
+                work.dredge_declined = false;
                 let seats = self
                     .window
                     .apnap_players()?
@@ -732,6 +855,7 @@ impl EffectWindow {
             }
             if prohibited {
                 work.queue.pop_front();
+                work.dredge_declined = false;
                 continue;
             }
             if !matches!(work.origin, DrawOrigin::Opening) {
@@ -903,13 +1027,26 @@ impl EffectWindow {
                     self.execute_inline_replacement_body(&rep, cause, append)?;
                     continue;
                 }
+                if !work.dredge_declined {
+                    let dredge_ids = self.dredge_candidates(&current, player);
+                    if !dredge_ids.is_empty() {
+                        work.pending_dredge = true;
+                        return Ok(Some(work.prompt(
+                            self.revision,
+                            player,
+                            DrawReplacementDomain::Dredge(dredge_ids),
+                        )));
+                    }
+                }
             }
             if !abundance {
                 if let Some(frame) = self.offer_miracle(player, work) {
                     return Ok(Some(frame));
                 }
                 let lib_owner = work.library_owner.unwrap_or(player);
-                if !work.declined_body.is_empty() && chunk.count > 1.into() {
+                if (!work.declined_body.is_empty() || work.dredge_declined)
+                    && chunk.count > 1.into()
+                {
                     work.journal.append(self.draw_at_cuts_from_library(
                         player,
                         lib_owner,
@@ -921,6 +1058,7 @@ impl EffectWindow {
                 } else {
                     work.queue.pop_front();
                     work.declined_body.clear();
+                    work.dredge_declined = false;
                     work.journal.append(self.draw_at_cuts_from_library(
                         player,
                         lib_owner,
@@ -1202,6 +1340,82 @@ impl EffectWindow {
             player,
             DrawReplacementDomain::Miracle { card },
         ))
+    }
+
+    fn dredge_value_for_graveyard_card(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+        card_id: ObjectId,
+    ) -> Option<u8> {
+        let obj = self.window.cards().get(card_id)?;
+        if obj.zone() != ObjectZone::Graveyard(player) || obj.card_id().is_none() {
+            return None;
+        }
+        if let Some(n) = self.copiable_program(card_id).and_then(|p| p.dredge)
+            && n > 0
+        {
+            return Some(n);
+        }
+        let card_view = current.get(card_id)?;
+        let excluded = BTreeSet::new();
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                            any_player,
+                            matching,
+                            grant,
+                        },
+                    ..
+                } = ab
+                    && (*any_player || perm.controller == Some(player))
+                    && matches!(
+                        matching.cast_zone,
+                        crate::program::SpellCastZoneFilter::Any
+                            | crate::program::SpellCastZoneFilter::Graveyard
+                    )
+                    && let crate::characteristics::GrantedSpellKeyword::Dredge(n) = *grant.as_ref()
+                    && n > 0
+                    && self.matches_object_filter(
+                        matching.object,
+                        card_view,
+                        player,
+                        Some(perm.object),
+                        &excluded,
+                        current,
+                    )
+                {
+                    return Some(n);
+                }
+            }
+        }
+        None
+    }
+
+    fn dredge_candidates(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> Vec<ObjectId> {
+        let lib_len = self.window.cards().library(player).len();
+        let mut out: Vec<ObjectId> = self
+            .window
+            .cards()
+            .iter()
+            .filter(|c| c.zone() == ObjectZone::Graveyard(player) && c.card_id().is_some())
+            .filter_map(|c| {
+                let n = self.dredge_value_for_graveyard_card(current, player, c.id())?;
+                (lib_len >= usize::from(n)).then_some(c.id())
+            })
+            .collect();
+        out.sort();
+        out
     }
 
     fn revealed_draw_batch(

@@ -17,8 +17,6 @@ export type BoxSurface = {
 };
 
 type Surface = {
-  width: number;
-  height: number;
   /** Draws the box again after the shared context has been restored. */
   redraw: () => void;
 };
@@ -27,9 +25,6 @@ type SharedRenderer = {
   renderer: THREE.WebGLRenderer;
   environment: THREE.WebGLRenderTarget;
   surfaces: Set<Surface>;
-  width: number;
-  height: number;
-  fitted: boolean;
 };
 
 let shared: SharedRenderer | undefined;
@@ -62,37 +57,15 @@ function sharedRenderer(): SharedRenderer {
     renderer,
     environment: roomEnvironment(renderer),
     surfaces: new Set(),
-    width: 0,
-    height: 0,
-    fitted: false,
   };
   // Three.js rebuilds its own state first; the environment's pixels were lost
   // with the context, so it is captured again and every box redrawn.
   renderer.domElement.addEventListener("webglcontextrestored", () => {
     state.environment = roomEnvironment(renderer);
-    state.width = state.height = 0;
-    state.fitted = false;
     for (const surface of state.surfaces) surface.redraw();
   });
   shared = state;
   return state;
-}
-
-/** The shared canvas is as large as the largest live surface, and no larger. */
-function fit(state: SharedRenderer): void {
-  if (state.fitted) return;
-  let width = 1;
-  let height = 1;
-  for (const surface of state.surfaces) {
-    width = Math.max(width, surface.width);
-    height = Math.max(height, surface.height);
-  }
-  if (width !== state.width || height !== state.height) {
-    state.renderer.setSize(width, height, false);
-    state.width = width;
-    state.height = height;
-  }
-  state.fitted = true;
 }
 
 /**
@@ -109,7 +82,7 @@ export function createBoxSurface(
   canvas.style.display = "block";
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas drawing is unavailable.");
-  const surface: Surface = { width: 0, height: 0, redraw };
+  const surface: Surface = { redraw };
   state.surfaces.add(surface);
   let disposed = false;
   return {
@@ -120,30 +93,30 @@ export function createBoxSurface(
       canvas.height = Math.floor(height * pixelRatio);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      surface.width = canvas.width;
-      surface.height = canvas.height;
-      state.fitted = false;
     },
     render(scene, camera) {
       const { renderer } = state;
       if (disposed || !canvas.width || !canvas.height) return;
       // A lost context draws nothing; the box keeps its last picture until restored.
       if (renderer.getContext().isContextLost()) return;
+      const vp = sharedWebGLStudio.prepareViewport(canvas.width, canvas.height);
+      if (!vp) return;
       scene.environment = state.environment.texture;
-      renderer.setPixelRatio(1);
-      renderer.setSize(canvas.width, canvas.height, false);
-      renderer.setViewport(0, 0, canvas.width, canvas.height);
-      renderer.toneMappingExposure = 0.9;
-      renderer.shadowMap.enabled = true;
-      renderer.render(scene, camera);
+      vp.renderer.toneMappingExposure = 0.9;
+      vp.renderer.shadowMap.enabled = true;
+      try {
+        vp.renderer.render(scene, camera);
+      } finally {
+        vp.renderer.shadowMap.enabled = false;
+      }
       // Copied in the same task, before the drawing buffer can be presented.
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(
-        renderer.domElement,
+        vp.renderer.domElement,
         0,
-        0,
-        canvas.width,
-        canvas.height,
+        vp.srcY,
+        vp.pixelW,
+        vp.pixelH,
         0,
         0,
         canvas.width,
@@ -154,9 +127,6 @@ export function createBoxSurface(
       if (disposed) return;
       disposed = true;
       state.surfaces.delete(surface);
-      state.fitted = false;
-      // Release a large surface's share of the buffer now, not at the next draw.
-      if (!state.renderer.getContext().isContextLost()) fit(state);
       canvas.remove();
     },
   };

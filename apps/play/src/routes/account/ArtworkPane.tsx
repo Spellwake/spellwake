@@ -104,10 +104,23 @@ function CropStage({
 }): ReactElement {
   const stage = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; x: number; y: number } | null>(null);
+  const pendingDelta = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const cropRaf = useRef<number | null>(null);
 
   useEffect(() => {
     stage.current?.focus({ preventScroll: true });
+    return () => {
+      if (cropRaf.current !== null) window.cancelAnimationFrame(cropRaf.current);
+    };
   }, []);
+
+  const flushCropDelta = (): void => {
+    cropRaf.current = null;
+    const { dx, dy } = pendingDelta.current;
+    if (dx === 0 && dy === 0) return;
+    pendingDelta.current = { dx: 0, dy: 0 };
+    onCrop((current) => pannedCrop(current, dx, dy, aspect));
+  };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (disabled || !event.isPrimary || event.button !== 0) return;
@@ -127,11 +140,19 @@ function CropStage({
     const dx = (event.clientX - from.x) / size;
     const dy = (event.clientY - from.y) / size;
     drag.current = { ...from, x: event.clientX, y: event.clientY };
-    onCrop((current) => pannedCrop(current, dx, dy, aspect));
+    pendingDelta.current.dx += dx;
+    pendingDelta.current.dy += dy;
+    if (cropRaf.current === null) {
+      cropRaf.current = window.requestAnimationFrame(flushCropDelta);
+    }
   };
 
   const endDrag = (): void => {
     drag.current = null;
+    if (cropRaf.current !== null) {
+      window.cancelAnimationFrame(cropRaf.current);
+      flushCropDelta();
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

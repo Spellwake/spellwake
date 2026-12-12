@@ -18,7 +18,8 @@ use crate::vocab::{Vocabulary, lookup_card_type, lookup_color, lookup_supertype}
 use super::{
     eat_phrase_table, lookup_subtype_at, parse_counter_kind, parse_keyword_list,
     parse_keyword_spec, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
-    push_exclude_filter, push_shares_property, push_stat_bound, try_eat_subtype,
+    push_exclude_filter, push_shares_property, push_stat_bound, push_stat_bound_with_base,
+    try_eat_subtype,
 };
 
 /// Parse a keyword list inside a filter, also supporting `[,] and/or <keyword>`
@@ -105,10 +106,6 @@ const COMBAT_PHRASES: &[(&[&str], CombatState)] = &[
     (
         &["that", "was", "blocked", "by", "it", "this", "combat"],
         CombatState::BlockedBySelf,
-    ),
-    (
-        &["that", "attacked", "this", "turn"],
-        CombatState::Attacking,
     ),
     (
         &["that", "attacked", "this", "combat"],
@@ -2233,7 +2230,7 @@ pub(crate) fn parse_filter_post_modifiers(
                 &["with", "a", "hat"],
             ]) {
                 if ts.eat_word("and/or") {
-                    if let Some(stat) = parse_single_stat_kind(ts)
+                    if let Some((stat, base)) = parse_single_stat_kind_with_base(ts)
                         && let Ok((op, value)) = try_parse(ts, parse_stat_comparison)
                     {
                         flt.predicates.push(FilterPredicate::AnyOfFilters(vec![
@@ -2247,6 +2244,7 @@ pub(crate) fn parse_filter_post_modifiers(
                                     op,
                                     value: Box::new(value),
                                     total: false,
+                                    base,
                                 }],
                                 ..Default::default()
                             },
@@ -3350,13 +3348,24 @@ pub(crate) fn parse_filter_post_modifiers(
                 }
             }
             // `with [base] power and toughness <P>/<T>`
-            if ts.eat_any_phrase(&[
-                &["base", "power", "and", "toughness"],
-                &["power", "and", "toughness"],
-            ]) && let Some((p, t)) = ts.next_base_pt()
+            let is_base_pt = ts.eat_phrase(&["base", "power", "and", "toughness"]);
+            if (is_base_pt || ts.eat_phrase(&["power", "and", "toughness"]))
+                && let Some((p, t)) = ts.next_base_pt()
             {
-                push_stat_bound(flt, StatKind::Power, CompareOp::Eq, ValueExpr::Const(p));
-                push_stat_bound(flt, StatKind::Toughness, CompareOp::Eq, ValueExpr::Const(t));
+                push_stat_bound_with_base(
+                    flt,
+                    StatKind::Power,
+                    CompareOp::Eq,
+                    ValueExpr::Const(p),
+                    is_base_pt,
+                );
+                push_stat_bound_with_base(
+                    flt,
+                    StatKind::Toughness,
+                    CompareOp::Eq,
+                    ValueExpr::Const(t),
+                    is_base_pt,
+                );
                 continue;
             }
             // `with total mana value <cmp> <val>` (preserve aggregate total semantics)
@@ -3368,20 +3377,25 @@ pub(crate) fn parse_filter_post_modifiers(
                     op,
                     value: Box::new(val),
                     total: true,
+                    base: false,
                 });
                 continue;
             }
             // `with <stat1>[, <stat2>][,] [or <stat3>] <cmp> <val>`
-            if let Some(first_stat) = parse_single_stat_kind(ts) {
-                let mut stats = vec![first_stat];
+            if let Some((first_stat, first_base)) = parse_single_stat_kind_with_base(ts) {
+                let mut stats = vec![(first_stat, first_base)];
                 loop {
                     let scp = ts.checkpoint();
                     let had_comma = ts.eat_comma();
                     let had_or = ts.eat_word("or");
                     if (had_comma || had_or)
-                        && let Some(next_stat) = parse_single_stat_kind(ts)
+                        && let Some((next_stat, next_base)) = parse_single_stat_kind_with_base(ts)
                     {
-                        stats.push(next_stat);
+                        // "base power or toughness" distributes "base" across both stats.
+                        let effective_base = next_base
+                            || (first_base
+                                && matches!(next_stat, StatKind::Power | StatKind::Toughness));
+                        stats.push((next_stat, effective_base));
                         continue;
                     }
                     ts.restore(scp);
@@ -3394,6 +3408,7 @@ pub(crate) fn parse_filter_post_modifiers(
                         val = ValueExpr::PriorActionCount(PriorActionKind::ExcessDamageThisWay);
                     }
                     if stats.len() == 1 {
+                        let (stat0, base0) = stats[0];
                         // Support disjunctive stat equality lists (`with mana value 1 or 2`, `2 or 3`, `4 or 5`, `1, 2, or 3`)
                         if op == CompareOp::Eq
                             && let Some(extra_vals) = try_eat_or_stat_numbers(ts)
@@ -3401,20 +3416,22 @@ pub(crate) fn parse_filter_post_modifiers(
                             let mut branches = Vec::with_capacity(1 + extra_vals.len());
                             branches.push(ObjectFilter {
                                 stat_bounds: vec![StatBound {
-                                    stat: stats[0],
+                                    stat: stat0,
                                     op: CompareOp::Eq,
                                     value: Box::new(val),
                                     total: false,
+                                    base: base0,
                                 }],
                                 ..Default::default()
                             });
                             for n in extra_vals {
                                 branches.push(ObjectFilter {
                                     stat_bounds: vec![StatBound {
-                                        stat: stats[0],
+                                        stat: stat0,
                                         op: CompareOp::Eq,
                                         value: Box::new(ValueExpr::Const(n)),
                                         total: false,
+                                        base: base0,
                                     }],
                                     ..Default::default()
                                 });
@@ -3422,16 +3439,17 @@ pub(crate) fn parse_filter_post_modifiers(
                             flt.predicates.push(FilterPredicate::AnyOf(branches));
                             continue;
                         }
-                        push_stat_bound(flt, stats[0], op, val);
+                        push_stat_bound_with_base(flt, stat0, op, val, base0);
                     } else {
                         let branches = stats
                             .into_iter()
-                            .map(|stat| ObjectFilter {
+                            .map(|(stat, base)| ObjectFilter {
                                 stat_bounds: vec![StatBound {
                                     stat,
                                     op,
                                     value: Box::new(val.clone()),
                                     total: false,
+                                    base,
                                 }],
                                 ..Default::default()
                             })
@@ -4646,18 +4664,24 @@ fn try_eat_that_disjunctive_predicates(ts: &mut TokenStream<'_>, flt: &mut Objec
     }
 }
 
-pub(super) fn parse_single_stat_kind(ts: &mut TokenStream<'_>) -> Option<StatKind> {
-    const STATS: &[(&[&str], StatKind)] = &[
-        (&["mana", "value"], StatKind::ManaValue),
-        (&["converted", "mana", "cost"], StatKind::ManaValue),
-        (&["total", "mana", "value"], StatKind::ManaValue),
-        (&["base", "power"], StatKind::Power),
-        (&["power"], StatKind::Power),
-        (&["base", "toughness"], StatKind::Toughness),
-        (&["toughness"], StatKind::Toughness),
-        (&["loyalty"], StatKind::Loyalty),
+pub(super) fn parse_single_stat_kind_with_base(
+    ts: &mut TokenStream<'_>,
+) -> Option<(StatKind, bool)> {
+    const STATS: &[(&[&str], (StatKind, bool))] = &[
+        (&["mana", "value"], (StatKind::ManaValue, false)),
+        (&["converted", "mana", "cost"], (StatKind::ManaValue, false)),
+        (&["total", "mana", "value"], (StatKind::ManaValue, false)),
+        (&["base", "power"], (StatKind::Power, true)),
+        (&["power"], (StatKind::Power, false)),
+        (&["base", "toughness"], (StatKind::Toughness, true)),
+        (&["toughness"], (StatKind::Toughness, false)),
+        (&["loyalty"], (StatKind::Loyalty, false)),
     ];
     eat_phrase_table(ts, STATS)
+}
+
+pub(super) fn parse_single_stat_kind(ts: &mut TokenStream<'_>) -> Option<StatKind> {
+    parse_single_stat_kind_with_base(ts).map(|(stat, _)| stat)
 }
 
 pub(super) fn parse_stat_comparison(ts: &mut TokenStream<'_>) -> PResult<(CompareOp, ValueExpr)> {

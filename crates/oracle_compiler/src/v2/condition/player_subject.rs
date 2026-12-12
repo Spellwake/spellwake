@@ -205,6 +205,7 @@ pub(super) fn parse_player_or_subject_condition(
                                         op,
                                         value: Box::new(obj_stat_val(other, stat)),
                                         total: false,
+                                        base: false,
                                     });
                                 } else {
                                     ts.restore(wcp);

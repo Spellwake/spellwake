@@ -115,7 +115,7 @@ impl EffectWindow {
             if !subtype_ok {
                 return false;
             }
-            let colors = program.defined_colors();
+            let colors = program.effective_base_colors();
             if !c.color.matches(&colors) {
                 return false;
             }
@@ -152,13 +152,16 @@ impl EffectWindow {
                 .map(crate::characteristics::PrintedPowerToughness::baseline);
             let power_ok = match c.power {
                 crate::program::PowerFilter::Any => true,
-                crate::program::PowerFilter::AtLeast(min) => pt
+                crate::program::PowerFilter::AtLeast(min)
+                | crate::program::PowerFilter::BaseAtLeast(min) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.power >= i64::from(min).into()),
-                crate::program::PowerFilter::AtMost(max) => pt
+                crate::program::PowerFilter::AtMost(max)
+                | crate::program::PowerFilter::BaseAtMost(max) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.power <= i64::from(max).into()),
-                crate::program::PowerFilter::Equal(exact) => pt
+                crate::program::PowerFilter::Equal(exact)
+                | crate::program::PowerFilter::BaseEqual(exact) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.power == i64::from(exact).into()),
                 crate::program::PowerFilter::PowerOrToughnessAtMost(max) => {
@@ -183,13 +186,18 @@ impl EffectWindow {
             }
             let toughness_ok = match c.toughness {
                 crate::program::ToughnessFilter::Any => true,
-                crate::program::ToughnessFilter::AtLeast(min) => pt
+                crate::program::ToughnessFilter::AtLeast(min)
+                | crate::program::ToughnessFilter::BaseAtLeast(min) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.toughness >= i64::from(min).into()),
                 crate::program::ToughnessFilter::AtMost(max) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.toughness <= i64::from(max).into()),
-                crate::program::ToughnessFilter::Equal(exact) => pt
+                crate::program::ToughnessFilter::BaseAtMost(max) => pt
+                    .as_ref()
+                    .is_some_and(|stats| stats.toughness <= i64::from(max).into()),
+                crate::program::ToughnessFilter::Equal(exact)
+                | crate::program::ToughnessFilter::BaseEqual(exact) => pt
                     .as_ref()
                     .is_some_and(|stats| stats.toughness == i64::from(exact).into()),
                 crate::program::ToughnessFilter::AtMostX
@@ -1583,6 +1591,30 @@ impl EffectWindow {
         reply: DecisionReply,
     ) -> Result<RuleProgress, EffectError> {
         let revision = self.next_revision(expected)?;
+        if matches!(
+            &self.pending_work,
+            Some(PendingWork::TokenEntry(work)) if work.devour.is_some()
+        ) {
+            let DecisionReply::ZoneReplacement(reply) = reply else {
+                return Err(EffectError::WrongDecisionKind);
+            };
+            let mut next = self.clone();
+            let Some(PendingWork::TokenEntry(work)) = &mut next.pending_work else {
+                return Err(EffectError::WrongPhase);
+            };
+            work.devour
+                .as_mut()
+                .ok_or(EffectError::WrongPhase)?
+                .accept(self.revision, frame, actor, reply)?;
+            next.revision = revision;
+            return next.progress_rules(
+                DamageJournal::default(),
+                vec![],
+                vec![],
+                DrawJournal::default(),
+                RulesJournal::default(),
+            );
+        }
         if self.token_controller_frame()?.is_some()
             || self.token_copy_frame()?.as_ref() != Some(frame)
         {
@@ -1886,6 +1918,78 @@ impl EffectWindow {
         Ok(next)
     }
 
+    pub(super) fn resolve_create_aura_host(
+        &self,
+        resolving: &crate::stack_window::StackEntry,
+        source: &crate::toolbox::ObjectQuery,
+    ) -> Option<TargetRef> {
+        if matches!(source, crate::toolbox::ObjectQuery::Bound(_)) {
+            return self
+                .eval_object_query_at(
+                    resolving.controller(),
+                    Some(resolving),
+                    source,
+                    self.resolution_cursor(),
+                )
+                .ok()
+                .and_then(|objs| objs.into_iter().next())
+                .map(TargetRef::Object);
+        }
+        match source.to_move_subject()? {
+            crate::program::MoveSubjectRef::TargetObject => self
+                .instruction_target(resolving)
+                .ok()
+                .map(|t| t.choice().target),
+            crate::program::MoveSubjectRef::AbilitySource => match resolving.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    Some(TargetRef::Object(source.id()))
+                }
+                _ => None,
+            },
+            crate::program::MoveSubjectRef::TriggeringObject => self
+                .execution_bindings(resolving.id())
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| t.causes.members().first())
+                .and_then(|m| m.subject_object_id())
+                .map(TargetRef::Object),
+            crate::program::MoveSubjectRef::AttachedHost => match resolving.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.attachment_host_for_ability(source.id())
+                }
+                _ => None,
+            },
+            crate::program::MoveSubjectRef::RevealedCard => None,
+            crate::program::MoveSubjectRef::CreatedTokens => self
+                .resolution_cursor()
+                .and_then(|c| c.last_created_tokens.first().copied())
+                .map(TargetRef::Object),
+            crate::program::MoveSubjectRef::LastMoved => self
+                .resolution_cursor()
+                .and_then(|c| {
+                    c.results
+                        .last_moved_objects
+                        .first()
+                        .copied()
+                        .or(c.results.returned_target_permanent)
+                })
+                .map(TargetRef::Object),
+            crate::program::MoveSubjectRef::RememberedFirst => self
+                .legal_linked_targets()
+                .ok()
+                .flatten()
+                .map(|(a, _)| TargetRef::Object(a)),
+            crate::program::MoveSubjectRef::RememberedSecond => self
+                .legal_linked_targets()
+                .ok()
+                .flatten()
+                .map(|(_, b)| TargetRef::Object(b)),
+            crate::program::MoveSubjectRef::Bound(slot) => self
+                .resolution_cursor()
+                .and_then(|c| c.env.target_objects(slot).into_iter().next())
+                .map(TargetRef::Object),
+        }
+    }
+
     pub(super) fn token_aura_domain(
         &self,
         definition: &Program,
@@ -2068,7 +2172,25 @@ impl EffectWindow {
                 ))
             })
             .collect::<BTreeMap<_, _>>();
-        if !rules.is_empty() {
+        let amplify_rules = work
+            .members
+            .iter()
+            .filter_map(|member| {
+                let chooser = match work.entry_choices.get(&member.member) {
+                    Some(crate::land::EntryChoice::Opponent(seat)) => *seat,
+                    _ => member.creator,
+                };
+                let specs = zone_replacement::devour::amplify_specs(&member.definition, None);
+                if specs.is_empty() {
+                    return None;
+                }
+                Some((
+                    zone_replacement::EntryCopySubject::Token(member.member),
+                    (chooser, specs),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if !rules.is_empty() || !amplify_rules.is_empty() {
             let mut fresh = self.begin_zone_replacements_with_entry(
                 zone_replacement::AuthorizedZoneBatch {
                     cause: crate::occurrence::EventCause::Instruction {
@@ -2080,7 +2202,12 @@ impl EffectWindow {
                 },
                 Some(&BTreeMap::new()),
             )?;
-            fresh.enable_devour(self, rules);
+            if !rules.is_empty() {
+                fresh.enable_devour(self, rules);
+            }
+            if !amplify_rules.is_empty() {
+                fresh.enable_amplify(self, amplify_rules);
+            }
             let Some(PendingWork::TokenEntry(work)) = &mut self.pending_work else {
                 return Err(EffectError::WrongPhase);
             };
@@ -2183,6 +2310,11 @@ impl EffectWindow {
                     batch.devour_counters(zone_replacement::EntryCopySubject::Token(member));
                 if amount > 0 {
                     self.prospective_devour_counters.insert(id, amount);
+                }
+                let amp_amount =
+                    batch.amplify_counters(zone_replacement::EntryCopySubject::Token(member));
+                if amp_amount > 0 {
+                    self.prospective_amplify_counters.insert(id, amp_amount);
                 }
             }
         }
@@ -2481,75 +2613,10 @@ impl EffectWindow {
                 )
             )
         {
-            let host = spec.source.to_move_subject();
             let entry_obj = self.window.resolving().filter(|e| e.id() == entry).cloned();
-            let host_target = entry_obj.as_ref().and_then(|resolving| {
-                if matches!(spec.source, crate::toolbox::ObjectQuery::Bound(_)) {
-                    return self
-                        .eval_object_query_at(
-                            resolving.controller(),
-                            Some(resolving),
-                            &spec.source,
-                            self.resolution_cursor(),
-                        )
-                        .ok()
-                        .and_then(|objs| objs.into_iter().next())
-                        .map(TargetRef::Object);
-                }
-                match host? {
-                    crate::program::MoveSubjectRef::TargetObject => self
-                        .instruction_target(resolving)
-                        .ok()
-                        .map(|t| t.choice().target),
-                    crate::program::MoveSubjectRef::AbilitySource => match resolving.kind() {
-                        StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => {
-                            Some(TargetRef::Object(source.id()))
-                        }
-                        _ => None,
-                    },
-                    crate::program::MoveSubjectRef::TriggeringObject => self
-                        .execution_bindings(entry)
-                        .and_then(|b| b.trigger.as_ref())
-                        .and_then(|t| t.causes.members().first())
-                        .and_then(|m| m.subject_object_id())
-                        .map(TargetRef::Object),
-                    crate::program::MoveSubjectRef::AttachedHost => match resolving.kind() {
-                        StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => self.attached_to(source.id()),
-                        _ => None,
-                    },
-                    crate::program::MoveSubjectRef::RevealedCard => None,
-                    crate::program::MoveSubjectRef::CreatedTokens => self
-                        .resolution_cursor()
-                        .and_then(|c| c.last_created_tokens.first().copied())
-                        .map(TargetRef::Object),
-                    crate::program::MoveSubjectRef::LastMoved => self
-                        .resolution_cursor()
-                        .and_then(|c| {
-                            c.results
-                                .last_moved_objects
-                                .first()
-                                .copied()
-                                .or(c.results.returned_target_permanent)
-                        })
-                        .map(TargetRef::Object),
-                    crate::program::MoveSubjectRef::RememberedFirst => self
-                        .legal_linked_targets()
-                        .ok()
-                        .flatten()
-                        .map(|(a, _)| TargetRef::Object(a)),
-                    crate::program::MoveSubjectRef::RememberedSecond => self
-                        .legal_linked_targets()
-                        .ok()
-                        .flatten()
-                        .map(|(_, b)| TargetRef::Object(b)),
-                    crate::program::MoveSubjectRef::Bound(slot) => self
-                        .resolution_cursor()
-                        .and_then(|c| c.env.target_objects(slot).into_iter().next())
-                        .map(TargetRef::Object),
-                }
-            });
+            let host_target = entry_obj
+                .as_ref()
+                .and_then(|resolving| self.resolve_create_aura_host(resolving, &spec.source));
             if let Some(target) = host_target {
                 for token in &objects {
                     let cut = self.rules_snapshot(None)?;

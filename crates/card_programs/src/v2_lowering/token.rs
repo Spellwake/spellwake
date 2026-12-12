@@ -141,9 +141,11 @@ pub(crate) fn lower_token_creation(
             colors,
             un_colors,
             card_types,
+            supertypes,
             subtypes,
             keywords,
             abilities,
+            name,
             chosen_color,
             chosen_creature_type,
             name_choices,
@@ -155,9 +157,11 @@ pub(crate) fn lower_token_creation(
             *colors,
             un_colors,
             *card_types,
+            *supertypes,
             subtypes,
             keywords,
             abilities,
+            name.as_deref(),
             *chosen_color,
             *chosen_creature_type,
             name_choices,
@@ -347,9 +351,11 @@ pub(crate) fn lower_static_token_def(
             colors,
             un_colors,
             card_types,
+            supertypes,
             subtypes,
             keywords,
             abilities,
+            name,
             chosen_color,
             chosen_creature_type,
             name_choices,
@@ -364,11 +370,12 @@ pub(crate) fn lower_static_token_def(
                 *colors,
                 un_colors,
                 *card_types,
+                *supertypes,
                 subtypes,
                 keywords,
                 abilities,
                 None,
-                None,
+                name.as_deref(),
                 &mut dummy_acc,
                 ctx,
             )?;
@@ -749,9 +756,11 @@ fn lower_custom_token_creation(
     colors: ast::ColorMask,
     un_colors: &[v2::UnColor],
     card_types_mask: ast::CardTypeMask,
+    supertypes: ast::SupertypeMask,
     subtypes: &[String],
     keywords: &[v2::KeywordSpec],
     abilities: &[v2::CompiledFaceV2],
+    name: Option<&str>,
     chosen_color: bool,
     chosen_creature_type: bool,
     name_choices: &[String],
@@ -776,6 +785,7 @@ fn lower_custom_token_creation(
                 colors,
                 un_colors,
                 card_types_mask,
+                supertypes,
                 subtypes,
                 keywords,
                 abilities,
@@ -841,11 +851,12 @@ fn lower_custom_token_creation(
         colors,
         un_colors,
         card_types_mask,
+        supertypes,
         subtypes,
         keywords,
         abilities,
         modifiers.with_counter.as_ref(),
-        None,
+        name,
         acc,
         ctx,
     )?;
@@ -888,6 +899,7 @@ fn build_custom_token_definition(
     colors: ast::ColorMask,
     un_colors: &[v2::UnColor],
     card_types_mask: ast::CardTypeMask,
+    supertypes: ast::SupertypeMask,
     subtypes: &[String],
     keywords: &[v2::KeywordSpec],
     abilities: &[v2::CompiledFaceV2],
@@ -1069,6 +1081,7 @@ fn build_custom_token_definition(
             casting_cost: None,
         }),
     );
+    program.supertypes = atoms::lower_supertype_set(supertypes);
     program.artifact_subtypes = artifact_subtypes;
     program.enchantment_subtypes = enchantment_subtypes;
     program.supplemental_subtypes = supplemental_subtypes;
@@ -2223,9 +2236,11 @@ pub(crate) fn try_fuse_token_dynamic_pt(
                 colors,
                 un_colors,
                 card_types,
+                supertypes,
                 subtypes,
                 keywords,
                 abilities,
+                name,
                 chosen_color,
                 chosen_creature_type,
                 name_choices,
@@ -2264,9 +2279,11 @@ pub(crate) fn try_fuse_token_dynamic_pt(
         colors: *colors,
         un_colors: un_colors.clone(),
         card_types: *card_types,
+        supertypes: *supertypes,
         subtypes: subtypes.clone(),
         keywords: keywords.clone(),
         abilities: abilities.clone(),
+        name: name.clone(),
         chosen_color: *chosen_color,
         chosen_creature_type: *chosen_creature_type,
         name_choices: name_choices.clone(),
@@ -2610,6 +2627,9 @@ fn build_predefined_token_program(
             let mut back = Program::creature(None, 0.into(), 0.into(), BTreeSet::from([phyrexian]));
             back.card_types.insert(CardType::Artifact);
             back.effect_defined_colors = Some(BTreeSet::new());
+            if let Ok(name) = EnglishCardName::new("Phyrexian Token".to_string()) {
+                back.names = spellwake_contracts::names::ObjectNames::single(name);
+            }
             let mut p = Program::artifact(
                 None,
                 vec![ActivatedAbility {

@@ -61,6 +61,23 @@ pub(super) fn push_stat_bound(
         op,
         value: Box::new(value),
         total: false,
+        base: false,
+    });
+}
+
+pub(super) fn push_stat_bound_with_base(
+    flt: &mut ObjectFilter,
+    stat: StatKind,
+    op: CompareOp,
+    value: ValueExpr,
+    base: bool,
+) {
+    flt.stat_bounds.push(StatBound {
+        stat,
+        op,
+        value: Box::new(value),
+        total: false,
+        base,
     });
 }
 
@@ -498,7 +515,15 @@ const PLAYER_REF_TAIL: &[(&[&[&str]], PlayerRef)] = &[
     (&[&["the", "starting", "player"]], PlayerRef::StartingPlayer),
     (&[&["the", "monarch"]], PlayerRef::Monarch),
     (
-        &[&["enchanted", "player"], &["enchanted", "opponent"]],
+        &[
+            &["enchanted", "player"],
+            &["enchanted", "opponent"],
+            &["enchanted", "creature's", "controller"],
+            &["enchanted", "permanent's", "controller"],
+            &["enchanted", "land's", "controller"],
+            &["enchanted", "artifact's", "controller"],
+            &["equipped", "creature's", "controller"],
+        ],
         PlayerRef::EnchantedPlayer,
     ),
     (
@@ -520,8 +545,6 @@ const PLAYER_REF_TAIL: &[(&[&[&str]], PlayerRef)] = &[
             &["target", "creature's", "controller"],
             &["target", "artifact", "creature's", "controller"],
             &["target", "permanent's", "controller"],
-            &["enchanted", "creature's", "controller"],
-            &["enchanted", "permanent's", "controller"],
             &["target", "creature's", "owner"],
             &["target", "permanent's", "owner"],
             &["target", "nonland", "permanent's", "owner"],
@@ -728,12 +751,12 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
 /// (e.g. `target artifact or creature's owner`, `the Wall's controller`, `those permanents' owners`).
 fn try_parse_possessive_object_player_ref(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
     let cp = ts.checkpoint();
-    if !(ts.eat_word("target")
+    let is_attached_host = ts.eat_word("enchanted") || ts.eat_word("equipped");
+    if !(is_attached_host
+        || ts.eat_word("target")
         || ts.eat_word("that")
         || ts.eat_word("those")
-        || ts.eat_word("the")
-        || ts.eat_word("enchanted")
-        || ts.eat_word("equipped"))
+        || ts.eat_word("the"))
     {
         return None;
     }
@@ -769,7 +792,9 @@ fn try_parse_possessive_object_player_ref(ts: &mut TokenStream<'_>) -> Option<Pl
                     return Some(PlayerRef::ItsOwner);
                 }
                 if ts.eat_any_word(&["controller", "controllers"]) {
-                    return Some(if matches!(stem, "spell" | "spells") {
+                    return Some(if is_attached_host {
+                        PlayerRef::EnchantedPlayer
+                    } else if matches!(stem, "spell" | "spells") {
                         PlayerRef::ThatSpellController
                     } else {
                         PlayerRef::ItsController
@@ -1093,6 +1118,7 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         ),
         (&[&["enchanted", "player's"]], ZoneOwner::EnchantedPlayer),
         (&[&["defending", "player's"]], ZoneOwner::DefendingPlayer),
+        (&[&["a", "single", "opponent's"]], ZoneOwner::SingleOpponent),
         (
             &[
                 &["an", "opponent's"],
@@ -1105,12 +1131,14 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         (&[&["your", "team's"], &["your"]], ZoneOwner::You),
         (&[&["all"]], ZoneOwner::All),
         (
+            &[&["a", "single", "player's"], &["a", "single"]],
+            ZoneOwner::SinglePlayer,
+        ),
+        (
             &[
-                &["a", "single", "player's"],
                 &["a", "player's"],
                 &["any", "player's"],
                 &["another", "player's"],
-                &["a", "single"],
                 &["any"],
                 &["a"],
                 &["that"],
@@ -1118,10 +1146,15 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
             ZoneOwner::Any,
         ),
     ];
-    let owner = eat_phrase_groups(ts, ZONE_OWNERS).unwrap_or(ZoneOwner::Default);
+    let mut owner = eat_phrase_groups(ts, ZONE_OWNERS).unwrap_or(ZoneOwner::Default);
 
     let _ = ts.eat_word("opening");
-    let zone = if ts.eat_any_word(&["graveyard", "graveyards"]) {
+    let zone = if ts.eat_word("graveyard") {
+        ZoneKind::Graveyard
+    } else if ts.eat_word("graveyards") {
+        if owner == ZoneOwner::Default {
+            owner = ZoneOwner::Any;
+        }
         ZoneKind::Graveyard
     } else if ts.eat_any_word(&["hand", "hands"]) {
         ZoneKind::Hand
@@ -1651,16 +1684,19 @@ fn parse_object_filter_opts(
             }
             // Allow Oxford comma inside card-type + subtype lists (`artifact, creature, or enchantment`, `artifacts, enchantments, and/or tokens`)
             if allow_comma_or && !card_types_seen.is_empty() {
+                let is_and_or = ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("and/or"));
                 if ts.peek_word().is_some_and(|w| {
                     w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
                 }) && ts.peek_n(1).is_some_and(|t| {
                     matches!(t.kind, TokenKind::Word(nw) if {
                         let nl = nw.to_ascii_lowercase();
                         is_filter_modifier_word(nw, ts.vocab)
+                            || (!is_and_or && matches!(nl.as_str(), "a" | "an"))
                             || matches!(
                                 nl.as_str(),
-                                "a" | "an"
-                                    | "token"
+                                "token"
                                     | "tokens"
                                     | "card"
                                     | "cards"
@@ -1796,15 +1832,16 @@ fn parse_object_filter_opts(
 
         // Conjunctions inside noun phrase (`blue or red`, `artifact or creature`, `spell or ability`, `attacking or blocking`)
         if matches!(low.as_str(), "or" | "and/or") {
+            let is_and_or = low == "and/or";
             let next_ok = lookup_subtype_at(ts, 1).is_some()
                 || ts.peek_n(1).is_some_and(|t| match t.kind {
                     TokenKind::Word(nw) => {
                         let nl = nw.to_ascii_lowercase();
                         is_filter_modifier_word(nw, ts.vocab)
+                            || (!is_and_or && matches!(nl.as_str(), "a" | "an"))
                             || matches!(
                                 nl.as_str(),
-                                "a" | "an"
-                                    | "activated"
+                                "activated"
                                     | "triggered"
                                     | "ability"
                                     | "abilities"
@@ -2118,7 +2155,18 @@ fn parse_object_filter_opts(
             }
             "card" | "cards" => {
                 ts.next_word();
-                flt.any_card = true;
+                if ts.eat_phrase(&["or", "token"])
+                    || ts.eat_phrase(&["or", "tokens"])
+                    || ts.eat_phrase(&["and/or", "token"])
+                    || ts.eat_phrase(&["and/or", "tokens"])
+                {
+                    // "a card or token" / "cards or tokens" matches both cards and tokens (e.g. Rest in Peace).
+                    flt.any_card = true;
+                    flt.any_card_or_token = true;
+                    flt.token = None;
+                } else {
+                    flt.any_card = true;
+                }
             }
             "spell" | "spells" => {
                 ts.next_word();

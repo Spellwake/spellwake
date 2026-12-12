@@ -2857,13 +2857,15 @@ pub(crate) fn lower_static_into_program(
                     "v2:static-attack-tax-not-per-creature",
                 ));
             };
-            let protect_player = match target {
-                v2::SubjectRef::Player(v2::PlayerRef::You) => true,
-                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => true,
+            let (protect_player, protect_planeswalkers) = match target {
+                v2::SubjectRef::Player(v2::PlayerRef::You) => (true, false),
+                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => {
+                    (true, true)
+                }
                 v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
                     if is_your_planeswalkers_filter(f) =>
                 {
-                    false
+                    (false, true)
                 }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-attack-tax-target"));
@@ -2890,6 +2892,7 @@ pub(crate) fn lower_static_into_program(
                 program,
                 AttackRequirement::PayPerAttacker {
                     protect_player,
+                    protect_planeswalkers,
                     symbol,
                 },
             );
@@ -3335,7 +3338,34 @@ pub(crate) fn lower_static_into_program(
                     cond,
                 );
             }
-            let flat = flatten_compound_static_parts(parts);
+            let mut flat = flatten_compound_static_parts(parts);
+            // CR 613.1f: when a single compound static ability both grants abilities/keywords
+            // and removes "all other abilities" (e.g. Sugar Coat, Darksteel Mutation, Imprisoned
+            // in the Moon), lower RemoveAllAbilities before the grants so the removal does not
+            // strip the abilities granted by the same static ability.
+            if flat
+                .iter()
+                .any(|p| matches!(p, v2::StaticAbility::RemoveAllAbilities { .. }))
+                && flat.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::StaticAbility::GrantAbility { .. }
+                            | v2::StaticAbility::GrantKeywords { .. }
+                    )
+                })
+            {
+                let mut remove_parts = Vec::new();
+                let mut other_parts = Vec::new();
+                for p in flat {
+                    if matches!(p, v2::StaticAbility::RemoveAllAbilities { .. }) {
+                        remove_parts.push(p);
+                    } else {
+                        other_parts.push(p);
+                    }
+                }
+                remove_parts.extend(other_parts);
+                flat = remove_parts;
+            }
             let parts = flat.as_slice();
             let before_compound_ids = collect_all_static_ids(program);
             let mut last_added_ids: Vec<StaticAbilityId> = Vec::new();
@@ -4637,6 +4667,7 @@ pub(crate) fn lower_static_into_program(
                     kind,
                     count,
                     subject,
+                    all: false,
                 } if subject.is_none()
                     || matches!(subject.as_ref(), Some(v2::SubjectRef::SelfObject)) =>
                 {
@@ -6745,6 +6776,7 @@ pub(crate) fn lower_static_into_program(
             let trig_spec = v2::TriggerSpec {
                 events: vec![condition.as_ref().clone()],
                 intervening_if: None,
+                trigger_time_cond: None,
             };
             let (specs, grouping, _intervening) =
                 super::trigger::lower_trigger_events(&trig_spec, ctx)?;
@@ -9083,6 +9115,7 @@ fn try_lower_temporary_static_via_continuous(
             condition,
             one_shot: false,
             players: None,
+            choose_damage_source: false,
         };
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::temporary_rule(rule, duration.clone()),
@@ -9140,7 +9173,8 @@ pub(super) fn push_static_ability(
                         | CastPermissionRule::GrantSpellCascade { .. }
                         | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
                         | CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(_)
-                        | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_),
+                        | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
+                        | CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered,
                     ..
                 }
         );
@@ -14227,25 +14261,41 @@ fn lower_rule_restriction_into_program(
         }
         v2::RuleRestrictionKind::CantBeCountered => match subject {
             None | Some(v2::SubjectRef::SelfObject) => {
-                if condition.is_some() {
-                    return Err(LoweringError::Unsupported(
-                        "v2:static-conditional-self-uncounterable",
-                    ));
+                if let Some(cond) = condition {
+                    if let Some(engine_cond) = lower_opt_static_cond(Some(cond), ctx)? {
+                        merge_cannot_be_countered_if(program, engine_cond);
+                    } else {
+                        program.cannot_be_countered = true;
+                    }
+                } else {
+                    program.cannot_be_countered = true;
                 }
-                program.cannot_be_countered = true;
                 Ok(())
             }
             Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
-                let sf = lower_spell_filter(f, ctx)?;
-                let perm = match f.controller {
-                    Some(ControllerRelation::You) => {
-                        CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(Box::new(sf))
-                    }
-                    None => CastPermissionRule::AllSpellsCannotBeCounteredFiltered(Box::new(sf)),
-                    Some(_) => {
-                        return Err(LoweringError::Unsupported(
-                            "v2:static-uncounterable-controller",
-                        ));
+                let perm = if **f
+                    == (v2::ObjectFilter {
+                        any_spell: true,
+                        is_ability: true,
+                        ..Default::default()
+                    }) {
+                    CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered
+                } else {
+                    let sf = lower_spell_filter(f, ctx)?;
+                    match f.controller {
+                        Some(ControllerRelation::You) => {
+                            CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(Box::new(
+                                sf,
+                            ))
+                        }
+                        None => {
+                            CastPermissionRule::AllSpellsCannotBeCounteredFiltered(Box::new(sf))
+                        }
+                        Some(_) => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-uncounterable-controller",
+                            ));
+                        }
                     }
                 };
                 let cond = lower_opt_static_cond(condition, ctx)?;
@@ -14677,6 +14727,14 @@ fn lower_rule_restriction_into_program(
                 };
                 if sel.zone_scope
                     != spellwake_engine::characteristics::SelectorZoneScope::Battlefield
+                    || sel.attached_to_source
+                    || !matches!(
+                        sel.controller,
+                        ControllerSelector::SourceController
+                            | ControllerSelector::SourceItself
+                            | ControllerSelector::SelfAtMaxSpeed
+                            | ControllerSelector::SourcePair
+                    )
                 {
                     return push_static_ability(
                         program,
@@ -17077,13 +17135,15 @@ fn lower_bind_variable_into_program(
         if let Some(mc) = effective_mana
             && matches!(mc.symbols.as_slice(), [v2::ManaSymbol::VariableX])
         {
-            let protect_player = match target {
-                v2::SubjectRef::Player(v2::PlayerRef::You) => true,
-                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => true,
+            let (protect_player, protect_planeswalkers) = match target {
+                v2::SubjectRef::Player(v2::PlayerRef::You) => (true, false),
+                v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => {
+                    (true, true)
+                }
                 v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
                     if is_your_planeswalkers_filter(f) =>
                 {
-                    false
+                    (false, true)
                 }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:static-attack-tax-target"));
@@ -17093,6 +17153,7 @@ fn lower_bind_variable_into_program(
                 program,
                 AttackRequirement::PayPerAttacker {
                     protect_player,
+                    protect_planeswalkers,
                     symbol,
                 },
             );
@@ -17123,6 +17184,7 @@ fn lower_bind_variable_into_program(
                 op: spellwake_oracle_compiler::ast::CompareOp::Le,
                 value: Box::new(expr.clone()),
                 total: false,
+                base: false,
             }],
             any_card: true,
             ..Default::default()
@@ -18705,7 +18767,8 @@ fn lower_zone_cast_permission_into_program(
                     && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
                     && subject.is_none()
                 {
-                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                    let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
                     let each_player = match player {
                         v2::PlayerRef::You => false,
                         v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -18735,7 +18798,7 @@ fn lower_zone_cast_permission_into_program(
                                 filter: sf,
                                 mana: ManaCost::free(),
                                 once_each_turn: true,
-                                own_turn_only: false,
+                                own_turn_only,
                                 pay_life_mv: false,
                                 pay_generic_mv: false,
                                 each_player,
@@ -18748,7 +18811,8 @@ fn lower_zone_cast_permission_into_program(
                 }
             }
             if *free && zone.is_none() {
-                let cond = lower_opt_static_cond(condition, ctx)?;
+                let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
                 let each_player = match player {
                     v2::PlayerRef::You => false,
                     v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -18768,7 +18832,7 @@ fn lower_zone_cast_permission_into_program(
                             filter: sf,
                             mana: ManaCost::free(),
                             once_each_turn: true,
-                            own_turn_only: false,
+                            own_turn_only,
                             pay_life_mv: false,
                             pay_generic_mv: false,
                             each_player,
@@ -19169,6 +19233,35 @@ pub(crate) fn is_pay_life_equal_to_mv_cost(costs: &[v2::Cost]) -> bool {
     )
 }
 
+/// Extract a `ConditionFlag::IsYourTurn` conjunct (if present) so `AlternativeForMatching`
+/// enforces `own_turn_only` directly even when an outer Room/Class wrapper overwrites
+/// `program.static_conditions`.
+fn extract_is_your_turn(
+    condition: Option<&v2::ConditionExpr>,
+) -> (bool, Option<v2::ConditionExpr>) {
+    fn strip(expr: &v2::ConditionExpr) -> (bool, Option<v2::ConditionExpr>) {
+        match expr {
+            v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => (true, None),
+            v2::ConditionExpr::And(lhs, rhs) => {
+                let (l_turn, l_rest) = strip(lhs);
+                let (r_turn, r_rest) = strip(rhs);
+                let rest = match (l_rest, r_rest) {
+                    (Some(a), Some(b)) => Some(v2::ConditionExpr::And(Box::new(a), Box::new(b))),
+                    (Some(a), None) => Some(a),
+                    (None, Some(b)) => Some(b),
+                    (None, None) => None,
+                };
+                (l_turn || r_turn, rest)
+            }
+            other => (false, Some(other.clone())),
+        }
+    }
+    match condition {
+        Some(c) => strip(c),
+        None => (false, None),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn lower_static_alt_cost_for_matching(
     player: v2::PlayerRef,
@@ -19181,7 +19274,8 @@ fn lower_static_alt_cost_for_matching(
     ctx: &mut LowerCtx<'_>,
     err_code: &'static str,
 ) -> LowerResult<()> {
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+    let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
     let (mana, pay_life_mv, extra_cost) = if let [v2::Cost::Mana(mc)] = costs {
         let is_energy_only = !mc.symbols.is_empty()
             && mc
@@ -19228,7 +19322,7 @@ fn lower_static_alt_cost_for_matching(
                 filter: sf,
                 mana,
                 once_each_turn,
-                own_turn_only: false,
+                own_turn_only,
                 pay_life_mv,
                 pay_generic_mv: false,
                 each_player,
@@ -19944,7 +20038,8 @@ fn lower_zone_cast_permission_ext_into_program(
                     && zr.zone == v2::ZoneKind::Hand
                     && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
                 {
-                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                    let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
                     let each_player = match player {
                         v2::PlayerRef::You => false,
                         v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -19974,7 +20069,7 @@ fn lower_zone_cast_permission_ext_into_program(
                                 filter: sf,
                                 mana: ManaCost::free(),
                                 once_each_turn: true,
-                                own_turn_only: false,
+                                own_turn_only,
                                 pay_life_mv: false,
                                 pay_generic_mv: false,
                                 each_player,
@@ -20259,16 +20354,28 @@ fn build_non_self_play_from_zone_permission(
             ctx,
         );
     }
+    let mut put_into_gy_this_turn_non_bf = false;
+    let mut milled_this_turn = false;
+    let mut from_library_this_turn = false;
     let ef = match filter {
-        Some(f) if lands && !spells => {
-            if f.any_spell {
-                return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
+        Some(f) => {
+            let mut working = f.clone();
+            if zr.zone == v2::ZoneKind::Graveyard && !top_only {
+                strip_gy_this_turn_from_filter(
+                    &mut working,
+                    &mut put_into_gy_this_turn_non_bf,
+                    &mut milled_this_turn,
+                    &mut from_library_this_turn,
+                );
             }
-            let mut land_f = f.clone();
-            land_f.all_types = land_f.all_types.union(AstCardTypeMask::LAND);
-            lower_object_filter(&land_f, ctx)?
+            if lands && !spells {
+                if working.any_spell {
+                    return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
+                }
+                working.all_types = working.all_types.union(AstCardTypeMask::LAND);
+            }
+            lower_object_filter(&working, ctx)?
         }
-        Some(f) => lower_object_filter(f, ctx)?,
         None if lands && !spells => ObjectFilter::land(),
         None => ObjectFilter::any(),
     };
@@ -20319,13 +20426,45 @@ fn build_non_self_play_from_zone_permission(
             }
         }
         v2::ZoneKind::Graveyard
-            if !top_only && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) =>
+            if !top_only
+                && matches!(
+                    zr.owner,
+                    v2::ZoneOwner::You
+                        | v2::ZoneOwner::Default
+                        | v2::ZoneOwner::Any
+                        | v2::ZoneOwner::All
+                        | v2::ZoneOwner::EachPlayer
+                ) =>
         {
-            Ok(CastPermissionRule::GraveyardMatching {
-                lands_allowed: lands,
-                filter: Box::new(ef),
-                once_each_turn,
-            })
+            let any_zone_owner = matches!(
+                zr.owner,
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer
+            );
+            let has_gy_turn_clause =
+                put_into_gy_this_turn_non_bf || milled_this_turn || from_library_this_turn;
+            if any_zone_owner || has_gy_turn_clause {
+                Ok(CastPermissionRule::ZoneCastExt(Box::new(
+                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                        zones: vec![
+                            spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                        ],
+                        filter: Box::new(ef),
+                        lands_allowed: lands,
+                        once_each_turn,
+                        any_zone_owner,
+                        put_into_gy_this_turn_non_bf,
+                        milled_this_turn,
+                        from_library_this_turn,
+                        ..Default::default()
+                    },
+                )))
+            } else {
+                Ok(CastPermissionRule::GraveyardMatching {
+                    lands_allowed: lands,
+                    filter: Box::new(ef),
+                    once_each_turn,
+                })
+            }
         }
         v2::ZoneKind::Sideboard
             if !top_only && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) =>
@@ -20607,6 +20746,7 @@ fn is_plain_all_creatures_filter(filter: &v2::ObjectFilter) -> bool {
         predicates,
         any_permanent,
         any_card,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,
@@ -20670,6 +20810,7 @@ fn is_plain_typed_permanent_filter(
         predicates,
         any_permanent,
         any_card,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,
@@ -21262,7 +21403,30 @@ fn lower_subject_rule_into_program(
         None
     };
     let effective_cond = rewritten_cond.as_ref().or(condition);
-    let cond = lower_opt_static_cond(effective_cond, ctx)?;
+    let prev_host_ant = ctx.attached_host_antecedent;
+    if subject_is_attached_host(subject) {
+        ctx.attached_host_antecedent = true;
+    }
+    let cond_res = lower_opt_static_cond(effective_cond, ctx);
+    ctx.attached_host_antecedent = prev_host_ant;
+    let cond = cond_res?;
+    let prev_subj_ant = ctx.attached_host_antecedent;
+    if effective_cond.is_some_and(condition_uses_attached_host) {
+        ctx.attached_host_antecedent = true;
+    }
+    let res = lower_subject_rule_into_program_body(subject, rule, condition, cond, program, ctx);
+    ctx.attached_host_antecedent = prev_subj_ant;
+    res
+}
+
+fn lower_subject_rule_into_program_body(
+    subject: &v2::SubjectRef,
+    rule: &v2::SubjectStaticRule,
+    condition: Option<&v2::ConditionExpr>,
+    cond: Option<spellwake_engine::toolbox::ConditionExpr>,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     match rule {
         v2::SubjectStaticRule::CanAttackWithDefender => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
@@ -21287,13 +21451,19 @@ fn lower_subject_rule_into_program(
                 },
                 cond,
             ),
-            v2::SubjectRef::Anaphora(
-                v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EnchantedPermanent,
-            ) => push_static_ability(
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedCreature) => push_static_ability(
                 program,
                 StaticContinuousAbility::UntapRule {
                     id: ctx.alloc_static_id(),
                     rule: StaticUntapRule::EnchantedCreatureSkipsUntap,
+                },
+                cond,
+            ),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent) => push_static_ability(
+                program,
+                StaticContinuousAbility::UntapRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticUntapRule::EnchantedPermanentSkipsUntap,
                 },
                 cond,
             ),
@@ -21678,8 +21848,20 @@ fn lower_subject_rule_into_program(
             colors,
             keep_existing,
         } => {
-            let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             let color_set = lower_color_set(*colors);
+            if matches!(subject, v2::SubjectRef::SelfObject) && cond.is_none() && !*keep_existing {
+                // CR 604.3 / 613.3: Unconditional self-color-setting text ("Ghostfire is
+                // colorless") is a characteristic-defining ability that functions in all zones.
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CharacteristicDefining {
+                        id: ctx.alloc_static_id(),
+                        parts: DefiningParts(vec![DefiningPart::Colors(color_set)]),
+                    },
+                    None,
+                );
+            }
+            let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             let op = if *keep_existing {
                 ColorOperation::Add(StaticColorOperand::Literal(color_set))
             } else {
@@ -21917,6 +22099,41 @@ fn lower_subject_rule_into_program(
                         contribution:
                             spellwake_engine::characteristics::PowerAbilityContribution::Multiply(
                                 *factor,
+                            ),
+                    },
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::PowerBonusForAction {
+            crew,
+            saddle,
+            station,
+            station_spacecraft_only,
+            bonus,
+        } => {
+            let station_bit = if *station {
+                if *station_spacecraft_only { 8u8 } else { 4u8 }
+            } else {
+                0u8
+            };
+            let abilities = (u8::from(*crew)) | (u8::from(*saddle) << 1) | station_bit;
+            if abilities == 0 || *bonus == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-power-bonus-for-action",
+                ));
+            }
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::CrewAndSaddlePowerBonus {
+                        selector: Box::new(sel),
+                        abilities,
+                        contribution:
+                            spellwake_engine::characteristics::PowerAbilityContribution::Bonus(
+                                *bonus,
                             ),
                     },
                 },
@@ -22532,6 +22749,18 @@ fn lower_global_flag_into_program(
             None,
         ),
         v2::StaticFlagKind::XCantBeZero => {
+            // CR 702.62a: On cards with `Suspend X—{X}... . X can't be 0.` whose printed mana cost
+            // (and flashback cost) has no `{X}` (e.g. Roiling Horror, Aeon Chronicler, Benalish
+            // Commander), the restriction applies to the Suspend X special action rather than
+            // normal spell casting.
+            if let Some(spellwake_engine::program::ExileAction::SuspendX { x_non_zero, .. }) =
+                program.exile_action.as_mut()
+                && program.x_mana_symbols == 0
+                && program.flashback_x_mana_symbols == 0
+            {
+                *x_non_zero = true;
+                return Ok(());
+            }
             let restriction = CastTimingRestriction::XNonZero;
             program.cast_timing = Some(match program.cast_timing.take() {
                 None => restriction,
@@ -22871,6 +23100,7 @@ pub(super) fn try_lower_optional_cost_reduction_pair(
             kind,
             count: v2::ValueExpr::Var(v2::VarName::X),
             subject: Some(v2::SubjectRef::Group(filter)),
+            all: false,
         } if matches!(
             scale_expr,
             v2::ValueExpr::PriorActionCount(
@@ -24414,6 +24644,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: false,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24465,6 +24696,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: false,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24494,6 +24726,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: true,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24520,6 +24753,7 @@ fn lower_temp_zone_cast_permission(
                         any_color: false,
                         once: false,
                         sorcery_only: false,
+                        exile_if_would_go_to_graveyard: false,
                     },
                     duration,
                 ),
@@ -24626,6 +24860,7 @@ fn lower_temp_zone_cast_permission_ext(
                 any_color: spend_as_any_color,
                 once,
                 sorcery_only: false,
+                exile_if_would_go_to_graveyard: false,
             },
             duration,
         ),
@@ -25041,6 +25276,7 @@ fn lower_activation_cost_modifier_into_program(
                     predicates,
                     any_permanent,
                     any_card,
+                    any_card_or_token: _,
                     any_spell,
                     is_ability,
                     is_source: _,
@@ -25149,7 +25385,8 @@ fn lower_activation_cost_modifier_into_program(
                 v2::ActivationAbilityCategory::Unearth => ActivatedCostScope::Unearth,
                 v2::ActivationAbilityCategory::Encore => ActivatedCostScope::Encore,
                 v2::ActivationAbilityCategory::Loyalty => ActivatedCostScope::Loyalty,
-                v2::ActivationAbilityCategory::Exhaust => ActivatedCostScope::Exhaust,
+                v2::ActivationAbilityCategory::Exhaust
+                | v2::ActivationAbilityCategory::ExhaustNonMana => ActivatedCostScope::Exhaust,
                 v2::ActivationAbilityCategory::PowerUp => ActivatedCostScope::PowerUp,
                 v2::ActivationAbilityCategory::Outlast
                 | v2::ActivationAbilityCategory::Eternalize
@@ -27970,6 +28207,15 @@ fn extract_zone_cast_rider_flags(
                 flags.any_type = true;
             }
             [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::SpendManaAsAnyColor),
+                    ..
+                },
+            ] => {
+                flags.spend_any_color = true;
+            }
+            [
                 v2::Effect::ApplyReplacement {
                     replacement,
                     duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
@@ -28330,6 +28576,7 @@ fn build_zone_cast_ext_spec(
 
     let mut engine_zones = Vec::with_capacity(zones.len());
     let mut required_owner: Option<ControllerRelation> = None;
+    let mut any_zone_owner = false;
     for &(zr, z_top) in zones {
         let eff_top = z_top || mode_top;
         let (ez, zone_owner_req) = match (zr.zone, zr.owner, eff_top) {
@@ -28344,11 +28591,19 @@ fn build_zone_cast_ext_spec(
                 v2::ZoneKind::Graveyard,
                 v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents,
                 false,
-            ) => (
-                CastPermissionZone::Graveyard,
-                Some(ControllerRelation::OwnerOpponent),
-            ),
-            (v2::ZoneKind::Graveyard, v2::ZoneOwner::Any | v2::ZoneOwner::All, false) => {
+            ) => {
+                any_zone_owner = true;
+                (
+                    CastPermissionZone::Graveyard,
+                    Some(ControllerRelation::OwnerOpponent),
+                )
+            }
+            (
+                v2::ZoneKind::Graveyard,
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                false,
+            ) => {
+                any_zone_owner = true;
                 (CastPermissionZone::Graveyard, None)
             }
             (v2::ZoneKind::Library, v2::ZoneOwner::You | v2::ZoneOwner::Default, true) => (
@@ -28547,7 +28802,7 @@ fn build_zone_cast_ext_spec(
         exile_on_gy: rider_flags.exile_on_gy,
         any_type: rider_flags.any_type,
         bound_zone_owner: false,
-        any_zone_owner: false,
+        any_zone_owner,
         plot_from_zone: false,
         grant_plot_equal_to_mana_cost: false,
         per_permanent_type_each_turn: false,
@@ -29345,7 +29600,10 @@ fn try_lower_granted_spell_keyword(
         | v2::KeywordKind::FourFaced
         | v2::KeywordKind::Legacy
         | v2::KeywordKind::LandwalkOfChoice
-        | v2::KeywordKind::ProtectionFromColorOfChoice => Ok(None),
+        | v2::KeywordKind::ProtectionFromColorOfChoice
+        | v2::KeywordKind::DoubleTeam
+        | v2::KeywordKind::Intensity
+        | v2::KeywordKind::Specialize => Ok(None),
     }
 }
 
@@ -29544,6 +29802,7 @@ fn lower_commander_deck_card_filter(
         predicates,
         any_permanent,
         any_card: _,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_triggered_ability,
@@ -29983,12 +30242,53 @@ fn subject_is_attached_host(subject: &v2::SubjectRef) -> bool {
     )
 }
 
+fn value_expr_uses_attached_host(expr: &v2::ValueExpr) -> bool {
+    match expr {
+        v2::ValueExpr::ObjectStat { subject, .. }
+        | v2::ValueExpr::CounterCount { subject, .. }
+        | v2::ValueExpr::ColorCount(subject)
+        | v2::ValueExpr::StatDifference(subject)
+        | v2::ValueExpr::TimesAttackedThisTurn(subject)
+        | v2::ValueExpr::DamageMarkedOn(subject)
+        | v2::ValueExpr::StickerCountOn { subject, .. } => subject_is_attached_host(subject),
+        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+            value_expr_uses_attached_host(a) || value_expr_uses_attached_host(b)
+        }
+        _ => false,
+    }
+}
+
 fn condition_uses_attached_host(cond: &v2::ConditionExpr) -> bool {
     match cond {
         v2::ConditionExpr::SubjectMatches { subject, .. }
         | v2::ConditionExpr::SubjectState { subject, .. }
-        | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subject) => {
+        | v2::ConditionExpr::HasKeyword { subject, .. }
+        | v2::ConditionExpr::SubjectCombatWith { subject, .. }
+        | v2::ConditionExpr::SubjectAttachedTo { subject, .. }
+        | v2::ConditionExpr::AttachedCount { subject, .. }
+        | v2::ConditionExpr::SubjectCheck { subject, .. }
+        | v2::ConditionExpr::HasNegativePower(subject)
+        | v2::ConditionExpr::OwnsSubject(subject)
+        | v2::ConditionExpr::SubjectHasAnotherActivatedAbility(subject)
+        | v2::ConditionExpr::SubjectAttackingOrBlockingAlone(subject)
+        | v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(subject)
+        | v2::ConditionExpr::SubjectRegeneratedThisTurn(subject)
+        | v2::ConditionExpr::SubjectHasMinColoredManaSymbols { subject, .. }
+        | v2::ConditionExpr::SubjectAndOthersAttackedThisCombat { subject, .. }
+        | v2::ConditionExpr::SubjectHadFilter(subject, _)
+        | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subject)
+        | v2::ConditionExpr::SubjectNotTurnedFaceUp(subject)
+        | v2::ConditionExpr::InZone { subject, .. }
+        | v2::ConditionExpr::CastFromZone { subject, .. }
+        | v2::ConditionExpr::DealtNoncombatDamageThisTurn(subject) => {
             subject_is_attached_host(subject)
+        }
+        v2::ConditionExpr::HasGreaterStatThan { subject, other, .. }
+        | v2::ConditionExpr::SharesTypeWith { subject, other, .. } => {
+            subject_is_attached_host(subject) || subject_is_attached_host(other)
+        }
+        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+            value_expr_uses_attached_host(lhs) || value_expr_uses_attached_host(rhs)
         }
         v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
             condition_uses_attached_host(a) || condition_uses_attached_host(b)
@@ -30006,9 +30306,8 @@ fn static_ability_uses_attached_host(ability: &v2::StaticAbility) -> bool {
         | v2::StaticAbility::GrantAbility { subject, .. }
         | v2::StaticAbility::SetSubtypes { subject, .. }
         | v2::StaticAbility::SetCardTypes { subject, .. }
-        | v2::StaticAbility::RemoveAllAbilities { subject, .. } => {
-            subject_is_attached_host(subject)
-        }
+        | v2::StaticAbility::RemoveAllAbilities { subject, .. }
+        | v2::StaticAbility::SubjectRule { subject, .. } => subject_is_attached_host(subject),
         v2::StaticAbility::RuleRestriction { subject, .. } => {
             subject.as_ref().is_some_and(subject_is_attached_host)
         }
@@ -30252,6 +30551,7 @@ fn lower_pay_alternative_keyword_cost(
                 kind: counter_kind,
                 count,
                 subject: Some(from_subj),
+                all: false,
             },
         ] = alt_cost
     {
@@ -30380,14 +30680,24 @@ fn merge_compound_same_selector_battlefield_statics(
         {
             let mut combined = existing_parts.0.clone();
             combined.extend(parts.0.clone());
-            let has_type_part = combined
-                .iter()
-                .any(|p| p.bucket() == spellwake_engine::characteristics::CharacteristicBucket::Type);
+            // CR 613.6: a single static ability applying in an earlier layer (Type, Color,
+            // or Abilities) must keep applying in later layers (e.g. SetPT / ModifyPT) even
+            // if its source loses all abilities in Layer 6 (Humility + Opalescence, Kudo,
+            // Kenrith's Transformation). Merge same-selector parts from one Compound whenever
+            // bucket invariants hold.
+            let has_early_layer_part = combined.iter().any(|p| {
+                matches!(
+                    p.bucket(),
+                    spellwake_engine::characteristics::CharacteristicBucket::Type
+                        | spellwake_engine::characteristics::CharacteristicBucket::Color
+                        | spellwake_engine::characteristics::CharacteristicBucket::Abilities
+                )
+            });
             let abilities_part_count = combined
                 .iter()
                 .filter(|p| matches!(p, StaticPart::Abilities(_)))
                 .count();
-            let buckets_ok = has_type_part
+            let buckets_ok = has_early_layer_part
                 && abilities_part_count <= 1
                 && {
                     let mut seen = BTreeSet::new();
@@ -30431,5 +30741,24 @@ fn condition_mentions_attached_host(cond: &v2::ConditionExpr) -> bool {
         }
         v2::ConditionExpr::Not(inner) => condition_mentions_attached_host(inner),
         _ => false,
+    }
+}
+
+pub(crate) fn merge_cannot_be_countered_if(
+    program: &mut Program,
+    cond: spellwake_engine::toolbox::ConditionExpr,
+) {
+    if program.cannot_be_countered {
+        return;
+    }
+    match program.cannot_be_countered_if.take() {
+        None => {
+            program.cannot_be_countered_if = Some(Box::new(cond));
+        }
+        Some(existing) => {
+            program.cannot_be_countered_if = Some(Box::new(
+                spellwake_engine::toolbox::ConditionExpr::or(*existing, cond),
+            ));
+        }
     }
 }

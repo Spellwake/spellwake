@@ -466,8 +466,6 @@ export function upscaleBackdropToCanvas(
     gl.uniform1f(gl.getUniformLocation(rcasProgram, "uGrain"), FILM_GRAIN_STRENGTH);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    gl.finish();
-
     const output = document.createElement("canvas");
     output.width = target.width;
     output.height = target.height;

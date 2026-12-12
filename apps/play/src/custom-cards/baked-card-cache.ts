@@ -364,6 +364,47 @@ export async function deleteBakedCardsForCard(
   });
 }
 
+const MAX_CONCURRENT_BAKES = 1;
+let activeBakeCount = 0;
+const bakeWaiters: Array<() => void> = [];
+
+function yieldBakeFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const isHidden =
+      typeof document !== "undefined" && document.hidden === true;
+    if (!isHidden && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => resolve());
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+async function withBakeSlot<T>(task: () => Promise<T>): Promise<T> {
+  let waited = false;
+  if (activeBakeCount < MAX_CONCURRENT_BAKES) {
+    activeBakeCount += 1;
+  } else {
+    waited = true;
+    // Wait until a finishing bake hands its reserved slot directly to us.
+    await new Promise<void>((resolve) => {
+      bakeWaiters.push(resolve);
+    });
+  }
+  try {
+    if (waited) await yieldBakeFrame();
+    return await task();
+  } finally {
+    const next = bakeWaiters.shift();
+    if (next) {
+      // Transfer our reserved slot directly so activeBakeCount never exceeds MAX_CONCURRENT_BAKES.
+      next();
+    } else {
+      activeBakeCount -= 1;
+    }
+  }
+}
+
 /**
  * Returns a saved baked card face URL if present; otherwise renders once via
  * `@spellwake/card-renderer`, persists the result until edited again, and returns it.
@@ -391,9 +432,11 @@ export function getOrBakeCustomCardFaceUrl(params: {
     if (stored) return stored;
 
     const renderer = params.renderBlob ?? renderCardFrameToPreviewBlob;
-    const blob = await renderer(params.input, {
-      width: params.width ?? BAKED_CARD_WIDTH,
-    });
+    const blob = await withBakeSlot(() =>
+      renderer(params.input, {
+        width: params.width ?? BAKED_CARD_WIDTH,
+      }),
+    );
     const url = await saveBakedCustomCardBlob({
       key,
       cardId: params.cardId,

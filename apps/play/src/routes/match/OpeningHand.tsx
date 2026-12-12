@@ -1,0 +1,207 @@
+import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import type {
+  PlayerDecision,
+  PlayerObject,
+} from "@spellwake/application-contracts";
+import { ActionButton } from "@spellwake/ui";
+import type { ReadyMatch } from "../../match/match-sources";
+import * as s from "./opening.css";
+
+type Answer = Extract<
+  Parameters<ReadyMatch["sendAction"]>[0],
+  { kind: "choose" }
+>["response"];
+
+/** The server offers the actions and, after keep, the exact bottom count. */
+export function OpeningHand({
+  decision,
+  cards,
+  pending,
+  faceOf,
+  inspect,
+  answer,
+  result,
+  hidden = false,
+}: {
+  decision: PlayerDecision;
+  cards: readonly PlayerObject[];
+  pending: boolean;
+  faceOf: (card: PlayerObject) => string | undefined;
+  inspect: (card: PlayerObject) => void;
+  answer: (response: Answer) => void;
+  result?: ReactNode;
+  hidden?: boolean;
+}) {
+  const domain = decision.domain;
+  const bottom = domain.kind === "objects" ? domain : null;
+  const limit = Number(bottom?.maximum ?? 0);
+  const [order, setOrder] = useState<string[]>([]);
+  const [over, setOver] = useState(false);
+  const drop = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{
+    x: number;
+    y: number;
+    id: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClick = useRef(false);
+  const canSelect = (id: string) => bottom?.objects.includes(id) && !pending;
+  const select = (id: string, toggle: boolean) => {
+    if (!canSelect(id)) return;
+    setOrder((previous) => {
+      if (previous.includes(id))
+        return toggle ? previous.filter((item) => item !== id) : previous;
+      return previous.length < limit ? [...previous, id] : previous;
+    });
+  };
+  const onTarget = (e: PointerEvent) => {
+    const library = e.currentTarget
+      .closest("[data-opening]")
+      ?.parentElement?.querySelector("[data-home-library]");
+    return [drop.current, library].some((node) => {
+      const rect = node?.getBoundingClientRect();
+      return (
+        rect &&
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      );
+    });
+  };
+  const release = (e: PointerEvent<HTMLButtonElement>) => {
+    pointer.current = null;
+    e.currentTarget.style.removeProperty("translate");
+    delete e.currentTarget.dataset.dragging;
+    setOver(false);
+  };
+
+  // Keep the bottom order while the player checks another board or overview.
+  if (hidden) return null;
+  return (
+    <section
+      className={s.presentation}
+      data-opening=""
+      aria-label="Opening hand"
+    >
+      <div className={s.focus}>
+        <header className={s.heading}>
+          {result}
+          <h2 className={s.title}>
+            {bottom
+              ? `Put ${limit} ${limit === 1 ? "card" : "cards"} on the bottom of your library`
+              : "Opening hand"}
+          </h2>
+        </header>
+        <div className={s.hand}>
+          {cards.map((card) => {
+            const id = card.handle;
+            const index = order.indexOf(id);
+            const name =
+              card.identity.kind === "known"
+                ? card.identity.characteristics.name
+                : "Face-down card";
+            const url = faceOf(card);
+            return (
+              <button
+                type="button"
+                key={id}
+                className={s.face}
+                aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
+                aria-pressed={bottom ? index >= 0 : undefined}
+                disabled={pending}
+                data-selectable={canSelect(id) || undefined}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  inspect(card);
+                }}
+                onPointerDown={(e) => {
+                  if (!e.isPrimary || e.button !== 0) return;
+                  suppressClick.current = false;
+                  if (!canSelect(id)) return;
+                  pointer.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    id: e.pointerId,
+                    moved: false,
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const start = pointer.current;
+                  if (!start || e.pointerId !== start.id) return;
+                  const x = e.clientX - start.x;
+                  const y = e.clientY - start.y;
+                  if (!start.moved && Math.hypot(x, y) < 6) return;
+                  start.moved = true;
+                  suppressClick.current = true;
+                  e.currentTarget.dataset.dragging = "true";
+                  e.currentTarget.style.translate = `${x}px ${y}px`;
+                  setOver(Boolean(onTarget(e)));
+                }}
+                onPointerUp={(e) => {
+                  if (e.pointerId !== pointer.current?.id) return;
+                  if (pointer.current.moved && onTarget(e)) select(id, false);
+                  release(e);
+                }}
+                onLostPointerCapture={release}
+                onPointerCancel={release}
+                onClick={(e) => {
+                  if (e.detail && suppressClick.current) return;
+                  if (bottom) select(id, true);
+                  else inspect(card);
+                }}
+              >
+                {url ? (
+                  <img className={s.image} src={url} alt="" draggable={false} />
+                ) : (
+                  name
+                )}
+                {index >= 0 && <span className={s.number}>{index + 1}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <div className={s.actions}>
+          {domain.kind === "options" &&
+            domain.options.map((option) => (
+              <ActionButton
+                key={option.handle}
+                treatment="form"
+                emphasis={
+                  option.label.toLowerCase().startsWith("keep")
+                    ? "primary"
+                    : "neutral"
+                }
+                disabled={pending}
+                onClick={() =>
+                  answer({ kind: "option", option: option.handle })
+                }
+              >
+                {option.label}
+              </ActionButton>
+            ))}
+          {bottom && (
+            <>
+              <div className={s.drop} ref={drop} data-over={over} role="status">
+                Library bottom · {order.length}/{limit}
+              </div>
+              <ActionButton
+                treatment="form"
+                emphasis="primary"
+                disabled={
+                  pending ||
+                  order.length < Number(bottom.minimum) ||
+                  order.length > limit
+                }
+                onClick={() => answer({ kind: "objects", objects: order })}
+              >
+                Confirm
+              </ActionButton>
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
 } from "@spellwake/sealed-products";
 import {
   ActionButton,
@@ -16,6 +16,7 @@ import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
 import { PrizeSummaryInline } from "./PrizeBreakdown";
 import type { LobbyDeckOption } from "./TableLobbyView";
+import { TableDeckPicker } from "./TableDeckPicker";
 import {
   cardSourceLabel,
   limitedOwnershipLabel,
@@ -32,12 +33,7 @@ export interface JoinTableConfirmPayload {
   poolId: string | null;
 }
 
-/**
- * Compact confirmation dialog for joining a player-hosted Collection table.
- * Matches HostTableDialog's entry breakdown and pack presentation, lets players
- * bring owned packs to reduce coin entry, and gates Constructed joins when the
- * player has no valid format-legal deck (deck selection happens inside the lobby).
- */
+/** Open Play guests may take a seat without a deck and borrow one from the host. */
 export function JoinTableDialog({
   table,
   formatName,
@@ -113,12 +109,16 @@ export function JoinTableDialog({
     return byFormat.filter((d) => !d.hasIssues);
   }, [isConstructed, ownDecks, table]);
 
+  const [chosenDeck, setChosenDeck] = useState<string | null>(null);
+  const deckRevisionId = validEligibleDecks.find((d) => d.revisionId === chosenDeck)?.revisionId
+    ?? validEligibleDecks[0]?.revisionId ?? null;
   const [ownedPacksToUse, setOwnedPacksToUse] = useState(0);
 
   // Reset to 0 whenever the target table changes so players opt in to bringing owned packs.
   useEffect(() => {
     if (!table) return;
     setOwnedPacksToUse(0);
+    setChosenDeck(null);
   }, [table?.id]);
 
   const clampedOwnedPacks = Math.max(
@@ -129,7 +129,7 @@ export function JoinTableDialog({
   const netCoinsDue = Math.max(0, baseTotalCoins - packSubsidyCoins);
 
   const missingValidDeck =
-    Boolean(table) && isConstructed && validEligibleDecks.length === 0;
+    table?.playMode === "collection" && isConstructed && !deckRevisionId;
   const insufficientCoins =
     typeof coinBalance === "number" &&
     netCoinsDue > 0 &&
@@ -162,20 +162,22 @@ export function JoinTableDialog({
       : null);
   const resolvedPackName =
     matchedPack?.title ??
-    (table?.setName ? `${table.setName} Play Booster` : "Event Booster");
+    table?.requiredProductTitle ??
+    table?.setName ??
+    "";
   const productLine = classifyMtgjsonProductLine(
     undefined,
     undefined,
     resolvedPackName,
   );
-  const modelKind = productLineToModelKind(productLine);
+  const modelKind = resolveSealedModelKind(productLine, resolvedPackName);
   const requiredFormatLabel = formatName ?? null;
 
   function handleConfirm() {
     if (!table || !canConfirm) return;
     onConfirm(table, {
       ownedPacksToUse: clampedOwnedPacks,
-      deckRevisionId: null,
+      deckRevisionId,
       poolId: matchedPack?.poolId ?? null,
     });
   }
@@ -240,6 +242,14 @@ export function JoinTableDialog({
       {table && (
         <div className={s.body}>
           <p className={s.subtitle}>{metaParts.join(" · ")}</p>
+          {deckRevisionId && (
+            <TableDeckPicker
+              decks={validEligibleDecks}
+              value={deckRevisionId}
+              disabled={joining}
+              onChange={setChosenDeck}
+            />
+          )}
 
           <div className={s.summaryGroup}>
             <div className={s.entrySummaryRow}>
@@ -305,18 +315,20 @@ export function JoinTableDialog({
                 </div>
                 <div className={s.packRowCard}>
                   <div className={s.rowLeft}>
-                    <div className={s.packStillWrap}>
-                      <SealedProductStill
-                        eager
-                        fillHeight={modelKind === "booster_pack"}
-                        className={tl.packStillBox}
-                        setCode={resolvedSetCode ?? "MTG"}
-                        setName={matchedPack?.setName ?? resolvedPackName}
-                        title={resolvedPackName}
-                        productLine={productLine}
-                        modelKind={modelKind}
-                      />
-                    </div>
+                    {resolvedSetCode && (
+                      <div className={s.packStillWrap}>
+                        <SealedProductStill
+                          eager
+                          fillHeight={modelKind === "booster_pack"}
+                          className={tl.packStillBox}
+                          setCode={resolvedSetCode}
+                          setName={matchedPack?.setName ?? table.setName ?? resolvedPackName}
+                          title={resolvedPackName}
+                          productLine={productLine}
+                          modelKind={modelKind}
+                        />
+                      </div>
+                    )}
                     <div className={s.packTextGroup}>
                       <div className={s.rowName}>{resolvedPackName}</div>
                       <div className={s.rowMeta}>

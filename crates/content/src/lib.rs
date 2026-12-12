@@ -157,6 +157,8 @@ struct RawCard {
 
     #[serde(default)]
     color_identity: Option<Vec<String>>,
+    #[serde(default)]
+    color_indicator: Option<Vec<String>>,
     object: String,
     id: String,
     #[serde(default)]
@@ -243,6 +245,10 @@ pub struct CatalogFace {
     pub mana_cost: Option<String>,
     pub power: Option<String>,
     pub toughness: Option<String>,
+    /// Printed color indicator from Scryfall (`["W", "U", ...]`), omitted from the historical
+    /// published inventory projection just like `source_back_indicators`.
+    #[serde(skip)]
+    pub color_indicator: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -332,7 +338,7 @@ impl Inventory {
     /// altering or impersonating any dated official Scryfall bulk snapshot.
     #[must_use]
     pub fn single_custom(
-        card: InventoryCard,
+        mut card: InventoryCard,
         loyalties: Vec<Option<String>>,
         defenses: Vec<Option<String>>,
         back_color_indicator: Option<Vec<String>>,
@@ -343,8 +349,21 @@ impl Inventory {
         let mut source_loyalties = BTreeMap::new();
         let mut source_defenses = BTreeMap::new();
 
+        let effective_back_indicator = back_color_indicator.or_else(|| {
+            card.faces
+                .get(1)
+                .and_then(|f| f.color_indicator.clone())
+                .filter(|v| !v.is_empty())
+        });
+        if let Some(indicator) = effective_back_indicator.as_ref()
+            && let Some(back_face) = card.faces.get_mut(1)
+            && back_face.color_indicator.is_none()
+        {
+            back_face.color_indicator = Some(indicator.clone());
+        }
+
         if let Some(oracle_id) = card.oracle_id.as_ref() {
-            if let Some(indicator) = back_color_indicator {
+            if let Some(indicator) = effective_back_indicator {
                 source_back_indicators.insert(oracle_id.clone(), indicator);
             }
             source_color_identities.insert(oracle_id.clone(), color_identity);
@@ -765,20 +784,23 @@ pub fn inventory(
                 );
             }
         }
-        if raw.layout == "transform"
-            && let Some(oracle) = &raw.oracle_id
-            && let Some(faces) = &raw.card_faces
-            && let [_, back] = faces.as_slice()
-            && let Some(indicator) = &back.color_indicator
-        {
-            source_back_indicators.insert(oracle.clone(), indicator.clone());
-        }
         let effective_oracle_id = raw.oracle_id.clone().or_else(|| {
             raw.card_faces
                 .as_ref()
                 .and_then(|fs| fs.first())
                 .and_then(|f| f.oracle_id.clone())
         });
+        if matches!(
+            raw.layout.as_str(),
+            "transform" | "modal_dfc" | "double_faced_token"
+        ) && let Some(oracle) = &effective_oracle_id
+            && let Some(faces) = &raw.card_faces
+            && let [_, back] = faces.as_slice()
+            && let Some(indicator) = &back.color_indicator
+            && !indicator.is_empty()
+        {
+            source_back_indicators.insert(oracle.clone(), indicator.clone());
+        }
         if let Some(oracle) = &effective_oracle_id {
             let defenses: Vec<_> = match &raw.card_faces {
                 Some(faces) if !faces.is_empty() => {
@@ -807,6 +829,7 @@ pub fn inventory(
                     mana_cost: face.mana_cost,
                     power: face.power,
                     toughness: face.toughness,
+                    color_indicator: face.color_indicator.filter(|v| !v.is_empty()),
                 })
                 .collect(),
             _ => vec![CatalogFace {
@@ -816,6 +839,7 @@ pub fn inventory(
                 mana_cost: raw.mana_cost,
                 power: raw.power,
                 toughness: raw.toughness,
+                color_indicator: raw.color_indicator.filter(|v| !v.is_empty()),
             }],
         };
         if faces.iter().any(|face| face.name.trim().is_empty()) {
@@ -1215,5 +1239,57 @@ mod tests {
                 engine_supported: 4,
             }
         );
+    }
+
+    #[test]
+    fn scryfall_color_indicators_populate_catalog_faces_without_changing_serialized_contract() {
+        let mut dfc = raw("dfc-1");
+        dfc["name"] = serde_json::json!("Ambitious Farmhand // Seasoned Cathar");
+        dfc["layout"] = serde_json::json!("transform");
+        dfc["card_faces"] = serde_json::json!([
+            {
+                "name": "Ambitious Farmhand",
+                "mana_cost": "{1}{W}",
+                "type_line": "Creature — Human Peasant",
+                "oracle_text": "When this creature enters, you may search your library for a basic Plains card.",
+                "power": "1",
+                "toughness": "1"
+            },
+            {
+                "name": "Seasoned Cathar",
+                "mana_cost": "",
+                "type_line": "Creature — Human Knight",
+                "oracle_text": "Lifelink",
+                "power": "3",
+                "toughness": "3",
+                "color_indicator": ["W"]
+            }
+        ]);
+
+        let mut dryad = raw("single-1");
+        dryad["name"] = serde_json::json!("Dryad Arbor");
+        dryad["type_line"] = serde_json::json!("Land Creature — Forest Dryad");
+        dryad["power"] = serde_json::json!("1");
+        dryad["toughness"] = serde_json::json!("1");
+        dryad["color_indicator"] = serde_json::json!(["G"]);
+
+        let report = run(format!("{dfc}\n{dryad}")).unwrap();
+        assert_eq!(
+            report.back_color_indicator("dfc-1"),
+            Some(&["W".to_owned()][..])
+        );
+        assert_eq!(report.cards[0].faces[0].color_indicator, None);
+        assert_eq!(
+            report.cards[0].faces[1].color_indicator,
+            Some(vec!["W".to_owned()])
+        );
+        assert_eq!(
+            report.cards[1].faces[0].color_indicator,
+            Some(vec!["G".to_owned()])
+        );
+
+        // Historical serialized CatalogFace contract omits color_indicator.
+        let serialized = serde_json::to_value(&report.cards[0].faces[1]).unwrap();
+        assert!(serialized.get("color_indicator").is_none());
     }
 }

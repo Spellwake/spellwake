@@ -1574,6 +1574,75 @@ function AttackCost({
   );
 }
 
+function LibraryTop({
+  domain,
+  kind,
+  subject,
+  pending,
+  onChoose,
+}: {
+  domain: Extract<PlayerDecision["domain"], { kind: "library-top" }>;
+  kind: PlayerDecision["kind"];
+  subject: string | undefined;
+  pending: boolean;
+  onChoose: (response: PlayerChoice) => void;
+}): ReactElement {
+  const isSurveil = kind === "surveil";
+  const [secondary, setSecondary] = useState<string[]>([]);
+  const secondaryLabel = isSurveil ? "Graveyard" : "Bottom";
+  const title = isSurveil
+    ? `Surveil ${domain.inspected.length}`
+    : `Scry ${domain.inspected.length}`;
+
+  const toggle = (handle: string) => {
+    setSecondary((curr) =>
+      curr.includes(handle)
+        ? curr.filter((item) => item !== handle)
+        : [...curr, handle],
+    );
+  };
+
+  const submit = () => {
+    const top = domain.inspected
+      .map((item) => item.handle)
+      .filter((handle) => !secondary.includes(handle));
+    if (isSurveil) {
+      onChoose({ kind: "surveil", top, graveyard: secondary });
+    } else {
+      onChoose({ kind: "scry", top, bottom: secondary });
+    }
+  };
+
+  return (
+    <div className={s.decisionCard} role="region" aria-label={title}>
+      <p className={s.decisionTitle}>
+        {title}
+        {subject ? ` · ${subject}` : ""}
+      </p>
+      <div className={s.decisionRow}>
+        {domain.inspected.map((option) => {
+          const moved = secondary.includes(option.handle);
+          return (
+            <ActionButton
+              key={option.handle}
+              aria-pressed={moved}
+              disabled={pending}
+              onClick={() => toggle(option.handle)}
+            >
+              {option.label} ({moved ? secondaryLabel : "Top"})
+            </ActionButton>
+          );
+        })}
+      </div>
+      <div className={s.decisionRow}>
+        <ActionButton emphasis="primary" disabled={pending} onClick={submit}>
+          Confirm {isSurveil ? "surveil" : "scry"}
+        </ActionButton>
+      </div>
+    </div>
+  );
+}
+
 /** The kinds of question this file answers. */
 export const BUILT_ANSWERS: ReadonlySet<PlayerDecision["domain"]["kind"]> =
   new Set([
@@ -1587,6 +1656,7 @@ export const BUILT_ANSWERS: ReadonlySet<PlayerDecision["domain"]["kind"]> =
     "distribution",
     "payment",
     "library-search",
+    "library-top",
     "impulse-cast",
     "madness-cast",
     "suspended-cast",
@@ -1642,6 +1712,8 @@ export function DecisionAnswer({
       return <Payment domain={domain} {...shared} />;
     case "library-search":
       return <LibrarySearch domain={domain} {...names} {...shared} />;
+    case "library-top":
+      return <LibraryTop domain={domain} kind={decision.kind} {...shared} />;
     case "trigger-modes":
       return <TriggerModes domain={domain} {...names} {...shared} />;
     case "attack-cost":
@@ -1652,6 +1724,7 @@ export function DecisionAnswer({
           domain={domain}
           subject={decision.subjectLabel}
           nameOf={nameOf}
+          labelOf={labelOf}
           seatNameOf={seatNameOf}
           pending={pending}
           onChoose={onChoose}

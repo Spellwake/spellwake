@@ -68,10 +68,19 @@ export const items = style({
 });
 
 export const empty = style({
-  display: "grid",
-  placeItems: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   selectors: {
     "&[data-space]": { flex: "1 0 auto", minHeight: 54 },
+    "&[data-space]::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&[data-space]::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
   },
 });
 

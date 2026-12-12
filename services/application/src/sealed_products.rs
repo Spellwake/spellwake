@@ -49,10 +49,15 @@ pub enum SealedProductLine {
     SealedCase,
 }
 
-/// All 11 canonical reusable 3D procedural product-line forms (`packages/sealed-products/`).
+/// All 16 canonical reusable 3D procedural product-line forms (`packages/sealed-products/`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SealedProductModelKind {
+    ThemeBooster,
+    CollectorDisplayBox,
+    PlaneswalkerWindowBox,
+    SceneBox,
+    SpellbookVault,
     BoosterPack,
     PrereleasePack,
     BoosterBox,
@@ -86,16 +91,14 @@ impl SealedProductLine {
             | Self::SetBooster
             | Self::CollectorBooster
             | Self::JumpstartBooster
-            | Self::ThemeBooster
             | Self::MicroBooster
             | Self::PromoPack => SealedProductModelKind::BoosterPack,
+            Self::ThemeBooster => SealedProductModelKind::ThemeBooster,
             Self::TournamentPack | Self::PreconDeck => SealedProductModelKind::VintageDeckBox,
             Self::PrereleasePack => SealedProductModelKind::PrereleasePack,
             Self::BoosterBox => SealedProductModelKind::BoosterBox,
-            Self::Bundle => SealedProductModelKind::BundleBox,
-            Self::GiftBundle | Self::BoxSet | Self::AnthologyBox => {
-                SealedProductModelKind::CollectorVaultBox
-            }
+            Self::Bundle | Self::GiftBundle => SealedProductModelKind::BundleBox,
+            Self::BoxSet | Self::AnthologyBox => SealedProductModelKind::CollectorVaultBox,
             Self::CommanderDeck => SealedProductModelKind::CommanderPreconBox,
             Self::StarterKit | Self::DuelDeck => SealedProductModelKind::StarterKitBox,
             Self::SecretLair => SealedProductModelKind::SecretLairSleeve,

@@ -2825,6 +2825,27 @@ pub(super) fn validate_battlefield_types(
     Ok(())
 }
 impl ResolvedParts {
+    /// True when any part in this resolved continuous effect may apply to spells on the stack
+    /// (e.g. granted keywords like deathtouch/lifelink/devour, color/text/type/name changes).
+    pub(crate) fn allows_stack(&self) -> bool {
+        self.0.iter().any(|part| {
+            matches!(
+                part,
+                ResolvedPart::Abilities(_)
+                    | ResolvedPart::CompoundAbilities(_)
+                    | ResolvedPart::Color(_)
+                    | ResolvedPart::Text(_)
+                    | ResolvedPart::WordTextChange(_)
+                    | ResolvedPart::Type(_)
+                    | ResolvedPart::TypeWithSubtypes { .. }
+                    | ResolvedPart::Names(_)
+                    | ResolvedPart::GrantStatic(_)
+                    | ResolvedPart::GrantRestriction(_)
+                    | ResolvedPart::GrantTrigger(_)
+            )
+        })
+    }
+
     pub fn validate(&self) -> Result<(), CharacteristicDefinitionError> {
         for part in &self.0 {
             if let ResolvedPart::Abilities(change) = part {
@@ -3942,7 +3963,15 @@ impl PrintedText {
             zone_replacements: program.zone_replacements.clone(),
             mana: program.mana.clone(),
             activated: program.activated.clone(),
-            triggered: program.triggered.clone(),
+            triggered: {
+                let mut triggered = program.triggered.clone();
+                if let Some(gift_trig) = program.synthetic_gift_trigger()
+                    && !triggered.iter().any(|t| t.id == gift_trig.id)
+                {
+                    triggered.push(gift_trig);
+                }
+                triggered
+            },
             continuous: program.continuous.clone(),
             additional_battlefield_abilities: program.additional_battlefield_abilities.clone(),
             static_conditions: program.static_conditions.clone(),
@@ -4172,6 +4201,8 @@ pub struct ObjectCharacteristics {
     pub exerted: bool,
     /// True if this permanent is a combined/augmented creature (`Grusilda, Monster Masher`).
     pub is_combined: bool,
+    /// Persistent Alchemy intensity value for this object (defaults to printed starting intensity).
+    pub intensity: u32,
     /// Optional printed/physical metadata projected from this object's base program.
     pub printing_metadata: Option<Box<crate::program::PrintingMetadata>>,
     /// Optional extended printed/art/text/format metadata projected from this object's base program.

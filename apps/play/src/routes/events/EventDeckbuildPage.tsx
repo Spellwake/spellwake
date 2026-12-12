@@ -47,21 +47,26 @@ import {
 } from "../../cosmetics/connected-cosmetics";
 import type { DefaultSelection } from "../../cosmetics/cosmetic-sources";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import {
-  BASIC_LANDS,
-  DEMO_LIMITED_MAINBOARD,
-  DEMO_LIMITED_SIDEBOARD,
-  demoCardImage,
-  type BasicLandSpec,
-  type EventCard,
-  type LimitedColor,
-} from "./event-demo-data";
+import type {
+  BasicLandSpec,
+  EventCard,
+  LimitedColor,
+} from "./event-types";
+import { parseTableSummary } from "./tables-types";
 import {
   autoCompleteLimitedDeck,
   suggestBasicsForPool,
   type BasicSymbol,
 } from "./limited-mana-suggester";
 import * as s from "../builder/builder.css";
+
+const BASIC_LANDS: readonly BasicLandSpec[] = [
+  { id: "basic-plains", symbol: "W", name: "Plains" },
+  { id: "basic-island", symbol: "U", name: "Island" },
+  { id: "basic-swamp", symbol: "B", name: "Swamp" },
+  { id: "basic-mountain", symbol: "R", name: "Mountain" },
+  { id: "basic-forest", symbol: "G", name: "Forest" },
+];
 
 type DeckbuildMode = "post_draft" | "bo3_sideboard";
 type LimitedSection = "main" | "sideboard";
@@ -167,8 +172,8 @@ type LimitedEntry = {
   color: LimitedColor;
   typeLine: string;
   cost: readonly string[];
-  faceUrl: string;
-  artUrl: string;
+  faceUrl: string | null;
+  artUrl: string | null;
 };
 
 type LimitedListRow = BuilderListItem & { raw: LimitedEntry };
@@ -186,13 +191,13 @@ function buildBasicSearchRows(
 ): BasicSearchRow[] {
   return BASIC_LANDS.map((spec) => {
     const chosen = printings[spec.symbol];
-    const faceUrl = chosen?.faceUrl ?? demoCardImage(spec.name, "normal");
+    const faceUrl = chosen?.faceUrl ?? null;
     const artUrl = chosen?.faceUrl
       ? chosen.faceUrl.replace(
           /\/(small|normal|large|png|border_crop)\/(front|back)\//,
           "/art_crop/$2/",
         )
-      : demoCardImage(spec.name, "art_crop");
+      : null;
     return {
       id: spec.id,
       name: spec.name,
@@ -229,8 +234,8 @@ function groupCardsToEntries(
     color: sample.color,
     typeLine: sample.typeLine,
     cost: sample.cost,
-    faceUrl: demoCardImage(sample.name, "normal"),
-    artUrl: demoCardImage(sample.name, "art_crop"),
+    faceUrl: sample.faceUrl ?? null,
+    artUrl: sample.artUrl ?? null,
   }));
 }
 
@@ -244,7 +249,7 @@ export function EventDeckbuildPage(): ReactElement {
   const location = useLocation();
   const { eventId } = useParams();
   const [searchParams] = useSearchParams();
-  const isDemo = import.meta.env.DEV && searchParams.get("preview") === "demo";
+  const isBetweenRounds = searchParams.get("betweenRounds") === "1";
   const mode: DeckbuildMode =
     searchParams.get("mode") === "sideboard" ? "bo3_sideboard" : "post_draft";
   const { state: accountState, services } = useAccount();
@@ -256,7 +261,7 @@ export function EventDeckbuildPage(): ReactElement {
 
   const eventDetailQuery = useQuery({
     queryKey: ["event-detail", eventId],
-    enabled: Boolean(!isDemo && eventId && services && session),
+    enabled: Boolean(eventId && services && session),
     refetchInterval: 3000,
     queryFn: async ({ signal }) => {
       if (!services || !session || !eventId) return null;
@@ -266,25 +271,31 @@ export function EventDeckbuildPage(): ReactElement {
     },
   });
 
-  const liveEvent = (eventDetailQuery.data?.event ?? null) as Record<
+  const rawLiveEvent = (eventDetailQuery.data?.event ?? null) as Record<
     string,
     unknown
   > | null;
+  const liveTable = useMemo(
+    () => (rawLiveEvent ? parseTableSummary(rawLiveEvent) : null),
+    [rawLiveEvent],
+  );
   const liveEventState =
-    typeof liveEvent?.state === "string" ? liveEvent.state : null;
-  const liveEventTitle =
-    typeof liveEvent?.title === "string" && liveEvent.title.trim().length > 0
-      ? liveEvent.title
-      : null;
+    typeof rawLiveEvent?.state === "string" ? rawLiveEvent.state : null;
+  const liveEventTitle = liveTable?.title.trim() || null;
   const isCommanderCube =
     searchParams.get("commander") === "1" ||
-    (typeof liveEvent?.tableProfileKey === "string" &&
-      liveEvent.tableProfileKey.toLowerCase().includes("commander"));
+    Boolean(liveTable?.isCommanderCube) ||
+    Boolean(liveTable?.tableProfileKey?.toLowerCase().includes("commander"));
   const playMode: "open" | "collection" =
-    liveEvent?.playMode === "collection" ||
-    searchParams.get("play") === "collection"
-      ? "collection"
-      : "open";
+    liveTable?.playMode === "open"
+      ? "open"
+      : liveTable?.playMode === "collection"
+        ? "collection"
+        : searchParams.get("play") === "collection"
+          ? "collection"
+          : "open";
+  const tablesPath =
+    playMode === "open" ? "/open-play/tables" : "/collection/tables";
 
   const draftedHandoff = location.state as {
     draftedMain?: EventCard[];
@@ -296,25 +307,19 @@ export function EventDeckbuildPage(): ReactElement {
         (draftedHandoff.draftedSide?.length ?? 0) > 0),
   );
 
-  const [secondsLeft, setSecondsLeft] = useState(
-    mode === "bo3_sideboard" ? 108 : 554,
-  );
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [mainboard, setMainboard] = useState<EventCard[]>(() =>
-    hasDraftedHandoff
-      ? [...(draftedHandoff?.draftedMain ?? [])]
-      : [...DEMO_LIMITED_MAINBOARD],
+    hasDraftedHandoff ? [...(draftedHandoff?.draftedMain ?? [])] : [],
   );
   const [sideboard, setSideboard] = useState<EventCard[]>(() =>
-    hasDraftedHandoff
-      ? [...(draftedHandoff?.draftedSide ?? [])]
-      : [...DEMO_LIMITED_SIDEBOARD],
+    hasDraftedHandoff ? [...(draftedHandoff?.draftedSide ?? [])] : [],
   );
   const [basics, setBasics] = useState<Record<BasicSymbol, number>>(() => {
     if (hasDraftedHandoff) {
       const initialMain = draftedHandoff?.draftedMain ?? [];
       return suggestBasicsForPool(initialMain, isCommanderCube ? 60 : 40).basics;
     }
-    return { W: 0, U: 0, B: 9, R: 0, G: 8 };
+    return { W: 0, U: 0, B: 0, R: 0, G: 0 };
   });
   const [sideBasics, setSideBasics] = useState<Record<BasicSymbol, number>>({
     W: 0,
@@ -380,11 +385,12 @@ export function EventDeckbuildPage(): ReactElement {
   useScrollTopOnChange(deckScrollRef, `${section}|${groupBy}|${sortBy}`);
 
   useEffect(() => {
+    if (secondsLeft === null) return;
     const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setSecondsLeft((prev) => (prev !== null && prev > 0 ? prev - 1 : prev));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [secondsLeft === null]);
 
   const allBasicSearchRows = useMemo(
     () => buildBasicSearchRows(basicPrintings),
@@ -406,13 +412,13 @@ export function EventDeckbuildPage(): ReactElement {
       (land) => basics[land.symbol] > 0,
     ).map((land) => {
       const chosen = basicPrintings[land.symbol];
-      const faceUrl = chosen?.faceUrl ?? demoCardImage(land.name, "normal");
+      const faceUrl = chosen?.faceUrl ?? null;
       const artUrl = chosen?.faceUrl
         ? chosen.faceUrl.replace(
             /\/(small|normal|large|png|border_crop)\/(front|back)\//,
             "/art_crop/$2/",
           )
-        : demoCardImage(land.name, "art_crop");
+        : null;
       return {
         id: `main:basic:${land.symbol}`,
         section: "main",
@@ -438,13 +444,13 @@ export function EventDeckbuildPage(): ReactElement {
       (land) => sideBasics[land.symbol] > 0,
     ).map((land) => {
       const chosen = basicPrintings[land.symbol];
-      const faceUrl = chosen?.faceUrl ?? demoCardImage(land.name, "normal");
+      const faceUrl = chosen?.faceUrl ?? null;
       const artUrl = chosen?.faceUrl
         ? chosen.faceUrl.replace(
             /\/(small|normal|large|png|border_crop)\/(front|back)\//,
             "/art_crop/$2/",
           )
-        : demoCardImage(land.name, "art_crop");
+        : null;
       return {
         id: `sideboard:basic:${land.symbol}`,
         section: "sideboard",
@@ -470,7 +476,7 @@ export function EventDeckbuildPage(): ReactElement {
   );
 
   const [selection, setSelection] = useState<Selection | null>(() => {
-    const first = DEMO_LIMITED_MAINBOARD[0];
+    const first = hasDraftedHandoff ? draftedHandoff?.draftedMain?.[0] : undefined;
     return first ? { origin: "deck", entryId: `main:${first.name}` } : null;
   });
 
@@ -545,6 +551,7 @@ export function EventDeckbuildPage(): ReactElement {
             faceUrl: entry.faceUrl,
             subLabel: entry.typeLine,
             cost: entry.cost,
+            manaValue: entry.manaValue,
             ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${entry.section === "main" ? "Main" : "Sideboard"}`,
             raw: entry,
           };
@@ -724,12 +731,14 @@ export function EventDeckbuildPage(): ReactElement {
     setIsSubmitting(true);
     try {
       if (mode === "bo3_sideboard") {
-        toast.success("Sideboard locked — entering Game 2");
+        toast.success("Sideboard locked");
       } else {
-        toast.success("Deck submitted — opening Tournament Hub");
-        void navigate(
-          `/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`,
-        );
+        if (!eventId) {
+          toast.error("No active event.");
+          return false;
+        }
+        toast.success("Deck submitted");
+        void navigate(`/events/${eventId}/hub`);
       }
       return true;
     } finally {
@@ -843,13 +852,13 @@ export function EventDeckbuildPage(): ReactElement {
   };
 
   useEffect(() => {
-    if (secondsLeft > 0 || autoSubmittedRef.current) return;
+    if (secondsLeft === null || secondsLeft > 0 || autoSubmittedRef.current) return;
     autoSubmittedRef.current = true;
     if (mode === "bo3_sideboard") {
       if (isLegalCount) {
-        toast("Time expired — sideboard auto-locked");
+        toast("Time expired. Sideboard locked.");
       } else {
-        toast("Time expired — reverted to registered Game 1 deck");
+        toast("Time expired. Reverted to Game 1 deck.");
       }
       return;
     }
@@ -864,14 +873,14 @@ export function EventDeckbuildPage(): ReactElement {
       setSideboard(completed.sideboard);
       setBasics(completed.basics);
       toast(
-        `Time expired — auto-filled ${completed.addedCount} card${completed.addedCount === 1 ? "" : "s"} to reach ${minDeckSize} and submitted`,
+        `Time expired. Added ${completed.addedCount} card${completed.addedCount === 1 ? "" : "s"} to reach ${minDeckSize} and submitted.`,
       );
     } else {
-      toast("Time expired — deck auto-submitted");
+      toast("Time expired. Deck auto-submitted.");
     }
-    void navigate(
-      `/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`,
-    );
+    if (eventId) {
+      void navigate(`/events/${eventId}/hub`);
+    }
   }, [
     secondsLeft,
     mode,
@@ -882,24 +891,24 @@ export function EventDeckbuildPage(): ReactElement {
     minDeckSize,
     navigate,
     eventId,
-    isDemo,
   ]);
 
   // Auto-navigate when the live event advances out of deckbuilding.
+  // When editing a Limited deck between rounds (`betweenRounds=1`), stay open while `running`.
   useEffect(() => {
-    if (isDemo || !eventId || !liveEventState) return;
-    if (liveEventState === "cancelled") {
+    if (!eventId || !liveEventState) return;
+    if (liveEventState === "canceled" || liveEventState === "cancelled") {
       toast("Event was cancelled");
-      void navigate(
-        playMode === "open" ? "/open-play/tables" : "/collection/tables",
-        { replace: true },
-      );
+      void navigate(tablesPath, { replace: true });
       return;
     }
-    if (liveEventState === "running" || liveEventState === "completed") {
+    if (
+      liveEventState === "completed" ||
+      (liveEventState === "running" && !isBetweenRounds)
+    ) {
       void navigate(`/events/${eventId}/hub`, { replace: true });
     }
-  }, [eventId, isDemo, liveEventState, navigate, playMode]);
+  }, [eventId, isBetweenRounds, liveEventState, navigate, tablesPath]);
 
   const pageTitle =
     mode === "bo3_sideboard"
@@ -915,12 +924,18 @@ export function EventDeckbuildPage(): ReactElement {
       kind="deck"
       isNew={false}
       backLabel="Event"
-      shelfPath={`/events/${eventId ?? "demo-event"}/hub${isDemo ? "?preview=demo" : ""}`}
+      shelfPath={eventId ? `/events/${eventId}/hub` : tablesPath}
       name={pageTitle}
       isDirty={false}
       isEmpty={totalMainboard === 0 && sideboard.length === 0}
       isSaving={isSubmitting}
-      saveLabel={mode === "bo3_sideboard" ? "Lock" : "Submit"}
+      saveLabel={
+        mode === "bo3_sideboard"
+          ? "Lock"
+          : isBetweenRounds
+            ? "Save Deck"
+            : "Submit"
+      }
       canSave={isLegalCount}
       paneLabels={{
         deck: "Deck",
@@ -945,19 +960,21 @@ export function EventDeckbuildPage(): ReactElement {
               {totalMainboard} / {minDeckSize}
             </span>
           </Tooltip>
-          <Tooltip
-            text={
-              mode === "bo3_sideboard"
-                ? "Remaining sideboarding time"
-                : "Remaining deckbuilding time"
-            }
-            placement="bottom"
-            className={s.pointsPill}
-            data-over={secondsLeft <= 30 ? "true" : "false"}
-            aria-label={`Time remaining ${formatClock(secondsLeft)}`}
-          >
-            <span>{formatClock(secondsLeft)}</span>
-          </Tooltip>
+          {secondsLeft !== null && (
+            <Tooltip
+              text={
+                mode === "bo3_sideboard"
+                  ? "Remaining sideboarding time"
+                  : "Remaining deckbuilding time"
+              }
+              placement="bottom"
+              className={s.pointsPill}
+              data-over={secondsLeft <= 30 ? "true" : "false"}
+              aria-label={`Time remaining ${formatClock(secondsLeft)}`}
+            >
+              <span>{formatClock(secondsLeft)}</span>
+            </Tooltip>
+          )}
         </>
       }
       appearance={appearance}
@@ -1225,6 +1242,7 @@ export function EventDeckbuildPage(): ReactElement {
         emptyTitle={
           section === "main" ? "No cards in Main" : "No cards in Sideboard"
         }
+        defaultCurveExpanded
       />
 
       <CardSearchPane<BasicSearchRow>

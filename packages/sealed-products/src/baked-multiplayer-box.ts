@@ -8,6 +8,10 @@ import {
   type PackTier,
 } from "@spellwake/booster-pack/three";
 import type { SealedProductSkin } from "./product-spec";
+import {
+  replaceWithCosmeticD20,
+  type AttachedCosmeticD20,
+} from "./d20-attachment";
 
 /**
  * Baked 3D Multiplayer / Board-Game Box (`multiplayer_board_box.glb`) loader,
@@ -719,10 +723,19 @@ export async function createBakedMultiplayerBoxInstance(
     return velvetMat;
   };
 
+  let d20Placeholder: THREE.Object3D | null = null;
+  let d20Attached: AttachedCosmeticD20 | null = null;
+
   cloned.traverse((node) => {
     const lower = node.name.toLowerCase();
     if (lower.startsWith("boxlid_")) boxLid = node;
-    else if (lower.startsWith("oversizedcard_")) {
+    else if (
+      !d20Placeholder &&
+      (lower.includes("spindown") ||
+        (lower.includes("d20") && !lower.includes("planar")))
+    ) {
+      d20Placeholder = node;
+    } else if (lower.startsWith("oversizedcard_")) {
       oversizedCard = node;
       oversizedBasePos = node.position.clone();
     } else if (lower.startsWith("foilpack_")) {
@@ -748,6 +761,10 @@ export async function createBakedMultiplayerBoxInstance(
       }
     }
   });
+
+  if (d20Placeholder) {
+    d20Attached = replaceWithCosmeticD20(d20Placeholder, skin.diceId, 0.013);
+  }
 
   const setOpenProgress = (progress: number): void => {
     const t = Number.isFinite(progress)
@@ -814,6 +831,7 @@ export async function createBakedMultiplayerBoxInstance(
       oversizedMat.dispose();
       cardBackMat.dispose();
       obsidianD20Mat.dispose();
+      d20Attached?.dispose();
     },
   };
 }

@@ -210,8 +210,8 @@ export const rewardOf = (
   record: SeasonRecord,
   explicitTier?: string | null,
 ): number | null => {
+  if (record === null) return null;
   const tier = tierOf(rating, explicitTier);
-  if (record === null) return tier.reward;
   const played = playedOf(record);
   if (played === 0) return null;
   if (played >= tier.requiredMatches) return tier.reward;
@@ -347,7 +347,7 @@ export type LeagueSource =
   | { status: LeagueGap }
   | {
       status: "ready";
-      season: { label: string; ends: string; endAt?: string };
+      season: { label: string; ends: string; endAt?: string } | null;
       formats: readonly LeagueFormat[];
       ranks: {
         state: "loading" | "ready" | "failed";

@@ -22,6 +22,7 @@ export interface SeatBoard {
   others: PlayerObject[];
   command: PlayerObject[];
   graveyard: PlayerObject[];
+  exile: PlayerObject[];
   libraryCount: number;
   /** Cards the viewer may see in this hand; the rest are counted. */
   hand: PlayerObject[];
@@ -72,6 +73,7 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
       (object) => object.ownerSeatId === seatId,
     ),
     graveyard: objectsOf("graveyard", seatId),
+    exile: objectsOf("exile", null).filter((object) => object.ownerSeatId === seatId),
     libraryCount: count(seat?.libraryCount ?? "0"),
     hand: objectsOf("hand", seatId),
     handCount: count(seat?.handCount ?? "0"),
@@ -82,7 +84,7 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
 export interface Placement {
   /** Stable across views, so a card travels instead of being redrawn. */
   key: string;
-  kind: "card" | "back" | "library" | "graveyard";
+  kind: "card" | "back" | "library" | "graveyard" | "exile";
   seatId: string;
   object: PlayerObject | null;
   /** Centre of the card. */
@@ -234,98 +236,47 @@ function placeBoard(
   const leftEdge = box.centre - box.room / 2;
   const rightEdge = box.centre + box.room / 2;
   const pileStep = width * 1.06;
-  const hasGrave = board.graveyard.length > 0;
-  const hasLib = board.libraryCount > 0;
-  const pileCount = (hasGrave ? 1 : 0) + (hasLib ? 1 : 0);
-  const pileReserve = pileCount > 0 ? pileCount * pileStep + width * 0.26 : 0;
-
-  // Anchor Graveyard + Library tight in the far bottom-left corner (mirrored to top-right for across seats).
-  if (box.mirrorPiles) {
-    let cursor = rightEdge - width * 0.5;
-    if (hasGrave) {
-      placed.push({
-        key: `${board.seatId}:graveyard`,
-        kind: "graveyard",
-        seatId: board.seatId,
-        object: board.graveyard.at(-1)!,
-        x: cursor,
-        y: box.pileY,
-        width,
-        rotate: 0,
-        zone: "pile",
-        count: board.graveyard.length,
-        order: order.next++,
-      });
-      cursor -= pileStep;
-    }
-    if (hasLib) {
-      placed.push({
-        key: `${board.seatId}:library`,
-        kind: "library",
-        seatId: board.seatId,
-        object: null,
-        x: cursor,
-        y: box.pileY,
-        width,
-        rotate: 0,
-        zone: "pile",
-        count: board.libraryCount,
-        order: order.next++,
-      });
-    }
-  } else {
-    let cursor = leftEdge + width * 0.5;
-    if (hasGrave) {
-      placed.push({
-        key: `${board.seatId}:graveyard`,
-        kind: "graveyard",
-        seatId: board.seatId,
-        object: board.graveyard.at(-1)!,
-        x: cursor,
-        y: box.pileY,
-        width,
-        rotate: 0,
-        zone: "pile",
-        count: board.graveyard.length,
-        order: order.next++,
-      });
-      cursor += pileStep;
-    }
-    if (hasLib) {
-      placed.push({
-        key: `${board.seatId}:library`,
-        kind: "library",
-        seatId: board.seatId,
-        object: null,
-        x: cursor,
-        y: box.pileY,
-        width,
-        rotate: 0,
-        zone: "pile",
-        count: board.libraryCount,
-        order: order.next++,
-      });
-    }
+  // Reserve the graveyard even when empty, so the library never slides when
+  // the first card dies. Exile sits one row above it in each player's view.
+  const direction = box.mirrorPiles ? -1 : 1;
+  const outside = box.mirrorPiles ? rightEdge - width / 2 : leftEdge + width / 2;
+  const pileReserve = 2 * pileStep + width * 0.26;
+  for (const kind of ["graveyard", "library", "exile"] as const) {
+    const pile = kind === "library" ? null : board[kind];
+    const size = pile?.length ?? board.libraryCount;
+    if (!size) continue;
+    placed.push({
+      key: `${board.seatId}:${kind}`,
+      kind,
+      seatId: board.seatId,
+      object: pile?.at(-1) ?? null,
+      x: outside + (kind === "library" ? direction * pileStep : 0),
+      y: kind === "exile" ? box.pileY - direction * width * (CARD_RATIO + 0.12) : box.pileY,
+      width,
+      rotate: 0,
+      zone: "pile",
+      count: size,
+      order: order.next++,
+    });
   }
 
-  // Far battle row: Command zone + Creatures centered cleanly in the playmat.
-  const far: readonly { object: PlayerObject; zone: "command" | "battlefield" }[] = [
-    ...board.command.map((object) => ({ object, zone: "command" as const })),
-    ...board.front.map((object) => ({ object, zone: "battlefield" as const })),
-  ];
-  rowCentres(
-    far.map((entry) => slot(entry.object)),
-    box.centre,
-    box.room * 0.92,
-    gap,
-  ).forEach((x, index) => {
-    const entry = far[index]!;
-    placed.push(card(entry.object, x, box.farY, entry.zone));
+  // The command zone faces the library on the other side of the support row.
+  // Fan partners toward the centre and reserve that space before laying out lands.
+  const commandSpan = Math.min(1.65, Math.max(0, board.command.length - 1) * 1.08);
+  const commandReserve = board.command.length ? width * (1.35 + commandSpan) : 0;
+  board.command.forEach((object, index) => {
+    const offset = width * (0.55 + (commandSpan * index) / Math.max(1, board.command.length - 1));
+    const x = box.mirrorPiles ? leftEdge + offset : rightEdge - offset;
+    placed.push(card(object, x, box.pileY, "command"));
   });
 
-  // Near row (lands + nonland artifacts/enchantments/planeswalkers) in the span clear of the corner piles.
-  const mainLeft = box.mirrorPiles ? leftEdge : leftEdge + pileReserve;
-  const mainRight = box.mirrorPiles ? rightEdge - pileReserve : rightEdge;
+  const exileReserve = board.exile.length ? pileStep + gap : 0;
+  rowCentres(board.front.map(slot), box.centre + direction * exileReserve / 2, box.room * 0.92 - exileReserve, gap).forEach(
+    (x, index) => placed.push(card(board.front[index]!, x, box.farY)),
+  );
+
+  const mainLeft = leftEdge + (box.mirrorPiles ? commandReserve : pileReserve);
+  const mainRight = rightEdge - (box.mirrorPiles ? pileReserve : commandReserve);
   const mainRoom = Math.max(width * 2, mainRight - mainLeft);
   const mainCentre = (mainLeft + mainRight) / 2;
 
@@ -394,7 +345,7 @@ function placeHand(
   );
   const lean = Math.min(4.0, 24 / Math.max(1, total));
   // Hand cards sit comfortably high along the bottom edge so names, costs, art, and text stay easy to read.
-  const baseline = stage.height - width * CARD_RATIO * 0.42;
+  const baseline = stage.height - handShownHeight(stage) + width * CARD_RATIO * 0.5;
   return centres.map((x, index) => {
     const offset = index - (total - 1) / 2;
     const object = known[index] ?? null;
@@ -421,7 +372,10 @@ export function seatViewSizes(stage: { width: number; height: number }): {
   // Larger, bolder battlefield cards enabled by tighter table-edge playmats and lower land rows.
   const matHeight = Math.min(stage.height * 0.78, (stage.width * 0.94) / PLAYMAT_ASPECT);
   const cardWidth = Math.max(52, Math.min(126, matHeight / 5.7));
-  const handWidth = Math.max(92, Math.min(152, stage.width * 0.098));
+  const handWidth = Math.min(
+    Math.max(92, Math.min(152, stage.width * 0.098)),
+    Math.max(54, stage.height * 0.18),
+  );
   return { cardWidth, handWidth };
 }
 /** The seat view's board leans away from the viewer by this angle, seen from this far. */
@@ -445,7 +399,7 @@ export function beforeTilt(shown: number): number {
 export const handShownHeight = (stage: {
   width: number;
   height: number;
-}): number => seatViewSizes(stage).handWidth * CARD_RATIO * 0.62;
+}): number => seatViewSizes(stage).handWidth * CARD_RATIO * 0.92;
 
 export interface TableLayout {
   placements: Placement[];
@@ -469,16 +423,17 @@ function boardBoxForMat(
   matWidth: number,
   matHeight: number,
   topRow: boolean,
+  duel: boolean,
 ): BoardBox {
-  // Generous battlefield cards (~10.2% of mat width): Graveyard + Library tuck into
-  // the outer corner, Lands sit low along the near mat edge, Creatures occupy the upper combat row.
-  const cardWidth = matHeight / 5.7;
-  const pileOffset = matHeight * 0.355;
-  const nearOffset = matHeight * 0.315;
-  const farOffset = matHeight * 0.145;
+  // In duels both players' lanes meet near the centre line. Keep the outer
+  // leather as breathing room in overview instead of shrinking the cards.
+  const cardWidth = matHeight / (duel ? 6.1 : 5.7);
+  const pileOffset = matHeight * (duel ? 0.055 : 0.27);
+  const nearOffset = matHeight * (duel ? -0.095 : 0.19);
+  const farOffset = matHeight * (duel ? 0.36 : 0.185);
   return {
     centre: centreX,
-    room: matWidth * 0.955,
+    room: matWidth * (duel ? 0.905 : 0.955),
     cardWidth,
     nearY: topRow ? centreY - nearOffset : centreY + nearOffset,
     farY: topRow ? centreY + farOffset : centreY - farOffset,
@@ -570,6 +525,7 @@ export function layoutTable(
   const { handWidth } = seatViewSizes(stage);
   const shown = handShownHeight(stage);
   const isPortrait = w < h;
+  const duel = around.length === 2;
   // Exact physical 3D walnut table dimensions (68.98 x 29.75 world units inside
   // WORLD_TABLE_HEIGHT = 32): 12.1-unit tall x 20.74-unit wide 24"x14" playmats
   // fit 3x2 dead-centered on the walnut table with ~2.1-unit margins on all 4 sides,
@@ -583,7 +539,7 @@ export function layoutTable(
   let farCy: number;
   if (isPortrait) {
     gapX = Math.max(12, w * 0.016);
-    gapY = Math.max(12, h * 0.024);
+    gapY = duel ? h * 0.012 : Math.max(12, h * 0.024);
     const bottomLimit =
       clearBottom > shown
         ? h - beforeTilt(clearBottom - DOCK_MARGIN + 1)
@@ -600,9 +556,7 @@ export function layoutTable(
     matHeight = 12.1 * pxPerWorldUnit;
     matWidth = matHeight * PLAYMAT_ASPECT;
     gapX = 1.15 * pxPerWorldUnit;
-    // Pull playmats closer to the outer walnut table edges (leaving a clean ~1-unit
-    // rim along the near and far edges and an open battle channel down the middle).
-    gapY = 3.5 * pxPerWorldUnit;
+    gapY = (duel ? 0.48 : 3.5) * pxPerWorldUnit;
     nearCy = h * 0.5 + (matHeight + gapY) * 0.5;
     farCy = h * 0.5 - (matHeight + gapY) * 0.5;
   }
@@ -616,7 +570,7 @@ export function layoutTable(
   for (const slot of slots) {
     const cx = w / 2 + slot.colOffset * (matWidth + gapX);
     const cy = slot.top ? farCy : nearCy;
-    const box = boardBoxForMat(cx, cy, matWidth, matHeight, slot.top);
+    const box = boardBoxForMat(cx, cy, matWidth, matHeight, slot.top, duel);
     playmats.push({
       seatId: slot.seatId,
       x: cx,
@@ -638,7 +592,7 @@ export function layoutTable(
 
   // Keep your hand right where it is in overview and on your seat; show a focused
   // opponent's hand backs when zooming onto their board.
-  const handSeatId = isOverview ? snapshot.viewerSeatId : view.seatId;
+  const handSeatId = isOverview || snapshot.turn === null ? snapshot.viewerSeatId : view.seatId;
   const handBoard = seatBoard(snapshot, handSeatId);
   placements.push(...placeHand(handBoard, stage, handWidth, order));
 

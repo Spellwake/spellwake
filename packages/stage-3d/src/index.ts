@@ -6,7 +6,9 @@ export {
 export { Model3D, type Model3DProps } from "./Model3D";
 export {
   getCachedModel3DStill,
+  getCachedModel3DStillBitmap,
   renderModel3DStill,
+  renderModel3DStillBitmap,
 } from "./render-still";
 export {
   autoFrameCamera,

@@ -142,6 +142,63 @@ pub enum ConditionExpr {
 }
 
 impl ConditionExpr {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::Compare { left, right, .. } => {
+                left.materialize_instance_tags(instance_id);
+                right.materialize_instance_tags(instance_id);
+            }
+            Self::ObjectHasBoundCounterKind { query, .. }
+            | Self::NonEmpty(query)
+            | Self::AllMatch { query, .. }
+            | Self::AnyMatch { query, .. }
+            | Self::AnyObjectHasActivatedAbility { query, .. } => {
+                query.materialize_instance_tags(instance_id);
+            }
+            Self::HasTag { query, key, .. } => {
+                query.materialize_instance_tags(instance_id);
+                key.materialize_for_instance(instance_id);
+            }
+            Self::And(cs) | Self::Or(cs) => {
+                for c in cs {
+                    c.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::Not(c) => c.materialize_instance_tags(instance_id),
+            Self::PlayerCount { selector, .. } => selector.materialize_instance_tags(instance_id),
+            Self::TurnDamageSources {
+                recipient_player,
+                recipient_object,
+                ..
+            } => {
+                if let Some(p) = recipient_player {
+                    p.materialize_instance_tags(instance_id);
+                }
+                if let Some(q) = recipient_object {
+                    q.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::EachCouldExchangeBlockers { subject, .. }
+            | Self::SpellWouldDestroy { subject, .. }
+            | Self::AllShareCardType { subject } => {
+                subject.materialize_instance_tags(instance_id);
+            }
+            Self::Always(_)
+            | Self::BoundBool(_)
+            | Self::Resolution(_)
+            | Self::RoomDoorUnlocked(_)
+            | Self::ClassLevel { .. }
+            | Self::SelectorCount { .. }
+            | Self::AttachedHostMatches(_)
+            | Self::PreviousTurnCasts(_)
+            | Self::TriggeringAbilityNotMana
+            | Self::ControlsMeldPair
+            | Self::ControlsSameNameCount { .. }
+            | Self::AnyOpponentLostLifeAtLeast(_)
+            | Self::TargetIsPlayer => {}
+        }
+    }
+
     /// Construct a numeric comparison condition.
     #[must_use]
     pub fn compare(left: ValueExpr, op: Comparison, right: ValueExpr) -> Self {

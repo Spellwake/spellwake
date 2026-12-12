@@ -173,6 +173,7 @@ impl EffectWindow {
                     && let Some(cursor) = self.resolution_cursor()
                 {
                     excluded.extend(cursor.values.values().copied());
+                    excluded.extend(cursor.chosen_creature_types.iter().copied());
                 }
                 let ability_source = match entry.kind() {
                     StackKind::TriggeredAbility { source }
@@ -232,6 +233,7 @@ impl EffectWindow {
                     && let Some(cursor) = self.resolution_cursor()
                 {
                     excluded.extend(cursor.values.values().copied());
+                    excluded.extend(cursor.chosen_creature_types.iter().copied());
                 }
                 let ability_source = match entry.kind() {
                     StackKind::TriggeredAbility { source }
@@ -284,6 +286,7 @@ impl EffectWindow {
                     && let Some(cursor) = self.resolution_cursor()
                 {
                     excluded.extend(cursor.values.values().copied());
+                    excluded.extend(cursor.chosen_creature_types.iter().copied());
                 }
                 let ability_source = match entry.kind() {
                     StackKind::TriggeredAbility { source }
@@ -344,6 +347,7 @@ impl EffectWindow {
                     && let Some(cursor) = self.resolution_cursor()
                 {
                     excluded.extend(cursor.values.values().copied());
+                    excluded.extend(cursor.chosen_creature_types.iter().copied());
                 }
                 let ability_source = match entry.kind() {
                     StackKind::TriggeredAbility { source }

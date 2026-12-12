@@ -1,6 +1,10 @@
 import {
   lazy,
   Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type ReactElement,
@@ -44,12 +48,27 @@ export function CroppedArt({
   /** Reports the artwork's width over height once it has loaded. */
   onAspect?: (aspect: number) => void;
 }): ReactElement {
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = useState<{ url: string; aspect: number } | null>(
     null,
   );
+  useLayoutEffect(() => {
+    const img = imgRef.current;
+    if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+      return;
+    }
+    const next = img.naturalWidth / img.naturalHeight;
+    setLoaded((prev) =>
+      prev?.url === artUrl && prev.aspect === next
+        ? prev
+        : { url: artUrl, aspect: next },
+    );
+    onAspect?.(next);
+  }, [artUrl, onAspect]);
   const aspect = loaded?.url === artUrl ? loaded.aspect : null;
   return (
     <img
+      ref={imgRef}
       className={s.art}
       src={artUrl}
       crossOrigin="anonymous"
@@ -103,6 +122,11 @@ export function Portrait({
   const isCompact = diameter < 52;
   const is3D = interactive3D === true || interactive3D === "preview";
   const allowDrag = interactive3D === true;
+  const [seal3DReady, setSeal3DReady] = useState(false);
+  useEffect(() => {
+    if (!is3D) setSeal3DReady(false);
+  }, [is3D]);
+  const handleSeal3DReady = useCallback(() => setSeal3DReady(true), []);
   const fallback2D = (
     <>
       <span className={s.clip} data-compact={isCompact || undefined}>
@@ -133,7 +157,8 @@ export function Portrait({
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      {is3D ? (
+      {(!is3D || !seal3DReady) && fallback2D}
+      {is3D && (
         <Suspense fallback={null}>
           <span className={s.stage3D}>
             <LazyPortraitSeal3D
@@ -142,12 +167,11 @@ export function Portrait({
               size={Math.round(diameter)}
               interactive={allowDrag}
               hoverTilt={hoverTilt}
+              onReady={handleSeal3DReady}
               label={label}
             />
           </span>
         </Suspense>
-      ) : (
-        fallback2D
       )}
     </span>
   );

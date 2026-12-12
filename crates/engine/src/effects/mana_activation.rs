@@ -90,7 +90,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, active.controller, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent(
+                                crate::characteristics::selector_matches_permanent_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     src,
@@ -98,12 +98,13 @@ impl EffectWindow {
                                     selector,
                                     source,
                                     &self.name_rules,
+                                    Some(&self.characteristics),
                                 )
                             }
                         }
                         crate::characteristics::StaticRestriction::PreventMatchingManaActivations {
                             selector,
-                        } => crate::characteristics::selector_matches_permanent(
+                        } => crate::characteristics::selector_matches_permanent_with_state(
                             self.window.cards(),
                             &evaluated,
                             src,
@@ -111,6 +112,7 @@ impl EffectWindow {
                             selector,
                             source,
                             &self.name_rules,
+                            Some(&self.characteristics),
                         ),
                         _ => false,
                     }
@@ -144,7 +146,7 @@ impl EffectWindow {
                         } else if let Some(rel) = players {
                             self.static_player_relation_matches(*rel, perm_ctrl, actor)
                         } else {
-                            crate::characteristics::selector_matches_permanent(
+                            crate::characteristics::selector_matches_permanent_with_state(
                                 self.window.cards(),
                                 &evaluated,
                                 permanent.object,
@@ -152,12 +154,13 @@ impl EffectWindow {
                                 selector,
                                 source,
                                 &self.name_rules,
+                                Some(&self.characteristics),
                             )
                         }
                     }
                     crate::characteristics::StaticRestriction::PreventMatchingManaActivations {
                         selector,
-                    } => crate::characteristics::selector_matches_permanent(
+                    } => crate::characteristics::selector_matches_permanent_with_state(
                         self.window.cards(),
                         &evaluated,
                         permanent.object,
@@ -165,6 +168,7 @@ impl EffectWindow {
                         selector,
                         source,
                         &self.name_rules,
+                        Some(&self.characteristics),
                     ),
                     _ => false,
                 })
@@ -334,6 +338,7 @@ impl EffectWindow {
                         | ManaSacrificeCost::ControlledCreature { tap: false }
                         | ManaSacrificeCost::ControlledSubtype { tap: false, .. }
                         | ManaSacrificeCost::ControlledCardType { tap: false, .. }
+                        | ManaSacrificeCost::ControlledLandType { tap: false, .. }
                 )
             );
         if mana_taps_source
@@ -356,7 +361,7 @@ impl EffectWindow {
                             actor,
                             player_condition.as_deref(),
                         ) && players.map_or_else(
-                            || crate::characteristics::selector_matches_permanent(
+                            || crate::characteristics::selector_matches_permanent_with_state(
                                 self.window.cards(),
                                 &evaluated,
                                 active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -364,6 +369,7 @@ impl EffectWindow {
                                 selector,
                                 source,
                                 &self.name_rules,
+                                Some(&self.characteristics),
                             ),
                             |rel| self.static_player_relation_matches(rel, active.controller, actor),
                         )
@@ -386,7 +392,7 @@ impl EffectWindow {
                                     actor,
                                     player_condition.as_deref(),
                                 ) && players.map_or_else(
-                                    || crate::characteristics::selector_matches_permanent(
+                                    || crate::characteristics::selector_matches_permanent_with_state(
                                         self.window.cards(),
                                         &evaluated,
                                         permanent.object,
@@ -394,6 +400,7 @@ impl EffectWindow {
                                         selector,
                                         source,
                                         &self.name_rules,
+                                        Some(&self.characteristics),
                                     ),
                                     |rel| self.static_player_relation_matches(rel, perm_ctrl, actor),
                                 )
@@ -465,7 +472,8 @@ impl EffectWindow {
                 }
                 ManaSacrificeCost::ControlledCreature { tap }
                 | ManaSacrificeCost::ControlledSubtype { tap, .. }
-                | ManaSacrificeCost::ControlledCardType { tap, .. } => {
+                | ManaSacrificeCost::ControlledCardType { tap, .. }
+                | ManaSacrificeCost::ControlledLandType { tap, .. } => {
                     let Some([object]) = cost_objects else {
                         return Err(EffectError::InvalidCastResource);
                     };
@@ -478,6 +486,9 @@ impl EffectWindow {
                         }
                         ManaSacrificeCost::ControlledCardType { card_type, .. } => {
                             candidate.has_type(card_type)
+                        }
+                        ManaSacrificeCost::ControlledLandType { land_type, .. } => {
+                            candidate.current_land_subtypes.contains(&land_type)
                         }
                         _ => candidate.is_creature(),
                     };

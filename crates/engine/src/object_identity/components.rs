@@ -5,11 +5,14 @@ use super::*;
 pub(super) struct CombinedPermanent {
     /// The first component occupies the normal origin field of GameObject.
     additional: Vec<ObjectOrigin>,
+    #[cfg(debug_assertions)]
+    developer_printings: BTreeMap<CardId, std::sync::Arc<DeveloperPrinting>>,
     pub(super) definition: Program,
     // Source-backed top face for display; inherited abilities live in definition.
     top_face: Box<Program>,
     mutations: usize,
     meld_face: Option<[CardId; 2]>,
+    augmented: bool,
 }
 
 impl GameObject {
@@ -52,6 +55,14 @@ impl GameObject {
             .as_ref()
             .map_or(0, |combined| combined.mutations)
     }
+
+    /// Whether this permanent has already been combined with an Augment card.
+    #[must_use]
+    pub fn is_augmented(&self) -> bool {
+        self.combined
+            .as_ref()
+            .is_some_and(|combined| combined.augmented)
+    }
 }
 
 impl GameObjects {
@@ -89,6 +100,24 @@ impl GameObjects {
         let meld_face = (!on_top)
             .then(|| new_host.combined.as_ref().and_then(|v| v.meld_face))
             .flatten();
+        #[cfg(debug_assertions)]
+        let developer_printings = {
+            let mut printings = new_host
+                .combined
+                .as_ref()
+                .map(|previous| previous.developer_printings.clone())
+                .unwrap_or_default();
+            for card in [host_object, incoming] {
+                if let (Some(id), Some(printing)) = (card.card_id(), &card.developer_printing) {
+                    printings.insert(id, printing.clone());
+                }
+            }
+            if on_top {
+                new_host.developer_printing = incoming.developer_printing.clone();
+            }
+            printings
+        };
+        let augmented = new_host.is_augmented();
         let mut additional = new_host
             .combined
             .take()
@@ -103,14 +132,81 @@ impl GameObjects {
         }
         new_host.combined = Some(Box::new(CombinedPermanent {
             additional,
+            #[cfg(debug_assertions)]
+            developer_printings,
             top_face: Box::new(top_face),
             definition,
             mutations,
             meld_face,
+            augmented,
         }));
         let new_revision = self.next_revision(self.revision)?;
         let physical = incoming.card_id();
         self.current.remove(&spell);
+        self.current.insert(host, new_host.clone());
+        if let Some(card) = physical {
+            self.by_card.insert(card, host);
+        }
+        self.revision = new_revision;
+        Ok(new_host)
+    }
+
+    /// Combine an Augment card from its owner's hand onto a Host permanent on the battlefield.
+    /// The host keeps its incarnation, controller, tap state, counters, and object-bound work;
+    /// `definition` contains the complete combined permanent program.
+    pub(crate) fn merge_augmented_card(
+        &mut self,
+        augment: ObjectId,
+        host: ObjectId,
+        definition: Program,
+    ) -> Result<GameObject, ObjectIdentityError> {
+        let incoming = self
+            .get(augment)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        let host_object = self.get(host).ok_or(ObjectIdentityError::UnknownObject)?;
+        if incoming.zone != ObjectZone::Hand(incoming.owner)
+            || host_object.zone != ObjectZone::Battlefield
+            || host_object.is_augmented()
+            || definition.permanent().is_none()
+        {
+            return Err(ObjectIdentityError::InvalidCombination);
+        }
+        let mut new_host = host_object.clone();
+        let origin = incoming.origin().clone();
+        let mutations = new_host.times_mutated();
+        let meld_face = new_host.combined.as_ref().and_then(|v| v.meld_face);
+        #[cfg(debug_assertions)]
+        let developer_printings = {
+            let mut printings = new_host
+                .combined
+                .as_ref()
+                .map(|previous| previous.developer_printings.clone())
+                .unwrap_or_default();
+            for card in [host_object, incoming] {
+                if let (Some(id), Some(printing)) = (card.card_id(), &card.developer_printing) {
+                    printings.insert(id, printing.clone());
+                }
+            }
+            printings
+        };
+        let mut additional = new_host
+            .combined
+            .take()
+            .map_or_else(Vec::new, |previous| previous.additional);
+        additional.push(origin);
+        new_host.combined = Some(Box::new(CombinedPermanent {
+            additional,
+            #[cfg(debug_assertions)]
+            developer_printings,
+            top_face: Box::new(definition.clone()),
+            definition,
+            mutations,
+            meld_face,
+            augmented: true,
+        }));
+        let new_revision = self.next_revision(self.revision)?;
+        let physical = incoming.card_id();
+        self.current.remove(&augment);
         self.current.insert(host, new_host.clone());
         if let Some(card) = physical {
             self.by_card.insert(card, host);
@@ -148,12 +244,22 @@ impl GameObjects {
         let (id, next_identity) = self.allocate_identity()?;
         let revision = self.next_revision(self.revision)?;
         let melded = GameObject {
+            #[cfg(debug_assertions)]
+            developer_printing: first_obj.developer_printing.clone(),
             combined: Some(Box::new(CombinedPermanent {
                 additional: vec![ObjectOrigin::Card(second_card)],
+                #[cfg(debug_assertions)]
+                developer_printings: second_obj
+                    .developer_printing
+                    .clone()
+                    .map(|printing| (second_card, printing))
+                    .into_iter()
+                    .collect(),
                 top_face: Box::new(definition.clone()),
                 definition,
                 mutations: 0,
                 meld_face: Some([first_card, second_card]),
+                augmented: false,
             })),
             other_arrivals: None,
             id,
@@ -201,6 +307,12 @@ impl GameObjects {
             let mut component = top_after.clone();
             component.id = id;
             component.origin = origin.clone();
+            #[cfg(debug_assertions)]
+            {
+                component.developer_printing = component
+                    .card_id()
+                    .and_then(|id| combined.developer_printings.get(&id).cloned());
+            }
             if let Some(card) = component.card_id() {
                 self.by_card.insert(card, id);
                 self.insert_ordered_zone(id, before.owner, destination);

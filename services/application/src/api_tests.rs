@@ -6,6 +6,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tower::ServiceExt;
 
+#[path = "api_tests/event_bots.rs"]
+mod event_bots;
+
 #[path = "api_tests/query_rejection.rs"]
 mod query_rejection;
 
@@ -1534,6 +1537,7 @@ async fn cancellation_retains_permit_until_blocking_work_really_finishes() {
         stream_permits: Arc::new(Semaphore::new(1)),
         account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
         chat_limiter: TableChatLimiter::new(),
+        sealed_stills: SealedStillCache::new(32),
     };
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (finish_tx, finish_rx) = std::sync::mpsc::channel();

@@ -132,6 +132,7 @@ fn assert_frame_v2(state: &GameState, expected_cause: &str) {
         }
         ZoneReplacementRequest::Devour { .. }
         | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+        | ZoneReplacementRequest::Amplify { .. }
         | ZoneReplacementRequest::EntryCopy { .. }
         | ZoneReplacementRequest::EntryController { .. } => {
             panic!("fixture has no controller-changing entrants")
@@ -258,6 +259,7 @@ fn reduce_to_order(run: &mut ChecksRun, expected_cleanup: bool) {
             }
             ZoneReplacementRequest::Devour { .. }
             | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+            | ZoneReplacementRequest::Amplify { .. }
             | ZoneReplacementRequest::EntryCopy { .. }
             | ZoneReplacementRequest::EntryController { .. } => {
                 panic!("fixture has no controller-changing entrants")

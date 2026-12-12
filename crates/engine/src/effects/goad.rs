@@ -26,9 +26,14 @@ impl EffectWindow {
             for req in object.abilities.all_attack_requirements() {
                 if let AttackRequirement::PayPerAttacker {
                     protect_player,
+                    protect_planeswalkers,
                     symbol,
                 } = req
-                    && (protect_player || matches!(target, TargetRef::Object(_)))
+                    && match target {
+                        TargetRef::Player(_) => protect_player,
+                        TargetRef::Object(_) => protect_planeswalkers,
+                        TargetRef::Stack(_) => false,
+                    }
                 {
                     match symbol {
                         crate::program::AttackCostSymbol::OneGeneric => {
@@ -170,9 +175,14 @@ impl EffectWindow {
                     for req in object.abilities.all_attack_requirements() {
                         if let AttackRequirement::PayPerAttacker {
                             protect_player,
+                            protect_planeswalkers,
                             symbol: crate::program::AttackCostSymbol::CountersOnAttacker,
                         } = req
-                            && (protect_player || matches!(target, TargetRef::Object(_)))
+                            && match target {
+                                TargetRef::Player(_) => protect_player,
+                                TargetRef::Object(_) => protect_planeswalkers,
+                                TargetRef::Stack(_) => false,
+                            }
                         {
                             cost.generic = cost.generic.plus(&total_counters);
                         }
@@ -893,10 +903,10 @@ impl EffectWindow {
                 let blocked_by_summoning_sickness_target =
                     self.window.cards().get(attacker).is_some_and(|card| {
                         card.has_continuous_control_since_turn_start() != Some(true)
-                    }) && !current
-                        .get(attacker)
-                        .is_some_and(|view| view.has_keyword(KeywordAbility::Haste))
-                        && !self.can_attack_target_as_though_haste(current, attacker, target);
+                    }) && !current.get(attacker).is_some_and(|view| {
+                        view.has_keyword(KeywordAbility::Haste)
+                            || view.has_keyword(KeywordAbility::SuperHaste)
+                    }) && !self.can_attack_target_as_though_haste(current, attacker, target);
                 if vow_protects_defender
                     || target_cannot_be_attacked
                     || missing_required_defender_permanent

@@ -461,6 +461,7 @@ pub(crate) fn lower_wave5_r4_c_effect(
                     attached_to_creature: false,
                 })),
                 extra_triggers: Vec::new(),
+                grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
                 body: Box::new(entry_body),
                 expires: ResolvedDuration::WhileAbilitySourceOnBattlefield,
                 once: false,

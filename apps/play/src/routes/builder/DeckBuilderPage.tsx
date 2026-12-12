@@ -209,20 +209,65 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       deck.lines[0];
     return initial ? { origin: "deck", entryId: initial.id } : null;
   });
+  const [previewSelection, setPreviewSelection] =
+    useState<Selection>(selection);
+  const previewTimerRef = useRef<number | null>(null);
+  const lastArrowAtRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, []);
   const setSelection = (next: Selection): void => {
     hasExplicitSelectionRef.current = true;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     setSelectionState(next);
+    setPreviewSelection(next);
+  };
+  const setSelectionFromArrow = (next: Selection): void => {
+    hasExplicitSelectionRef.current = true;
+    setSelectionState(next);
+    const now = performance.now();
+    const rapid = now - lastArrowAtRef.current < 220;
+    lastArrowAtRef.current = now;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (!rapid) {
+      setPreviewSelection(next);
+      return;
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewSelection(next);
+    }, 140);
   };
   const [pane, setPane] = useState<BuilderPane>("deck");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "default" | "success" | "error";
+  } | null>(null);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
   useToastFeedback([
     ...(source.hasCardsFailed
-      ? [{ id: "catalogue", text: "Couldn’t load cards." }]
+      ? [{ id: "catalogue", text: "Couldn’t load cards.", tone: "error" as const }]
       : []),
     ...(notice === null
       ? []
-      : [{ id: notice, text: notice, onDismiss: () => setNotice(null) }]),
+      : [
+          {
+            id: notice.text,
+            text: notice.text,
+            tone: notice.tone,
+            onDismiss: () => setNotice(null),
+          },
+        ]),
   ]);
 
   const isCompact = useShellLayout() === "compact";
@@ -390,6 +435,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     return [];
   };
 
+  const deckPrintingIdsRef = useRef<ReadonlySet<string>>(new Set());
+  deckPrintingIdsRef.current = useMemo(() => {
+    const ids = new Set<string>();
+    for (const line of draft.lines) {
+      if (line.card?.printingId) ids.add(line.card.printingId);
+    }
+    return ids;
+  }, [draft.lines]);
+
   const cachePrintingChoices = (
     definitionId: string,
     choices: readonly PrintingChoice[],
@@ -401,8 +455,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     );
     setPrintingFaces((prev) => {
       let next: Record<string, string> | null = null;
+      const inDeck = deckPrintingIdsRef.current;
       for (const c of choices) {
-        if (c.faceUrl && prev[c.printingId] !== c.faceUrl) {
+        if (
+          c.faceUrl &&
+          inDeck.has(c.printingId) &&
+          prev[c.printingId] !== c.faceUrl
+        ) {
           if (!next) next = { ...prev };
           next[c.printingId] = c.faceUrl;
         }
@@ -411,17 +470,20 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     });
   };
 
-  const isDirty =
-    draft.name !== saved.name ||
-    draft.formatId !== saved.formatId ||
-    JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
-    JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
-    draft.faceCard !== saved.faceCard ||
-    (draft.facePrintingId ?? null) !== (saved.facePrintingId ?? null);
+  const isDirty = useMemo(
+    () =>
+      draft.name !== saved.name ||
+      draft.formatId !== saved.formatId ||
+      JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
+      JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
+      draft.faceCard !== saved.faceCard ||
+      (draft.facePrintingId ?? null) !== (saved.facePrintingId ?? null),
+    [draft, saved],
+  );
 
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
-  ) ?? { id: draft.formatId, name: "Unknown format" };
+  ) ?? { id: draft.formatId, name: "" };
 
   const setSearchFormat = source.search.setFormat;
   useEffect(() => {
@@ -454,20 +516,22 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     };
   }, [format.name, draft.lines]);
 
+  const sourceFacts = source.facts;
+  const sourceLegality = source.legality;
   const legalityReport = useMemo(
     () =>
       evaluateDeckLegality({
         entries: draft.lines,
         formatName: format.name,
-        lookup: (name) => source.facts(name),
-        legalityOf: source.legality
-          ? (name) => source.legality!(name, format)
+        lookup: (name) => sourceFacts(name),
+        legalityOf: sourceLegality
+          ? (name) => sourceLegality(name, format)
           : undefined,
         canlanderPoints: canlander
           ? { total: canlander.totalPoints, budget: canlander.maxPoints }
           : null,
       }),
-    [draft.lines, format, source, canlander],
+    [draft.lines, format, sourceFacts, sourceLegality, canlander],
   );
 
   const setIssuesCache = useSetAtom(deckIssuesCacheAtom);
@@ -528,6 +592,43 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     selectedEntry?.name ??
       (selection?.origin === "search" ? selection.name : ""),
   );
+  const previewEntry =
+    previewSelection?.origin === "deck"
+      ? draft.lines.find((entry) => entry.id === previewSelection.entryId)
+      : undefined;
+  const previewCard = find(
+    previewEntry?.name ??
+      (previewSelection?.origin === "search" ? previewSelection.name : ""),
+  );
+
+  const {
+    activeUsedByDefId,
+    activeUsedByNameKey,
+    activeUsedByNameWithoutDef,
+  } = useMemo(() => {
+    const byDef = new Map<string, bigint>();
+    const byName = new Map<string, bigint>();
+    const byNameNoDef = new Map<string, bigint>();
+    for (const line of draft.lines) {
+      if (line.section === "considering") continue;
+      const qty = copiesOf(line);
+      const nk = cardKey(line.name);
+      byName.set(nk, (byName.get(nk) ?? 0n) + qty);
+      if (line.card?.definitionId) {
+        byDef.set(
+          line.card.definitionId,
+          (byDef.get(line.card.definitionId) ?? 0n) + qty,
+        );
+      } else {
+        byNameNoDef.set(nk, (byNameNoDef.get(nk) ?? 0n) + qty);
+      }
+    }
+    return {
+      activeUsedByDefId: byDef,
+      activeUsedByNameKey: byName,
+      activeUsedByNameWithoutDef: byNameNoDef,
+    };
+  }, [draft.lines]);
 
   const addBlock = (
     name: string,
@@ -535,11 +636,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     additionalCopies = 1n,
     definitionId?: string | null,
   ): string | null => {
-    const legality = source.legality?.(name, format) ?? "legal";
+    const legality = sourceLegality?.(name, format) ?? "legal";
     if (legality !== "legal") {
       return legality === "unknown"
         ? "Can’t verify format eligibility."
-        : `Not legal in ${format.name}.`;
+        : format.name
+          ? `Not legal in ${format.name}.`
+          : "Not legal in this format.";
     }
     if (targetSection === "considering") return null;
     const copyBlock = copyLimitBlockReason(
@@ -561,16 +664,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         (definitionId ? ownedByDefId.get(definitionId) : undefined) ??
         ownedByNameKey.get(nameKey) ??
         0;
-      let used = 0n;
-      for (const line of draft.lines) {
-        if (line.section === "considering") continue;
-        if (
-          (definitionId && line.card?.definitionId === definitionId) ||
-          cardKey(line.name) === nameKey
-        ) {
-          used += copiesOf(line);
-        }
-      }
+      const byName = activeUsedByNameKey.get(nameKey) ?? 0n;
+      const used = definitionId
+        ? (() => {
+            const combined =
+              (activeUsedByDefId.get(definitionId) ?? 0n) +
+              (activeUsedByNameWithoutDef.get(nameKey) ?? 0n);
+            return combined > byName ? combined : byName;
+          })()
+        : byName;
       if (used + additionalCopies > BigInt(totalOwned)) {
         return "All owned copies of this card are already in this deck.";
       }
@@ -646,12 +748,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   async function save(): Promise<boolean> {
     if (isSaving) return false;
+    setNotice(null);
     setIsSaving(true);
     const attempt = draft;
     const result = await source.save(attempt);
     setIsSaving(false);
     if (result.status === "success") setSaved(attempt);
-    else setNotice(result.message);
+    else setNotice({ text: result.message, tone: "error" });
     return result.status === "success";
   }
 
@@ -790,10 +893,20 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     if (hasExplicitSelectionRef.current) return;
     const first = shownGroups.find((g) => g.entries.length > 0)?.entries[0];
     if (!first) return;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    const next: Selection = { origin: "deck", entryId: first.id };
     setSelectionState((current) =>
       current?.origin === "deck" && current.entryId === first.id
         ? current
-        : { origin: "deck", entryId: first.id },
+        : next,
+    );
+    setPreviewSelection((current) =>
+      current?.origin === "deck" && current.entryId === first.id
+        ? current
+        : next,
     );
   }, [shownGroups]);
 
@@ -904,7 +1017,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         current.includes(label) ? current.filter((l) => l !== label) : current,
       ),
     onSelectEntry: (entryId) =>
-      setSelection({ origin: "deck", entryId }),
+      setSelectionFromArrow({ origin: "deck", entryId }),
     onHorizontalAction: (current, direction, modifiers) =>
       handleEntryStep(current, direction, modifiers, true),
   });
@@ -913,8 +1026,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
         className={s.invalid}
-        text={`Not legal in ${format.name}.`}
-        aria-label={`${entry.name} is not legal in ${format.name}`}
+        text={
+          format.name
+            ? `Not legal in ${format.name}.`
+            : "Not legal in this format."
+        }
+        aria-label={
+          format.name
+            ? `${entry.name} is not legal in ${format.name}`
+            : `${entry.name} is not legal in this format`
+        }
       >
         !
       </Tooltip>
@@ -953,6 +1074,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               faceUrl,
               subLabel: card?.type ?? "",
               ...(card?.cost ? { cost: card.cost } : {}),
+              manaValue: card?.manaValue ?? null,
               invalidMark: invalidMark(entry),
               ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`,
               raw: entry,
@@ -960,14 +1082,30 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           }),
         })),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [shownGroups, find, printingFaces, section, format, draft.lines],
+      [
+        shownGroups,
+        find,
+        printingFaces,
+        section,
+        format,
+        draft.lines,
+        deck.mode,
+        sourceLegality,
+        ownedByDefId,
+        ownedByNameKey,
+        collectionCards.status,
+        collectionInventory.isPending,
+        activeUsedByDefId,
+        activeUsedByNameKey,
+        activeUsedByNameWithoutDef,
+      ],
     );
 
   const selectionKey =
-    selection?.origin === "deck"
-      ? `deck:${selection.entryId}`
-      : selection?.origin === "search"
-        ? `search:${selection.name}`
+    previewSelection?.origin === "deck"
+      ? `deck:${previewSelection.entryId}`
+      : previewSelection?.origin === "search"
+        ? `search:${previewSelection.name}`
         : null;
   const matchedPrinting =
     selectionKey && activePrinting?.key === selectionKey
@@ -975,36 +1113,46 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       : null;
   const inspectorCardUrl =
     matchedPrinting?.faceUrl ??
-    (selectedEntry?.card?.printingId
-      ? printingFaces[selectedEntry.card.printingId]
+    (previewEntry?.card?.printingId
+      ? printingFaces[previewEntry.card.printingId]
       : null) ??
-    selectedCard?.faceUrl ??
+    previewCard?.faceUrl ??
     null;
   const previewName =
-    selectedEntry?.name ??
-    (selection?.origin === "search" ? selection.name : null);
+    previewEntry?.name ??
+    (previewSelection?.origin === "search" ? previewSelection.name : null);
   const inspectorIssueBadge =
     previewName && source.legality?.(previewName, format) === "not-legal" ? (
       <Tooltip
         className={s.inspectorIssueBadge}
         placement="top"
-        text={`Not legal in ${format.name}.`}
-        aria-label={`${previewName} is not legal in ${format.name}`}
+        text={
+          format.name
+            ? `Not legal in ${format.name}.`
+            : "Not legal in this format."
+        }
+        aria-label={
+          format.name
+            ? `${previewName} is not legal in ${format.name}`
+            : `${previewName} is not legal in this format`
+        }
       >
         !
       </Tooltip>
     ) : null;
 
   const inspectorDefId =
-    selectedEntry?.card?.definitionId ??
-    (selection?.origin === "search" ? selection.card?.definitionId : null) ??
+    previewEntry?.card?.definitionId ??
+    (previewSelection?.origin === "search"
+      ? previewSelection.card?.definitionId
+      : null) ??
     null;
-  const inspectorPrintingId = selectedEntry
-    ? (selectedEntry.card?.printingId ?? null)
+  const inspectorPrintingId = previewEntry
+    ? (previewEntry.card?.printingId ?? null)
     : matchedPrinting
       ? matchedPrinting.printingId
-      : selection?.origin === "search"
-        ? (selection.card?.printingId ?? null)
+      : previewSelection?.origin === "search"
+        ? (previewSelection.card?.printingId ?? null)
         : null;
 
   const searchItems = useMemo(
@@ -1044,7 +1192,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           ? async () => {
               const res = await source.remove!();
               if (res.status === "success") return { ok: true as const };
-              setNotice(res.message);
+              setNotice({ text: res.message, tone: "error" });
               return { ok: false as const, message: res.message };
             }
           : null
@@ -1057,7 +1205,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 name: `${draft.name} (copy)`.slice(0, 120),
               });
               setNotice(
-                res.status === "success" ? "Deck duplicated." : res.message,
+                res.status === "success"
+                  ? { text: "Deck duplicated.", tone: "success" }
+                  : { text: res.message, tone: "error" },
               );
             }
           : null
@@ -1214,11 +1364,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ariaLabel="Selected card"
         backdropUrl={
           matchedPrinting?.faceUrl ??
-          (selectedEntry?.card?.printingId
-            ? printingFaces[selectedEntry.card.printingId]
+          (previewEntry?.card?.printingId
+            ? printingFaces[previewEntry.card.printingId]
             : null) ??
-          selectedCard?.artUrl ??
-          selectedCard?.faceUrl ??
+          previewCard?.artUrl ??
+          previewCard?.faceUrl ??
           null
         }
         showcase={
@@ -1255,17 +1405,17 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           selection && !(selection.origin === "deck" && !selectedEntry),
         )}
         preview={
-          selectedCard
+          previewCard || (inspectorCardUrl && previewName)
             ? {
                 url: inspectorCardUrl,
-                name: selectedCard.name,
+                name: previewCard?.name ?? previewName ?? "",
                 finish:
-                  matchedPrinting?.finish ?? selectedCard.finish ?? "Nonfoil",
+                  matchedPrinting?.finish ?? previewCard?.finish ?? "Nonfoil",
                 promoTypes:
                   matchedPrinting?.promoTypes ??
-                  selectedCard.promoTypes ??
+                  previewCard?.promoTypes ??
                   null,
-                hideFinishTag: !matchedPrinting && !selectedCard.finish,
+                hideFinishTag: !matchedPrinting && !previewCard?.finish,
               }
             : null
         }
@@ -1439,8 +1589,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           <PrintingPicker
             definitionId={inspectorDefId}
             selectedPrintingId={inspectorPrintingId}
-            currentFaceUrl={selectedCard?.faceUrl ?? null}
+            currentFaceUrl={previewCard?.faceUrl ?? null}
             mode={deck.mode === "open" ? "open" : "collection"}
+            ownedByPrinting={deck.mode === "collection" ? ownedByPrinting : undefined}
             onResolveActive={(choice, choices) => {
               cachePrintingChoices(inspectorDefId, choices);
               setActivePrinting(
@@ -1449,13 +1600,21 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             }}
             onSelect={(choice, choices) => {
               cachePrintingChoices(inspectorDefId, choices);
-              if (!selectedEntry) {
+              if (choice.faceUrl) {
+                setPrintingFaces((prev) =>
+                  prev[choice.printingId] === choice.faceUrl
+                    ? prev
+                    : { ...prev, [choice.printingId]: choice.faceUrl! },
+                );
+              }
+              const targetEntry = previewEntry;
+              if (!targetEntry) {
                 setActivePrinting({ key: selectionKey, choice, choices });
                 return;
               }
               const result = assignLinePrinting({
                 entries: draft.lines,
-                entryId: selectedEntry.id,
+                entryId: targetEntry.id,
                 definitionId: inspectorDefId,
                 targetPrintingId: choice.printingId,
                 mode: deck.mode === "open" ? "open" : "collection",
@@ -1463,7 +1622,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 newId,
               });
               const unchanged =
-                result.selectedEntryId === selectedEntry.id &&
+                result.selectedEntryId === targetEntry.id &&
                 result.entries.length === draft.lines.length &&
                 result.entries.every(
                   (e, idx) =>
@@ -1483,7 +1642,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 choices,
               });
               setDraft((current) => ({ ...current, lines: result.entries }));
-              if (result.selectedEntryId !== selectedEntry.id) {
+              if (result.selectedEntryId !== targetEntry.id) {
                 setSelection({
                   origin: "deck",
                   entryId: result.selectedEntryId,
@@ -1607,13 +1766,20 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         addBlock={(item) =>
           addBlock(item.name, section, 1n, item.raw.card?.definitionId)
         }
-        onSelect={(item) =>
-          select({
+        onSelect={(item, fromArrow) => {
+          const next: Selection = {
             origin: "search",
             name: item.name,
             ...(item.raw.card ? { card: item.raw.card } : {}),
-          })
-        }
+          };
+          if (fromArrow) {
+            setSelectionFromArrow(next);
+            setQuantityDraft(null);
+            setQuantityError(null);
+          } else {
+            select(next);
+          }
+        }}
         onAdd={(item) =>
           add(
             item.name,

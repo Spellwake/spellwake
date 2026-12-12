@@ -125,10 +125,21 @@ export const list = style({
 });
 
 export const empty = style({
-  selectors: { "&:empty": { height: 0, overflow: "hidden" } },
+  selectors: {
+    "&:empty": { display: "none" },
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
   height: "100%",
-  display: "grid",
-  placeItems: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding: 0,
   margin: 0,
   font: `400 14px/1.4 ${sans}`,

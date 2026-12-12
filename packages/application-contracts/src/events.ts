@@ -166,7 +166,24 @@ export const eventPrizeSlotSchema = z.strictObject({
 });
 export type EventPrizeSlot = z.infer<typeof eventPrizeSlotSchema>;
 
+/** Public outcomes for the participating seats. Never includes shuffle material. */
+export const tableOpeningSchema = z.strictObject({
+  gameId: identifierSchema,
+  chooserSeatId: identifierSchema,
+  firstSeatId: identifierSchema.nullable(),
+  yourChoice: z.boolean(),
+  seats: z.array(z.strictObject({
+    seatId: identifierSchema,
+    name: z.string().nullable(),
+    aiTier: z.string().nullable(),
+    diceId: identifierSchema,
+  })).min(2).max(6),
+  rollRounds: z.array(z.array(z.number().int().min(1).max(20)).min(2).max(6)).min(1),
+});
+export type TableOpening = z.infer<typeof tableOpeningSchema>;
+
 export const activeMatchSummarySchema = z.strictObject({
+  opening: tableOpeningSchema.optional(),
   matchId: identifierSchema,
   state: z.string().min(1),
   mode: eventPlayModeSchema,
@@ -177,6 +194,7 @@ export const activeMatchSummarySchema = z.strictObject({
 export type ActiveMatchSummary = z.infer<typeof activeMatchSummarySchema>;
 
 export const activeSyncEventSummarySchema = z.strictObject({
+  awaitingStarter: z.boolean().optional(),
   eventId: identifierSchema,
   title: z.string().min(1).max(160),
   state: z.enum(["lobby", "drafting", "deckbuilding", "running"]),

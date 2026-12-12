@@ -433,6 +433,85 @@ export const serialBadge = style({
   boxShadow: "0 2px 10px rgba(0, 0, 0, 0.72)",
   pointerEvents: "none",
 });
+const pendingShimmer = keyframes({
+  "0%": { transform: "translateX(-115%)" },
+  "100%": { transform: "translateX(115%)" },
+});
+/** Card-wireframe skeleton with a smooth diagonal shimmer while artwork resolves. */
+export const pendingSurface = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: "inherit",
+  overflow: "hidden",
+  padding: "5%",
+  boxSizing: "border-box",
+  display: "flex",
+  flexDirection: "column",
+  gap: "3%",
+  background:
+    "linear-gradient(155deg, rgba(255, 255, 255, 0.055) 0%, rgba(16, 20, 29, 0.62) 52%, rgba(9, 12, 18, 0.82) 100%)",
+  border: `1px solid ${t.glass.border}`,
+  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.08)",
+  pointerEvents: "none",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background:
+        "linear-gradient(110deg, transparent 26%, rgba(255, 250, 236, 0.09) 50%, transparent 74%)",
+      transform: "translateX(-115%)",
+      pointerEvents: "none",
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      selectors: {
+        "&::after": {
+          animation: `${pendingShimmer} 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite`,
+        },
+      },
+    },
+  },
+});
+export const pendingTitleBar = style({
+  height: "5.2%",
+  minHeight: "8px",
+  borderRadius: t.radius.sm,
+  background: "rgba(255, 255, 255, 0.065)",
+  border: "1px solid rgba(255, 255, 255, 0.05)",
+});
+export const pendingArt = style({
+  flex: "0 0 47%",
+  borderRadius: t.radius.md,
+  background:
+    "radial-gradient(85% 85% at 50% 42%, rgba(242, 222, 176, 0.065) 0%, rgba(255, 255, 255, 0.02) 70%, transparent 100%)",
+  border: "1px solid rgba(255, 255, 255, 0.07)",
+});
+export const pendingTypeBar = style({
+  height: "4%",
+  minHeight: "6px",
+  width: "68%",
+  borderRadius: t.radius.sm,
+  background: "rgba(255, 255, 255, 0.055)",
+});
+export const pendingRules = style({
+  flex: 1,
+  borderRadius: t.radius.md,
+  padding: "5%",
+  display: "flex",
+  flexDirection: "column",
+  gap: "9%",
+  background: "rgba(255, 255, 255, 0.025)",
+  border: "1px solid rgba(255, 255, 255, 0.05)",
+});
+export const pendingLine = style({
+  height: "14%",
+  minHeight: "4px",
+  maxHeight: "7px",
+  borderRadius: t.radius.pill,
+  background: "rgba(255, 255, 255, 0.06)",
+});
 /** Where artwork is missing, loading or unavailable: a quiet card-sized frame. */
 export const placeholder = style({
   position: "absolute",
@@ -442,17 +521,18 @@ export const placeholder = style({
   justifyItems: "center",
   gap: "12px",
   padding: "12%",
-  border: "1px solid #ffffff1f",
+  border: `1px solid ${t.glass.border}`,
   borderRadius: "inherit",
   background:
-    "radial-gradient(120% 70% at 50% 20%, #24303d, transparent 70%), linear-gradient(170deg, #1a222c, #0c1117)",
-  color: "#d8ccb7",
+    "radial-gradient(120% 70% at 50% 20%, #24303d, transparent 70%), linear-gradient(170deg, #1a222c, #0c1117)", /* token-allow: missing-card fallback art frame */
+  color: t.ink.secondary,
   textAlign: "center",
-  font: `italic 22px/1.25 ${shellTokens.serif}`,
+  font: `italic 22px/1.25 ${shellTokens.serif}`, /* token-allow: legacy card fallback serif scale */
 });
 export const placeholderIcon = style({
-  width: "36%",
-  height: "auto",
+  width: "44px",
+  height: "44px",
+  flexShrink: 0,
   opacity: 0.55,
 });
 export const placeholderName = style({

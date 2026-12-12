@@ -352,6 +352,46 @@ export function promptObjectsReply(
   };
 }
 
+export function promptTargetsToggle(
+  prompt: PromptSubDomain<"targets">,
+  chosen: readonly PlayerTarget[],
+  target: PlayerTarget,
+): PlayerTarget[] {
+  if (!has(prompt.candidates, target)) return [...chosen];
+  const key = playerTargetKey(target);
+  if (has(chosen, target)) {
+    return chosen.filter((item) => playerTargetKey(item) !== key);
+  }
+  const max = Number(prompt.maximum);
+  if (chosen.length >= max) {
+    if (max === 1) return [target];
+    return [...chosen];
+  }
+  return [...chosen, target];
+}
+
+export function promptTargetsReady(
+  prompt: PromptSubDomain<"targets">,
+  chosen: readonly PlayerTarget[],
+): boolean {
+  const keys = new Set(chosen.map(playerTargetKey));
+  return (
+    BigInt(chosen.length) >= BigInt(prompt.minimum) &&
+    BigInt(chosen.length) <= BigInt(prompt.maximum) &&
+    keys.size === chosen.length &&
+    chosen.every((target) => has(prompt.candidates, target))
+  );
+}
+
+export function promptTargetsReply(
+  chosen: readonly PlayerTarget[],
+): Reply<"prompt-choice"> {
+  return {
+    kind: "prompt-choice",
+    reply: { kind: "targets", targets: [...chosen] },
+  };
+}
+
 export function promptPlayersToggle(
   prompt: PromptSubDomain<"players">,
   chosen: readonly string[],

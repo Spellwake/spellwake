@@ -12,14 +12,33 @@ import {
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { buildSealedProductSkin } from "./SealedProductStill";
+import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 
-const OPEN_DURATION_MS = 920;
-const HOLD_OPEN_MS = 260;
+const MULTI_STAGE_OPEN_MS = 1380;
+const STANDARD_OPEN_MS = 1080;
+const PEAK_HOLD_MS = 160;
+const EXIT_FADE_MS = 220;
+const READY_FALLBACK_MS = 1400;
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
+function openDurationForModel(kind: SealedProductModelKind): number {
+  switch (kind) {
+    case "prerelease_pack":
+    case "bundle_box":
+    case "secret_lair_sleeve":
+    case "spellbook_vault":
+    case "scene_box":
+    case "planeswalker_window_box":
+    case "theme_booster":
+      return MULTI_STAGE_OPEN_MS;
+    default:
+      return STANDARD_OPEN_MS;
+  }
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 /**
@@ -60,12 +79,14 @@ export function SealedOpeningStage({
   onLanded: () => void;
 }): ReactElement {
   const [openProgress, setOpenProgress] = useState(0);
+  const [modelReady, setModelReady] = useState(false);
   const [exiting, setExiting] = useState(false);
   const latestOnLanded = useRef(onLanded);
   latestOnLanded.current = onLanded;
   const landedRef = useRef(false);
 
   const symbol = useSetSymbol(setCode, setName);
+  const diceId = useActiveDiceId();
   const resolvedCode = symbol.code ?? setCode ?? "MTG";
   const hasPreviewCards = (previewCardUrls?.length ?? 0) > 0;
   const showcase = useSetShowcaseArt(resolvedCode, !artUrl || !hasPreviewCards);
@@ -78,7 +99,9 @@ export function SealedOpeningStage({
   const isHybridPackModel =
     modelKind === "multiplayer_board_box" ||
     modelKind === "collector_vault_box" ||
-    modelKind === "bundle_box";
+    modelKind === "bundle_box" ||
+    modelKind === "planeswalker_window_box" ||
+    modelKind === "scene_box";
   const isFixedCardLine =
     productLine === "multiplayer_box" ||
     productLine === "box_set" ||
@@ -102,6 +125,7 @@ export function SealedOpeningStage({
           : {}),
         ...(packCount != null ? { packCount } : {}),
         ...(hideInnerBoosterPacks ? { hideInnerBoosterPacks: true } : {}),
+        diceId,
       }),
     [
       resolvedCode,
@@ -115,6 +139,7 @@ export function SealedOpeningStage({
       symbol.url,
       packCount,
       hideInnerBoosterPacks,
+      diceId,
     ],
   );
 
@@ -130,35 +155,68 @@ export function SealedOpeningStage({
     };
   }, [finishRef]);
 
+  const skinKey = [
+    modelKind,
+    resolvedCode,
+    resolvedArtUrl ?? "",
+    resolvedCommanderCardUrl ?? "",
+    resolvedDropCardUrls?.join("|") ?? "",
+    hideInnerBoosterPacks ? "1" : "0",
+    diceId ?? "",
+  ].join("::");
+  const startedRef = useRef(false);
+
+  // When pulled card URLs or hideInnerBoosterPacks arrive on resolve, reset
+  // modelReady so the 0 -> 1 opening waits for the rebuilt model's real card art.
   useEffect(() => {
-    if (!isResolved || landedRef.current) return;
+    if (!startedRef.current && !landedRef.current) {
+      setModelReady(false);
+    }
+  }, [skinKey]);
+
+  // Safety fallback so a slow texture/GLB fetch never blocks the opening transition.
+  useEffect(() => {
+    if (!isResolved || modelReady) return;
+    const timer = window.setTimeout(() => setModelReady(true), READY_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [isResolved, modelReady, skinKey]);
+
+  useEffect(() => {
+    if (!isResolved || !modelReady || landedRef.current) return;
+    startedRef.current = true;
     let rafId = 0;
-    let holdTimer: number | null = null;
+    let peakTimer: number | null = null;
+    let exitTimer: number | null = null;
+    const durationMs = openDurationForModel(modelKind);
     const startMs = performance.now();
 
     const step = (nowMs: number): void => {
       if (landedRef.current) return;
       const elapsed = nowMs - startMs;
-      const t = Math.min(1, elapsed / OPEN_DURATION_MS);
-      setOpenProgress(easeOutCubic(t));
+      const t = Math.min(1, elapsed / durationMs);
+      setOpenProgress(easeInOutCubic(t));
       if (t < 1) {
         rafId = window.requestAnimationFrame(step);
       } else {
-        setExiting(true);
-        holdTimer = window.setTimeout(() => {
+        peakTimer = window.setTimeout(() => {
           if (landedRef.current) return;
-          landedRef.current = true;
-          latestOnLanded.current();
-        }, HOLD_OPEN_MS);
+          setExiting(true);
+          exitTimer = window.setTimeout(() => {
+            if (landedRef.current) return;
+            landedRef.current = true;
+            latestOnLanded.current();
+          }, EXIT_FADE_MS);
+        }, PEAK_HOLD_MS);
       }
     };
 
     rafId = window.requestAnimationFrame(step);
     return () => {
       window.cancelAnimationFrame(rafId);
-      if (holdTimer !== null) window.clearTimeout(holdTimer);
+      if (peakTimer !== null) window.clearTimeout(peakTimer);
+      if (exitTimer !== null) window.clearTimeout(exitTimer);
     };
-  }, [isResolved]);
+  }, [isResolved, modelReady, modelKind]);
 
   return (
     <div
@@ -172,6 +230,7 @@ export function SealedOpeningStage({
           openProgress={openProgress}
           size={520}
           interactive={false}
+          onReady={() => setModelReady(true)}
         />
       </div>
     </div>

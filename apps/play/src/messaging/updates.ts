@@ -18,6 +18,8 @@ export type Update = {
   sourceRef: string;
   /** Who sent a game invitation; null for every other update. */
   fromId: string | null;
+  /** Table invitations use the event confirmation, never the legacy room join. */
+  eventId?: string;
   /** Unread when it was read from the server; stays so for the visit that marks it. */
   isNew: boolean;
 };
@@ -33,6 +35,10 @@ export const GAME_INVITE = "You’re invited to a game";
 /** A game invitation names its lobby and its host instead of a line to show. */
 const gameInviteSchema = z.object({
   roomId: identifierSchema,
+  invitedBy: identifierSchema,
+});
+const tableInviteSchema = z.object({
+  eventId: identifierSchema,
   invitedBy: identifierSchema,
 });
 function gameInvite(body: string): z.infer<typeof gameInviteSchema> | null {
@@ -56,6 +62,18 @@ export function updates(items: readonly unknown[]): Update[] {
     // Direct messages have their own threads & unread counters; never leak into Updates.
     if (sourceKind === "dm_message") return [];
     const isNew = readAt === null;
+    if (sourceKind === "event_invite") {
+      try {
+        const table = tableInviteSchema.parse(JSON.parse(body));
+        if (table.eventId !== sourceRef) return [];
+        return [{
+          id, kind: "game-invite", text: GAME_INVITE, sourceRef,
+          fromId: table.invitedBy, eventId: table.eventId, isNew,
+        }];
+      } catch {
+        return [];
+      }
+    }
     if (sourceKind === "room_invite") {
       // One that names no lobby is still shown, and leads nowhere.
       const invite = gameInvite(body);
@@ -111,8 +129,11 @@ export type UpdateTarget =
   | { to: "trade"; tradeId: string }
   | { to: "listings" }
   | { to: "game"; roomId: string }
+  | { to: "table"; eventId: string }
   | null;
 export function targetOf(update: Update): UpdateTarget {
+  if (update.kind === "game-invite" && update.eventId)
+    return { to: "table", eventId: update.eventId };
   if (update.kind === "game-invite")
     return { to: "game", roomId: update.sourceRef };
   if (update.kind === "trade-offer" || update.kind === "trade-accepted")

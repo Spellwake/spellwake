@@ -570,7 +570,7 @@ export function CustomCardBuilderPage({
       }),
     [layout, rarity, resolvedFaces, faceIndex, effectiveActivePrinting, activeSet],
   );
-  const previewUrl = useCustomCardPreviewUrl(frameInput, 90);
+  const previewUrl = useCustomCardPreviewUrl(frameInput, 150);
 
   const hasRulesText = faces.some(
     (f) => stripCardRichMarkup(f.oracleText).trim().length > 0,
@@ -2573,6 +2573,7 @@ export function CustomCardBuilderPage({
                       placeholder="Optional italic flavor text…"
                       defaultItalic
                       compact
+                      deferMount
                       value={activePrinting.flavorTexts[faceIndex] ?? ""}
                       onChange={(nextFlavorText) => {
                         const nextFlavor: [string, string] = [

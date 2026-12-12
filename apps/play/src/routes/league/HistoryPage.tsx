@@ -1,4 +1,7 @@
 import {
+  memo,
+  useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -59,7 +62,7 @@ function downloadTextFile(
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function OpponentCell({
+const OpponentCell = memo(function OpponentCell({
   match,
   onProfile,
 }: {
@@ -91,9 +94,9 @@ function OpponentCell({
       </button>
     </span>
   );
-}
+});
 
-function MatchRow({
+const MatchRow = memo(function MatchRow({
   match,
   now,
   onOpen,
@@ -115,6 +118,7 @@ function MatchRow({
         : delta < 0
           ? `−${Math.abs(delta).toLocaleString()}`
           : "0";
+  const played = playedLine(match.startedAt, now);
 
   return (
     <div className={h.row} role="row" data-outcome={match.outcome}>
@@ -164,14 +168,14 @@ function MatchRow({
       </span>
 
       <span className={h.playedCell} role="cell">
-        {playedLine(match.startedAt, now)}
+        {played}
       </span>
 
       <span className={h.replayCell} role="cell">
         {onOpen && (
           <ActionButton
             treatment="compact-form"
-            aria-label={`Replay: ${OUTCOME_LABEL[match.outcome]} against ${opponentsLine(match.opponents)}, ${match.formatName}, ${playedLine(match.startedAt, now)}`}
+            aria-label={`Replay: ${OUTCOME_LABEL[match.outcome]} against ${opponentsLine(match.opponents)}, ${match.formatName}, ${played}`}
             onClick={() => onOpen(match.matchId)}
           >
             Replay
@@ -180,7 +184,7 @@ function MatchRow({
       </span>
     </div>
   );
-}
+});
 
 function SkeletonRows({ count }: { count: number }): ReactElement {
   return (
@@ -206,6 +210,14 @@ function SkeletonRows({ count }: { count: number }): ReactElement {
  * canonical `@spellwake/ui` controls (`TextField`, `ActionMenu`,
  * `ActionButton`, `SelectMenu`, `StageEmpty`).
  */
+const EMPTY_HISTORY_ENTRIES: readonly Extract<
+  HistorySource,
+  { status: "ready" }
+>["entries"][number][] = [];
+const EMPTY_HISTORY_SEASONS: NonNullable<
+  Extract<HistorySource, { status: "ready" }>["seasons"]
+> = [];
+
 export function HistoryPage({
   source,
   onOpen,
@@ -220,10 +232,11 @@ export function HistoryPage({
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearch = useDeferredValue(searchQuery);
 
   const ready = source.status === "ready" ? source : null;
-  const entries = ready?.entries ?? [];
-  const seasons = ready?.seasons ?? [];
+  const entries = ready?.entries ?? EMPTY_HISTORY_ENTRIES;
+  const seasons = ready?.seasons ?? EMPTY_HISTORY_SEASONS;
   const activeSeasonWindow = useMemo(
     () =>
       selectedSeason === "all"
@@ -272,7 +285,7 @@ export function HistoryPage({
   }, [loadedMatches]);
 
   const filteredEntries = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
+    const needle = deferredSearch.trim().toLowerCase();
     const seasonStartMs = activeSeasonWindow
       ? Date.parse(activeSeasonWindow.startAt)
       : null;
@@ -323,7 +336,7 @@ export function HistoryPage({
     activeSeasonWindow,
     queueFilter,
     outcomeFilter,
-    searchQuery,
+    deferredSearch,
   ]);
 
   const filteredMatches = useMemo(
@@ -339,8 +352,9 @@ export function HistoryPage({
     [filteredMatches],
   );
 
-  const arrival = useArrival(filteredEntries.length > 0);
-  const now = new Date();
+  const hasFilteredEntries = filteredEntries.length > 0;
+  const arrival = useArrival(hasFilteredEntries);
+  const now = useMemo(() => new Date(), [entries]);
   const page = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -362,7 +376,7 @@ export function HistoryPage({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [canLoad, loadMore, filteredEntries.length]);
+  }, [canLoad, loadMore, hasFilteredEntries, entries.length]);
 
   const notice = ready?.notice ?? null;
   const dismissNotice = ready?.dismissNotice;
@@ -377,9 +391,12 @@ export function HistoryPage({
       : [],
   );
 
-  const openProfile = (playerId: string): void => {
-    void setPlayer(playerId);
-  };
+  const openProfile = useCallback(
+    (playerId: string): void => {
+      void setPlayer(playerId);
+    },
+    [setPlayer],
+  );
 
   const orderedRailValues = useMemo(
     () => [

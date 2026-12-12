@@ -192,7 +192,7 @@ impl EffectWindow {
 }
 
 impl Program {
-    fn with_component_abilities(&self, lower: &Program) -> Result<Program, EffectError> {
+    pub(super) fn with_component_abilities(&self, lower: &Program) -> Result<Program, EffectError> {
         let mut result = self.clone();
         result.printed_keywords.extend(&lower.printed_keywords);
         if let Some(toxic) = &lower.printed_toxic {
@@ -309,7 +309,10 @@ impl Program {
     }
 }
 
-fn next_component_id(ids: impl Iterator<Item = u64>, printed: u64) -> Result<u64, EffectError> {
+pub(super) fn next_component_id(
+    ids: impl Iterator<Item = u64>,
+    printed: u64,
+) -> Result<u64, EffectError> {
     let mut high = 0;
     let mut used = false;
     for id in ids {

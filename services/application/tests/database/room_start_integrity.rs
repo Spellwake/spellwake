@@ -39,6 +39,13 @@ pub(super) async fn room_with_capacity(
 ) -> FixtureResult<Room> {
     let mut f =
         admission_integrity::fixture_with_capacity(c, "collection", true, 0, capacity).await?;
+    // Retire the unused dummy match created by admission_integrity::fixture_with_capacity
+    // so the fixture actor is not blocked by the single-active-match invariant.
+    c.execute(
+        "UPDATE app.match SET state = 'failed' WHERE id = $1",
+        &[&f.match_id],
+    )
+    .await?;
     let meta = c
         .query_one(
             "SELECT format_id,legality_revision_id FROM app.match WHERE id=$1",

@@ -1,5 +1,6 @@
 //! Optional trusted startup configuration, never client request input.
 use super::*;
+use crate::native_game::CommanderRelease;
 use crate::native_game::MAX_NATIVE_ARTIFACT_BYTES;
 use std::{fs::File, io::Read, time::Duration};
 
@@ -51,12 +52,22 @@ fn read_file(path: &str, maximum: u64) -> Result<Vec<u8>, ConfigError> {
 }
 impl NativeGameRuntime {
     pub(crate) fn from_env(base: &str, key: &str) -> Result<Option<Self>, ConfigError> {
+        let mut release = CommanderRelease::from_env().map_err(|_| ConfigError::Invalid)?;
+        Self::from_env_with_release(base, key, release.as_mut())
+    }
+    pub(crate) fn from_env_with_release(
+        base: &str,
+        key: &str,
+        release: Option<&mut CommanderRelease>,
+    ) -> Result<Option<Self>, ConfigError> {
         let pool = match std::env::var("SPELLWAKE_NATIVE_VIEWS_POOL") {
             Err(std::env::VarError::NotPresent) => return Ok(None),
             Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::Invalid),
             Ok(pool) => pool,
         };
-        Self::from_values(base, key, &pool, required).map(Some)
+        let dynamic = pool == spellwake_card_programs::DYNAMIC_CATALOG_PROFILE
+            && std::env::var("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH").as_deref() == Ok("1");
+        Self::from_values(base, key, &pool, required, release.filter(|_| dynamic)).map(Some)
     }
     /// Test-only runtime over the same configured inputs but an explicit pool,
     /// to exercise reads whose original program source is unavailable.
@@ -66,13 +77,14 @@ impl NativeGameRuntime {
         key: &str,
         pool: &str,
     ) -> Result<Self, ConfigError> {
-        Self::from_values(base, key, pool, required)
+        Self::from_values(base, key, pool, required, None)
     }
     fn from_values(
         base: &str,
         key: &str,
         pool: &str,
         lookup: impl Fn(&str) -> Result<String, ConfigError>,
+        release: Option<&mut CommanderRelease>,
     ) -> Result<Self, ConfigError> {
         let pool = match pool {
             spellwake_card_programs::CURRENT_KEYWORD_PROFILE => NativeProgramPool::KeywordGameplay,
@@ -100,9 +112,7 @@ impl NativeGameRuntime {
             &lookup("SPELLWAKE_CATALOGUE_INPUT")?,
             MAX_NATIVE_ARTIFACT_BYTES,
         )?;
-        let vocabulary = read_file(&lookup("SPELLWAKE_CREATURE_VOCABULARY_INPUT")?, 1_048_576)?;
-        let programs = NativeProgramSource::from_bytes(pool, &metadata, snapshot, &vocabulary)
-            .map_err(ConfigError::Initial)?;
+        let mut vocabulary = read_file(&lookup("SPELLWAKE_CREATURE_VOCABULARY_INPUT")?, 1_048_576)?;
         let backend = crate::backend::BackendConfig::new(base, key)
             .and_then(|config| {
                 crate::backend::BackendClient::new(
@@ -112,13 +122,87 @@ impl NativeGameRuntime {
                 )
             })
             .map_err(ConfigError::Backend)?;
+        if let Some(parent) = release.as_deref() {
+            let saved: BootRules = backend
+                .rpc(
+                    "dynamic_commander_input_for_boot",
+                    &serde_json::json!({"p_parent":parent.release_id}),
+                )
+                .map_err(ConfigError::Backend)?;
+            vocabulary =
+                saved.select(vocabulary, crate::automation_sync::creature_rules::current)?;
+        }
+        let programs = NativeProgramSource::from_bytes(pool, &metadata, snapshot, &vocabulary)
+            .map_err(ConfigError::Initial)?;
+        if let Some(release) = release {
+            release
+                .refresh_dynamic(&backend, &programs)
+                .map_err(|code| {
+                    tracing::error!(code, "Commander release refresh rejected");
+                    ConfigError::Invalid
+                })?;
+        }
         let store = NativeArtifactStore::new(backend, bucket).map_err(ConfigError::Artifact)?;
         Ok(Self::new(programs, store, budget))
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BootRules {
+    active: bool,
+    vocabulary: Option<String>,
+}
+
+impl BootRules {
+    fn select(
+        self,
+        retained: Vec<u8>,
+        fetch: impl FnOnce() -> Result<
+            spellwake_contracts::creature_types::CreatureTypeVocabulary,
+            &'static str,
+        >,
+    ) -> Result<Vec<u8>, ConfigError> {
+        use crate::automation_sync::creature_rules;
+        let old = self.vocabulary.map(String::into_bytes).unwrap_or(retained);
+        let previous = crate::custom_cards::load_vocabulary_from_bytes(&old)
+            .map_err(|_| ConfigError::Invalid)?;
+        if self.active {
+            return Ok(old);
+        }
+        let next = fetch().and_then(|current| {
+            creature_rules::check_successor(&previous, &current)?;
+            creature_rules::encode(&current)
+        });
+        match next {
+            Ok(bytes) => Ok(bytes),
+            Err(code) => {
+                tracing::warn!(code, "keeping accepted Commander rules during startup");
+                Ok(old)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cold_start_retains_exact_accepted_rules_during_games_or_outages() {
+        let bytes = crate::custom_cards::compiler_pool::EMBEDDED_STUDIO_CREATURE_VOCABULARY;
+        for active in [true, false] {
+            let boot = super::BootRules {
+                active,
+                vocabulary: Some(String::from_utf8(bytes.to_vec()).unwrap()),
+            };
+            let chosen = boot
+                .select(Vec::new(), || {
+                    assert!(!active);
+                    Err("offline")
+                })
+                .unwrap();
+            assert_eq!(chosen, bytes);
+        }
+    }
     use super::*;
     struct Input(std::path::PathBuf);
     impl Drop for Input {
@@ -165,6 +249,7 @@ mod tests {
                 "sb_secret_test_only",
                 pool,
                 |name| fields.get(name).cloned().ok_or(ConfigError::Invalid),
+                None,
             )
         };
         assert!(matches!(load("latest", &values), Err(ConfigError::Invalid)));

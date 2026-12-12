@@ -192,6 +192,19 @@ export const portraitWrap = style({
   justifyContent: "center",
 });
 
+/** Crisp 4-point silver astral star shown beside an Advanced Bot's name. */
+export const advancedBotPip = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  verticalAlign: "middle",
+  marginLeft: "5px",
+  color: "#d0dcf0" /* token-allow: silver-platinum art tint for Advanced Bot star pip */,
+  filter:
+    "drop-shadow(0 0 4px rgba(190, 212, 244, 0.35))" /* token-allow: subtle silver specular halo for Advanced Bot pip */,
+});
+
 /** Official Spellwake emblem medallion for system-scheduled events. */
 export const eventEmblem = style({
   width: "50px",

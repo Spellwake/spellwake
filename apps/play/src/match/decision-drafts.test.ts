@@ -62,6 +62,9 @@ import {
   promptPlayersReady,
   promptPlayersReply,
   promptPlayersToggle,
+  promptTargetsReady,
+  promptTargetsReply,
+  promptTargetsToggle,
   promptTextReady,
   promptTextReply,
   targetListReady,
@@ -972,5 +975,176 @@ describe("library-search domain", () => {
         "responding-seat",
       ),
     ).toBe(true);
+  });
+});
+
+describe("phase 4 wire parity: prompt-choice targets and library-top scry/surveil", () => {
+  test("prompt-choice targets toggles, validates bounds, and passes allows()", () => {
+    const t1: PlayerTarget = object("obj:a");
+    const t2: PlayerTarget = {
+      kind: "seat",
+      seatId: "00000000-0000-4000-8000-000000000001",
+    };
+    const prompt: Extract<
+      Domain<"prompt-choice">["prompt"],
+      { kind: "targets" }
+    > = {
+      kind: "targets",
+      candidates: [t1, t2],
+      minimum: "1",
+      maximum: "2",
+    };
+    const domain: Domain<"prompt-choice"> = {
+      kind: "prompt-choice",
+      category: "generic",
+      prompt,
+    };
+    let chosen: PlayerTarget[] = [];
+    expect(promptTargetsReady(prompt, chosen)).toBe(false);
+    chosen = promptTargetsToggle(prompt, chosen, t1);
+    expect(promptTargetsReady(prompt, chosen)).toBe(true);
+    chosen = promptTargetsToggle(prompt, chosen, t2);
+    expect(chosen).toHaveLength(2);
+    const reply = promptTargetsReply(chosen);
+    expect(playerChoiceSchema.safeParse(reply).success).toBe(true);
+    expect(allowsChoice("prompt-choice", domain, reply)).toBe(true);
+  });
+
+  test("library-top scry and surveil parse and pass allows()", () => {
+    const domain: Domain<"library-top"> = {
+      kind: "library-top",
+      inspected: [
+        { handle: "c1", label: "Island" },
+        { handle: "c2", label: "Lightning Bolt" },
+      ],
+    };
+    const scryReply: PlayerChoice = {
+      kind: "scry",
+      top: ["c2"],
+      bottom: ["c1"],
+    };
+    const surveilReply: PlayerChoice = {
+      kind: "surveil",
+      top: ["c1"],
+      graveyard: ["c2"],
+    };
+    expect(playerChoiceSchema.safeParse(scryReply).success).toBe(true);
+    expect(playerChoiceSchema.safeParse(surveilReply).success).toBe(true);
+    expect(allowsChoice("scry", domain, scryReply)).toBe(true);
+    expect(allowsChoice("surveil", domain, surveilReply)).toBe(true);
+    // Reject overlapping handles across scry/surveil partitions at schema parse time.
+    expect(
+      playerChoiceSchema.safeParse({
+        kind: "scry",
+        top: ["c1"],
+        bottom: ["c1"],
+      }).success,
+    ).toBe(false);
+  });
+
+  test("target-list with targetSlots and secondaryTargets enforces Rust parity", () => {
+    const t1: PlayerTarget = object("obj:a");
+    const t2: PlayerTarget = object("obj:b");
+    const slotted: Domain<"target-list"> = {
+      kind: "target-list",
+      targets: [],
+      minimum: "1",
+      maximum: "2",
+      targetSlots: [
+        { slotIndex: 0, minimum: 1, maximum: 1, targets: [t1] },
+        { slotIndex: 1, minimum: 0, maximum: 1, targets: [t2] },
+      ],
+    };
+    expect(
+      allowsChoice("trigger-target", slotted, {
+        kind: "target-list",
+        targets: [],
+        slotTargets: [[t1], [t2]],
+      }),
+    ).toBe(true);
+    expect(
+      allowsChoice("trigger-target", slotted, {
+        kind: "target-list",
+        targets: [t1],
+        slotTargets: [[t1], []],
+      }),
+    ).toBe(false);
+
+    const secondary: Domain<"target-list"> = {
+      kind: "target-list",
+      targets: [t1],
+      minimum: "1",
+      maximum: "2",
+      secondaryTargets: [{ primary: t1, targets: [t2] }],
+    };
+    expect(
+      allowsChoice("trigger-target", secondary, {
+        kind: "target-list",
+        targets: [t1, t2],
+      }),
+    ).toBe(true);
+    expect(
+      allowsChoice("trigger-target", secondary, {
+        kind: "target-list",
+        targets: [t2, t1],
+      }),
+    ).toBe(false);
+  });
+
+  test("impulse-cast enforces targetSlots, targetDivision, and phyrexian third-side parity", () => {
+    const t1: PlayerTarget = object("obj:a");
+    const t2: PlayerTarget = object("obj:b");
+    const domain: Domain<"impulse-cast"> = {
+      kind: "impulse-cast",
+      spell: "sp:1",
+      targetRequired: false,
+      targets: [],
+      generic: "1",
+      required: [],
+      hybridSymbols: [
+        { first: "white", alternateColor: "blue", phyrexian: true },
+        { first: "red", alternateColor: "green" },
+      ],
+      targetSlots: [
+        {
+          slotIndex: 0,
+          minimum: 1,
+          maximum: 2,
+          targets: [t1, t2],
+          divisionTotal: 3,
+        },
+      ],
+    };
+    expect(
+      allowsChoice("optional-effect", domain, {
+        kind: "impulse-cast",
+        target: null,
+        payment: null,
+        hybridChoices: ["third", "second"],
+        slotTargets: [[t1, t2]],
+        targetDivision: [2, 1],
+      }),
+    ).toBe(true);
+    // Non-phyrexian second symbol cannot choose "third".
+    expect(
+      allowsChoice("optional-effect", domain, {
+        kind: "impulse-cast",
+        target: null,
+        payment: null,
+        hybridChoices: ["third", "third"],
+        slotTargets: [[t1, t2]],
+        targetDivision: [2, 1],
+      }),
+    ).toBe(false);
+    // Division must sum to divisionTotal (3) and contain no zeros.
+    expect(
+      allowsChoice("optional-effect", domain, {
+        kind: "impulse-cast",
+        target: null,
+        payment: null,
+        slotTargets: [[t1, t2]],
+        targetDivision: [3, 0],
+      }),
+    ).toBe(false);
   });
 });

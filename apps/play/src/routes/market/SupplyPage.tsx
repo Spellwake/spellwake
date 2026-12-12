@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -11,7 +12,9 @@ import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   InspectorStage,
   SealedPreviewStage,
+  SplitStageSkeleton,
   tiltHoverHandlers,
+  useSignalFoldReady,
 } from "../../components/stage";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
 import { SetBadge } from "../../components/SetBadge";
@@ -29,17 +32,14 @@ import {
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { Check, CheckToSlot, LoaderCircle } from "@spellwake/ui/icons";
-import { seasonCodeOf } from "../../league/league-sources";
 import {
   AVAILABILITY_LABELS,
   BALLOT_LIMIT,
   MAX_QUANTITY,
   PRODUCT_CATEGORY_LABELS,
   SUPPLY_SORT_LABELS,
-  ballotDates,
   boughtMessage,
   matchTiles,
-  shortDate,
   sortTiles,
   tileAvailability,
   type Availability,
@@ -142,11 +142,13 @@ function Tile({
   selected,
   eager = false,
   onSelect,
+  onStillReady,
 }: {
   tile: SupplyTile;
   selected: boolean;
   eager?: boolean;
   onSelect: () => void;
+  onStillReady?: (() => void) | undefined;
 }): ReactElement {
   const availability = tileAvailability(tile);
   const isSoldOut = availability === "sold-out";
@@ -206,6 +208,7 @@ function Tile({
             packCount={tile.packEquivalentUnits ?? null}
             soldOut={isSoldOut}
             eager={eager}
+            onReady={onStillReady}
           />
         </span>
         <span className={s.copy}>
@@ -496,11 +499,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           setVisibleLimit((limit) => Math.min(shown.length, limit + 32));
         }
       },
-      { rootMargin: "420px 0px" },
+      { root: galleryScrollRef.current, rootMargin: "420px 0px" },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMoreTiles, shown.length]);
+  }, [hasMoreTiles, shown.length, visibleLimit]);
 
   const pagedShown = useMemo(
     () => shown.slice(0, visibleLimit),
@@ -574,7 +577,9 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             tone: "success" as const,
             text:
               completed.kind === "bought"
-                ? boughtMessage(completed.setName, completed.quantity)
+                ? completed.setName
+                  ? boughtMessage(completed.setName, completed.quantity)
+                  : `Purchased ${completed.quantity}x ${completed.quantity === 1 ? "pack" : "packs"}.`
                 : "Vote saved.",
             onDismiss: ready.dismissCompleted,
           },
@@ -590,17 +595,8 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     selectedProduct?.setCode ?? null,
     showDesktopInspector,
   );
-  const showBanner = ready !== null;
-  const fallbackDates = useMemo(() => {
-    const dates = ballotDates(new Date());
-    return {
-      closes: shortDate(dates.closes),
-      nextDrop: shortDate(dates.nextDrop),
-      seasonLabel: seasonCodeOf(dates.nextDrop),
-    };
-  }, []);
   const liveBallot = ballot?.status === "ready" ? ballot : null;
-  const isBallotLoading = ballot?.status === "loading";
+  const showBanner = ready !== null && liveBallot !== null;
   const bannerArtUrl = useMemo(() => {
     const withArt = ready?.tiles.find(
       (tile): tile is ProductTile =>
@@ -609,21 +605,63 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     return withArt?.keyArtUrl ?? selectedShowcase.artUrl ?? null;
   }, [ready?.tiles, selectedShowcase.artUrl]);
   const [bannerArtLoaded, setBannerArtLoaded] = useState(false);
-  const bannerNextDrop = liveBallot?.nextDrop ?? fallbackDates.nextDrop;
-  const bannerCloses = liveBallot?.closes ?? fallbackDates.closes;
-  const bannerSeason = liveBallot?.seasonLabel ?? fallbackDates.seasonLabel;
+  const bannerNextDrop = liveBallot?.nextDrop ?? null;
+  const bannerCloses = liveBallot?.closes ?? null;
+  const bannerSeason = liveBallot?.seasonLabel ?? null;
   const bannerBadgeText = liveBallot
     ? liveBallot.isOpen
-      ? `Closes ${bannerCloses}`
+      ? bannerCloses
+        ? `Closes ${bannerCloses}`
+        : null
       : liveBallot.results
         ? "Results published"
         : "Voting closed"
-    : `Closes ${bannerCloses}`;
+    : null;
   const canOpenBallot = Boolean(
     liveBallot &&
       ((liveBallot.isOpen && !hasVote) ||
         (!liveBallot.isOpen && liveBallot.results != null)),
   );
+
+  const isDataLoading =
+    shown.length === 0 &&
+    (source.status === "loading" ||
+      (ready?.isAppending && ready.tiles.length === 0));
+  const firstFoldProductIds = useMemo(
+    () =>
+      pagedShown
+        .slice(0, 6)
+        .filter((tile) => tile.kind === "product")
+        .map((tile) => tile.id),
+    [pagedShown],
+  );
+  const [readyFoldIds, setReadyFoldIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const markStillReady = useCallback((id: string) => {
+    setReadyFoldIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+  const readyFoldCount = useMemo(
+    () =>
+      firstFoldProductIds.reduce(
+        (acc, id) => acc + (readyFoldIds.has(id) ? 1 : 0),
+        0,
+      ),
+    [firstFoldProductIds, readyFoldIds],
+  );
+  const foldReady = useSignalFoldReady(
+    firstFoldProductIds.length,
+    readyFoldCount,
+    !isDataLoading,
+    3500,
+  );
+  const showSkeletonOverlay =
+    !isDataLoading && firstFoldProductIds.length > 0 && !foldReady;
 
   return (
     <section className={s.page} aria-label="Supply" role="region">
@@ -637,7 +675,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           Check status
         </button>
       )}
-      {showBanner && (
+      {showBanner && liveBallot && (
         <div ref={bannerRef} className={s.banner}>
           {bannerArtUrl && (
             <img
@@ -662,13 +700,15 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                   ? `${bannerSeason} Supply Drop Vote`
                   : "Supply Drop Vote"}
               </h2>
-              <span className={s.bannerBadge}>{bannerBadgeText}</span>
+              {bannerBadgeText && (
+                <span className={s.bannerBadge}>{bannerBadgeText}</span>
+              )}
             </div>
             <p className={s.bannerDetail}>
-              {hasVote && liveBallot
+              {hasVote
                 ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} sets chosen`
                 : `Vote for ${BALLOT_LIMIT} historical sets`}
-              {" · "}Drops on {bannerNextDrop}
+              {bannerNextDrop ? ` · Drops on ${bannerNextDrop}` : ""}
             </p>
           </div>
           <button
@@ -681,11 +721,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               if (canOpenBallot) setIsVoting(true);
             }}
           >
-            {isBallotLoading ? (
-              "Loading…"
-            ) : !liveBallot ? (
-              "Voting opens soon"
-            ) : hasVote && liveBallot.isOpen ? (
+            {hasVote && liveBallot.isOpen ? (
               <>
                 <Check size={16} strokeWidth={2.5} aria-hidden="true" />
                 <span>Voted</span>
@@ -766,7 +802,41 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         </div>
       </div>
 
-      <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
+      {isDataLoading ? (
+        <SplitStageSkeleton label="Loading supply" variant="supply" />
+      ) : (
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+      {showSkeletonOverlay && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 2,
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          <SplitStageSkeleton label="Loading supply" variant="supply" />
+        </div>
+      )}
+      <div
+        className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}
+        aria-hidden={showSkeletonOverlay || undefined}
+        inert={showSkeletonOverlay || undefined}
+        style={
+          showSkeletonOverlay
+            ? { opacity: 0, pointerEvents: "none" }
+            : undefined
+        }
+      >
         <div ref={galleryScrollRef} className={s.galleryScroll}>
           {shown.length > 0 ? (
             <>
@@ -779,6 +849,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                     key={tile.id}
                     tile={tile}
                     eager={index < 12}
+                    onStillReady={
+                      index < 6 && tile.kind === "product" && !foldReady
+                        ? () => markStillReady(tile.id)
+                        : undefined
+                    }
                     selected={
                       !isCompact &&
                       tile.kind === "product" &&
@@ -809,10 +884,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             </>
           ) : (
             <StageEmpty>
-              {source.status === "loading" ||
-              (ready?.isAppending && ready.tiles.length === 0) ? (
-                <EmblemLoader label="Loading supply" />
-              ) : source.status === "signed-out" ||
+              {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
                 <EmptyState {...GAP_COPY[source.status]} />
               ) : source.status === "unavailable" ||
@@ -855,6 +927,8 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           </InspectorStage>
         )}
       </div>
+      </div>
+      )}
 
       {isCompact && ready && selectedProduct && (
         <Dialog

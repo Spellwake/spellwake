@@ -33,8 +33,9 @@ pub(super) const IMMUTABLE_PRIVATE_ART_CACHE: &str = "private, max-age=31536000,
 
 /// Identify revision-addressed binary art paths that may keep their immutable cache headers on 200.
 pub(super) fn is_immutable_art_path(path: &str) -> bool {
-    (path.starts_with("/v1/custom-cards/revisions/")
-        && (path.contains("/art/") || path.contains("/baked/")))
+    path.starts_with("/v1/sealed/stills/")
+        || (path.starts_with("/v1/custom-cards/revisions/")
+            && (path.contains("/art/") || path.contains("/baked/")))
         || (path.starts_with("/v1/rooms/")
             && path.contains("/lent-decks/")
             && path.contains("/face-art/"))
@@ -951,7 +952,7 @@ pub(super) async fn patch(
                 }),
             );
             match result {
-                Ok(ApiResponse::Success { data }) => success(data),
+                Ok(ApiResponse::Success { data }) => normalize_archive_custom_card_ack(data),
                 Ok(ApiResponse::Fail { data }) => map_custom_card_fail(data),
                 _ => unavailable(),
             }
@@ -1382,7 +1383,7 @@ pub(super) async fn quick_test(State(state): State<ApiState>, request: Request) 
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             }
-            // Verify Patron supporter entitlement first through canonical SQL authority.
+            // Verify Adept+ Patron custom-cards entitlement (rank >= 2, matching SQL account_has_custom_cards_access).
             let patreon =
                 match client.authenticated_rpc(&token, "read_my_patreon_status", &json!({})) {
                     Ok(ApiResponse::Success { data }) => data,
@@ -1390,11 +1391,7 @@ pub(super) async fn quick_test(State(state): State<ApiState>, request: Request) 
                     Ok(ApiResponse::Error { .. }) => return unavailable(),
                     Err(e) => return actor_error(e),
                 };
-            let is_patron = patreon
-                .get("supporter")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if !is_patron {
+            if !patreon_status_has_custom_cards_access(&patreon) {
                 return fail(StatusCode::FORBIDDEN, "supporter", "supporter_required");
             }
             // Delegate room/deck quick-test orchestration to SQL if present, else report unavailable.
@@ -1540,4 +1537,116 @@ fn map_custom_card_fail(data: BTreeMap<String, String>) -> Response {
         Json(ApiResponse::<Value>::Fail { data }),
     )
         .into_response()
+}
+
+/// Coerce the receipt-safe string `"true"` / `"false"` returned by
+/// `app.archive_custom_card_command` back into the JSON boolean expected by
+/// `customCardMutationAckSchema`, failing closed on unexpected values.
+fn normalize_archive_custom_card_ack(mut data: Value) -> Response {
+    let Some(obj) = data.as_object_mut() else {
+        return unavailable();
+    };
+    if let Some(val) = obj.get("archived") {
+        let coerced = match val {
+            Value::Bool(b) => *b,
+            Value::String(raw) if raw == "true" => true,
+            Value::String(raw) if raw == "false" => false,
+            _ => return unavailable(),
+        };
+        obj.insert("archived".to_string(), Value::Bool(coerced));
+    }
+    success(data)
+}
+
+/// Mirrors `app.account_has_custom_cards_access`: requires an active supporter
+/// membership at Rank 2+ (Adept, Mage, Archmage, Benefactor). Rank 1 (Initiate)
+/// does not unlock custom-card play.
+fn patreon_status_has_custom_cards_access(patreon: &Value) -> bool {
+    let is_supporter = patreon
+        .get("supporter")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !is_supporter {
+        return false;
+    }
+    let rank = patreon
+        .get("tier")
+        .and_then(|t| t.get("rank"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    if rank >= 2 {
+        return true;
+    }
+    patreon
+        .get("tier")
+        .and_then(|t| t.get("name"))
+        .and_then(Value::as_str)
+        .is_some_and(|name| {
+            matches!(
+                name.trim().to_ascii_lowercase().as_str(),
+                "adept" | "mage" | "archmage" | "benefactor"
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+
+    #[tokio::test]
+    async fn archive_ack_coerces_receipt_strings_and_fails_closed_on_malformed() {
+        let ok_true = normalize_archive_custom_card_ack(json!({
+            "resourceId": "11111111-1111-4111-8111-111111111111",
+            "archived": "true"
+        }));
+        assert_eq!(ok_true.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&to_bytes(ok_true.into_body(), 4096).await.expect("body"))
+                .expect("json");
+        assert_eq!(body["data"]["archived"], Value::Bool(true));
+
+        let ok_false = normalize_archive_custom_card_ack(json!({
+            "resourceId": "11111111-1111-4111-8111-111111111111",
+            "archived": "false"
+        }));
+        assert_eq!(ok_false.status(), StatusCode::OK);
+        let body_false: Value =
+            serde_json::from_slice(&to_bytes(ok_false.into_body(), 4096).await.expect("body"))
+                .expect("json");
+        assert_eq!(body_false["data"]["archived"], Value::Bool(false));
+
+        for bad in [
+            json!({"resourceId": "11111111-1111-4111-8111-111111111111", "archived": ""}),
+            json!({"resourceId": "11111111-1111-4111-8111-111111111111", "archived": "yes"}),
+            json!({"resourceId": "11111111-1111-4111-8111-111111111111", "archived": 1}),
+            json!("not-an-object"),
+        ] {
+            let resp = normalize_archive_custom_card_ack(bad);
+            assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
+    }
+
+    #[test]
+    fn custom_cards_quick_test_requires_adept_rank_2_or_higher() {
+        assert!(!patreon_status_has_custom_cards_access(&json!({
+            "supporter": false,
+            "tier": null
+        })));
+        assert!(!patreon_status_has_custom_cards_access(&json!({
+            "supporter": true,
+            "tier": {"name": "Initiate", "rank": 1}
+        })));
+        for (name, rank) in [
+            ("Adept", 2),
+            ("Mage", 3),
+            ("Archmage", 4),
+            ("Benefactor", 5),
+        ] {
+            assert!(patreon_status_has_custom_cards_access(&json!({
+                "supporter": true,
+                "tier": {"name": name, "rank": rank}
+            })));
+        }
+    }
 }

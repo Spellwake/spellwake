@@ -596,6 +596,8 @@ impl EffectWindow {
                 | PendingWork::GraveyardExile(_)
                 | PendingWork::GraveyardShuffle(_)
                 | PendingWork::Resolution(_)
+                | PendingWork::AsEntersBody(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::OptionalEffect(_)
                 | PendingWork::ResolutionPayment(_)
                 | PendingWork::ManaColor(_)
@@ -629,6 +631,8 @@ impl EffectWindow {
                 | PendingWork::GraveyardExile(_)
                 | PendingWork::GraveyardShuffle(_)
                 | PendingWork::Resolution(_)
+                | PendingWork::AsEntersBody(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::OptionalEffect(_)
                 | PendingWork::ResolutionPayment(_)
                 | PendingWork::ManaColor(_)
@@ -1446,22 +1450,40 @@ impl EffectWindow {
                     ZoneReason::ExiledByEffect,
                 ),
                 SubjectDestination::Library(placement) => {
-                    let dest = match placement {
-                        LibraryPlacement::Top => ObjectDestination::LibraryTop,
+                    let (dest, to_top, nth_offset) = match placement {
+                        LibraryPlacement::Top => (ObjectDestination::LibraryTop, true, None),
                         LibraryPlacement::Bottom | LibraryPlacement::BottomRandom => {
-                            ObjectDestination::LibraryBottom
+                            (ObjectDestination::LibraryBottom, false, None)
                         }
-                        LibraryPlacement::FromTop(offset) => {
-                            ObjectDestination::LibraryFromTop(offset)
-                        }
+                        LibraryPlacement::FromTop(offset) => (
+                            ObjectDestination::LibraryFromTop(offset),
+                            true,
+                            Some(usize::from(offset).saturating_add(1)),
+                        ),
                         LibraryPlacement::ChoiceTopOrBottom { .. } => {
                             return Err(EffectError::InconsistentProgram);
                         }
                     };
-                    (
-                        live.iter().map(|id| (*id, dest)).collect(),
-                        ZoneReason::PutIntoOwnersLibrary(placement),
-                    )
+                    let mut same_zone_by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
+                    let mut reordered_ids = Vec::new();
+                    let mut cross_zone = Vec::new();
+                    for &id in &live {
+                        if let Some(card) = self.window.cards().get(id)
+                            && card.zone() == ObjectZone::Library(card.owner())
+                        {
+                            same_zone_by_owner.entry(card.owner()).or_default().push(id);
+                            reordered_ids.push(id);
+                        } else {
+                            cross_zone.push((id, dest));
+                        }
+                    }
+                    for (owner, ids) in same_zone_by_owner {
+                        self.reorder_library_cards(owner, entry.id(), &ids, to_top, nth_offset)?;
+                    }
+                    if cross_zone.is_empty() {
+                        return Ok(reordered_ids);
+                    }
+                    (cross_zone, ZoneReason::PutIntoOwnersLibrary(placement))
                 }
             };
         for (obj_id, dest) in &mut moves {
@@ -1621,6 +1643,19 @@ impl EffectWindow {
                     let _ = self.put_attacking_at(new_id, seat, target);
                 }
             }
+        } else {
+            let newly_entered_battlefield: Vec<ObjectId> = movements
+                .iter()
+                .filter(|m| {
+                    m.after.zone() == ObjectZone::Battlefield
+                        && m.before.zone() != ObjectZone::Battlefield
+                })
+                .map(|m| m.after.id())
+                .collect();
+            if !newly_entered_battlefield.is_empty() {
+                self.characteristics
+                    .register_battlefield_entries(&newly_entered_battlefield)?;
+            }
         }
         self.emit_from(
             EventCause::Instruction {
@@ -1633,7 +1668,16 @@ impl EffectWindow {
             |previous, current, controllers| {
                 movements
                     .iter()
-                    .map(|m| zone_occurrence_at(previous, current, m, reason, controllers))
+                    .map(|m| {
+                        zone_occurrence_at(previous, current, m, reason, controllers).map(|value| {
+                            occurrence_flow::madness_replaced(
+                                value,
+                                replacement_batch
+                                    .as_ref()
+                                    .is_some_and(|b| b.used_madness(m.before.id())),
+                            )
+                        })
+                    })
                     .collect()
             },
         )?;

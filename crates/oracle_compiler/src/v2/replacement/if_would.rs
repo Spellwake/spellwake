@@ -2381,6 +2381,8 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             event: TriggerEvent::LifeChanged {
                                 player: PlayerRef::You,
                                 gained: true,
+                                exact_amount: None,
+                                one_or_more: false,
                             },
                             instead,
                         },
@@ -3406,6 +3408,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             to: Some(ZoneKind::Graveyard),
                             subject: SubjectRef::Group(Box::new(flt)),
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                         instead,
                     });
@@ -3568,6 +3571,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                         instead,
                     };
@@ -3604,6 +3608,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 to: Some(ZoneKind::Battlefield),
                                 subject: subj,
                                 by_controller_spell_or_ability: false,
+                                entered_tapped: None,
                             },
                             instead: vec![crate::v2::ir::Effect::ZoneOp {
                                 actor,
@@ -3637,6 +3642,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                     to: Some(crate::v2::ir::ZoneKind::Battlefield),
                     subject: subj,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 },
                 instead,
             };
@@ -3682,6 +3688,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             to: Some(ZoneKind::Graveyard),
                             subject: subj2,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                         instead,
                     },
@@ -3714,6 +3721,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 to: None,
                 subject: subj,
                 by_controller_spell_or_ability: false,
+                entered_tapped: None,
             },
             instead,
         });
@@ -3755,6 +3763,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                         to: Some(z.zone),
                         subject: subj.clone(),
                         by_controller_spell_or_ability: false,
+                        entered_tapped: None,
                     },
                     instead: instead.clone(),
                 };
@@ -3768,6 +3777,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 to: Some(ZoneKind::Exile),
                                 subject: subj,
                                 by_controller_spell_or_ability: false,
+                                entered_tapped: None,
                             },
                             instead,
                         },
@@ -3786,7 +3796,9 @@ fn graveyard_zone_owner_relation(
     owner: crate::v2::ir::ZoneOwner,
 ) -> Option<Option<crate::ast::ControllerRelation>> {
     match owner {
-        crate::v2::ir::ZoneOwner::Opponent | crate::v2::ir::ZoneOwner::Opponents => {
+        crate::v2::ir::ZoneOwner::Opponent
+        | crate::v2::ir::ZoneOwner::Opponents
+        | crate::v2::ir::ZoneOwner::SingleOpponent => {
             Some(Some(crate::ast::ControllerRelation::OwnerOpponent))
         }
         crate::v2::ir::ZoneOwner::You => Some(Some(crate::ast::ControllerRelation::OwnerYou)),
@@ -3794,6 +3806,7 @@ fn graveyard_zone_owner_relation(
             Some(Some(crate::ast::ControllerRelation::OwnerThatPlayer))
         }
         crate::v2::ir::ZoneOwner::Any
+        | crate::v2::ir::ZoneOwner::SinglePlayer
         | crate::v2::ir::ZoneOwner::All
         | crate::v2::ir::ZoneOwner::Default
         | crate::v2::ir::ZoneOwner::ItsOwner

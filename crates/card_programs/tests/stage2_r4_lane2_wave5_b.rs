@@ -95,6 +95,7 @@ fn make_card(
             oracle_text: Some(oracle_text.to_owned()),
             power: pt.map(|(p, _)| p.to_owned()),
             toughness: pt.map(|(_, t)| t.to_owned()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: vec![],

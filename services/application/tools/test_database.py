@@ -24,6 +24,7 @@ SHARED_STATE_TESTS = (
     'native_foundation::clock_opening::forward_migration_preserves_legacy_native_bo3_originals_and_exact_recovery',
     'native_foundation::presentation::presentation_keeps_original_match_across_authenticated_mode_format_and_cosmetic_edits',
     'zero_upkeep_automation::v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly',
+    'zero_upkeep_automation::weekly_limited_calendar_assigns_distinct_sets_per_slot',
 )
 
 # These cases assert database lock schedules with short observation deadlines.

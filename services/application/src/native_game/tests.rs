@@ -125,7 +125,7 @@ fn action_state() -> GameState {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -161,7 +161,7 @@ fn action_state() -> GameState {
                                 amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                     spellwake_engine::program::ValueExpr::literal(1),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                     ),

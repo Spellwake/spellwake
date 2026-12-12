@@ -223,7 +223,47 @@ def classify_mtgjson_product(
     pack_equiv = 1
     msrp_cents = int(round(500 * pack_mult))
 
-    if cat == "booster_pack" or ("booster" in name_l and "box" not in name_l and "display" not in name_l and "bundle" not in name_l and "prerelease" not in name_l):
+    if "secret lair" in name_l or sub == "secret_lair" or set_code.lower() == "sld":
+        if sub == "commander" or "commander deck" in name_l:
+            product_line = "commander_deck"
+            model_kind = "commander_precon_box"
+            pack_count = None
+            card_count = card_count or 100
+            pack_equiv = 9
+            msrp_cents = 4500
+        else:
+            product_line = "secret_lair"
+            model_kind = "secret_lair_sleeve"
+            pack_count = None
+            card_count = card_count or 5
+            pack_equiv = 8
+            msrp_cents = 4000
+    elif "booster battle pack" in name_l:
+        product_line = "starter_kit"
+        model_kind = "starter_kit_box"
+        pack_count = None
+        card_count = card_count or 60
+        pack_equiv = 3
+        msrp_cents = 1500
+    elif any(k in name_l for k in ("3-booster", "3 booster", "draft pack", "blister pack", "multipack")):
+        is_container = True
+        product_line = "prerelease_pack"
+        model_kind = "prerelease_pack"
+        pack_count = 4 if "4 pack" in name_l else 3
+        pack_equiv = pack_count
+        msrp_cents = int(round(pack_count * 500 * pack_mult))
+    elif any(k in name_l for k in ("box topper", "promo pack", "showdown", "buy a box", "apac lands", "euro lands")):
+        product_line = "promo_pack"
+        model_kind = "booster_pack"
+        is_foil_promo = "foil" in name_l and "non-foil" not in name_l
+        pack_equiv = 2 if is_foil_promo else 1
+        msrp_cents = 1000 if is_foil_promo else 500
+    elif any(k in name_l for k in ("land pack", "prerelease booster", "bundle booster", "booster kit")):
+        product_line = "play_booster"
+        model_kind = "booster_pack"
+        pack_equiv = 1
+        msrp_cents = int(round(500 * pack_mult))
+    elif cat == "booster_pack" or ("booster" in name_l and "box" not in name_l and "display" not in name_l and "bundle" not in name_l and "prerelease" not in name_l):
         if "sample pack" in name_l:
             product_line = "collector_booster"
             model_kind = "booster_pack"
@@ -260,19 +300,12 @@ def classify_mtgjson_product(
             is_foil_promo = "foil" in name_l and "non-foil" not in name_l
             pack_equiv = 2 if is_foil_promo else 1
             msrp_cents = 1000 if is_foil_promo else 500
-        elif "3-booster" in name_l or "3 booster" in name_l or "draft pack" in name_l:
-            is_container = True
-            product_line = "prerelease_pack"
-            model_kind = "prerelease_pack"
-            pack_count = 3
-            pack_equiv = 3
-            msrp_cents = int(round(1500 * pack_mult))
         else:
             product_line = "draft_booster"
             model_kind = "booster_pack"
             pack_equiv = 1
             msrp_cents = int(round(500 * pack_mult))
-    elif cat == "booster_box" or ("booster box" in name_l or "booster display" in name_l):
+    elif cat == "booster_box" or ("booster box" in name_l or "booster display" in name_l or "mythic edition" in name_l):
         is_container = True
         product_line = "booster_box"
         model_kind = "booster_box"
@@ -281,6 +314,10 @@ def classify_mtgjson_product(
             pack_count = 12
             pack_equiv = 60
             msrp_cents = 27000  # 12 * $25 * 0.90 -> 54,000 coins
+        elif "mythic edition" in name_l:
+            pack_count = 24
+            pack_equiv = 48
+            msrp_cents = 25000
         elif "jumpstart" in name_l:
             pack_count = 18 if set_code.upper() in ("DMU", "BRO", "ONE", "MOM", "LTR") else 24
             pack_equiv = pack_count
@@ -310,62 +347,7 @@ def classify_mtgjson_product(
             pack_count = 36
             pack_equiv = 36
             msrp_cents = int(round(18000 * pack_mult * 0.90))  # 32,400 coins standard
-    elif cat == "bundle" or "bundle" in name_l or "fat pack" in name_l:
-        is_container = True
-        # 5% bulk discount vs. buying constituent packs individually (40 set/foil basic lands are a bonus).
-        if "gift" in name_l or sub == "gift_bundle":
-            product_line = "gift_bundle"
-            model_kind = "collector_vault_box"
-            pack_count = 10
-            pack_equiv = 14
-            msrp_cents = int(round((4500 * pack_mult + 2500) * 0.95))  # 13,300 coins standard
-        else:
-            product_line = "bundle"
-            model_kind = "bundle_box"
-            pack_count = 9
-            pack_equiv = 9
-            msrp_cents = int(round(4500 * pack_mult * 0.95))  # 8,550 coins standard
-    elif cat == "limited_aid_tool" or sub == "prerelease" or "prerelease" in name_l:
-        is_container = True
-        product_line = "prerelease_pack"
-        model_kind = "prerelease_pack"
-        pack_count = 6
-        pack_equiv = 6
-        msrp_cents = 3000
-    elif cat == "deck" or "commander deck" in name_l or "deck" in name_l:
-        pack_count = None
-        if sub == "commander" or "commander" in name_l or set_type == "commander":
-            product_line = "commander_deck"
-            model_kind = "commander_precon_box"
-            card_count = card_count or 100
-            pack_equiv = 9
-            msrp_cents = 4500
-        elif "starter" in name_l or "two-player" in name_l:
-            product_line = "starter_kit"
-            model_kind = "starter_kit_box"
-            card_count = card_count or 120
-            pack_equiv = 4
-            msrp_cents = 2000
-        elif "duel" in name_l:
-            product_line = "duel_deck"
-            model_kind = "starter_kit_box"
-            card_count = card_count or 120
-            pack_equiv = 4
-            msrp_cents = 2000
-        else:
-            product_line = "precon_deck"
-            model_kind = "vintage_deck_box"
-            card_count = card_count or 60
-            pack_equiv = 3
-            msrp_cents = 1500
-    elif "secret lair" in name_l or set_code.lower() == "sld":
-        product_line = "secret_lair"
-        model_kind = "secret_lair_sleeve"
-        pack_count = None
-        card_count = card_count or 5
-        pack_equiv = 8
-        msrp_cents = 4000
-    elif any(k in name_l for k in ("beginner box", "game night", "planechase", "archenemy")):
+    elif any(k in name_l for k in ("beginner box", "game night", "planechase", "archenemy", "draft night", "clue edition", "explorers of ixalan", "battle royale")):
         is_container = False
         product_line = "multiplayer_box"
         model_kind = "multiplayer_board_box"
@@ -373,21 +355,71 @@ def classify_mtgjson_product(
         card_count = card_count or (200 if "beginner box" in name_l else 180)
         pack_equiv = 9
         msrp_cents = 4500
-    elif cat == "box_set" or "box" in name_l or "collection" in name_l or "vault" in name_l or "anthology" in name_l:
+    elif sub == "duel" or "duel deck" in name_l or " vs. " in name_l or " vs " in name_l:
+        pack_count = None
+        product_line = "duel_deck"
+        model_kind = "starter_kit_box"
+        card_count = card_count or 120
+        pack_equiv = 4
+        msrp_cents = 2000
+    elif any(k in name_l for k in ("starter kit", "two-player", "two player", "clash pack")):
+        pack_count = None
+        product_line = "starter_kit"
+        model_kind = "starter_kit_box"
+        card_count = card_count or 120
+        pack_equiv = 4
+        msrp_cents = 2000
+    elif sub == "tournament" or "tournament pack" in name_l or ("starter deck" in name_l and "commander" not in name_l):
+        product_line = "tournament_pack"
+        model_kind = "vintage_deck_box"
+        pack_count = None
+        card_count = card_count or 60
+        pack_equiv = 4
+        msrp_cents = 2000
+    elif cat == "limited_aid_tool" or sub == "prerelease" or "prerelease" in name_l:
+        is_container = True
+        product_line = "prerelease_pack"
+        model_kind = "prerelease_pack"
+        pack_count = 6
+        pack_equiv = 6
+        msrp_cents = 3000
+    elif "toolkit" in name_l or cat == "bundle" or "bundle" in name_l or "fat pack" in name_l or "gift box" in name_l:
+        is_container = "toolkit" not in name_l
+        # 5% bulk discount vs. buying constituent packs individually (40 set/foil basic lands are a bonus).
+        if any(k in name_l for k in ("gift", "compleat", "chocobo", "codex", "arcanum", "beam me up")) or sub == "gift_bundle":
+            product_line = "gift_bundle"
+            model_kind = "bundle_box"
+            pack_count = 10
+            pack_equiv = 14
+            msrp_cents = int(round((4500 * pack_mult + 2500) * 0.95))  # 13,300 coins standard
+        else:
+            product_line = "bundle"
+            model_kind = "bundle_box"
+            pack_count = None if "toolkit" in name_l else 9
+            pack_equiv = 5 if "toolkit" in name_l else 9
+            msrp_cents = 2500 if "toolkit" in name_l else int(round(4500 * pack_mult * 0.95))
+    elif sub in ("commander", "brawl") or any(k in name_l for k in ("commander deck", "commander kit", "commander pack", "brawl deck")) or (cat == "deck" and "commander" in name_l):
+        pack_count = None
+        product_line = "commander_deck"
+        model_kind = "commander_precon_box"
+        card_count = card_count or 100
+        pack_equiv = 9
+        msrp_cents = 4500
+    elif cat == "deck" or "deck" in name_l or "intro pack" in name_l:
+        pack_count = None
+        product_line = "precon_deck"
+        model_kind = "vintage_deck_box"
+        card_count = card_count or 60
+        pack_equiv = 3
+        msrp_cents = 1500
+    elif cat == "box_set" or "box" in name_l or "collection" in name_l or "vault" in name_l or "anthology" in name_l or "spellbook" in name_l:
         is_container = False
-        product_line = "box_set"
+        product_line = "anthology_box" if any(k in name_l for k in ("from the vault", "spellbook", "anthology")) else "box_set"
         model_kind = "collector_vault_box"
         pack_count = None
         card_count = card_count or 135
         pack_equiv = 9
         msrp_cents = 4500
-    elif "tournament" in name_l:
-        product_line = "tournament_pack"
-        model_kind = "vintage_deck_box"
-        pack_count = 1
-        card_count = card_count or 75
-        pack_equiv = 4
-        msrp_cents = 2000
     else:
         return None
 
@@ -408,6 +440,25 @@ def classify_mtgjson_product(
         pack_count = 6 * n_items if product_line == "prerelease_pack" else n_items
         pack_equiv *= n_items
         msrp_cents *= n_items
+
+    # Refine coarse product lines onto dedicated 3D silhouettes (100% parity with resolveSealedModelKind).
+    refine_str = f"{name_l} {sub}".lower()
+    if product_line == "booster_box" and "collector" in refine_str:
+        model_kind = "collector_display_box"
+    elif product_line == "precon_deck" and (
+        "planeswalker" in refine_str or "intro pack" in refine_str
+    ):
+        model_kind = "planeswalker_window_box"
+    elif product_line == "theme_booster":
+        model_kind = "theme_booster"
+    elif product_line == "box_set" and "scene box" in refine_str:
+        model_kind = "scene_box"
+    elif product_line in ("box_set", "anthology_box") and (
+        "from the vault" in refine_str
+        or "signature spellbook" in refine_str
+        or "spellbook" in refine_str
+    ):
+        model_kind = "spellbook_vault"
 
     base_price_coins = max(1000, int(round((msrp_cents * 1000) / 500)))
     return {

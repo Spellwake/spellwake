@@ -1,7 +1,11 @@
-// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens (no hard-coded chrome).
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { TOUCH_TARGET } from "../../components/shell/glass.css";
+import { compactContentTop } from "../../components/shell/frames.css";
+import {
+  glassEdge,
+  navigationGlass,
+  TOUCH_TARGET,
+} from "../../components/shell/glass.css";
 
 const standardMotion = "(prefers-reduced-motion: no-preference)";
 
@@ -11,7 +15,15 @@ export const overlayRoot = style({
   left: "50%",
   transform: "translateX(-50%)",
   zIndex: 30,
-  width: "min(92vw, 760px)",
+  // Keep the fixed utilities reachable, including on the narrowest desktop layout.
+  width: "min(calc(100vw - 400px), 760px)",
+  selectors: {
+    ':root[data-shell="compact"] &': {
+      top: compactContentTop,
+      width: "min(92vw, 760px)",
+      maxHeight: `calc(100dvh - ${compactContentTop} - max(12px, env(safe-area-inset-bottom, 0px)))`,
+    },
+  },
   maxHeight: "calc(100dvh - 24px - env(safe-area-inset-top, 0px))",
   overflowY: "auto",
   display: "flex",
@@ -19,18 +31,14 @@ export const overlayRoot = style({
   gap: "8px",
   padding: "10px 14px",
   borderRadius: t.size.radius,
-  border: `1px solid ${t.color.goldEdge}`,
-  background: `color-mix(in srgb, ${t.color.menu} 92%, transparent)`,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
   color: t.color.ink,
   fontFamily: t.font.face,
   boxSizing: "border-box",
   pointerEvents: "auto",
   "@media": {
-    "(prefers-reduced-transparency: reduce)": {
-      background: t.color.menu,
-    },
     "(prefers-contrast: more)": {
-      background: t.color.menu,
       borderColor: t.color.gold,
     },
     "(forced-colors: active)": {
@@ -54,19 +62,19 @@ export const eventMeta = style({
   alignItems: "center",
   flexWrap: "wrap",
   gap: "8px",
-  fontSize: "13px",
+  fontSize: t.type.xs,
   lineHeight: 1.3,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
-  color: t.color.muted,
+  color: t.ink.secondary,
 });
 
 export const delayBadge = style({
   padding: "3px 8px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${t.color.goldEdge}`,
   color: t.color.gold,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
 });
@@ -79,7 +87,7 @@ export const toggleButton = style({
   background: "transparent",
   color: t.color.ink,
   fontFamily: t.font.face,
-  fontSize: "13px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   padding: "6px 12px",
   cursor: "pointer",
@@ -117,11 +125,8 @@ export const seatCard = style({
   padding: "8px 10px",
   borderRadius: t.size.radius,
   border: `1px solid color-mix(in srgb, ${t.color.goldEdge} 60%, transparent)`,
-  background: `color-mix(in srgb, ${t.color.menu} 70%, transparent)`,
+  background: t.glass.recessed,
   "@media": {
-    "(prefers-reduced-transparency: reduce)": {
-      background: t.color.menu,
-    },
     "(forced-colors: active)": {
       background: "Canvas",
       borderColor: "CanvasText",
@@ -149,7 +154,7 @@ export const seatNameGroup = style({
 });
 
 export const seatName = style({
-  fontSize: "16px",
+  fontSize: t.type.md,
   fontWeight: 600,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -159,10 +164,10 @@ export const seatName = style({
 export const activeTurnPill = style({
   flexShrink: 0,
   padding: "1px 6px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${t.color.gold}`,
   color: t.color.gold,
-  fontSize: "11px",
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -170,7 +175,7 @@ export const activeTurnPill = style({
 
 export const lifeTotal = style({
   flexShrink: 0,
-  fontSize: "26px",
+  fontSize: t.type.display,
   lineHeight: 1,
   fontWeight: 700,
   fontVariantNumeric: "tabular-nums",
@@ -182,7 +187,7 @@ export const statRow = style({
   alignItems: "center",
   flexWrap: "wrap",
   gap: "10px",
-  fontSize: "13px",
+  fontSize: t.type.xs,
   color: t.color.muted,
   fontVariantNumeric: "tabular-nums",
 });
@@ -198,8 +203,8 @@ export const handList = style({
 
 export const handChip = style({
   padding: "2px 6px",
-  borderRadius: "4px",
+  borderRadius: t.radius.sm,
   border: `1px solid color-mix(in srgb, ${t.color.goldEdge} 45%, transparent)`,
-  fontSize: "12px",
+  fontSize: t.type.xs,
   color: t.color.ink,
 });

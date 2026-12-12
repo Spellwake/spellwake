@@ -223,19 +223,28 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
         .get(0);
     assert_eq!(reg_p1["status"], "success", "{reg_p1}");
 
-    // Move starts_at into the past with only 1 player (< min_players = 4) -> auto-cancels & releases hold.
+    // Move starts_at into the past with 1 ready human (< min_players = 4) -> backfills remaining
+    // minimum seats with System Advanced AI bots, consumes the entry hold, and starts immediately.
     c.execute(
         "UPDATE app.collection_scheduled_occurrence SET starts_at = clock_timestamp() - interval '1 minute' WHERE id=$1",
         &[&occ_id],
     )
     .await?;
-    let cancel_res: Value = c
+    let start_res: Value = c
         .query_one("SELECT app.sweep_collection_event_lifecycle(120)", &[])
         .await?
         .get(0);
     assert!(
-        cancel_res["canceled"].as_i64().unwrap_or(0) >= 1,
-        "{cancel_res}"
+        start_res["started"].as_i64().unwrap_or(0) >= 1,
+        "{start_res}"
+    );
+    assert!(
+        start_res["startedWithAiFill"].as_i64().unwrap_or(0) >= 1,
+        "{start_res}"
+    );
+    assert!(
+        start_res["totalSystemAiBotsFilled"].as_i64().unwrap_or(0) >= 3,
+        "{start_res}"
     );
 
     let final_occ_state: String = c
@@ -245,10 +254,10 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
         )
         .await?
         .get(0);
-    let final_t_state: String = c
+    let ai_fill_count: i16 = c
         .query_one(
-            "SELECT state FROM app.swiss_tournament WHERE id=$1",
-            &[&swiss_id],
+            "SELECT system_ai_fill_count FROM app.collection_scheduled_occurrence WHERE id=$1",
+            &[&occ_id],
         )
         .await?
         .get(0);
@@ -260,10 +269,57 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_cancels_wh
         )
         .await?
         .get(0);
-    assert_eq!(final_occ_state, "canceled");
-    assert_eq!(final_t_state, "canceled");
-    assert_eq!(hold_state, "released");
-    assert_eq!(coin_balance(&c, p1).await?, 2_000);
+    assert!(
+        matches!(
+            final_occ_state.as_str(),
+            "running" | "started" | "completed"
+        ),
+        "expected running/started/completed, got {final_occ_state}"
+    );
+    assert_eq!(ai_fill_count, 3);
+    assert_eq!(hold_state, "consumed");
+    assert_eq!(coin_balance(&c, p1).await?, 1_250);
+
+    // A separate scheduled occurrence with 0 humans MUST cancel (never fill an empty event with AI).
+    let empty_key = format!("test-cmd-empty:{}", Uuid::new_v4().simple());
+    let empty_occ_id: Uuid = c
+        .query_one(
+            "INSERT INTO app.collection_scheduled_occurrence ( \
+                idempotency_key, event_kind, title, format_key, commander_bracket, starts_at, \
+                entry_coins, burn_coins, min_players, max_players \
+             ) VALUES ( \
+                $1, 'commander_bracket_showcase', 'Empty Commander Showcase', 'commander', 3, \
+                clock_timestamp() + interval '10 minutes', 750, 100, 4, 8 \
+             ) RETURNING id",
+            &[&empty_key],
+        )
+        .await?
+        .get(0);
+    c.query_one("SELECT app.sweep_collection_event_lifecycle(120)", &[])
+        .await?;
+    c.execute(
+        "UPDATE app.collection_scheduled_occurrence SET starts_at = clock_timestamp() - interval '1 minute' WHERE id=$1",
+        &[&empty_occ_id],
+    )
+    .await?;
+    let empty_cancel: Value = c
+        .query_one("SELECT app.sweep_collection_event_lifecycle(120)", &[])
+        .await?
+        .get(0);
+    assert!(
+        empty_cancel["canceled"].as_i64().unwrap_or(0) >= 1,
+        "{empty_cancel}"
+    );
+    let empty_state: (String, bool) = {
+        let row = c
+            .query_one(
+                "SELECT state, canceled_zero_humans FROM app.collection_scheduled_occurrence WHERE id=$1",
+                &[&empty_occ_id],
+            )
+            .await?;
+        (row.get(0), row.get(1))
+    };
+    assert_eq!(empty_state, ("canceled".to_string(), true));
     Ok(())
 }
 

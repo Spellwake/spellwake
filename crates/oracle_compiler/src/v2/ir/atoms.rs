@@ -393,6 +393,13 @@ pub enum KeywordKind {
     Proliferatelink,
     /// Playtest (`Kozilek, Compleated`): annihilator + infect hybrid.
     Annihinfect,
+    /// Alchemy (`Double team`): when this creature attacks, if it's not a token, conjure a
+    /// duplicate of the original card into your hand, then both perpetually lose double team.
+    DoubleTeam,
+    /// Alchemy (`Intensity` / `Starting intensity N`): persistent object-scoped numeric intensity.
+    Intensity,
+    /// Alchemy (`Specialize {cost}`): digital-only 6-face specialization (parsed in IR; Alchemy-gated in lowering).
+    Specialize,
     /// Playtest (`Brigid, Who's Seen Some Stuff`): nimble keyword.
     Nimble,
     /// Playtest (`Brigid, Who's Seen Some Stuff`): thoughtweft keyword.
@@ -769,6 +776,10 @@ pub enum ZoneOwner {
     ThatPlayer,
     EachPlayer,
     Any,
+    /// A single player's zone (e.g. `from a single graveyard`, `from a single player's graveyard`).
+    SinglePlayer,
+    /// A single opponent's zone (e.g. `from a single opponent's graveyard`).
+    SingleOpponent,
     All,
     ItsOwner,
     TheirOwners,
@@ -997,6 +1008,10 @@ pub struct StatBound {
     /// (e.g. "with total mana value 10 or less") rather than each object individually.
     #[serde(default)]
     pub total: bool,
+    /// True when the bound explicitly constrains *base* power or toughness (CR 208.4 / 613.4b,
+    /// e.g. "with base power or toughness 1 or less") rather than current/derived P/T.
+    #[serde(default)]
+    pub base: bool,
 }
 
 /// Structured relational predicate on `ObjectFilter`.
@@ -1539,6 +1554,8 @@ pub struct ObjectFilter {
     pub predicates: Vec<FilterPredicate>,
     pub any_permanent: bool,
     pub any_card: bool,
+    #[serde(default)]
+    pub any_card_or_token: bool,
     pub any_spell: bool,
     pub is_ability: bool,
     #[serde(default)]
@@ -1573,6 +1590,7 @@ impl ObjectFilter {
             && self.predicates.is_empty()
             && !self.any_permanent
             && !self.any_card
+            && !self.any_card_or_token
             && !self.any_spell
             && !self.is_ability
     }
@@ -1803,6 +1821,8 @@ pub enum ValueExpr {
         noncombat_only: bool,
     },
     MutatedCount,
+    /// Alchemy persistent numeric intensity on `subject` (`~'s intensity`, `its intensity`).
+    ObjectIntensity(Box<SubjectRef>),
     DistinctCounterKinds(Box<ObjectFilter>),
     DistinctCardTypesAmong(Box<ObjectFilter>),
     PlayersWhoDidThisTurn {

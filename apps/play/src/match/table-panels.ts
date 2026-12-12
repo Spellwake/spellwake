@@ -5,7 +5,6 @@ import {
   parseGraphicsQuality,
   type CameraAngleMode,
   type GraphicsQuality,
-  type RenderLightingMode,
 } from "@spellwake/game-scene";
 import type { MatchChatEntry } from "./match-sources";
 
@@ -49,7 +48,10 @@ const level = (value: unknown, fallback: number): number =>
     : fallback;
 
 /** Whatever was stored, as settings that can be shown: unknown or damaged values fall back. */
-export function readPreferences(stored: unknown): MatchPreferences {
+export function readPreferences(
+  stored: unknown,
+  allowSceneOverrides = isDeveloperToolsEnabled(),
+): MatchPreferences {
   const record =
     typeof stored === "object" && stored !== null
       ? (stored as Record<string, unknown>)
@@ -66,15 +68,19 @@ export function readPreferences(stored: unknown): MatchPreferences {
       typeof record.autoTap === "boolean"
         ? record.autoTap
         : DEFAULT_PREFERENCES.autoTap,
-    graphicsQuality: parseGraphicsQuality(
-      record.graphicsQuality,
-      DEFAULT_PREFERENCES.graphicsQuality,
-    ),
-    cameraAngle: parseCameraAngleMode(
-      record.cameraAngle,
-      DEFAULT_PREFERENCES.cameraAngle,
-    ),
-    roomId,
+    graphicsQuality: !allowSceneOverrides
+      ? DEFAULT_PREFERENCES.graphicsQuality
+      : parseGraphicsQuality(
+          record.graphicsQuality,
+          DEFAULT_PREFERENCES.graphicsQuality,
+        ),
+    cameraAngle: !allowSceneOverrides
+      ? DEFAULT_PREFERENCES.cameraAngle
+      : parseCameraAngleMode(
+          record.cameraAngle,
+          DEFAULT_PREFERENCES.cameraAngle,
+        ),
+    roomId: allowSceneOverrides ? roomId : DEFAULT_PREFERENCES.roomId,
     spikeFastMode:
       typeof record.spikeFastMode === "boolean"
         ? record.spikeFastMode
@@ -93,24 +99,12 @@ export const matchPreferences = atomWithStorage<unknown>(
 /** Non-production developer scene options (in-memory only, gated off in production builds). */
 export type DevSceneOptions = {
   freeLook: boolean;
-  lightingMode: RenderLightingMode;
   showPerfHud: boolean;
-  previewSeatCount: 2 | 4 | 6 | null;
-  directorOpen: boolean;
-  showAnchorDebug: boolean;
-  showEdgeZones: boolean;
-  foilAllCards: boolean;
 };
 
 export const DEFAULT_DEV_SCENE_OPTIONS: DevSceneOptions = {
   freeLook: false,
-  lightingMode: "baked",
   showPerfHud: false,
-  previewSeatCount: null,
-  directorOpen: false,
-  showAnchorDebug: false,
-  showEdgeZones: false,
-  foilAllCards: false,
 };
 
 /** Non-prod developer options atom. Production builds ignore and strip these controls. */
@@ -120,7 +114,7 @@ export const devSceneOptionsAtom = atom<DevSceneOptions>(
 
 /**
  * True only in local/non-production builds. Production bundles dead-code-eliminate
- * all developer scene controls (Free-Look camera, raw lighting diagnostic, seat override).
+ * all developer scene controls (Free-Look camera and performance HUD).
  */
 export function isDeveloperToolsEnabled(): boolean {
   return Boolean(import.meta.env.DEV);

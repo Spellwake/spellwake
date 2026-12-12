@@ -68,6 +68,7 @@ export function usePatreonLink(
 
   const accountPatreon = useQuery({
     queryKey: ["patreon-account-status", owner.accountId, owner.sessionId],
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       const result = await services.api.patreonAccountStatus(
         await ownerBearer(services, owner),
@@ -88,6 +89,7 @@ export function usePatreonLink(
       record?.requestId ?? null,
     ],
     enabled: record !== null,
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       if (!record) throw new Error("No Patreon link request is saved.");
       const result = await services.api.patreonStatus(

@@ -500,6 +500,7 @@ fn malformed_frame_domain_amount_and_stage_controls_preserve_whole_owned_work() 
                         }
                         ZoneReplacementRequest::Devour { .. }
                         | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+                        | ZoneReplacementRequest::Amplify { .. }
                         | ZoneReplacementRequest::EntryCopy { .. }
                         | ZoneReplacementRequest::EntryController { .. } => {
                             panic!("fixture has no controller-changing entrants")

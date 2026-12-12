@@ -96,6 +96,7 @@ pub(super) fn parse_next_spell_modifier(
                         op,
                         value: Box::new(crate::v2::ir::ValueExpr::Const(n)),
                         total: false,
+                        base: false,
                     });
                 } else {
                     ts.restore(mv_cp);

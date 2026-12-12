@@ -371,6 +371,7 @@ mod tests {
                 mana_cost: None,
                 power: None,
                 toughness: None,
+                color_indicator: None,
             }],
             legalities: BTreeMap::new(),
             eligible_formats: vec![],
@@ -423,6 +424,7 @@ mod tests {
                 mana_cost: Some("{X}{W}".into()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "What".into(),
@@ -431,6 +433,7 @@ mod tests {
                 mana_cost: Some("{2}{R}".into()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "When".into(),
@@ -439,6 +442,7 @@ mod tests {
                 mana_cost: Some("{2}{U}".into()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ];
         let split = split_characteristics(&source).unwrap();

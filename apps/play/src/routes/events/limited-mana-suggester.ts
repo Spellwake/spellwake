@@ -1,4 +1,4 @@
-import type { BasicLandSpec, EventCard } from "./event-demo-data";
+import type { BasicLandSpec, EventCard } from "./event-types";
 
 export type BasicSymbol = BasicLandSpec["symbol"];
 

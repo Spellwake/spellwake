@@ -90,6 +90,7 @@ export {
   SEALED_MODEL_CATALOG,
   DEFAULT_PRODUCT_SKIN,
   productLineToModelKind,
+  resolveSealedModelKind,
   defaultFinishForProductLine,
   defaultPackThicknessForProductLine,
   type SealedProductLine,
@@ -160,12 +161,47 @@ export {
   type BakedMasterCartonInstance,
 } from "./baked-master-carton";
 export {
+  BAKED_COLLECTOR_DISPLAY_MODEL_URL,
+  createBakedCollectorDisplayInstance,
+  loadBakedCollectorDisplayTemplate,
+  type BakedCollectorDisplayInstance,
+} from "./baked-collector-display";
+export {
+  BAKED_PLANESWALKER_BOX_MODEL_URL,
+  createBakedPlaneswalkerBoxInstance,
+  loadBakedPlaneswalkerBoxTemplate,
+  type BakedPlaneswalkerBoxInstance,
+} from "./baked-planeswalker-box";
+export {
+  BAKED_THEME_BOOSTER_MODEL_URL,
+  createBakedThemeBoosterInstance,
+  loadBakedThemeBoosterTemplate,
+  type BakedThemeBoosterInstance,
+} from "./baked-theme-booster";
+export {
+  BAKED_SCENE_BOX_MODEL_URL,
+  createBakedSceneBoxInstance,
+  loadBakedSceneBoxTemplate,
+  type BakedSceneBoxInstance,
+} from "./baked-scene-box";
+export {
+  BAKED_SPELLBOOK_VAULT_MODEL_URL,
+  createBakedSpellbookVaultInstance,
+  loadBakedSpellbookVaultTemplate,
+  type BakedSpellbookVaultInstance,
+} from "./baked-spellbook-vault";
+export {
+  replaceWithCosmeticD20,
+  type AttachedCosmeticD20,
+} from "./d20-attachment";
+export {
   buildSealedProductModel,
   type DisposableSealedProductModel,
 } from "./product-geometry";
 export {
   configureProductStudioLights,
   renderSealedProductStill,
+  type RenderSealedProductStillOptions,
 } from "./product-studio";
 export {
   SealedProduct3D,

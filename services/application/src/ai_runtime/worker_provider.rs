@@ -32,6 +32,9 @@ pub const AI_WORKER_DECIDE_PATH: &str = "/v1/ai/decide";
 /// Optional read-only dry-run probe endpoint path on the authoritative Rust host.
 pub const AI_WORKER_PROBE_PATH: &str = "/v1/internal/ai/probe";
 
+/// Read-only player-perspective screenshot endpoint path on the authoritative Rust host.
+pub const AI_WORKER_SCREENSHOT_PATH: &str = "/v1/internal/ai/screenshot";
+
 /// HTTP header carrying the canonical worker protocol version.
 pub const AI_WORKER_PROTOCOL_HEADER: &str = "X-Spellwake-Protocol";
 
@@ -50,6 +53,9 @@ pub const MAX_PROBE_CANDIDATES: usize = 64;
 pub enum AiWorkerBoundary {
     Priority,
     RequiredDecision,
+    DraftPick,
+    LimitedDeckbuild,
+    Sideboard,
 }
 
 /// Prompt payload forwarded to the Dynamic Worker isolate.
@@ -154,6 +160,14 @@ pub struct AiWorkerTelemetry {
     pub cached_input_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_isolate_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_mode_used: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_executions: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screenshots_taken: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe_calls: Option<u32>,
 }
 
 /// Canonical `ai-worker-v2` response body returned from `POST {endpoint_url}/v1/ai/decide`.
@@ -184,9 +198,13 @@ impl AiWorkerDecisionResponse {
             .get("kind")
             .and_then(Value::as_str)
             .is_some_and(|k| !k.is_empty());
-        if !has_action_obj && !has_kind_str {
+        let has_limited_fields = self.plan.get("pickItemIds").is_some_and(Value::is_array)
+            || self.plan.get("pickIndex").is_some_and(Value::is_u64)
+            || self.plan.get("mainboard").is_some_and(Value::is_array)
+            || self.plan.get("keepDeck").is_some_and(Value::is_boolean);
+        if !has_action_obj && !has_kind_str && !has_limited_fields {
             return Err(AiProviderError::MalformedResponse(
-                "worker response plan missing action or kind",
+                "worker response plan missing action, kind, or limited/sideboard payload",
             ));
         }
         if let Some(sched) = &self.scheduling
@@ -289,6 +307,130 @@ impl AiWorkerProbeResponse {
             .any(|r| r.reason.as_deref().is_some_and(str::is_empty))
         {
             return Err("probe result reason cannot be empty");
+        }
+        Ok(())
+    }
+}
+
+/// Visual perspective requested by an AI Dynamic Worker via `POST /v1/internal/ai/screenshot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiWorkerScreenshotView {
+    Current,
+    Board,
+    Seat,
+    Overview,
+    Draft,
+    Deckbuild,
+    Sideboard,
+}
+
+/// Read-only player-perspective screenshot request posted to `POST /v1/internal/ai/screenshot`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiWorkerScreenshotRequest {
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub game_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub event_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub match_id: Option<Uuid>,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub seat_id: Uuid,
+    #[serde(default)]
+    pub basis: Option<PlayerBasis>,
+    pub view: AiWorkerScreenshotView,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pub target_seat_id: Option<Uuid>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub snapshot_context: Option<Map<String, Value>>,
+}
+
+impl AiWorkerScreenshotRequest {
+    /// Validate screenshot request invariants before rendering.
+    /// # Errors
+    /// Returns a safe static error description if identifiers or canvas bounds are invalid.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.seat_id.is_nil() {
+            return Err("screenshot request contains nil seatId");
+        }
+        if let Some(game_id) = self.game_id
+            && game_id.is_nil()
+        {
+            return Err("screenshot request contains nil gameId");
+        }
+        if let Some(target) = self.target_seat_id
+            && target.is_nil()
+        {
+            return Err("screenshot request contains nil targetSeatId");
+        }
+        if let (Some(game_id), Some(basis)) = (self.game_id, &self.basis)
+            && (basis.game_id != game_id || basis.context_id.is_nil())
+        {
+            return Err("screenshot request basis does not match gameId");
+        }
+        if let Some(w) = self.width
+            && !(super::screenshot::MIN_SCREENSHOT_WIDTH..=super::screenshot::MAX_SCREENSHOT_WIDTH)
+                .contains(&w)
+        {
+            return Err("screenshot width out of bounds");
+        }
+        if let Some(h) = self.height
+            && !(super::screenshot::MIN_SCREENSHOT_HEIGHT
+                ..=super::screenshot::MAX_SCREENSHOT_HEIGHT)
+                .contains(&h)
+        {
+            return Err("screenshot height out of bounds");
+        }
+        Ok(())
+    }
+}
+
+/// Player-perspective screenshot response returned from `POST /v1/internal/ai/screenshot`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiWorkerScreenshotResponse {
+    pub protocol_version: String,
+    pub mime_type: String,
+    pub width: u32,
+    pub height: u32,
+    pub view: AiWorkerScreenshotView,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub viewer_seat_id: Uuid,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::identifiers::nullable_uuid"
+    )]
+    pub target_seat_id: Option<Uuid>,
+    pub image_base64: String,
+    pub caption: String,
+}
+
+impl AiWorkerScreenshotResponse {
+    /// Validate screenshot response invariants matching `aiWorkerScreenshotResponseSchema`.
+    /// # Errors
+    /// Returns a safe static error description if any invariant fails.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.protocol_version != AI_WORKER_PROTOCOL_VERSION {
+            return Err("unexpected screenshot protocol version");
+        }
+        if self.mime_type != "image/png" {
+            return Err("unsupported screenshot mimeType");
+        }
+        if self.viewer_seat_id.is_nil() {
+            return Err("screenshot response contains nil viewerSeatId");
+        }
+        if self.width == 0
+            || self.height == 0
+            || self.image_base64.is_empty()
+            || self.caption.is_empty()
+        {
+            return Err("screenshot response contains empty image or caption");
         }
         Ok(())
     }
@@ -564,6 +706,9 @@ fn build_decision_request(
 
     let boundary = match compact_state.get("boundary").and_then(Value::as_str) {
         Some("required_decision" | "required-decision") => AiWorkerBoundary::RequiredDecision,
+        Some("draft_pick" | "draft-pick") => AiWorkerBoundary::DraftPick,
+        Some("limited_deckbuild" | "limited-deckbuild") => AiWorkerBoundary::LimitedDeckbuild,
+        Some("sideboard") => AiWorkerBoundary::Sideboard,
         _ => AiWorkerBoundary::Priority,
     };
 
@@ -662,7 +807,17 @@ pub fn response_to_model_response(
 ) -> Result<AiModelResponse, AiProviderError> {
     response.validate()?;
 
-    let mut reply_obj = if response.plan.get("action").is_some_and(Value::is_object) {
+    let is_limited_or_sideboard_plan = response
+        .plan
+        .get("pickItemIds")
+        .is_some_and(Value::is_array)
+        || response.plan.get("pickIndex").is_some_and(Value::is_u64)
+        || response.plan.get("mainboard").is_some_and(Value::is_array)
+        || response.plan.get("keepDeck").is_some_and(Value::is_boolean);
+
+    let mut reply_obj = if response.plan.get("action").is_some_and(Value::is_object)
+        || is_limited_or_sideboard_plan
+    {
         response.plan
     } else {
         let mut wrapper = Map::new();

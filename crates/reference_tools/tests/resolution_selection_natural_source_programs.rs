@@ -103,6 +103,7 @@ fn expected(helper: &Helper) -> Program {
         loyalty_is_star: false,
         mulligan_exile_hand_draw: false,
         cannot_be_copied: false,
+        cannot_be_countered_if: None,
         planar_subtypes: std::collections::BTreeSet::new(),
         cast_while_searching_library: false,
         any_number_in_deck: false,
@@ -112,6 +113,7 @@ fn expected(helper: &Helper) -> Program {
         adventure: None,
         prepare_spell: None,
         enters_prepared: false,
+        starting_intensity: 0,
         entry_tap_unless: None,
         continues_until_eot_if_leaves: Default::default(),
         entry_tap_riders: Vec::new(),
@@ -434,6 +436,7 @@ fn copy_face(face: &CatalogFace) -> CatalogFace {
         mana_cost: face.mana_cost.clone(),
         power: face.power.clone(),
         toughness: face.toughness.clone(),
+        color_indicator: face.color_indicator.clone(),
     }
 }
 

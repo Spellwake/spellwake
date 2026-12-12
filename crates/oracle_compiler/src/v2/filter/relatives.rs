@@ -1532,7 +1532,7 @@ pub(super) fn try_parse_extended_post_modifier(
             && !ts.peek_word().is_some_and(|w| {
                 matches!(
                     w.to_ascii_lowercase().as_str(),
-                    "player" | "players" | "opponent" | "opponents" | "target"
+                    "player" | "players" | "opponent" | "opponents" | "target" | "a" | "an"
                 )
             })
             && let Ok(other) = try_parse(ts, parse_object_filter)

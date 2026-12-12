@@ -1,9 +1,11 @@
 import { useState, type ReactElement } from "react";
 import { Check, Minus, Plus } from "@spellwake/ui/icons";
 import { ActionButton, TextField } from "@spellwake/ui";
-import type {
-  PlayerChoice,
-  PlayerDecision,
+import {
+  playerTargetKey,
+  type PlayerChoice,
+  type PlayerDecision,
+  type PlayerTarget,
 } from "@spellwake/application-contracts";
 import {
   initialPromptPartitionDraft,
@@ -30,6 +32,9 @@ import {
   promptPlayersReady,
   promptPlayersReply,
   promptPlayersToggle,
+  promptTargetsReady,
+  promptTargetsReply,
+  promptTargetsToggle,
   promptTextReady,
   promptTextReply,
   type PromptDistributeDraft,
@@ -54,6 +59,7 @@ export function PromptChoicePanel({
   domain,
   subject,
   nameOf,
+  labelOf,
   seatNameOf,
   pending,
   onChoose,
@@ -61,6 +67,7 @@ export function PromptChoicePanel({
   domain: PromptDomain;
   subject: string | undefined;
   nameOf: (handle: string) => string;
+  labelOf: (target: PlayerTarget) => string;
   seatNameOf: (seatId: string) => string;
   pending: boolean;
   onChoose: (response: PlayerChoice) => void;
@@ -70,6 +77,7 @@ export function PromptChoicePanel({
 
   const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
+  const [selectedTargets, setSelectedTargets] = useState<PlayerTarget[]>([]);
   const [selectedOptions, setSelectedOptions] = useState<string[]>([]);
   const [numberDraft, setNumberDraft] = useState<string>(() =>
     prompt.kind === "number" ? prompt.minimum : "0",
@@ -109,6 +117,11 @@ export function PromptChoicePanel({
         return `Divide into ${prompt.pileCount} piles`;
       case "distribute":
         return `Distribute ${prompt.total}`;
+      case "targets": {
+        const min = Number(prompt.minimum);
+        const max = Number(prompt.maximum);
+        return `Choose ${rangeText(min, max)} ${max === 1 ? "target" : "targets"}`;
+      }
     }
   })();
 
@@ -504,6 +517,53 @@ export function PromptChoicePanel({
             }
           >
             Confirm piles
+          </ActionButton>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.kind === "targets") {
+    const max = Number(prompt.maximum);
+    const ready = promptTargetsReady(prompt, selectedTargets);
+    return (
+      <div className={s.decisionCard} role="region" aria-label={title}>
+        {renderHeader()}
+        <div className={s.decisionRow}>
+          {prompt.candidates.map((target) => {
+            const key = playerTargetKey(target);
+            const active = selectedTargets.some(
+              (item) => playerTargetKey(item) === key,
+            );
+            return (
+              <ActionButton
+                key={key}
+                aria-pressed={active}
+                {...(active ? { icon: <Check /> } : {})}
+                disabled={
+                  pending ||
+                  (!active && max > 1 && selectedTargets.length >= max)
+                }
+                onClick={() =>
+                  setSelectedTargets((curr) =>
+                    promptTargetsToggle(prompt, curr, target),
+                  )
+                }
+              >
+                {labelOf(target)}
+              </ActionButton>
+            );
+          })}
+        </div>
+        <div className={s.decisionRow}>
+          <ActionButton
+            emphasis="primary"
+            disabled={pending || !ready}
+            onClick={() => onChoose(promptTargetsReply(selectedTargets))}
+          >
+            {selectedTargets.length === 0
+              ? "Choose none"
+              : `Confirm (${selectedTargets.length})`}
           </ActionButton>
         </div>
       </div>

@@ -649,7 +649,7 @@ fn optional_damage_uses_real_damage_owner_and_decline_leaves_no_damage() {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     3.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         )));
         let target = object(&state, 2);
@@ -2459,7 +2459,7 @@ fn optional_damage_preserves_the_real_order_child_and_consumes_the_offer_once() 
             amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                 3.into(),
             )),
-            exile_if_dies: false,
+            exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
         })),
         gain(2),
     ];

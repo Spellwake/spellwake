@@ -27,7 +27,35 @@ use std::collections::BTreeMap;
 pub const SUPPORT_CACHE_SCHEMA_VERSION: u32 = 1;
 
 /// Rolling compiler revision tag embedded in cached entries; bump whenever lowering semantics change.
-pub const SUPPORT_COMPILER_REVISION: &str = "keyword-gameplay-current-v30-oracle-compiler-v2";
+pub const SUPPORT_COMPILER_REVISION: &str = "keyword-gameplay-current-v32-oracle-compiler-v2";
+
+/// Extend a base [`CreatureTypeVocabulary`] with [`spellwake_oracle_compiler::vocab::EXTRA_CREATURE_SUBTYPES`]
+/// (post-CR-20260925 Universes Beyond, PvE challenge, and official Un-set creature subtypes) so
+/// Stage 2 lowering and validation recognize the same creature subtype universe as Stage 1
+/// [`OracleVocabulary`].
+///
+/// Returns `base.clone()` unchanged when every extra subtype already resolves in `base`.
+#[must_use]
+pub fn vocabulary_with_extra_subtypes(base: &CreatureTypeVocabulary) -> CreatureTypeVocabulary {
+    let missing: Vec<&str> = spellwake_oracle_compiler::vocab::EXTRA_CREATURE_SUBTYPES
+        .iter()
+        .copied()
+        .filter(|sub| base.resolve_label_normalized_apostrophe(sub).is_none())
+        .collect();
+    if missing.is_empty() {
+        return base.clone();
+    }
+    let mut members: Vec<String> = base.members().to_vec();
+    members.extend(missing.into_iter().map(str::to_owned));
+    members.sort();
+    members.dedup();
+    CreatureTypeVocabulary::new(
+        format!("{}+extra-subtypes", base.rules_revision()),
+        *base.rules_sha256(),
+        members,
+    )
+    .unwrap_or_else(|_| base.clone())
+}
 
 /// Cached Stage 1 + Stage 2 result for a single card keyed by its semantic fingerprint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,7 +219,8 @@ pub fn evaluate_catalog_support(
         None
     };
 
-    let oracle_vocab = OracleVocabulary::from_creature_members(vocabulary.members());
+    let effective_vocabulary = vocabulary_with_extra_subtypes(vocabulary);
+    let oracle_vocab = OracleVocabulary::from_creature_members(effective_vocabulary.members());
     let mut nonland_names = None;
 
     let mut next_cache_cards = BTreeMap::new();
@@ -237,7 +266,7 @@ pub fn evaluate_catalog_support(
                 let (stage2_engine_bound, blocker_reason) = match compile_current_card_for_refresh(
                     card,
                     inventory,
-                    vocabulary,
+                    &effective_vocabulary,
                     &mut nonland_names,
                 ) {
                     Ok(_) => (true, None),

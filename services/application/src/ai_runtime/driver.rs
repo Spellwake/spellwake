@@ -16,6 +16,7 @@ use super::{
         AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
     },
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
+    limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
     provider::{AiDecisionProvider, AiModelRequest},
     scheduler::{AiScheduler, ScheduleDecision},
 };
@@ -204,6 +205,10 @@ impl AiRuntimeService {
             }
         }
 
+        // Reconcile AI Booster/Cube Draft picks, Sealed/Limited deckbuilding,
+        // and Best-of-3 sideboarding decisions so AI seats have full player parity.
+        self.reconcile_limited_and_sideboard(&lifecycle, shutdown);
+
         let Ok(games) = lifecycle.read_active_ai_games(50) else {
             return;
         };
@@ -226,6 +231,72 @@ impl AiRuntimeService {
             if game.game_state == "active" && game.context_id.is_some() && !game.ai_seats.is_empty()
             {
                 self.ensure_game_driver(game, shutdown.clone());
+            }
+        }
+    }
+
+    fn reconcile_limited_and_sideboard(
+        &self,
+        lifecycle: &AiLifecycleClient,
+        shutdown: &watch::Receiver<bool>,
+    ) {
+        if let Ok(draft_items) = lifecycle.read_draft_work(32) {
+            for item in &draft_items {
+                if *shutdown.borrow() {
+                    return;
+                }
+                let selection = decide_draft_pick(self.provider.as_ref(), item);
+                if !selection.pick_item_ids.is_empty()
+                    && let Err(err) = lifecycle.submit_draft_pick(
+                        item.event_id,
+                        item.participant_id,
+                        &selection.pick_item_ids,
+                        selection.burn_item_id,
+                    )
+                {
+                    tracing::warn!(
+                        event = %item.event_id,
+                        participant = %item.participant_id,
+                        error = %err,
+                        "AI draft pick submission failed"
+                    );
+                }
+            }
+        }
+
+        if let Ok(deck_items) = lifecycle.read_deckbuild_work(32) {
+            for item in &deck_items {
+                if *shutdown.borrow() {
+                    return;
+                }
+                let deck = decide_limited_deckbuild(self.provider.as_ref(), item);
+                if let Err(err) =
+                    lifecycle.submit_limited_deck(item.event_id, item.participant_id, &deck)
+                {
+                    tracing::warn!(
+                        event = %item.event_id,
+                        participant = %item.participant_id,
+                        error = %err,
+                        "AI limited deckbuild submission failed"
+                    );
+                }
+            }
+        }
+
+        if let Ok(sb_items) = lifecycle.read_between_game_work(32) {
+            for item in &sb_items {
+                if *shutdown.borrow() {
+                    return;
+                }
+                let plan = decide_sideboarding(self.provider.as_ref(), item);
+                if let Err(err) = lifecycle.submit_between_game_reply(item, &plan) {
+                    tracing::warn!(
+                        decision = %item.decision_id,
+                        match_id = %item.match_id,
+                        error = %err,
+                        "AI sideboard submission failed"
+                    );
+                }
             }
         }
     }
@@ -850,6 +921,8 @@ fn summarize_action(action: &PlayerAction) -> String {
         | PlayerAction::ActivateLoyaltyX { .. }
         | PlayerAction::ActivateModalAbility { .. } => "activate-ability".to_owned(),
         PlayerAction::Choose { .. } => "choose".to_owned(),
+        #[cfg(debug_assertions)]
+        PlayerAction::Developer { .. } => "developer".to_owned(),
         PlayerAction::Concede {} => "concede".to_owned(),
     }
 }

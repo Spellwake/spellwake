@@ -145,6 +145,14 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
     "You’ve used all your Advanced Bot games for today.",
   ],
   [
+    /basic bots are cooling down/i,
+    "Basic Bots are cooling down. Try again tomorrow.",
+  ],
+  [
+    /already in an active match/i,
+    "Finish your active match before starting another.",
+  ],
+  [
     /insufficient supply stock for bot packs|no active supply pool for bot entry packs|supply pool or sealed product unavailable/i,
     "Not enough packs in stock for another bot seat.",
   ],

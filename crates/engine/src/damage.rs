@@ -360,6 +360,11 @@ pub struct TurnPreventionSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTurnPrevention {
     pub controller: SeatId,
+    /// When true ("The next time ... prevent that damage"), consumed after preventing one damage batch.
+    pub one_shot: bool,
+    /// Batch in which a `one_shot` prevention already applied (so simultaneous recipients in the
+    /// same event are still prevented, while later batches this turn are not).
+    pub consumed_in_batch: Option<DamageBatchId>,
     pub kind: ActiveTurnPreventionKind,
 }
 
@@ -523,6 +528,14 @@ pub struct ActiveDamageBatch {
     phase: DamageBatchPhase,
 }
 impl ActiveDamageBatch {
+    pub(crate) fn attempted_recipients(&self) -> Vec<DamageRecipient> {
+        self.components
+            .values()
+            .filter(|component| !component.recipient_unavailable)
+            .map(|component| component.attempt.target)
+            .collect()
+    }
+
     pub(crate) fn disallow_prevention_from(&mut self, sources: &BTreeSet<DamageSourceId>) {
         for component in self.components.values_mut() {
             component.preventable = !sources.contains(&component.attempt.source.id());
@@ -958,6 +971,35 @@ impl ActiveDamageBatch {
         self.consumed_shields.insert(application);
         self.stage = stage;
         Ok(allocations)
+    }
+    /// Record a non-preventing damage replacement effect (such as `DamagePreventMode::NoneReflect`)
+    /// as applied to this damage batch (CR 614.5) while leaving all remaining damage unchanged.
+    pub(crate) fn consume_non_preventing_application(
+        &mut self,
+        application: DamageApplication,
+        eligible: &[DamageAttemptId],
+    ) -> Result<(), DamageError> {
+        if self.phase != DamageBatchPhase::Selecting
+            || eligible.is_empty()
+            || self.consumed_shields.contains(&application)
+        {
+            return Err(DamageError::InapplicableEffect);
+        }
+        for id in eligible {
+            let component = self
+                .components
+                .get(id)
+                .filter(|c| c.remaining.is_positive())
+                .ok_or(DamageError::InapplicableEffect)?;
+            let _ = component;
+        }
+        let stage = self
+            .stage
+            .checked_add(1)
+            .ok_or(DamageError::StageExhausted)?;
+        self.consumed_shields.insert(application);
+        self.stage = stage;
+        Ok(())
     }
     pub(crate) fn set_recipient_controllers(
         &mut self,

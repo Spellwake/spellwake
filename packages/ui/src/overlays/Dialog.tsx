@@ -21,7 +21,7 @@ export interface DialogProps {
   /** Optional header control (e.g. a compact search input) rendered before the close button. */
   headerEnd?: ReactNode;
   /** Called for the close button, Escape, a press outside and, on a phone, a swipe down. It never chooses one of the actions. */
-  onClose: () => void;
+  onClose?: () => void;
   /** Holds the dialog open while its command is in flight. */
   busy?: boolean;
   size?: "compact" | "standard" | "wide";
@@ -29,6 +29,8 @@ export interface DialogProps {
   closeSide?: "start" | "end";
   /** Set false to omit the close button when the dialog provides its own explicit dismiss action. */
   showCloseButton?: boolean;
+  /** Set false for mandatory dialogs that cannot be dismissed via close button, Escape, backdrop click, or swipe down. */
+  dismissible?: boolean;
   /** Set false to ignore backdrop pointer clicks (e.g. high-stakes confirmations). */
   dismissOnBackdrop?: boolean;
   /**
@@ -113,6 +115,7 @@ function NativeDialog({
   size = "standard",
   closeSide = "end",
   showCloseButton = true,
+  dismissible = true,
   dismissOnBackdrop = true,
   chrome = "titled",
   className,
@@ -123,6 +126,11 @@ function NativeDialog({
 }: DialogProps) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const canDismiss = dismissible && !busy;
+  const hasCloseButton = showCloseButton && dismissible;
+  const handleClose = () => {
+    if (canDismiss) onClose?.();
+  };
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -156,15 +164,15 @@ function NativeDialog({
         aria-labelledby={id}
         onCancel={(event) => {
           event.preventDefault();
-          if (!busy) onClose();
+          handleClose();
         }}
         onPointerDown={(event) => {
           if (
             dismissOnBackdrop &&
-            !busy &&
+            canDismiss &&
             event.target === event.currentTarget
           )
-            onClose();
+            handleClose();
         }}
       >
         <header className={s.head} data-close-side={closeSide}>
@@ -177,11 +185,15 @@ function NativeDialog({
             </div>
             {subtitle && <p className={s.subtitle}>{subtitle}</p>}
           </div>
-          {(headerEnd || showCloseButton) && (
+          {(headerEnd || hasCloseButton) && (
             <div className={s.headEnd}>
               {headerEnd}
-              {showCloseButton && (
-                <CloseButton title={title} disabled={busy} onClick={onClose} />
+              {hasCloseButton && (
+                <CloseButton
+                  title={title}
+                  disabled={busy}
+                  onClick={handleClose}
+                />
               )}
             </div>
           )}
@@ -212,6 +224,7 @@ function DrawerDialog({
   size = "standard",
   closeSide = "end",
   showCloseButton = true,
+  dismissible = true,
   chrome = "titled",
   className,
   returnFocusRef,
@@ -226,15 +239,17 @@ function DrawerDialog({
   const [isShown, setIsShown] = useState(true);
   const content = useRef<HTMLDivElement>(null);
   const [opener] = useState(() => document.activeElement);
+  const canDismiss = dismissible && !busy;
+  const hasCloseButton = showCloseButton && dismissible;
   return (
     <Root
       open={isShown}
-      dismissible={!busy}
+      dismissible={canDismiss}
       onOpenChange={(next) => {
-        if (!next && !busy) setIsShown(false);
+        if (!next && canDismiss) setIsShown(false);
       }}
       onAnimationEnd={(isOpen) => {
-        if (!isOpen) onClose();
+        if (!isOpen && dismissible) onClose?.();
       }}
     >
       <Drawer.Portal>
@@ -267,7 +282,7 @@ function DrawerDialog({
             returnFocusRef.current.focus({ preventScroll: true });
           }}
         >
-          <span aria-hidden="true" className={s.drawerHandle} />
+          {dismissible && <span aria-hidden="true" className={s.drawerHandle} />}
           <header className={s.head} data-close-side={closeSide}>
             <div className={s.headTitle}>
               <div className={s.titleRow}>
@@ -280,10 +295,10 @@ function DrawerDialog({
                 </Drawer.Description>
               )}
             </div>
-            {(headerEnd || showCloseButton) && (
+            {(headerEnd || hasCloseButton) && (
               <div className={s.headEnd}>
                 {headerEnd}
-                {showCloseButton && (
+                {hasCloseButton && (
                   <CloseButton
                     title={title}
                     disabled={busy}

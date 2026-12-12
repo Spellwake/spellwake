@@ -26,11 +26,12 @@ export const RANDOM_DECK = "random";
 export type AiTier = "normal" | "advanced";
 export type AiDifficulty = AiTier;
 
-/** Daily Advanced AI quota state shown in the lobby when AI seats are present. */
+/** Daily AI quota state shown in the lobby when AI seats are present. */
 export type LobbyAiQuota = {
   displayUnlimited: boolean;
   dailyLimit: number | null;
   remainingToday: number | null;
+  basicCooldown: boolean;
   requiredAdvanced: number;
   resetsAt: string;
 };

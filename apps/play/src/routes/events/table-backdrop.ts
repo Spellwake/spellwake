@@ -51,11 +51,11 @@ function resolveScryfallFormat(formatName: string | null): string | null {
   return FORMAT_NAME_TO_SCRYFALL[normalized] ?? normalized;
 }
 
-function inferLimitedSetCode(title: string): string {
+function inferLimitedSetCode(title: string): string | null {
   for (const [pattern, code] of TITLE_SET_PATTERNS) {
     if (pattern.test(title)) return code;
   }
-  return "FDN";
+  return null;
 }
 
 /**
@@ -73,7 +73,9 @@ export function useTableBackdropArt(
     : null;
   const useFormatLookup = Boolean(table && isConstructed && scryfallFormat);
   const setCode =
-    table && !useFormatLookup ? inferLimitedSetCode(table.title) : null;
+    table && !useFormatLookup
+      ? table.setCode?.trim().toUpperCase() || inferLimitedSetCode(table.title)
+      : null;
 
   const formatCard = useFormatShowcaseCard(scryfallFormat, useFormatLookup);
   const setShowcase = useSetShowcaseArt(setCode, Boolean(setCode));

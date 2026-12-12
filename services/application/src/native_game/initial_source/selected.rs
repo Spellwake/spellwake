@@ -254,7 +254,12 @@ impl SelectedRoot {
                             (oracle, &entry.quantity)
                         } else {
                             let entry = &seat.entries[index];
-                            let oracle = OracleId::try_from(entry.oracle_ref.as_str().to_owned())
+                            let oracle_raw = entry
+                                .oracle_ref
+                                .as_str()
+                                .strip_prefix("scryfall:oracle:")
+                                .unwrap_or(entry.oracle_ref.as_str());
+                            let oracle = OracleId::try_from(oracle_raw.to_owned())
                                 .map_err(|_| NativeInitialError::ForeignSource)?;
                             (oracle, &entry.quantity)
                         };
@@ -299,9 +304,13 @@ impl SelectedRoot {
                 *consumed.entry(entry_id).or_default() += 1;
             }
             if seat.entries.iter().any(|entry| {
-                Amount::from(consumed.get(&entry.entry_id).copied().unwrap_or(0)) != entry.quantity
+                !matches!(entry.section.as_str(), "considering" | "sideboard")
+                    && Amount::from(consumed.get(&entry.entry_id).copied().unwrap_or(0))
+                        != entry.quantity
             }) || seat.custom_entries.iter().any(|entry| {
-                Amount::from(consumed.get(&entry.entry_id).copied().unwrap_or(0)) != entry.quantity
+                !matches!(entry.section.as_str(), "considering" | "sideboard")
+                    && Amount::from(consumed.get(&entry.entry_id).copied().unwrap_or(0))
+                        != entry.quantity
             }) {
                 return Err(NativeInitialError::ForeignSource);
             }

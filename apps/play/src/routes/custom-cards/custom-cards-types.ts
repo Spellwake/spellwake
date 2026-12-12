@@ -17,8 +17,8 @@ export interface CustomCardsStudioSource {
   apiOrigin: string;
   bearer: string | null;
   cards: VaultCard[];
-  activeCount: number;
-  activeLimit: number;
+  activeCount: number | null;
+  activeLimit: number | null;
   isLoading: boolean;
   compile: (
     input: CustomCardCompileInput,

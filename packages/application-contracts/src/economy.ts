@@ -44,6 +44,11 @@ export const sealedProductLineSchema = z.enum([
 export type SealedProductLineContract = z.infer<typeof sealedProductLineSchema>;
 
 export const sealedPhysicalModelKindSchema = z.enum([
+  "theme_booster",
+  "collector_display_box",
+  "planeswalker_window_box",
+  "scene_box",
+  "spellbook_vault",
   "booster_pack",
   "prerelease_pack",
   "booster_box",

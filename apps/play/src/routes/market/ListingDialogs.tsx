@@ -28,7 +28,7 @@ import {
 } from "../../market/listing-sources";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
 } from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -75,7 +75,7 @@ function PackListingArt({
     undefined,
     item.product,
   );
-  const modelKind = productLineToModelKind(productLine);
+  const modelKind = resolveSealedModelKind(productLine, item.product);
   if (interactiveFoil) {
     return (
       <span className={s.packArt}>

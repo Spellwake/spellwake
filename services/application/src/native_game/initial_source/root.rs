@@ -725,18 +725,23 @@ pub fn prepare_reserved_commander_opening(
     let mut participants = Vec::new();
     let mut selection = Vec::new();
     for seat in &r.seats {
-        if seat.controller_kind != crate::match_history::ControllerKind::Human {
-            return Err(NativeInitialError::ForeignSource);
-        }
+        // The reservation validates human ownership or AI sponsorship. Both
+        // controllers must open the same sealed, admitted physical deck.
         let mut cards = Vec::new();
         let mut entry_ids = Vec::new();
         for entry in &seat.entries {
             let zone = match entry.section.as_str() {
                 "commander" => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
+                "considering" | "sideboard" => continue,
                 _ => return Err(NativeInitialError::ForeignSource),
             };
-            let oracle = OracleId::try_from(entry.oracle_ref.as_str().to_owned())
+            let oracle_raw = entry
+                .oracle_ref
+                .as_str()
+                .strip_prefix("scryfall:oracle:")
+                .unwrap_or(entry.oracle_ref.as_str());
+            let oracle = OracleId::try_from(oracle_raw.to_owned())
                 .map_err(|_| NativeInitialError::ForeignSource)?;
             let quantity = entry
                 .quantity
@@ -760,6 +765,7 @@ pub fn prepare_reserved_commander_opening(
             let zone = match entry.section.as_str() {
                 "commander" => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
+                "considering" | "sideboard" => continue,
                 _ => return Err(NativeInitialError::ForeignSource),
             };
             let oracle = OracleId::try_from(entry.custom_card_revision_id.to_string())

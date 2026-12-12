@@ -240,7 +240,8 @@ fn main() -> ExitCode {
         let rest = args[1..].to_vec();
         return std::thread::Builder::new()
             .name("support-report".into())
-            .stack_size(32 * 1024 * 1024)
+            // Match the service compiler. Debug builds can exhaust 32 MiB on the full catalog.
+            .stack_size(64 * 1024 * 1024)
             .spawn(move || run_support_report(&rest))
             .expect("spawn support-report thread")
             .join()

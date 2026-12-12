@@ -39,6 +39,8 @@ export const page = style({
 export const galleryScroll = style({
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",

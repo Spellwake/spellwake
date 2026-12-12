@@ -23,8 +23,20 @@ export type FrameCompositorOptions = {
 const DEFAULT_BASE_URL = "/card-frames";
 const DEFAULT_FONT_BASE_URL = "/fonts";
 
+const MAX_COMPOSITED_CANVAS_CACHE = 24;
+const MAX_COMPOSITED_URL_CACHE = 16;
+
+export type EmbeddedFontRule = {
+  family: string;
+  style: "normal" | "italic";
+  weight: string;
+  rule: string;
+};
+
 const rawAssetImageCache = new Map<string, Promise<HTMLImageElement | null>>();
+const compositedFrameCanvasCache = new Map<string, Promise<HTMLCanvasElement | null>>();
 const compositedFrameCache = new Map<string, Promise<string | null>>();
+const embeddedFontRulesCache = new Map<string, Promise<readonly EmbeddedFontRule[] | null>>();
 const embeddedFontCssCache = new Map<string, Promise<string | null>>();
 
 function encodeBytesBase64(bytes: Uint8Array): string {
@@ -116,22 +128,21 @@ async function registerDomFontFace(
 }
 
 /**
- * Fetch and base64-encode Spellwake's 5-role card typography pack once into an
- * inline `@font-face` CSS block (for SVG-in-`<img>` rasterization) while also
- * registering each face via the browser `FontFace` API so `measureText()` and
- * live `<CustomCardFrame>` DOM previews share exact glyphs and true italics.
+ * Fetch and base64-encode Spellwake's 5-role card typography pack once into
+ * individual `@font-face` rules (and register each face in `document.fonts`)
+ * so callers can subset only the font faces actually referenced by a card SVG.
  */
-export function loadEmbeddedFontCss(
+export function loadEmbeddedFontRules(
   fontBaseUrl: string = DEFAULT_FONT_BASE_URL,
-): Promise<string | null> {
+): Promise<readonly EmbeddedFontRule[] | null> {
   const base = fontBaseUrl.replace(/\/+$/, "");
-  const existing = embeddedFontCssCache.get(base);
+  const existing = embeddedFontRulesCache.get(base);
   if (existing) return existing;
 
-  const task = (async (): Promise<string | null> => {
+  const task = (async (): Promise<readonly EmbeddedFontRule[] | null> => {
     if (typeof fetch === "undefined" || typeof btoa === "undefined") return null;
 
-    const loadedRules: string[] = [];
+    const loadedRules: EmbeddedFontRule[] = [];
     const domRegistrations: Promise<void>[] = [];
 
     const fetched = await Promise.all(
@@ -153,9 +164,12 @@ export function loadEmbeddedFontCss(
       loadedCardFaces += 1;
       const b64 = encodeBytesBase64(new Uint8Array(item.buf));
       const dataUrl = `data:font/woff2;base64,${b64}`;
-      loadedRules.push(
-        `@font-face{font-family:'${item.spec.family}';src:url('${dataUrl}') format('woff2');font-weight:${item.spec.weight};font-style:${item.spec.style};}`,
-      );
+      loadedRules.push({
+        family: item.spec.family,
+        style: item.spec.style,
+        weight: item.spec.weight,
+        rule: `@font-face{font-family:'${item.spec.family}';src:url('${dataUrl}') format('woff2');font-weight:${item.spec.weight};font-style:${item.spec.style};}`,
+      });
       domRegistrations.push(registerDomFontFace(item.spec, item.buf.slice(0)));
     }
 
@@ -165,7 +179,7 @@ export function loadEmbeddedFontCss(
         await document.fonts.ready;
       }
       markCardFontsLoadedInDom(true);
-      return loadedRules.join("");
+      return loadedRules;
     }
 
     // Fallback when private card font pack is absent locally: load Lora ONLY as upright normal
@@ -175,8 +189,56 @@ export function loadEmbeddedFontCss(
     const buf = await response.arrayBuffer();
     const b64 = encodeBytesBase64(new Uint8Array(buf));
     const dataUrl = `data:font/woff2;base64,${b64}`;
-    return `@font-face{font-family:'Lora';src:url('${dataUrl}') format('woff2');font-weight:400 700;font-style:normal;}`;
+    return [
+      {
+        family: "Lora",
+        style: "normal",
+        weight: "400 700",
+        rule: `@font-face{font-family:'Lora';src:url('${dataUrl}') format('woff2');font-weight:400 700;font-style:normal;}`,
+      },
+    ];
   })().catch(() => null);
+
+  embeddedFontRulesCache.set(base, task);
+  return task;
+}
+
+/**
+ * Filter embedded `@font-face` rules to only the font families/styles actually
+ * referenced in an SVG fragment so SVG-in-`<img>` rasterization avoids decoding
+ * unused WOFF2 payloads on every render.
+ */
+export function selectEmbeddedFontCss(
+  rules: readonly EmbeddedFontRule[] | null,
+  svgMarkup: string,
+): string | null {
+  if (!rules || rules.length === 0) return null;
+  const needsItalic = svgMarkup.includes("italic");
+  let css = "";
+  for (const entry of rules) {
+    if (!svgMarkup.includes(entry.family)) continue;
+    if (entry.style === "italic" && !needsItalic) continue;
+    css += entry.rule;
+  }
+  return css.length > 0 ? css : null;
+}
+
+/**
+ * Fetch and base64-encode Spellwake's 5-role card typography pack once into an
+ * inline `@font-face` CSS block (for SVG-in-`<img>` rasterization) while also
+ * registering each face via the browser `FontFace` API so `measureText()` and
+ * live `<CustomCardFrame>` DOM previews share exact glyphs and true italics.
+ */
+export function loadEmbeddedFontCss(
+  fontBaseUrl: string = DEFAULT_FONT_BASE_URL,
+): Promise<string | null> {
+  const base = fontBaseUrl.replace(/\/+$/, "");
+  const existing = embeddedFontCssCache.get(base);
+  if (existing) return existing;
+
+  const task = loadEmbeddedFontRules(base)
+    .then((rules) => (rules && rules.length > 0 ? rules.map((r) => r.rule).join("") : null))
+    .catch(() => null);
 
   embeddedFontCssCache.set(base, task);
   return task;
@@ -245,19 +307,25 @@ function collectLayerAssetPaths(layers: readonly CompositorLayer[]): string[] {
 }
 
 /**
- * Composite a resolved frame spec into a cached transparent-art-window PNG data URL.
- * Returns `null` cleanly outside browser environments or if the base frame asset is unavailable.
+ * Composite a resolved frame spec into a cached transparent-art-window
+ * `HTMLCanvasElement` (1062x1482) without running a synchronous PNG data-URL
+ * encode. Canvas callers should prefer this over `composeResolvedCardFrameUrl`.
  */
-export function composeResolvedCardFrameUrl(
+export function composeResolvedCardFrameCanvas(
   spec: ResolvedCardFrameSpec,
   options: FrameCompositorOptions = {},
-): Promise<string | null> {
+): Promise<HTMLCanvasElement | null> {
   const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   const fullCacheKey = `${baseUrl}|${spec.cacheKey}`;
-  const existing = compositedFrameCache.get(fullCacheKey);
-  if (existing) return existing;
+  const existing = compositedFrameCanvasCache.get(fullCacheKey);
+  if (existing) {
+    // Refresh LRU recency.
+    compositedFrameCanvasCache.delete(fullCacheKey);
+    compositedFrameCanvasCache.set(fullCacheKey, existing);
+    return existing;
+  }
 
-  const task = (async (): Promise<string | null> => {
+  const task = (async (): Promise<HTMLCanvasElement | null> => {
     const assetPaths = collectLayerAssetPaths(spec.layers);
     const loadedEntries = await Promise.all(
       assetPaths.map(async (rel) => [rel, await loadFrameImage(`${baseUrl}/${rel}`)] as const),
@@ -558,10 +626,43 @@ export function composeResolvedCardFrameUrl(
       }
     }
 
-    return canvas.toDataURL("image/png");
+    return canvas;
   })().catch(() => null);
 
+  compositedFrameCanvasCache.set(fullCacheKey, task);
+  if (compositedFrameCanvasCache.size > MAX_COMPOSITED_CANVAS_CACHE) {
+    const oldestKey = compositedFrameCanvasCache.keys().next().value;
+    if (oldestKey) compositedFrameCanvasCache.delete(oldestKey);
+  }
+  return task;
+}
+
+/**
+ * Composite a resolved frame spec into a cached transparent-art-window PNG data URL.
+ * Returns `null` cleanly outside browser environments or if the base frame asset is unavailable.
+ */
+export function composeResolvedCardFrameUrl(
+  spec: ResolvedCardFrameSpec,
+  options: FrameCompositorOptions = {},
+): Promise<string | null> {
+  const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const fullCacheKey = `${baseUrl}|${spec.cacheKey}`;
+  const existing = compositedFrameCache.get(fullCacheKey);
+  if (existing) {
+    compositedFrameCache.delete(fullCacheKey);
+    compositedFrameCache.set(fullCacheKey, existing);
+    return existing;
+  }
+
+  const task = composeResolvedCardFrameCanvas(spec, options)
+    .then((canvas) => (canvas ? canvas.toDataURL("image/png") : null))
+    .catch(() => null);
+
   compositedFrameCache.set(fullCacheKey, task);
+  if (compositedFrameCache.size > MAX_COMPOSITED_URL_CACHE) {
+    const oldestKey = compositedFrameCache.keys().next().value;
+    if (oldestKey) compositedFrameCache.delete(oldestKey);
+  }
   return task;
 }
 
@@ -579,7 +680,9 @@ export function composeCardFrameUrl(
 /** Clear cached layer images, font CSS, and composited frame URLs (useful for tests or asset reloads). */
 export function clearCardFrameCompositorCache(): void {
   rawAssetImageCache.clear();
+  compositedFrameCanvasCache.clear();
   compositedFrameCache.clear();
+  embeddedFontRulesCache.clear();
   embeddedFontCssCache.clear();
   markCardFontsLoadedInDom(false);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
@@ -43,6 +43,7 @@ import {
   resolveImportedAppearance,
 } from "../data/spellwake-list-format";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
+import type { DeckJournal } from "../data/deck-journal";
 import {
   useDeckCommand,
   useDeckFormats,
@@ -109,38 +110,102 @@ function useAccountGap(): SourceGap | null {
 }
 
 /**
- * Sends one command through its journal. An earlier attempt that never got an
- * answer is settled first and reported, never silently replaced.
+ * Settles any unresolved prior attempt in this journal slot without replaying
+ * stale deck edits, returning the latest journal state to build on.
+ */
+async function settlePriorAttempt(
+  command: Command,
+  kind: CommandDraft["kind"],
+  expectedOverride?: DeckJournal | null,
+): Promise<
+  | {
+      status: "ready";
+      expected: DeckJournal | null;
+      priorAccepted?: DeckJournal;
+    }
+  | { status: "fail"; message: string }
+> {
+  if (command.journal.status === "unavailable") {
+    await command.clearStale();
+    return { status: "ready", expected: null };
+  }
+  const last =
+    expectedOverride !== undefined
+      ? expectedOverride
+      : command.journal.status === "saved"
+        ? command.journal.value
+        : null;
+  if (last?.state !== "unresolved") {
+    return { status: "ready", expected: last };
+  }
+  try {
+    const settled = await command.run.mutateAsync({
+      type: "recover",
+      expected: last,
+      ...(kind !== "create" ? { checkOnly: true } : {}),
+    });
+    if (settled.state === "accepted") {
+      return { status: "ready", expected: settled, priorAccepted: settled };
+    }
+    if (settled.state === "rejected") {
+      return { status: "ready", expected: settled };
+    }
+    // checkOnly confirmed the prior attempt was unknown and cleared the slot.
+    return { status: "ready", expected: null };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Couldn’t reach the server.";
+    if (
+      kind !== "create" &&
+      !message.includes("reach the server") &&
+      !message.includes("Still saving")
+    ) {
+      await command.clearStale();
+      return { status: "ready", expected: null };
+    }
+    return { status: "fail", message };
+  }
+}
+
+/**
+ * Sends one command through its journal, settling any prior unresolved attempt
+ * cleanly before submitting the current draft.
  */
 async function submit(
   command: Command,
   draft: CommandDraft,
-): Promise<Outcome<string>> {
-  // The journal is the durable record of the last attempt. Without it a retry could repeat a save.
-  if (command.journal.status === "unavailable")
-    return failed("This device can’t keep a record of the save. Retry later.");
-  const last =
-    command.journal.status === "saved" ? command.journal.value : null;
-  const waiting = last?.state === "unresolved" ? last : null;
+  expectedOverride?: DeckJournal | null,
+): Promise<Outcome<string> & { journal?: DeckJournal }> {
+  const settled = await settlePriorAttempt(
+    command,
+    draft.kind,
+    expectedOverride,
+  );
+  if (settled.status === "fail") return settled;
+  if (draft.kind === "create" && settled.priorAccepted?.state === "accepted") {
+    return {
+      ...succeeded(settled.priorAccepted.ack.resourceId),
+      journal: settled.priorAccepted,
+    };
+  }
   try {
-    const journal = await command.run.mutateAsync(
-      waiting
-        ? { type: "recover", expected: waiting }
-        : { type: "submit", expected: last, draft },
-    );
-    if (waiting)
-      return failed(
-        "An earlier save just finished. Check the deck, then retry.",
-      );
-    if (journal.state === "accepted") return succeeded(journal.ack.resourceId);
+    const journal = await command.run.mutateAsync({
+      type: "submit",
+      expected: settled.expected,
+      draft,
+    });
+    if (journal.state === "accepted")
+      return { ...succeeded(journal.ack.resourceId), journal };
     return failed(
       journal.state === "rejected"
         ? refusalMessage(journal.errors)
-        : "The save is not confirmed yet. Retry.",
+        : "Couldn’t confirm the save. Try again.",
     );
   } catch (error) {
     return failed(
-      error instanceof Error ? error.message : "Couldn’t reach the server.",
+      error instanceof Error
+        ? error.message
+        : "Couldn’t reach the server. Try again.",
     );
   }
 }
@@ -814,7 +879,7 @@ export function useConnectedDeckBuilder(
           type:
             ownedCard.type && ownedCard.type !== "Card"
               ? ownedCard.type
-              : (existing?.type ?? ownedCard.type ?? "Card"),
+              : (existing?.type ?? ownedCard.type ?? ""),
           rules: ownedCard.rules || existing?.rules || "",
           artist: existing?.artist ?? null,
           colors:
@@ -881,7 +946,7 @@ export function useConnectedDeckBuilder(
           artUrl: toArtCropUrl(faceUrl) ?? faceUrl,
           cost: ownedCard.cost ?? [],
           manaValue: ownedCard.manaValue ?? 0,
-          type: ownedCard.type ?? "Card",
+          type: ownedCard.type ?? "",
           rules: ownedCard.rules ?? "",
           artist: null,
           colors: ownedCard.colors ?? [],
@@ -1100,6 +1165,26 @@ export function useConnectedDeckBuilder(
             ? "failed"
             : "ready";
 
+  const stableShowsOnBox = useCallback(() => true, []);
+  const stableFacts = useCallback(
+    (name: string) => richFactsByName.get(cardKey(name)),
+    [richFactsByName],
+  );
+  const stableLegality = useMemo(
+    () =>
+      richFactsByName.size > 0
+        ? (name: string, format: { name: string }) => {
+            const key = cardKey(name);
+            if (isOpenPlayDeck && customNameKeys.has(key)) return "legal" as const;
+            const card = richFactsByName.get(key);
+            const verdict = lookupFormatLegality(card?.legality, format.name);
+            // Only explicitly ineligible cards are blocked; unindexed cards are verified server-side.
+            return verdict === "not-legal" ? ("not-legal" as const) : ("legal" as const);
+          }
+        : null,
+    [richFactsByName, isOpenPlayDeck, customNameKeys],
+  );
+
   if (accountGap) return { status: accountGap };
   if (isNewDraft) {
     if (formatGap) return { status: formatGap };
@@ -1125,18 +1210,9 @@ export function useConnectedDeckBuilder(
       formats,
       appearanceOptions,
       canChooseFaceCard: true,
-      showsOnBox: () => true,
-      facts: (name) => richFactsByName.get(cardKey(name)),
-      legality:
-        richFactsByName.size > 0
-          ? (name, format) => {
-              const key = cardKey(name);
-              if (isOpenPlayDeck && customNameKeys.has(key)) return "legal";
-              const card = richFactsByName.get(key);
-              const verdict = lookupFormatLegality(card?.legality, format.name);
-              return verdict === "not-legal" ? "not-legal" : "legal";
-            }
-          : null,
+      showsOnBox: stableShowsOnBox,
+      facts: stableFacts,
+      legality: stableLegality,
       printingOf: () => null,
       search: {
         query,
@@ -1273,6 +1349,7 @@ export function useConnectedDeckBuilder(
   }
   if (!isValidId) return { status: "missing" };
   if (owned.isError || labels.isError) return { status: "unavailable" };
+
   if (!opened || !basis || !lines || !labels.data) return { status: "loading" };
   if (formatGap) return { status: formatGap };
   const names = labels.data;
@@ -1315,19 +1392,9 @@ export function useConnectedDeckBuilder(
     appearanceOptions,
     canChooseFaceCard: true,
     // Every published printing carries its official art.
-    showsOnBox: () => true,
-    facts: (name) => richFactsByName.get(cardKey(name)),
-    legality:
-      richFactsByName.size > 0
-        ? (name, format) => {
-            const key = cardKey(name);
-            if (isOpenPlayDeck && customNameKeys.has(key)) return "legal";
-            const card = richFactsByName.get(key);
-            const verdict = lookupFormatLegality(card?.legality, format.name);
-            // Only explicitly ineligible cards are blocked; unindexed cards are verified server-side.
-            return verdict === "not-legal" ? "not-legal" : "legal";
-          }
-        : null,
+    showsOnBox: stableShowsOnBox,
+    facts: stableFacts,
+    legality: stableLegality,
     printingOf: (line) => printingLabel(line, names),
     search: {
       query,
@@ -1345,14 +1412,20 @@ export function useConnectedDeckBuilder(
     hasCardsFailed: found.isError,
     serverBracketBadge: serverBracket.data ?? null,
     save: async (draft) => {
-      // Entries in a section the builder does not show are saved back as the server holds them.
-      const mapped = linesFrom(basis, names, customNames);
-      const entries = entriesFrom(draft.lines, mapped.kept, mapped.keptCustom);
-      if (entries.status === "fail")
-        return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
       /** What the server holds, refreshed after each step of this save. */
       let current = basis;
-      const held = settingsOf(basis.deck);
+      const priorSettings = await settlePriorAttempt(
+        changeSettings,
+        "settings",
+      );
+      if (priorSettings.status === "fail") return priorSettings;
+      let settingsJournalOverride: DeckJournal | null | undefined =
+        priorSettings.expected;
+      if (priorSettings.priorAccepted) {
+        current = (await rebase()) ?? current;
+      }
+
+      const held = settingsOf(current.deck);
       const chosen = draft.appearance ? appearanceOf(draft.appearance) : null;
       const wanted = {
         ...held,
@@ -1365,32 +1438,52 @@ export function useConnectedDeckBuilder(
         wanted.formatId !== held.formatId ||
         !sameAppearance(wanted.appearance, held.appearance)
       ) {
-        const changed = await submit(changeSettings, {
-          kind: "settings",
-          command: { deckId: id, expected: held, settings: wanted },
-        });
+        const changed = await submit(
+          changeSettings,
+          {
+            kind: "settings",
+            command: { deckId: id, expected: held, settings: wanted },
+          },
+          settingsJournalOverride,
+        );
         if (changed.status === "fail") return changed;
+        settingsJournalOverride = changed.journal;
         // The name and format are saved even if the cards are then refused.
         current = (await rebase()) ?? current;
       }
+
+      const priorCards = await settlePriorAttempt(saveCards, "save");
+      if (priorCards.status === "fail") return priorCards;
+      if (priorCards.priorAccepted) {
+        current = (await rebase()) ?? current;
+      }
+      // Entries in a section the builder does not show are saved back as the server holds them.
+      const mapped = linesFrom(current, names, customNames);
+      const entries = entriesFrom(draft.lines, mapped.kept, mapped.keptCustom);
+      if (entries.status === "fail")
+        return failed(`Couldn’t match ${entries.name}. Remove it, then save.`);
       if (
-        !sameEntries(entries.entries, basis.revision?.entries ?? []) ||
+        !sameEntries(entries.entries, current.revision?.entries ?? []) ||
         !sameCustomEntries(
           entries.customEntries,
-          basis.revision?.customEntries ?? [],
+          current.revision?.customEntries ?? [],
         )
       ) {
-        const saved = await submit(saveCards, {
-          kind: "save",
-          command: {
-            deckId: id,
-            expectedRevisionId: basis.deck.currentRevisionId,
-            entries: entries.entries,
-            ...(entries.customEntries.length > 0
-              ? { customEntries: entries.customEntries }
-              : {}),
+        const saved = await submit(
+          saveCards,
+          {
+            kind: "save",
+            command: {
+              deckId: id,
+              expectedRevisionId: current.deck.currentRevisionId,
+              entries: entries.entries,
+              ...(entries.customEntries.length > 0
+                ? { customEntries: entries.customEntries }
+                : {}),
+            },
           },
-        });
+          priorCards.expected,
+        );
         if (saved.status === "fail") return saved;
         current = (await rebase()) ?? current;
       }
@@ -1419,20 +1512,24 @@ export function useConnectedDeckBuilder(
           (faceLine.card.printingId ?? null) !== currentOfficialFacePrintingId)
       ) {
         const expected = settingsOf(current.deck);
-        const faced = await submit(changeSettings, {
-          kind: "settings",
-          command: {
-            deckId: id,
-            expected,
-            settings: {
-              ...expected,
-              faceCardId: faceLine.card.definitionId,
-              ...(faceLine.card.printingId
-                ? { facePrintingId: faceLine.card.printingId }
-                : {}),
+        const faced = await submit(
+          changeSettings,
+          {
+            kind: "settings",
+            command: {
+              deckId: id,
+              expected,
+              settings: {
+                ...expected,
+                faceCardId: faceLine.card.definitionId,
+                ...(faceLine.card.printingId
+                  ? { facePrintingId: faceLine.card.printingId }
+                  : {}),
+              },
             },
           },
-        });
+          settingsJournalOverride,
+        );
         if (faced.status === "fail") return faced;
         const nextArtUrl =
           richFactsByName.get(cardKey(faceLine.name))?.artUrl ?? null;
@@ -1508,17 +1605,21 @@ export function useConnectedDeckBuilder(
         faceLine.customCardRevisionId !== currentCustomFaceId
       ) {
         const expected = settingsOf(current.deck);
-        const faced = await submit(changeSettings, {
-          kind: "settings",
-          command: {
-            deckId: id,
-            expected,
-            settings: {
-              ...expected,
-              faceCustomCardRevisionId: faceLine.customCardRevisionId,
+        const faced = await submit(
+          changeSettings,
+          {
+            kind: "settings",
+            command: {
+              deckId: id,
+              expected,
+              settings: {
+                ...expected,
+                faceCustomCardRevisionId: faceLine.customCardRevisionId,
+              },
             },
           },
-        });
+          settingsJournalOverride,
+        );
         if (faced.status === "fail") return faced;
         queries.setQueriesData(
           { queryKey: ["deck-library"] },

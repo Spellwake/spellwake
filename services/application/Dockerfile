@@ -7,6 +7,7 @@ COPY crates/engine ./crates/engine
 COPY crates/oracle_compiler ./crates/oracle_compiler
 COPY crates/card_programs ./crates/card_programs
 COPY crates/content ./crates/content
+COPY tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json ./tests/domains/rules-engine/benchmarks/reported-cards/
 COPY services/application/Cargo.toml services/application/Cargo.lock services/application/build.rs ./services/application/
 COPY services/application/build_support ./services/application/build_support
 COPY services/application/src ./services/application/src
@@ -41,5 +42,6 @@ COPY --from=build /release /opt/spellwake
 COPY --from=runtime-assets --chown=65532:65532 /opt/spellwake/runtime /opt/spellwake/runtime
 LABEL org.opencontainers.image.source="https://github.com/Spellwake/spellwake"
 USER 65532:65532
+ENV SPELLWAKE_DYNAMIC_COMMANDER_REFRESH=1
 EXPOSE 8080
 CMD ["/opt/spellwake/application_api"]

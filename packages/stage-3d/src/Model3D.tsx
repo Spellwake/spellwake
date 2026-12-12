@@ -8,7 +8,10 @@ import {
   type ReactNode,
 } from "react";
 import * as THREE from "three";
-import { renderModel3DStill } from "./render-still";
+import {
+  renderModel3DStill,
+  renderModel3DStillBitmap,
+} from "./render-still";
 import {
   autoFrameCamera,
   createStudioLights,
@@ -162,6 +165,31 @@ export function Model3D({
     };
     measureCanvas();
 
+    const paintStillBitmap = (bitmap: ImageBitmap): void => {
+      if (
+        cancelled ||
+        st.hovered ||
+        st.dragging ||
+        bitmap.width === 0 ||
+        bitmap.height === 0
+      ) {
+        return;
+      }
+      measureCanvas();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(st.cssWidth * dpr));
+      const h = Math.max(1, Math.round(st.cssHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      onReadyRef.current?.();
+    };
+
     const paintStillUrl = (url: string): void => {
       const img = new Image();
       img.onload = () => {
@@ -190,40 +218,55 @@ export function Model3D({
         return;
       }
       buildingLive = true;
+      let built: Model3DSubject | null = null;
       try {
-        const built = await createSubjectRef.current(renderer);
+        built = await createSubjectRef.current(renderer);
         if (cancelled) {
           built.dispose();
+          built = null;
           return;
         }
-        subject = built;
-        scene = new THREE.Scene();
+        const nextScene = new THREE.Scene();
         const env = sharedWebGLStudio.getEnvironment(lighting);
-        if (env) scene.environment = env;
+        if (env) nextScene.environment = env;
         const lights = built.lights ?? createStudioLights(lighting);
-        for (const light of lights) scene.add(light);
+        for (const light of lights) nextScene.add(light);
 
-        pivot = new THREE.Group();
-        pivot.add(built.object);
-        scene.add(pivot);
+        const nextPivot = new THREE.Group();
+        nextPivot.add(built.object);
+        nextScene.add(nextPivot);
 
-        camera = new THREE.PerspectiveCamera(
+        const nextCamera = new THREE.PerspectiveCamera(
           cameraSpec?.fov ?? 34,
           st.cssWidth / Math.max(st.cssHeight, 1),
           cameraSpec?.near ?? 0.1,
           cameraSpec?.far ?? 80,
         );
         if (built.configureCamera) {
-          built.configureCamera(camera, st.cssWidth, st.cssHeight);
+          built.configureCamera(nextCamera, st.cssWidth, st.cssHeight);
         } else {
-          autoFrameCamera(camera, built.object, cameraSpec);
+          autoFrameCamera(nextCamera, built.object, cameraSpec);
         }
-        st.baseCamPos.copy(camera.position);
+        if (typeof renderer.compileAsync === "function") {
+          await renderer.compileAsync(nextScene, nextCamera);
+          if (cancelled) {
+            built.dispose();
+            built = null;
+            return;
+          }
+        }
+        subject = built;
+        built = null;
+        scene = nextScene;
+        pivot = nextPivot;
+        camera = nextCamera;
+        st.baseCamPos.copy(nextCamera.position);
         st.baseLookAt.set(...(cameraSpec?.lookAt ?? [0, 0, 0]));
         st.liveReady = true;
         sharedWebGLStudio.wake();
         onReadyRef.current?.();
       } catch {
+        built?.dispose();
         if (!cancelled) setFailed(true);
       } finally {
         buildingLive = false;
@@ -231,30 +274,83 @@ export function Model3D({
     };
 
     // 1. For non-continuous tiles, paint a cached still first (0 ongoing GPU cost).
+    // Prefer GPU-backed ImageBitmaps (zero synchronous toDataURL/PNG encode stalls),
+    // and defer uncached stills until the tile is near the viewport.
     const stillAbort = new AbortController();
+    let visibilityObserver: IntersectionObserver | null = null;
     if (!isContinuous) {
-      const rect = canvas.getBoundingClientRect();
-      const visible =
-        rect.width > 0 &&
-        rect.bottom >= 0 &&
-        rect.top <= (typeof window !== "undefined" ? window.innerHeight : 900);
-      void renderModel3DStill(createSubjectRef.current, {
-        width: stillWidth,
-        height: stillHeight,
-        cacheKey: stillCacheKey,
-        lighting,
-        ...(exposure !== undefined ? { exposure } : {}),
-        ...(cameraSpec !== undefined ? { camera: cameraSpec } : {}),
-        prioritize: visible,
-        signal: stillAbort.signal,
-      }).then((url) => {
-        if (cancelled) return;
-        if (url) {
-          paintStillUrl(url);
+      const supportsBitmap = typeof createImageBitmap === "function";
+      const cachedBitmap = supportsBitmap
+        ? sharedWebGLStudio.getCachedStillBitmap(stillCacheKey)
+        : null;
+      const cachedUrl = !cachedBitmap
+        ? sharedWebGLStudio.getCachedStill(stillCacheKey)
+        : null;
+      if (cachedBitmap) {
+        paintStillBitmap(cachedBitmap);
+      } else if (cachedUrl) {
+        paintStillUrl(cachedUrl);
+      } else {
+        let stillRequested = false;
+        const requestStill = (prioritize: boolean): void => {
+          if (cancelled || stillRequested) return;
+          stillRequested = true;
+          const opts = {
+            width: stillWidth,
+            height: stillHeight,
+            cacheKey: stillCacheKey,
+            lighting,
+            ...(exposure !== undefined ? { exposure } : {}),
+            ...(cameraSpec !== undefined ? { camera: cameraSpec } : {}),
+            prioritize,
+            signal: stillAbort.signal,
+          };
+          if (supportsBitmap) {
+            void renderModel3DStillBitmap(createSubjectRef.current, opts).then(
+              (bitmap) => {
+                if (cancelled) return;
+                if (bitmap) {
+                  paintStillBitmap(bitmap);
+                } else {
+                  setFailed(true);
+                }
+              },
+            );
+          } else {
+            void renderModel3DStill(createSubjectRef.current, opts).then(
+              (url) => {
+                if (cancelled) return;
+                if (url) {
+                  paintStillUrl(url);
+                } else {
+                  setFailed(true);
+                }
+              },
+            );
+          }
+        };
+
+        const rect = canvas.getBoundingClientRect();
+        const vh = typeof window !== "undefined" ? window.innerHeight : 900;
+        const nearViewport =
+          rect.width > 0 && rect.bottom >= -160 && rect.top <= vh + 160;
+
+        if (nearViewport || typeof IntersectionObserver === "undefined") {
+          requestStill(rect.width > 0 && rect.bottom >= 0 && rect.top <= vh);
         } else {
-          setFailed(true);
+          visibilityObserver = new IntersectionObserver(
+            (entries) => {
+              if (entries.some((entry) => entry.isIntersecting)) {
+                visibilityObserver?.disconnect();
+                visibilityObserver = null;
+                requestStill(true);
+              }
+            },
+            { rootMargin: "160px 0px" },
+          );
+          visibilityObserver.observe(canvas);
         }
-      });
+      }
     } else {
       void ensureLiveScene();
     }
@@ -428,6 +524,8 @@ export function Model3D({
 
     return () => {
       cancelled = true;
+      visibilityObserver?.disconnect();
+      visibilityObserver = null;
       stillAbort.abort();
       unregister();
       ro?.disconnect();

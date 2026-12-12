@@ -114,6 +114,7 @@ impl NativeProgramOverlay {
                     mana_cost: f.mana_cost.clone(),
                     power: f.power.clone(),
                     toughness: f.toughness.clone(),
+                    color_indicator: f.color_indicator.clone().filter(|v| !v.is_empty()),
                 })
                 .collect();
             let inv_card = InventoryCard {

@@ -1,11 +1,11 @@
-import type { ReactElement } from "react";
+import { Suspense, lazy, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
 import { useConnectedIdentity } from "../account/connected-account";
-import { lobbyPath } from "../lobby/LobbyRoutes";
+import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { useConnectedFindMatch } from "../play/connected-find-match";
 import { useConnectedQuests } from "../play/connected-quests";
-import { DeckBuilderPage } from "../routes/builder/DeckBuilderPage";
+import { routeLoaders } from "../routes/route-preload";
 import {
   DeckShelfPage,
   type PlayProps,
@@ -16,6 +16,13 @@ import {
   useConnectedDeckShelf,
 } from "./connected-sources";
 import type { PlayMode } from "./deck-sources";
+
+const LazyDeckBuilderPage = lazy(() =>
+  routeLoaders.deckBuilder().then((m) => ({ default: m.DeckBuilderPage })),
+);
+
+const lobbyPathForMode = (mode: PlayMode): string =>
+  mode === "open" ? "/open-play/lobby" : "/collection/lobby";
 
 function AccountPlay({
   mode,
@@ -33,7 +40,7 @@ function AccountPlay({
       void navigate(
         found.to === "table"
           ? `/match?room=${found.roomId}`
-          : `${lobbyPath(mode)}?room=${found.roomId}`,
+          : `${lobbyPathForMode(mode)}?room=${found.roomId}`,
       ),
   );
   return (
@@ -86,5 +93,23 @@ export function DeckShelfRoute({ mode }: { mode: PlayMode }): ReactElement {
 
 export function DeckBuilderRoute(): ReactElement {
   const { deckId } = useParams();
-  return <DeckBuilderPage source={useConnectedDeckBuilder(deckId)} />;
+  return (
+    <Suspense
+      fallback={
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <EmblemLoader label="Loading deck builder" />
+        </div>
+      }
+    >
+      <LazyDeckBuilderPage source={useConnectedDeckBuilder(deckId)} />
+    </Suspense>
+  );
 }

@@ -879,6 +879,153 @@ impl ObjectQuery {
             }
         }
     }
+
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::Tagged { key, zone, .. } => {
+                key.materialize_for_instance(instance_id);
+                if let Some(z) = zone {
+                    z.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::ZoneScan { zone, slice, .. } => {
+                zone.materialize_instance_tags(instance_id);
+                match slice {
+                    QuerySlice::Top(v)
+                    | QuerySlice::Bottom(v)
+                    | QuerySlice::AllButBottom(v)
+                    | QuerySlice::UntilTotalManaValue(v) => {
+                        v.materialize_instance_tags(instance_id);
+                    }
+                    QuerySlice::UntilMatch {
+                        count, max_cards, ..
+                    } => {
+                        count.materialize_instance_tags(instance_id);
+                        if let Some(m) = max_cards {
+                            m.materialize_instance_tags(instance_id);
+                        }
+                    }
+                    QuerySlice::All => {}
+                }
+            }
+            Self::Filtered { source, .. } => source.materialize_instance_tags(instance_id),
+            Self::Take { source, count } => {
+                source.materialize_instance_tags(instance_id);
+                count.materialize_instance_tags(instance_id);
+            }
+            Self::RevealedByPlayer(p) | Self::PermanentsControlledAtLoss { player: p, .. } => {
+                p.materialize_instance_tags(instance_id);
+            }
+            Self::TurnDamageSources { controller, .. } => {
+                if let Some(p) = controller {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::StateTrackObjects { key, .. } => key.materialize_instance_tags(instance_id),
+            Self::Union(qs) => {
+                for q in qs {
+                    q.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::Difference(a, b) | Self::Intersect(a, b) => {
+                a.materialize_instance_tags(instance_id);
+                b.materialize_instance_tags(instance_id);
+            }
+            Self::NameExtremum { source, among, .. } => {
+                source.materialize_instance_tags(instance_id);
+                if let Some(a) = among {
+                    a.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::Empty
+            | Self::Fixed(_)
+            | Self::Bound(_)
+            | Self::BoundFiltered { .. }
+            | Self::Targets
+            | Self::TargetsWithPairedPartner
+            | Self::Source
+            | Self::GrantingSource
+            | Self::TriggerSubject
+            | Self::AttachedHost
+            | Self::LastMoved
+            | Self::LastFought
+            | Self::SacrificedCost
+            | Self::DestroyedThisWay
+            | Self::CreatedTokens
+            | Self::Revealed
+            | Self::LinkedTarget { .. }
+            | Self::LinkedExile { .. }
+            | Self::EffectSubject(_) => {}
+        }
+    }
+}
+
+impl PlayerSelector {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::OwnersOf(q) | Self::ControllersOf(q) | Self::ExilersOf(q) => {
+                q.materialize_instance_tags(instance_id);
+            }
+            Self::Filtered { base, condition } => {
+                base.materialize_instance_tags(instance_id);
+                condition.materialize_instance_tags(instance_id);
+            }
+            Self::StatExtremum { base, .. }
+            | Self::DealtCombatDamageByNameThisGame { base, .. }
+            | Self::WithDesignation { base, .. }
+            | Self::SeatingNeighbor { base, .. }
+            | Self::WithoutBound { base, .. }
+            | Self::TeamMembersOf { base, .. } => {
+                base.materialize_instance_tags(instance_id);
+            }
+            Self::LastDamageSourceController { recipient, .. } => {
+                recipient.materialize_instance_tags(instance_id);
+            }
+            Self::LastBlockedByAttackerController {
+                attackers,
+                blockers,
+            } => {
+                attackers.materialize_instance_tags(instance_id);
+                blockers.materialize_instance_tags(instance_id);
+            }
+            Self::Union(ps) => {
+                for p in ps {
+                    p.materialize_instance_tags(instance_id);
+                }
+            }
+            Self::Resolving(_)
+            | Self::Fixed(_)
+            | Self::Group(_)
+            | Self::Bound(_)
+            | Self::EachOtherOpponent
+            | Self::AttackedByController
+            | Self::SubgameWinners
+            | Self::SubgameNonWinners
+            | Self::VotersFor(_)
+            | Self::TeamMembers { .. }
+            | Self::TabletopUnGamePlayers => {}
+        }
+    }
+}
+
+impl QueryZone {
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::BattlefieldControlledBy(p)
+            | Self::Hand(p)
+            | Self::Library(p)
+            | Self::Graveyard(p)
+            | Self::ExileOwnedBy(p)
+            | Self::OutsideTheGame(p) => p.materialize_instance_tags(instance_id),
+            Self::Battlefield
+            | Self::Exile
+            | Self::Stack
+            | Self::Command
+            | Self::Ante
+            | Self::HandContainingSource
+            | Self::AllZones => {}
+        }
+    }
 }
 
 pub(crate) fn filter_uses_target(f: &ObjectFilter) -> bool {

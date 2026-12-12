@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use serde::{Deserialize, Serialize};
-use spellwake_card_programs::catalog_support::evaluate_single_card_support;
+use spellwake_card_programs::catalog_support::{
+    evaluate_single_card_support, vocabulary_with_extra_subtypes,
+};
 use spellwake_content::{BulkMetadata, inventory as build_inventory};
 use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
@@ -40,15 +42,11 @@ fn load_creature_vocabulary(path: &Path) -> Result<CreatureTypeVocabulary, Strin
             entries.into_iter().map(|e| e.canonical_label).collect()
         }
     };
-    members.extend(
-        spellwake_oracle_compiler::vocab::EXTRA_CREATURE_SUBTYPES
-            .iter()
-            .map(|s| (*s).to_owned()),
-    );
     members.sort();
     members.dedup();
-    CreatureTypeVocabulary::new("policy-audit-vocab".to_owned(), [0u8; 32], members)
-        .map_err(|e| format!("invalid creature vocabulary: {e:?}"))
+    let base = CreatureTypeVocabulary::new("policy-audit-vocab".to_owned(), [0u8; 32], members)
+        .map_err(|e| format!("invalid creature vocabulary: {e:?}"))?;
+    Ok(vocabulary_with_extra_subtypes(&base))
 }
 
 #[derive(Deserialize)]
@@ -234,13 +232,19 @@ fn canonical_card_key(raw: &RawCardHeader, seq: usize) -> String {
     {
         return oid.to_owned();
     }
-    if let Some(faces) = raw.card_faces.as_ref()
-        && let Some(face_oid) = faces
+    if let Some(faces) = raw.card_faces.as_ref() {
+        let face_oids: Vec<&str> = faces
             .iter()
             .filter_map(|f| f.oracle_id.as_deref())
-            .find(|s| !s.trim().is_empty())
-    {
-        return format!("face-oracle:{face_oid}");
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if let Some(&first_oid) = face_oids.first() {
+            if raw.layout == "reversible_card" && face_oids.iter().all(|oid| *oid == first_oid) {
+                return first_oid.to_owned();
+            }
+            return format!("face-oracle:{first_oid}");
+        }
     }
     if !raw.id.trim().is_empty() {
         return format!("id:{}", raw.id);
@@ -254,6 +258,7 @@ struct DedupRecord {
     set: Option<String>,
     set_type: Option<String>,
     is_base: bool,
+    is_reversible: bool,
     line: String,
 }
 
@@ -283,6 +288,7 @@ fn run_audit(
             .map_err(|e| format!("malformed JSONL card at line {line_num}: {e}"))?;
         let bucket = classify_header(policy, &header);
         let is_base = is_ordinary_base_format(&header.legalities);
+        let is_reversible = header.layout == "reversible_card";
         let key = canonical_card_key(&header, seq);
         let subcategory = classify_subcategory(policy, bucket, &header);
         match deduped.get_mut(&key) {
@@ -291,8 +297,10 @@ fn run_audit(
                 let old_rank = bucket_rank(existing.bucket);
                 let replace = if new_rank != old_rank {
                     new_rank > old_rank
-                } else {
+                } else if is_base != existing.is_base {
                     is_base && !existing.is_base
+                } else {
+                    !is_reversible && existing.is_reversible
                 };
                 if replace {
                     *existing = DedupRecord {
@@ -301,6 +309,7 @@ fn run_audit(
                         set: header.set,
                         set_type: header.set_type,
                         is_base,
+                        is_reversible,
                         line,
                     };
                 }
@@ -314,6 +323,7 @@ fn run_audit(
                         set: header.set,
                         set_type: header.set_type,
                         is_base,
+                        is_reversible,
                         line,
                     },
                 );

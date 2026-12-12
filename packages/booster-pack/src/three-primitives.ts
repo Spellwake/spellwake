@@ -11,5 +11,5 @@ export {
   type BakedPackAtlasMaps,
   type BakedPackInstance,
 } from "./baked-pack";
-export { light } from "./pack-model";
+export { light, studioEnvironment } from "./pack-model";
 export type { PackPalette, PackPrint, PackTier } from "./pack-print";

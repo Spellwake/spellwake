@@ -53,7 +53,9 @@ pub enum ContinuousPayload {
         cast_only: bool,
         free: bool,
         any_color: bool,
+        any_type: bool,
         impulse_duration: Option<crate::program::ImpulsePlayDuration>,
+        exile_if_would_go_to_graveyard: bool,
     },
     /// Generalized damage-prevention shield for this turn.
     PreventDamage(Box<TurnPreventionSpec>),
@@ -483,7 +485,9 @@ impl ApplyContinuousSpec {
                 cast_only,
                 free,
                 any_color,
+                any_type: false,
                 impulse_duration: None,
+                exile_if_would_go_to_graveyard: false,
             },
             duration,
             condition: None,
@@ -511,7 +515,9 @@ impl ApplyContinuousSpec {
                 cast_only,
                 free,
                 any_color,
+                any_type: false,
                 impulse_duration: Some(duration),
+                exile_if_would_go_to_graveyard: false,
             },
             duration: ResolvedDuration::UntilEndOfTurn,
             condition: None,
@@ -520,6 +526,23 @@ impl ApplyContinuousSpec {
             emblem_label: None,
             record_chosen_player: None,
         }
+    }
+
+    /// Allow mana of any type (CR 106.1b, including paying `{C}` with colored mana) on a `PlayPermission`.
+    #[must_use]
+    pub fn with_any_type(mut self, allow_any_type: bool) -> Self {
+        if let ContinuousPayload::PlayPermission {
+            any_color,
+            any_type,
+            ..
+        } = &mut self.payload
+        {
+            *any_type |= allow_any_type;
+            if allow_any_type {
+                *any_color = true;
+            }
+        }
+        self
     }
 
     /// Construct an exiled play/cast permission spec mapping a [`ResolvedDuration`] to

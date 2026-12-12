@@ -2151,6 +2151,7 @@ enum CombatKeywordWire {
     Poisonous { amount: RulesInteger },
     Frenzy { amount: RulesInteger },
     Rampage { amount: RulesInteger },
+    DoubleTeam {},
 }
 impl CombatKeywordWire {
     fn native(self) -> CombatTriggerKeyword {
@@ -2170,6 +2171,7 @@ impl CombatKeywordWire {
             Self::Poisonous { amount } => CombatTriggerKeyword::Poisonous(amount),
             Self::Frenzy { amount } => CombatTriggerKeyword::Frenzy(amount),
             Self::Rampage { amount } => CombatTriggerKeyword::Rampage(amount),
+            Self::DoubleTeam {} => CombatTriggerKeyword::DoubleTeam,
         }
     }
 }
@@ -2191,6 +2193,7 @@ pub fn combat_keyword(keyword: &CombatTriggerKeyword) -> Value {
         CombatTriggerKeyword::Frenzy(amount) => json!({"tag":"Frenzy","amount":amount}),
         CombatTriggerKeyword::Rampage(amount) => json!({"tag":"Rampage","amount":amount}),
         CombatTriggerKeyword::ArtRampage(amount) => json!({"tag":"ArtRampage","amount":amount}),
+        CombatTriggerKeyword::DoubleTeam => json!({"tag":"DoubleTeam"}),
     }
 }
 fn ability_change(
@@ -4524,7 +4527,7 @@ impl Body {
                     Op::RememberPermanentTarget {} => Instruction::MutateObject(Box::new(
                         spellwake_engine::toolbox::MutateObjectSpec::remember_permanent_target(),
                     )),
-                    Op::DamageEachOpponent { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent)), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false })),
+                    Op::DamageEachOpponent { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent)), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None })),
                     Op::DamageGroup { group, amount } => {
                         use spellwake_engine::program::DamageGroup;
                         let group = match group.as_str() {
@@ -4541,7 +4544,7 @@ impl Body {
                             "CreaturesAndPlayers" => DamageGroup::CreaturesAndPlayers,
                             _ => return Err(format!("unknown damage group {group}")),
                         };
-                        Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(spellwake_engine::program::DamageRecipientsRef::Group(group))), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false }))
+                        Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(spellwake_engine::program::DamageRecipientsRef::Group(group))), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None }))
                     }
                     Op::Scry { player, amount } => Instruction::MutatePlayer(Box::new(
                         spellwake_engine::toolbox::MutatePlayerSpec::scry(
@@ -4574,7 +4577,7 @@ impl Body {
                         ))
                     }
                     Op::GrantNoMaxHandSizeRestOfGame {} => {
-                        Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(Box::new(spellwake_engine::program::TemporaryRuleKind::TemporaryStatic { ability: Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DrawRule { id: spellwake_engine::characteristics::StaticAbilityId(1), rule: spellwake_engine::characteristics::StaticDrawRule::NoMaximumHandSize }), condition: None, one_shot: false, players: None })), duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration, condition: None, one_shot: false, as_emblem: None, emblem_label: None, record_chosen_player: None }))
+                        Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(Box::new(spellwake_engine::program::TemporaryRuleKind::TemporaryStatic { ability: Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DrawRule { id: spellwake_engine::characteristics::StaticAbilityId(1), rule: spellwake_engine::characteristics::StaticDrawRule::NoMaximumHandSize }), condition: None, one_shot: false, players: None, choose_damage_source: false })), duration: spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration, condition: None, one_shot: false, as_emblem: None, emblem_label: None, record_chosen_player: None }))
                     }
                     Op::ChangeOnlyTarget {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::retarget(true))),
                     Op::GainControlOfSpell {} => Instruction::StackOp(Box::new(spellwake_engine::toolbox::StackOpSpec::gain_control())),
@@ -4637,7 +4640,7 @@ impl Body {
                             tapped,
                         ),
                     )),
-                    Op::DamageCreaturesExcept { subtype, amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(spellwake_engine::program::DamageRecipientsRef::Group(spellwake_engine::program::DamageGroup::CreaturesExcept(creature_types::id(subtype, vocabulary)?)))), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false })),
+                    Op::DamageCreaturesExcept { subtype, amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(spellwake_engine::program::DamageRecipientsRef::Group(spellwake_engine::program::DamageGroup::CreaturesExcept(creature_types::id(subtype, vocabulary)?)))), amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None })),
                     Op::CreateOpponentLoyaltyAnyTurnEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::LoyaltyAnyTurn))),
                     Op::CreatePreventAllButOneEmblem {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), spellwake_engine::emblem::EmblemDefinition::PreventAllButOne))),
                     Op::CreateOpponentPreventAllButOneEmblems {} => Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec::emblem(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), spellwake_engine::emblem::EmblemDefinition::PreventAllButOne))),
@@ -4727,7 +4730,7 @@ impl Body {
                             ),
                         ),
                     ),
-                    Op::Damage { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: false })),
+                    Op::Damage { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(spellwake_engine::program::ValueExpr::Literal(amount)), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None })),
                     Op::CreatePreventionShield { amount } => Instruction::ApplyContinuous(Box::new(
                         spellwake_engine::toolbox::ApplyContinuousSpec {
                             selector: None,
@@ -4855,8 +4858,8 @@ impl Body {
                         "TargetCreatureToAbilitySource" => spellwake_engine::program::PowerDamageSource::TargetCreatureToAbilitySource,
                         _ => return Err(format!("unknown power damage source {source}")),
                     }))),
-                    Op::DamageAmountThenExileIfDies { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: true })),
-                    Op::DamageAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: false })),
+                    Op::DamageAmountThenExileIfDies { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::CreatureDealtDamage })),
+                    Op::DamageAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets, amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None })),
                     Op::DrainOpponents { amount } => Instruction::AdjustLife(Box::new(spellwake_engine::toolbox::AdjustLifeSpec::drain(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent), amount.native(vocabulary)?, spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller), true))),
                     Op::RegenerateTarget {} => Instruction::MutateObject(Box::new(spellwake_engine::toolbox::MutateObjectSpec::all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ObjectMutation::Regenerate))),
                     Op::ExileDefeatedSiege {} => Instruction::MutateObject(Box::new(
@@ -5090,8 +5093,8 @@ impl Body {
                             },
                         ),
                     )),
-                    Op::DamageRelatedPlayerAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::UniqueRelatedPlayer)), amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: false })),
-                    Op::DamageOpponentsAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent)), amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: false })),
+                    Op::DamageRelatedPlayerAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::UniqueRelatedPlayer)), amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None })),
+                    Op::DamageOpponentsAmount { amount } => Instruction::DealDamage(Box::new(spellwake_engine::toolbox::DealDamageSpec { source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource, recipients: spellwake_engine::toolbox::DamageTargetQuery::Players(spellwake_engine::toolbox::PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent)), amount: spellwake_engine::program::DamageAmountSpec::Expr(amount.native(vocabulary)?), exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None })),
                     Op::ReturnGraveyardTargetsTapped { count: _ } => Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Battlefield { controller: spellwake_engine::toolbox::ZoneController::Player(Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(spellwake_engine::program::ResolvingPlayer::Controller))), tapped: true, attacking: false, transformed: false, face_down: None, entering_counters: Vec::new(), attach_to: None }))),
                     Op::ReturnChosenXGraveyardCreatures {} => Instruction::ZoneOp(Box::new(
                         spellwake_engine::toolbox::ZoneOpSpec::return_chosen_x_graveyard_creatures(),
@@ -8417,6 +8420,7 @@ pub fn decode_for_owner(
         .map(|ability| ability.native(vocabulary))
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
+        starting_intensity: 0,
         loyalty_is_star: false,
         has_offspring: false,
         cannot_be_copied: false,
@@ -8714,6 +8718,7 @@ pub fn decode_for_owner(
             } else { HybridAlternative::Mana(self::mana(&other)?) }})
         }).collect::<Result<_,_>>()?,
         cannot_be_countered: raw.cannot_be_countered,
+        cannot_be_countered_if: None,
         cast_during_own_combat:raw.cast_during_own_combat,
         combat_limits:spellwake_engine::program::CombatDeclarationLimits {one_attacker:raw.one_attacker,one_blocker:raw.one_blocker,..Default::default()},
         attack_requirement: raw.attack_requirement.map(|name| {
@@ -8721,10 +8726,12 @@ pub fn decode_for_owner(
             use spellwake_engine::program::AttackCostSymbol::*;
             match name.as_str() {
                 "LimitAttacksAtTappedController" => Ok(LimitAttacksAtTappedController),
-                "TaxPlayerAndPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:true, symbol:OneGeneric }),
-                "TaxPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:false, symbol:OneGeneric }),
-                "TaxPlayerAndPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:true, symbol:WhitePhyrexian }),
-                "TaxPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:false, symbol:WhitePhyrexian }),
+                "TaxPlayerAndPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:true, symbol:OneGeneric }),
+                "TaxPlayerGeneric" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:false, symbol:OneGeneric }),
+                "TaxPlaneswalkersGeneric" => Ok(PayPerAttacker { protect_player:false, protect_planeswalkers:true, symbol:OneGeneric }),
+                "TaxPlayerAndPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:true, symbol:WhitePhyrexian }),
+                "TaxPlayerWhitePhyrexian" => Ok(PayPerAttacker { protect_player:true, protect_planeswalkers:false, symbol:WhitePhyrexian }),
+                "TaxPlaneswalkersWhitePhyrexian" => Ok(PayPerAttacker { protect_player:false, protect_planeswalkers:true, symbol:WhitePhyrexian }),
                 "FlyingCannotAttackController"=>Ok(FlyingCannotAttackController), "EnchantedCannotAttackOrBlockController"=>Ok(EnchantedCannotAttackOrBlockController), "EquippedCannotAttackControllerOrBeSacrificed"=>Ok(EquippedCannotAttackControllerOrBeSacrificed),
                 "SourceAttacks" => Ok(SourceAttacks), "SourceAttacksExceptOwner" => Ok(SourceAttacksExceptOwner),
                 "AllCreaturesAttack" => Ok(AllCreaturesAttack), "EnchantedCreatureIsGoaded" => Ok(EnchantedCreatureIsGoaded), "AttachedCreatureAttacks" => Ok(AttachedCreatureAttacks),
@@ -9664,6 +9671,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::AllSpellsCannotBeCounteredFiltered(filter) => {
                     json!({"tag":"AllSpellsCannotBeCounteredFiltered","id":id.0,"filter":format!("{filter:?}")})
                 }
+                CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered => {
+                    json!({"tag":"AllSpellsAndAbilitiesCannotBeCountered","id":id.0})
+                }
                 CastPermissionRule::LookAtFaceDown { players } => json!({
                     "kind": "LookAtFaceDown",
                     "players": format!("{players:?}"),
@@ -10149,6 +10159,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticUntapRule::EnchantedCreatureSkipsUntap => {
                     json!({"tag":"EnchantedCreatureSkipsUntap","id":id.0})
+                }
+                StaticUntapRule::EnchantedPermanentSkipsUntap => {
+                    json!({"tag":"EnchantedPermanentSkipsUntap","id":id.0})
                 }
                 StaticUntapRule::SourceSkipsUntap => json!({"tag":"SourceSkipsUntap","id":id.0}),
                 StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
@@ -11657,7 +11670,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
                     }
                 }
-                TargetZone::AnyGraveyard { opponents_only } => {
+                TargetZone::AnyGraveyard { opponents_only, .. } => {
                     if !opponents_only && filter == ObjectFilter::any() {
                         json!({"tag":"AnyGraveyardCard"})
                     } else if !opponents_only && filter == ObjectFilter::creature() {
@@ -11923,6 +11936,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         CombatTriggerKeyword::Frenzy(amount) => {
                             json!({"op":"Frenzy","amount":amount})
                         }
+                        CombatTriggerKeyword::DoubleTeam => json!({"op":"DoubleTeam"}),
                         CombatTriggerKeyword::Flanking => json!({"op":"Flanking"}),
                         CombatTriggerKeyword::ArtRampage(amount) => {
                             json!({"op":"ArtRampage","amount":amount})
@@ -12011,7 +12025,7 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::DealDamage(spec) => {
                 if matches!(spec.source, spellwake_engine::toolbox::DamageSourceQuery::EntrySource)
                     && matches!(spec.recipients, spellwake_engine::toolbox::DamageTargetQuery::Targets)
-                    && !spec.exile_if_dies
+                    && !spec.exile_if_dies.is_active()
                     && let spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::Literal(n),
                     ) = &spec.amount
@@ -12391,8 +12405,8 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
             }
-            Instruction::ScheduleDelayedEventTrigger { trigger, extra_triggers, body: inner, expires, once, bind_target, bind_player_target, bind_objects, bind_env_objects } => {
-                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"extra_triggers":format!("{extra_triggers:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target,"bind_player_target":bind_player_target,"bind_objects":format!("{bind_objects:?}"),"bind_env_objects":format!("{bind_env_objects:?}")})
+            Instruction::ScheduleDelayedEventTrigger { trigger, extra_triggers, grouping, body: inner, expires, once, bind_target, bind_player_target, bind_objects, bind_env_objects } => {
+                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"extra_triggers":format!("{extra_triggers:?}"),"grouping":format!("{grouping:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target,"bind_player_target":bind_player_target,"bind_objects":format!("{bind_objects:?}"),"bind_env_objects":format!("{bind_env_objects:?}")})
             }
         })
         .collect::<Vec<_>>();
@@ -13538,7 +13552,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"TokenCreated","player":format!("{player:?}")})
         }
-        (TriggerEvent::LifeChanged { kind, player }, _, _) => {
+        (TriggerEvent::LifeChanged { kind, player, .. }, _, _) => {
             json!({"tag":"LifeChanged","kind":format!("{kind:?}"),"player":format!("{player:?}")})
         }
         (
@@ -14572,8 +14586,16 @@ pub fn printed_text(value: &PrintedText) -> Value {
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
             }
-            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
-                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+            spellwake_engine::program::ExileAction::SuspendX {
+                price,
+                x_symbols,
+                x_non_zero,
+            } => {
+                if *x_non_zero {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols,"x_non_zero":true})
+                } else {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+                }
             }
         };
     }
@@ -14765,13 +14787,15 @@ pub fn view(value: &Program) -> Value {
         let name = match requirement {
             AttackRequirement::PayPerAttacker {
                 protect_player,
+                protect_planeswalkers,
                 symbol,
             } => format!(
                 "Tax{}{}",
-                if protect_player {
-                    "PlayerAndPlaneswalkers"
-                } else {
-                    "Planeswalkers"
+                match (protect_player, protect_planeswalkers) {
+                    (true, true) => "PlayerAndPlaneswalkers",
+                    (true, false) => "Player",
+                    (false, true) => "Planeswalkers",
+                    (false, false) => "None",
                 },
                 match symbol {
                     AttackCostSymbol::OneGeneric | AttackCostSymbol::Generic(_) => "Generic",
@@ -14986,8 +15010,16 @@ pub fn view(value: &Program) -> Value {
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
             }
-            spellwake_engine::program::ExileAction::SuspendX { price, x_symbols } => {
-                json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+            spellwake_engine::program::ExileAction::SuspendX {
+                price,
+                x_symbols,
+                x_non_zero,
+            } => {
+                if *x_non_zero {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols,"x_non_zero":true})
+                } else {
+                    json!({"tag":"SuspendX","cost":cost(price),"x":x_symbols})
+                }
             }
         };
     }
@@ -15308,7 +15340,8 @@ mod tests {
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
                 | ResolvingPlayer::ChallengeDeck
-                | ResolvingPlayer::PersonOutsideTheGame => {
+                | ResolvingPlayer::PersonOutsideTheGame
+                | ResolvingPlayer::GiftRecipient => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15357,7 +15390,8 @@ mod tests {
                 | ResolvingPlayer::BoundObjectOwner(_)
                 | ResolvingPlayer::BoundObjectController(_)
                 | ResolvingPlayer::ChallengeDeck
-                | ResolvingPlayer::PersonOutsideTheGame => {
+                | ResolvingPlayer::PersonOutsideTheGame
+                | ResolvingPlayer::GiftRecipient => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15668,7 +15702,8 @@ mod tests {
                         | ResolvingPlayer::BoundObjectOwner(_)
                         | ResolvingPlayer::BoundObjectController(_)
                         | ResolvingPlayer::ChallengeDeck
-                        | ResolvingPlayer::PersonOutsideTheGame,
+                        | ResolvingPlayer::PersonOutsideTheGame
+                        | ResolvingPlayer::GiftRecipient,
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)

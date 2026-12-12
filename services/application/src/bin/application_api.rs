@@ -4,6 +4,9 @@ use std::net::SocketAddr;
 use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, fmt};
 
+#[path = "application_api/catalog_reload.rs"]
+mod catalog_reload;
+
 fn main() -> Result<(), &'static str> {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("spellwake_application=info,application_api=info"));
@@ -13,7 +16,14 @@ fn main() -> Result<(), &'static str> {
         .compact()
         .init();
 
-    let config = ApiConfig::from_env().map_err(|_| "application API configuration is invalid")?;
+    let config = std::thread::Builder::new()
+        .name("application-api-config".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(ApiConfig::from_env)
+        .map_err(|_| "application API config thread failed")?
+        .join()
+        .map_err(|_| "application API config panicked")?
+        .map_err(|_| "application API configuration is invalid")?;
     let ai_runtime = config
         .build_ai_runtime()
         .map_err(|_| "application AI runtime configuration is invalid")?;
@@ -24,6 +34,9 @@ fn main() -> Result<(), &'static str> {
         .map_err(|_| "application API bind is invalid")?;
     // Native admission owns pooled HTTP clients. Construct and retain their
     // router outside Tokio so client startup and final drop run synchronously.
+    #[cfg(debug_assertions)]
+    let config = config.with_local_developer_tools(bind);
+    let rules = config.dynamic_table_rules();
     let app = router(config);
     // Configure a 16 MiB stack so native custom-card compilation and oracle parsing
     // satisfy `card_programs::custom_card`'s stack depth invariant on every worker/blocking thread.
@@ -41,7 +54,8 @@ fn main() -> Result<(), &'static str> {
             .await
             .map_err(|_| "application API bind failed")?;
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let ai_handle = ai_runtime.map(|svc| tokio::spawn(svc.run_supervisor(shutdown_rx.clone())));
+        let (app, supervisor) =
+            catalog_reload::serve(app.clone(), rules, ai_runtime, shutdown_rx.clone(), bind);
         let matchmaking_handle = tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx));
         tracing::info!(bind = %bind, code = "ready", "application_api listening");
         let serve_result = axum::serve(
@@ -60,9 +74,7 @@ fn main() -> Result<(), &'static str> {
             let _ = shutdown_tx.send(true);
         })
         .await;
-        if let Some(handle) = ai_handle {
-            let _ = handle.await;
-        }
+        let _ = supervisor.await;
         let _ = matchmaking_handle.await;
         serve_result.map_err(|_| "application API server failed")
     })

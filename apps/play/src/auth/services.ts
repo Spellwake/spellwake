@@ -1,12 +1,14 @@
 /** Public client configuration only. SDK persistence is separate from demo state. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApplicationApi } from "../data/application-api";
+import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
 
 export type ApplicationServices = {
   auth: SupabaseClient["auth"];
   api: ApplicationApi;
+  tableInvites: ReturnType<typeof tableInvitationClient>;
   authOrigin: string;
   persistence: AuthPersistence;
 };
@@ -67,6 +69,12 @@ export function createApplicationServices(
   });
   return {
     status: "ready",
-    services: { auth: client.auth, api, authOrigin: authUrl, persistence },
+    services: {
+      auth: client.auth,
+      api,
+      tableInvites: tableInvitationClient(client),
+      authOrigin: authUrl,
+      persistence,
+    },
   };
 }

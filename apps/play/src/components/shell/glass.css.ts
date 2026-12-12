@@ -7,18 +7,22 @@ import { controlTokens as t } from "@spellwake/ui/tokens";
  * transparency or contrast preference changes the frame and the controls together.
  */
 export const solid = createVar();
-/** The blur and saturation behind a see-through surface, or none when solid. */
+/** The shared backdrop filter, disabled for solid surfaces. */
 export const frost = createVar();
 
 /** A surface colour that is `share` percent opaque over artwork and fully opaque when solid. */
 const through = (colour: string, share: number): string =>
   `color-mix(in srgb, ${colour} calc(${share}% + ${100 - share}% * ${solid}), transparent)`;
 
-/** Shared frame glass: the header, section rail, section strip and dock. */
-export const glassSurface = {
+/** The same tint and adaptive frost under the navigation and floating table controls. */
+export const navigationGlass = {
   background: through("#0c0d12", 52),
   backdropFilter: frost,
   WebkitBackdropFilter: frost,
+} as const;
+
+export const glassSurface = {
+  ...navigationGlass,
   boxShadow: "inset 0 1px 0 #f6e9d314, inset 0 -1px 0 #00000059",
   "@media": {
     "(forced-colors: active)": { border: "1px solid CanvasText" },

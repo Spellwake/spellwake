@@ -225,6 +225,7 @@ fn contract_program(raw: &Value, vocabulary: &CreatureTypeVocabulary) -> Program
         x_mana_symbols: 0,
         hybrid_symbols: Vec::new(),
         cannot_be_countered: false,
+        cannot_be_countered_if: None,
         attack_requirement: None,
         additional_attack_requirements: Vec::new(),
         combat_limits: Default::default(),

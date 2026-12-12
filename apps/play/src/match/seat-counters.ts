@@ -89,3 +89,39 @@ export function collectPlayerCounters(
   }
   return items;
 }
+
+type Seat = PlayerSnapshot["players"][number];
+
+export const manaSymbols = {
+  white: { symbol: "W", label: "White mana" },
+  blue: { symbol: "U", label: "Blue mana" },
+  black: { symbol: "B", label: "Black mana" },
+  red: { symbol: "R", label: "Red mana" },
+  green: { symbol: "G", label: "Green mana" },
+  colourless: { symbol: "C", label: "Colorless mana" },
+} as const satisfies Record<
+  Seat["manaPool"][number]["color"],
+  { symbol: string; label: string }
+>;
+
+export interface SeatResources {
+  readonly counters: readonly DisplaySeatCounter[];
+  readonly mana: readonly {
+    readonly symbol: string;
+    readonly label: string;
+    readonly count: string;
+  }[];
+}
+
+/** The pool already includes restricted mana. Keep exact counts for both the strip and its accessible label. */
+export function collectSeatResources(
+  player: Pick<Seat, "counters" | "poison" | "manaPool" | "eliminated">,
+): SeatResources {
+  if (player.eliminated) return { counters: [], mana: [] };
+  return {
+    counters: collectPlayerCounters(player),
+    mana: player.manaPool
+      .filter(({ amount }) => isPositiveCount(amount))
+      .map(({ color, amount }) => ({ ...manaSymbols[color], count: amount })),
+  };
+}

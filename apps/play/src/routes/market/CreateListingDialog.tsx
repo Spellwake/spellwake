@@ -1,4 +1,5 @@
 import {
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -88,11 +89,21 @@ export function CreateListingDialog({
 }): ReactElement {
   const canBuyOrder = Boolean(onPlaceBuyOrder);
   const [mode, setMode] = useState<"sell" | "buy">("sell");
-  const [stage, setStage] = useState<"intent" | "pick" | "terms">("intent");
+  const [stage, setStage] = useState<"intent" | "pick" | "terms">(() =>
+    canBuyOrder ? "intent" : "pick",
+  );
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const listKey = `${mode}|${deferredQuery}`;
   const pickerListRef = useRef<HTMLDivElement>(null);
-  useScrollTopOnChange(pickerListRef, `${mode}|${query}`);
-  const [visibleBuyCount, setVisibleBuyCount] = useState(32);
+  useScrollTopOnChange(pickerListRef, listKey);
+  const [pageState, setPageState] = useState<{
+    key: string;
+    sell: number;
+    buy: number;
+  }>({ key: listKey, sell: 32, buy: 32 });
+  const visibleSellCount = pageState.key === listKey ? pageState.sell : 32;
+  const visibleBuyCount = pageState.key === listKey ? pageState.buy : 32;
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [unitPrice, setUnitPrice] = useState("");
@@ -104,7 +115,7 @@ export function CreateListingDialog({
     setMode("sell");
     setStage(canBuyOrder ? "intent" : "pick");
     setQuery("");
-    setVisibleBuyCount(32);
+    setPageState({ key: "sell|", sell: 32, buy: 32 });
     setChosenId(null);
     setQuantity(1);
     setUnitPrice("");
@@ -142,7 +153,7 @@ export function CreateListingDialog({
     [assets],
   );
 
-  const needle = query.trim().toLowerCase();
+  const needle = deferredQuery.trim().toLowerCase();
 
   const sampleCard = useMemo(
     () =>
@@ -214,10 +225,10 @@ export function CreateListingDialog({
     return combined;
   }, [buyTargets, catalogSearch.results, needle]);
 
-  useEffect(() => {
-    setVisibleBuyCount(32);
-  }, [query, mode]);
-
+  const visibleSell = useMemo(
+    () => shownSell.slice(0, visibleSellCount),
+    [shownSell, visibleSellCount],
+  );
   const visibleBuy = useMemo(
     () => shownBuy.slice(0, visibleBuyCount),
     [shownBuy, visibleBuyCount],
@@ -507,11 +518,28 @@ export function CreateListingDialog({
                   : "Products available for buy orders"
               }
               onScroll={(event) => {
-                if (effectiveMode !== "buy") return;
                 const el = event.currentTarget;
                 if (el.scrollHeight - el.scrollTop - el.clientHeight < 180) {
-                  if (visibleBuyCount < shownBuy.length) {
-                    setVisibleBuyCount((c) => Math.min(shownBuy.length, c + 32));
+                  if (effectiveMode === "sell") {
+                    if (visibleSellCount < shownSell.length) {
+                      setPageState((cur) => {
+                        const base = cur.key === listKey ? cur.sell : 32;
+                        return {
+                          key: listKey,
+                          sell: Math.min(shownSell.length, base + 32),
+                          buy: cur.key === listKey ? cur.buy : 32,
+                        };
+                      });
+                    }
+                  } else if (visibleBuyCount < shownBuy.length) {
+                    setPageState((cur) => {
+                      const base = cur.key === listKey ? cur.buy : 32;
+                      return {
+                        key: listKey,
+                        sell: cur.key === listKey ? cur.sell : 32,
+                        buy: Math.min(shownBuy.length, base + 32),
+                      };
+                    });
                   } else if (catalogSearch.loadMore) {
                     catalogSearch.loadMore();
                   }
@@ -524,8 +552,8 @@ export function CreateListingDialog({
                     <span className={s.spinner} aria-hidden="true" />
                     Loading your collection…
                   </p>
-                ) : shownSell.length > 0 ? (
-                  shownSell.map((asset) => {
+                ) : visibleSell.length > 0 ? (
+                  visibleSell.map((asset) => {
                     const selected = chosenSell?.id === asset.id;
                     const treatment =
                       asset.item.kind === "card"

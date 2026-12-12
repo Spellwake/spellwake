@@ -187,6 +187,7 @@ fn try_compile_card(
             mana_cost: mana_cost.map(str::to_string),
             power: pt.map(|(p, _)| p.to_string()),
             toughness: pt.map(|(_, t)| t.to_string()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -336,6 +337,59 @@ fn reply(game: &GameState, choice: DecisionReply) -> GameState {
         },
     )
     .into_state()
+}
+
+fn resolve_as_enters_prompts(mut game: GameState) -> GameState {
+    let mut prompted = false;
+    while let Some(pending) = game.pending_decision() {
+        let choice = match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                prompted = true;
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+            }
+            RuleFrame::PromptChoice(frame) => {
+                prompted = true;
+                let reply = match &frame.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates,
+                        max,
+                        ..
+                    } => spellwake_engine::toolbox::PromptChoiceReply::Objects(
+                        candidates.iter().take(*max).copied().collect(),
+                    ),
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Options { min, .. } => {
+                        spellwake_engine::toolbox::PromptChoiceReply::Options(
+                            (0..(*min).max(1)).collect(),
+                        )
+                    }
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Players {
+                        candidates,
+                        min,
+                        ..
+                    } => spellwake_engine::toolbox::PromptChoiceReply::Players(
+                        candidates.iter().take(usize::from(*min)).copied().collect(),
+                    ),
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Color { allowed } => {
+                        spellwake_engine::toolbox::PromptChoiceReply::Color(
+                            *allowed.iter().next().expect("allowed color"),
+                        )
+                    }
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Number { min, .. } => {
+                        spellwake_engine::toolbox::PromptChoiceReply::Number(min.clone())
+                    }
+                    other => panic!("unexpected as_enters PromptChoice domain: {other:?}"),
+                };
+                DecisionReply::PromptChoice(reply)
+            }
+            _ => break,
+        };
+        game = reply(&game, choice);
+    }
+    assert!(
+        prompted,
+        "expected interactive as_enters_body prompt during permanent entry"
+    );
+    game
 }
 
 fn pay_mana(items: &[(ManaType, i64)]) -> Option<ManaPayment> {
@@ -13441,10 +13495,23 @@ fn stage4b_mega_wave_b3_pillar3_live_gameplay() {
         BOB,
         "Chain of Smog: target player Bob (not caster Alice) must decide whether to copy"
     );
-    // POSITIVE: Bob accepts copy -> Bob controls a copy of Chain of Smog on the stack!
+    // POSITIVE: Bob accepts copy -> CR 707.10c prompts Bob for CopyTargets, then Bob controls
+    // the retargeted copy of Chain of Smog on the stack!
     cos = reply(
         &cos,
         DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    let pending_retarget = cos
+        .pending_decision()
+        .expect("Chain of Smog positive: Bob must receive CopyTargets prompt");
+    assert!(
+        matches!(pending_retarget.frame(), RuleFrame::CopyTargets(cr) if cr.chooser() == BOB),
+        "Chain of Smog positive: Bob must choose the copy's new target, got {:?}",
+        pending_retarget.frame()
+    );
+    cos = reply(
+        &cos,
+        DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Player(ALICE))),
     );
     assert_eq!(
         cos.execution().window().entries().len(),
@@ -18265,6 +18332,7 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
             mana_cost: Some("{X}{G}{U}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -18310,6 +18378,7 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
                 mana_cost: Some("{2}{R}{G}".to_string()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Arlinn, Embraced by the Moon".to_string(),
@@ -18323,6 +18392,7 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
                 mana_cost: Some(String::new()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -18368,6 +18438,7 @@ fn stage4c_mega_wave_c2_engine_and_ir_live_gameplay() {
             mana_cost: Some("{2}{G}{G/U/P}{U}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -19453,7 +19524,7 @@ fn wave30_as_enters_inline_replacement_lowering_and_gameplay() {
         },
     )
     .into_state();
-    let after2 = resolve_top(&cast2);
+    let after2 = resolve_as_enters_prompts(resolve_top(&cast2));
     assert_eq!(
         object(&after2, 2).zone(),
         ObjectZone::Hand(ALICE),
@@ -29510,6 +29581,7 @@ fn lane_a_wave_a13_tezzeret_first_artifact_activation_each_turn_costs_two_less()
             mana_cost: Some("{2}{U}{U}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -33111,7 +33183,10 @@ fn wave_b16_pains_reward_life_bidding_and_jeweled_amulet_noted_mana() {
         },
     )
     .into_state();
-    jgame = resolve_top(&jgame);
+    assert!(
+        jgame.execution().window().entries().is_empty(),
+        "CR 605.1a: Jeweled Amulet's mana ability must resolve immediately without using the stack"
+    );
     assert_eq!(
         jgame.execution().mana(ALICE, ManaType::Blue),
         1.into(),
@@ -34087,7 +34162,7 @@ fn wave_b17_taste_of_paradise_multikicker_and_dracoplasm_as_enters_lki_pt() {
         },
     )
     .into_state();
-    dgame = resolve_top(&dgame);
+    dgame = resolve_as_enters_prompts(resolve_top(&dgame));
     let draco_id = object(&dgame, 3).id();
     let draco_pt = dgame
         .execution()
@@ -41534,8 +41609,8 @@ fn wave_b20_archangel_of_strife_and_selective_obliteration_player_choices() {
         },
     )
     .into_state();
-    g_arch = resolve_top(&g_arch);
-    // Inline as-enters records option 0 ("war") for each player -> both Bears get +3/+0 (5/2).
+    g_arch = resolve_as_enters_prompts(resolve_top(&g_arch));
+    // Interactive as-enters records option 0 ("war") for each player -> both Bears get +3/+0 (5/2).
     let arch_eval = g_arch.execution().evaluated_characteristics().unwrap();
     let alice_bear = arch_eval
         .get(object(&g_arch, 2).id())
@@ -42107,6 +42182,7 @@ fn wave_b20_winter_grime_gorger_liliana_mimeoplasm_and_ninja_teen() {
             mana_cost: Some("{4}{B}{B}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -42295,7 +42371,7 @@ fn wave_b20_mimeoplasm_and_ninja_teen() {
         },
     )
     .into_state();
-    g_m = resolve_top(&g_m);
+    g_m = resolve_as_enters_prompts(resolve_top(&g_m));
     assert_eq!(
         object(&g_m, 2).zone(),
         ObjectZone::Exile,
@@ -49668,6 +49744,7 @@ fn wave_a23_ice_cauldron_exile_note_and_restricted_mana() {
     );
 
     // Activate Ice Cauldron's second ability ({T}, Remove a charge counter) to add noted {R}{R}.
+    // CR 605.1a: This is a mana ability and resolves immediately without using the stack.
     let ab2 = spellwake_engine::activated::ActivatedAbilityId(1001);
     g = advance(
         &g,
@@ -49679,8 +49756,10 @@ fn wave_a23_ice_cauldron_exile_note_and_restricted_mana() {
         },
     )
     .into_state();
-    g = pass(&g);
-    g = pass(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.1a: Ice Cauldron's mana ability must resolve immediately without using the stack"
+    );
 
     let exiled_id = object(&g, 2).id();
     let cauldron_restriction = spellwake_engine::mana::ManaRestriction::Predicate(
@@ -56089,7 +56168,7 @@ fn wave_a26_wood_elemental_as_enters_sacrifice_cda() {
     )
     .into_state();
     // Resolve Wood Elemental: as it enters, it sacrifices only the 2 untapped Forests (leaving tapped Forest #4).
-    g = resolve_top(&g);
+    g = resolve_as_enters_prompts(resolve_top(&g));
     assert_eq!(
         object(&g, 4).zone(),
         ObjectZone::Battlefield,
@@ -56133,6 +56212,7 @@ fn wave_a27_professor_onyx_repeat_optional_discard_or_lose_life() {
             mana_cost: Some("{4}{B}{B}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -56987,7 +57067,7 @@ fn wave_b26_deadpool_as_enters_exchanges_text_box_permanently() {
     )
     .into_state();
     g = pass(&g);
-    g = pass(&g);
+    g = resolve_as_enters_prompts(pass(&g));
 
     // Deadpool entered and exchanged text boxes with Sky Bear.
     let dp_bf_id = object(&g, 1).id();
@@ -57412,7 +57492,7 @@ fn wave_b26_wood_elemental_as_enters_sacrifice_forests_sets_pt() {
     )
     .into_state();
     g = pass(&g);
-    g = pass(&g);
+    g = resolve_as_enters_prompts(pass(&g));
 
     // Wood Elemental enters, sacrificing the 2 untapped Forests (14 and 15) and becoming 2/2!
     assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
@@ -59710,6 +59790,7 @@ fn wave_b27_as_transforms_copy_replacement_ludevic_olag() {
                 mana_cost: Some("{U}{B}".to_string()),
                 power: Some("1".to_string()),
                 toughness: Some("3".to_string()),
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Olag, Ludevic's Hubris".to_string(),
@@ -59721,6 +59802,7 @@ fn wave_b27_as_transforms_copy_replacement_ludevic_olag() {
                 mana_cost: Some(String::new()),
                 power: Some("4".to_string()),
                 toughness: Some("4".to_string()),
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -62996,6 +63078,7 @@ fn wave_b29_kaito_scoped_twice_loyalty_per_turn() {
             mana_cost: Some("{2}{U}{B}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -63030,6 +63113,7 @@ fn wave_b29_kaito_scoped_twice_loyalty_per_turn() {
             mana_cost: Some("{2}{U}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -64742,6 +64826,10 @@ fn wave_b30_copy_spells_cast_this_resolution_finale_of_promise() {
         &g,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![shock_id])),
     );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Targets(vec![TargetRef::Player(BOB)])),
+    );
     assert!(
         g.pending_decision().is_some(),
         "Finale of Promise must prompt to cast target sorcery (Lava Spike)"
@@ -64749,6 +64837,10 @@ fn wave_b30_copy_spells_cast_this_resolution_finale_of_promise() {
     g = reply(
         &g,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![spike_id])),
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Targets(vec![TargetRef::Player(BOB)])),
     );
 
     // Both spells were cast AND copied twice each (X >= 10) -> 6 spells on the stack!
@@ -67225,6 +67317,7 @@ fn wave_c35_additional_loyalty_activations_the_chain_veil() {
             mana_cost: Some("{2}{U}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -68536,6 +68629,7 @@ fn wave_b33_indulge_excess_counts_creatures_dealt_combat_damage_to_player() {
                 mana_cost: Some("{1}{W}".to_string()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Excess".to_string(),
@@ -68547,6 +68641,7 @@ fn wave_b33_indulge_excess_counts_creatures_dealt_combat_damage_to_player() {
                 mana_cost: Some("{1}{R}{G}".to_string()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -68905,6 +69000,7 @@ fn wave_c36_inline_loyalty_and_source_scoped_extra_loyalty_comet_stellar_pup() {
                 oracle_text: Some(oracle_text.to_string()),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             }],
             legalities: BTreeMap::new(),
             eligible_formats: Vec::new(),
@@ -69460,6 +69556,7 @@ fn wave_a32_urzas_saga_exact_generic_mana_cost_search() {
                 mana_cost: None,
                 power: None,
                 toughness: None,
+                color_indicator: None,
             }],
             legalities: BTreeMap::new(),
             eligible_formats: Vec::new(),
@@ -74713,6 +74810,10 @@ fn wave_c39_face_of_boe_pay_suspend_cost_instead_of_mana_cost() {
         &g,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![vision_id])),
     );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Targets(vec![TargetRef::Player(ALICE)])),
+    );
 
     // Ancestral Vision is now on the stack (cast, NOT suspended in exile!).
     assert_eq!(
@@ -75702,6 +75803,7 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
     }
 
     // Without +1/+1 counter: tap Druid -> choose Red (from Mountain) -> adds 1 {R}.
+    // CR 605.1a: Incubation Druid's tap ability is a mana ability and resolves without using the stack.
     g = advance(
         &g,
         ALICE,
@@ -75712,7 +75814,10 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
         },
     )
     .into_state();
-    g = resolve_top(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.1a: Incubation Druid's mana ability must not use the stack"
+    );
     if g.pending_decision().is_some() {
         g = reply(&g, DecisionReply::ManaColor(ManaType::Red));
     }
@@ -75787,7 +75892,10 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
         },
     )
     .into_state();
-    g = resolve_top(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.1a: Incubation Druid's mana ability must not use the stack"
+    );
     if g.pending_decision().is_some() {
         g = reply(&g, DecisionReply::ManaColor(ManaType::Red));
     }
@@ -76251,6 +76359,7 @@ fn wave_c40_karn_liberated_restart_game_preserves_non_aura_exiled_permanents() {
             mana_cost: Some("{7}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -83345,6 +83454,7 @@ fn wave_a39_casualty_x_planeswalker_ob_nixilis_the_adversary() {
             mana_cost: Some("{1}{B}{R}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -87939,14 +88049,28 @@ fn wave_a41_guff_rewrites_history_per_player_target_shuffle_and_exile_cast() {
     g = pass(&g);
     g = pass(&g);
     let mut safety = 0;
-    while g.pending_decision().is_some() {
+    while let Some(pending) = g.pending_decision() {
         safety += 1;
         assert!(safety < 16, "unexpected decision loop");
-        g = reply(
-            &g,
-            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
-        );
+        let decline = match pending.frame() {
+            RuleFrame::PromptChoice(pf)
+                if matches!(
+                    pf.domain,
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects { min: 0, .. }
+                ) =>
+            {
+                DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::Objects(
+                    Vec::new(),
+                ))
+            }
+            _ => DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        };
+        g = reply(&g, decline);
     }
+    assert!(
+        safety >= 2,
+        "Guff Rewrites History must prompt each player to cast their exiled nonland card (got {safety})"
+    );
 
     assert_ne!(
         object(&g, 2).zone(),
@@ -89417,6 +89541,7 @@ fn wave_c46_teferi_timeless_voyager_phases_out_and_locks_phase_in() {
             mana_cost: Some("{4}{U}{U}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -91993,6 +92118,7 @@ fn wave_c47_jace_multiverse_architect_cant_attack_jaces() {
             ),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -95197,6 +95323,7 @@ fn wave_b50_life_to_zero_replacement_enduring_angel_live_gameplay() {
                 mana_cost: Some("{2}{W}{W}{W}".to_string()),
                 power: Some("3".to_string()),
                 toughness: Some("3".to_string()),
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Angelic Enforcer".to_string(),
@@ -95211,6 +95338,7 @@ fn wave_b50_life_to_zero_replacement_enduring_angel_live_gameplay() {
                 mana_cost: Some(String::new()),
                 power: Some("*".to_string()),
                 toughness: Some("*".to_string()),
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -97523,6 +97651,7 @@ fn wave_b52_compile_planeswalker(
             oracle_text: Some(oracle_text.to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -102390,6 +102519,7 @@ fn wave_c51_teyo_temporary_directional_attack_restriction() {
             mana_cost: Some("{2}{W}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -105421,6 +105551,7 @@ fn wave_b58_entry_copy_keep_own_pt_prototype_and_embalm_conditional() {
             mana_cost: Some("{9}".to_string()),
             power: Some("7".to_string()),
             toughness: Some("7".to_string()),
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -105801,6 +105932,7 @@ fn wave_b58_arcee_spell_target_creature_or_vehicle_and_convert() {
                 mana_cost: Some("{1}{R}{W}".to_string()),
                 power: Some("2".to_string()),
                 toughness: Some("2".to_string()),
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Arcee, Acrobatic Coupe".to_string(),
@@ -105812,6 +105944,7 @@ fn wave_b58_arcee_spell_target_creature_or_vehicle_and_convert() {
                 mana_cost: None,
                 power: Some("2".to_string()),
                 toughness: Some("2".to_string()),
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -106631,6 +106764,7 @@ fn wave_c53_ellywick_distinct_dungeons_and_combat_attacked_opponent_counts() {
             mana_cost: Some("{2}{G}{G}".to_string()),
             power: None,
             toughness: None,
+            color_indicator: None,
         }],
         legalities: BTreeMap::new(),
         eligible_formats: Vec::new(),
@@ -114987,6 +115121,7 @@ fn wave_a53_eye_of_ojer_taq_craft_shared_type_and_apex_observatory_free_cast() {
                 ),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Apex Observatory".to_string(),
@@ -114998,6 +115133,7 @@ fn wave_a53_eye_of_ojer_taq_craft_shared_type_and_apex_observatory_free_cast() {
                 ),
                 power: None,
                 toughness: None,
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),
@@ -117961,6 +118097,7 @@ fn wave_c57_megatron_destructive_force_excess_damage_overflow_and_convert_rider(
                 mana_cost: Some("{3}{R}{W}{B}".to_string()),
                 power: Some("7".to_string()),
                 toughness: Some("5".to_string()),
+                color_indicator: None,
             },
             CatalogFace {
                 name: "Megatron, Destructive Force".to_string(),
@@ -117972,6 +118109,7 @@ fn wave_c57_megatron_destructive_force_excess_damage_overflow_and_convert_rider(
                 mana_cost: None,
                 power: Some("4".to_string()),
                 toughness: Some("5".to_string()),
+                color_indicator: None,
             },
         ],
         legalities: BTreeMap::new(),

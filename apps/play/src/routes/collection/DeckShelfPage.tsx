@@ -14,6 +14,7 @@ import {
   ShelfTile,
   shelfStyles,
 } from "../../components/stage";
+import { caseStatus, openDeck } from "./deck-case.css";
 import { StageEmpty } from "../../components/StageEmpty";
 import {
   failed,
@@ -24,7 +25,6 @@ import {
   type Outcome,
 } from "../../decks/deck-sources";
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
-import { lobbyPath } from "../../lobby/LobbyRoutes";
 import type { QuestsSource } from "../../play/quest-sources";
 import { QuestStrip } from "./QuestStrip";
 
@@ -204,9 +204,9 @@ export function DeckShelfPage({
               appearance={deck.appearance}
               modelUrl={MODEL_URL}
               artworkUrl={import.meta.env.BASE_URL}
-              className={shelfStyles.open}
+              className={openDeck}
               stageClassName={shelfStyles.boxStage}
-              statusClassName={shelfStyles.boxStatus}
+              statusClassName={caseStatus}
               onInspect={() => void navigate(`/decks/${deck.id}`)}
             />
           }
@@ -247,7 +247,9 @@ export function DeckShelfPage({
         play({
           deck: playing,
           onFriends: () =>
-            void navigate(`${lobbyPath(mode)}?deck=${playing.id}`),
+            void navigate(
+              `${mode === "open" ? "/open-play/lobby" : "/collection/lobby"}?deck=${playing.id}`,
+            ),
           onClose: () => setPlaying(null),
         })}
       {isImporting && shelf && (

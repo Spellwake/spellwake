@@ -32,12 +32,10 @@ ALLOWED_DOWNLOAD_PREFIX = "https://data.scryfall.io/oracle-cards/"
 MAX_METADATA_BYTES = 1024 * 1024
 MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024
 DEFAULT_QUALIFICATIONS_PATH = ROOT / "scripts" / "card-game-qualifications.json"
+# The live catalog includes Star Trek creature types (CR 205.3m). The older
+# qualification fixture remains pinned for tests of that specific ruleset.
 DEFAULT_VOCAB_PATH = (
-    ROOT
-    / "work"
-    / "resolution-value-choices"
-    / "current-s1-packets-v1"
-    / "creature-vocabulary.input.v1.json"
+    ROOT / "tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json"
 )
 FACE_KEYS = (
     "name",
@@ -548,6 +546,14 @@ def run_catalog_refresh(
             "stage1AstFailed": ordinary["stage1AstFailed"],
             "stage2EngineBound": ordinary["stage2EngineBound"],
             "stage2EngineBlocked": ordinary["stage2EngineBlocked"],
+            "unsupportedCards": [
+                {
+                    "oracleId": oid,
+                    "name": written_state["cards"][oid]["name"],
+                    "reason": written_cache["cards"][oid].get("blockerReason") or "unbound",
+                }
+                for oid in sorted(required_oracle_ids - bound_oracle_ids)
+            ],
             "stage3GameQualification": stage3,
             "byOrdinaryFormat": ordinary["byFormat"],
             "topBlockers": ordinary["topBlockers"],
@@ -624,6 +630,30 @@ def run_catalog_refresh(
     return summary
 
 
+def resolve_vocabulary(explicit: Path | None, live: bool, state_dir: Path) -> Path:
+    """Honor explicit replay inputs. Live audits use the service's rules resolver."""
+    if explicit is not None:
+        return explicit
+    if not live:
+        return DEFAULT_VOCAB_PATH
+    result = subprocess.run(
+        ["cargo", "run", "--locked", "--quiet", "--manifest-path",
+         str(ROOT / "services/application/Cargo.toml"), "--bin", "live_creature_vocabulary"],
+        cwd=ROOT, stdout=subprocess.PIPE, check=True,
+    )
+    current = json.loads(result.stdout)
+    previous = state_dir / "live-creature-vocabulary.json"
+    if previous.is_file():
+        old = json.loads(previous.read_bytes())
+        if (old["rules_revision"] > current["rules_revision"]
+                or (old["rules_revision"] == current["rules_revision"] and old["id"] != current["id"])
+                or not set(old["members"]).issubset(current["members"])):
+            raise ValueError("Creature vocabulary changed incompatibly since the last audit")
+    state_dir.mkdir(parents=True, exist_ok=True)
+    badge_svg.write_atomic_text(previous, result.stdout.decode("utf-8"))
+    return previous
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metadata", type=Path, help="Local saved Scryfall bulk metadata JSON")
@@ -633,7 +663,7 @@ def main() -> int:
         action="store_true",
         help="Fetch live Scryfall oracle_cards bulk metadata and incrementally download only on change",
     )
-    parser.add_argument("--vocab", type=Path, default=DEFAULT_VOCAB_PATH)
+    parser.add_argument("--vocab", type=Path, help="Explicit retained vocabulary for reproducible runs")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--qualifications", type=Path, default=DEFAULT_QUALIFICATIONS_PATH)
     parser.add_argument("--game-log", type=Path, default=None)
@@ -650,7 +680,7 @@ def main() -> int:
         metadata_path=args.metadata,
         snapshot_path=args.snapshot,
         fetch_scryfall=args.fetch_scryfall,
-        vocab_path=args.vocab,
+        vocab_path=resolve_vocabulary(args.vocab, args.fetch_scryfall, args.state_dir),
         state_dir=args.state_dir,
         qualifications_path=args.qualifications,
         game_log_path=args.game_log,

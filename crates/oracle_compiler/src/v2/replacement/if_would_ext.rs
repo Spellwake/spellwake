@@ -195,6 +195,7 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                                 source: None,
                                 target: Some(target.clone()),
                                 duration: crate::v2::ir::Duration::Instant,
+                                one_shot: false,
                             }];
                             instead.extend(rider);
                             return Ok(wrap_while_cond(
@@ -745,6 +746,7 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                                         source: None,
                                         target,
                                         duration: crate::v2::ir::Duration::Instant,
+                                        one_shot: false,
                                     }],
                                 }],
                             });

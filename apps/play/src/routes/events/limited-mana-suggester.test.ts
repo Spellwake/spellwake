@@ -3,11 +3,7 @@ import {
   autoCompleteLimitedDeck,
   suggestBasicsForPool,
 } from "./limited-mana-suggester";
-import {
-  DEMO_LIMITED_MAINBOARD,
-  DEMO_LIMITED_SIDEBOARD,
-  type EventCard,
-} from "./event-demo-data";
+import type { EventCard } from "./event-types";
 
 function card(partial: Partial<EventCard> & { name: string }): EventCard {
   return {
@@ -49,10 +45,31 @@ describe("suggestBasicsForPool", () => {
   });
 
   test("guarantees splash minimum basics for a 1-card splash in 40-card Limited", () => {
-    const banishingLight = DEMO_LIMITED_SIDEBOARD.find(
-      (c) => c.name === "Banishing Light",
-    )!;
-    const pool = [...DEMO_LIMITED_MAINBOARD, banishingLight];
+    const pool: EventCard[] = [
+      ...Array.from({ length: 11 }, (_, i) =>
+        card({ name: `Black Spell ${i}`, cost: ["1", "B"], manaValue: 2, color: "B" }),
+      ),
+      ...Array.from({ length: 11 }, (_, i) =>
+        card({ name: `Green Spell ${i}`, cost: ["1", "G"], manaValue: 2, color: "G" }),
+      ),
+      card({
+        name: "Fabled Passage",
+        cost: [],
+        manaValue: 0,
+        color: "L",
+        typeLine: "Land",
+        oracleText: "{T}, Sacrifice Fabled Passage: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+        rarity: "rare",
+      }),
+      card({
+        name: "Banishing Light",
+        cost: ["2", "W"],
+        manaValue: 3,
+        color: "W",
+        typeLine: "Enchantment",
+        rarity: "uncommon",
+      }),
+    ];
     const res = suggestBasicsForPool(pool, 40);
     // With Fabled Passage (0.75) + 3-source splash floor, White must get >= 2-3 Plains, never 0.
     expect(res.basics.W).toBeGreaterThanOrEqual(2);
@@ -111,10 +128,28 @@ describe("suggestBasicsForPool", () => {
   });
 
   test("autoCompleteLimitedDeck fills short decks from sideboard + suggested basics up to 40", () => {
-    const shortMain = DEMO_LIMITED_MAINBOARD.slice(0, 15);
+    const shortMain: EventCard[] = Array.from({ length: 15 }, (_, i) =>
+      card({
+        id: `main-${i}`,
+        name: `Main Spell ${i}`,
+        cost: i % 2 === 0 ? ["1", "B"] : ["1", "G"],
+        manaValue: 2,
+        color: i % 2 === 0 ? "B" : "G",
+      }),
+    );
+    const sideboard: EventCard[] = Array.from({ length: 8 }, (_, i) =>
+      card({
+        id: `side-${i}`,
+        name: `Side Spell ${i}`,
+        cost: i % 2 === 0 ? ["2", "B"] : ["2", "G"],
+        manaValue: 3,
+        color: i % 2 === 0 ? "B" : "G",
+        rarity: i === 0 ? "rare" : "common",
+      }),
+    );
     const res = autoCompleteLimitedDeck(
       shortMain,
-      DEMO_LIMITED_SIDEBOARD,
+      sideboard,
       { W: 0, U: 0, B: 0, R: 0, G: 0 },
       40,
     );

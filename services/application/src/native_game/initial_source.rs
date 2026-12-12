@@ -459,6 +459,54 @@ impl NativeProgramSource {
         }))
     }
 
+    fn commander_program_ref(&self, oracle: &OracleId) -> EvidenceHash {
+        digest(
+            format!(
+                "spellwake-commander-release-program-v1/{}/{}",
+                self.identity().as_str(),
+                oracle.as_str()
+            )
+            .as_bytes(),
+        )
+    }
+
+    /// Emit full DynamicCatalog Commander source metadata for every card compiled in this pool.
+    pub fn commander_dynamic_catalog_source(
+        &self,
+    ) -> Result<serde_json::Value, NativeInitialError> {
+        let inventory = self
+            .commander_inventory
+            .as_ref()
+            .ok_or(NativeInitialError::ForeignSource)?;
+        let manifest_id = self.identity();
+        let mut cards = Vec::new();
+        for card in &inventory.cards {
+            let Some(oracle_raw) = card.oracle_id.as_ref() else {
+                continue;
+            };
+            let Ok(oracle) = OracleId::try_from(oracle_raw.clone()) else {
+                continue;
+            };
+            if self.registry.resolve(&oracle).is_none() {
+                continue;
+            }
+            let proof = self.commander_program_ref(&oracle);
+            cards.push(serde_json::json!({
+                "name": card.name,
+                "oracleId": oracle.as_str(),
+                "program": proof,
+            }));
+        }
+        Ok(serde_json::json!({
+            "scope": "commander-dynamic-catalog-v1",
+            "kernelRef": format!("sha256:{}", native_runtime_identity()),
+            "rulesRef": hash_text(self.vocabulary.rules_sha256()),
+            "programManifestRef": manifest_id,
+            "catalogueSha256": inventory.compressed_sha256,
+            "cards": cards
+        }))
+    }
+
     /// chosen printing or an internal application definition/printing row.
     pub fn source_card(&self, oracle: &OracleId) -> Option<&spellwake_content::InventoryCard> {
         self.catalogue.get(oracle)
@@ -475,6 +523,16 @@ impl NativeProgramSource {
     pub fn supports(&self, oracle: &OracleId) -> bool {
         self.registry.resolve(oracle).is_some()
     }
+    #[cfg(debug_assertions)]
+    pub(crate) fn developer_card(&self, name: &str, oracle_ref: &str) -> bool {
+        let catalog = self.conjure_catalog();
+        let Some(program) = catalog.get(&spellwake_engine::effects::developer::card_key(name))
+        else {
+            return false;
+        };
+        matches!(self.printed_card(program), Ok(Some(printed)) if Some(printed.oracle_id().as_str()) == oracle_ref.strip_prefix("scryfall:oracle:"))
+    }
+
     /// Shared pre-validated named-card conjure catalog keyed by lowercase printed card name.
     pub(super) fn conjure_catalog(
         &self,

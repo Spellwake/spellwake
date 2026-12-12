@@ -33,6 +33,12 @@ export interface OperatorAlertPayload {
   readonly title: string;
   readonly summary: string;
   readonly bodyMarkdown: string;
+  /**
+   * Optional fingerprint prefix (e.g. `"wotc-drift:keywords:"`) identifying the alert
+   * category. Any other open GitHub issues with the same label carrying a different
+   * fingerprint under this prefix will be automatically closed as superseded.
+   */
+  readonly supersedesPrefix?: string;
 }
 
 export interface AlertDispatchResult {
@@ -40,6 +46,7 @@ export interface AlertDispatchResult {
   readonly githubIssueNumber: number | null;
   readonly githubIssueUrl: string | null;
   readonly githubIssueCreated: boolean;
+  readonly closedSupersededIssueNumbers?: readonly number[];
   readonly resendEmailId: string | null;
 }
 
@@ -136,6 +143,96 @@ export async function sendResendEmail(
   return parseResendReceiptId(await response.json());
 }
 
+interface GithubIssueSummary {
+  number?: number;
+  html_url?: string;
+  body?: string | null;
+  pull_request?: unknown;
+}
+
+function githubHeaders(ghToken: string, jsonBody = false): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${ghToken}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "SpellwakeAlerts/1.0 (+https://spellwake.com)",
+  };
+  if (jsonBody) {
+    headers["Content-Type"] = "application/json";
+  }
+  return headers;
+}
+
+async function closeGithubIssueWithComment(
+  ghRepo: string,
+  ghToken: string,
+  issueNumber: number,
+  comment: string,
+  fetchImpl: FetchLike,
+): Promise<void> {
+  await fetchImpl(`https://api.github.com/repos/${ghRepo}/issues/${issueNumber}/comments`, {
+    method: "POST",
+    headers: githubHeaders(ghToken, true),
+    body: JSON.stringify({ body: comment }),
+  });
+  const closeResp = await fetchImpl(
+    `https://api.github.com/repos/${ghRepo}/issues/${issueNumber}`,
+    {
+      method: "PATCH",
+      headers: githubHeaders(ghToken, true),
+      body: JSON.stringify({ state: "closed", state_reason: "completed" }),
+    },
+  );
+  if (!closeResp.ok) {
+    throw new Error(`GitHub issue close failed for #${issueNumber} (HTTP ${closeResp.status}).`);
+  }
+}
+
+/**
+ * Close any open GitHub issues under `kind` whose embedded fingerprint marker starts
+ * with `fingerprintPrefix` (e.g. `"wotc-drift:keywords:"`), optionally skipping one
+ * active issue number.
+ */
+export async function closeAlertsForPrefix(
+  kind: AlertKind,
+  fingerprintPrefix: string,
+  reasonComment: string,
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl: FetchLike = fetch,
+  keepIssueNumber: number | null = null,
+): Promise<number[]> {
+  const ghToken = env.GITHUB_TOKEN?.trim() || env.SPELLWAKE_GITHUB_TOKEN?.trim();
+  const ghRepo = env.GITHUB_REPOSITORY?.trim() || "Spellwake/spellwake";
+  if (!ghToken || !ghRepo) {
+    return [];
+  }
+  const label = alertLabelForKind(kind);
+  const listUrl = `https://api.github.com/repos/${ghRepo}/issues?state=open&labels=${encodeURIComponent(label)}&per_page=100`;
+  const listResp = await fetchImpl(listUrl, {
+    method: "GET",
+    headers: githubHeaders(ghToken),
+  });
+  if (!listResp.ok) {
+    throw new Error(`GitHub issue lookup failed (HTTP ${listResp.status}).`);
+  }
+  const existingList = (await listResp.json()) as GithubIssueSummary[];
+  const prefixMarker = `<!-- spellwake-alert:${fingerprintPrefix}`;
+  const closed: number[] = [];
+  for (const issue of existingList) {
+    if (
+      issue.pull_request ||
+      !issue.number ||
+      issue.number === keepIssueNumber ||
+      !(issue.body ?? "").includes(prefixMarker)
+    ) {
+      continue;
+    }
+    await closeGithubIssueWithComment(ghRepo, ghToken, issue.number, reasonComment, fetchImpl);
+    closed.push(issue.number);
+  }
+  return closed;
+}
+
 /**
  * Deduplicated dispatch: checks for an existing open GitHub Issue carrying the
  * fingerprint marker; only creates a new issue & sends a Resend email when unseen
@@ -161,53 +258,63 @@ export async function dispatchDeduplicatedAlert(
   let githubIssueNumber: number | null = null;
   let githubIssueUrl: string | null = null;
   let githubIssueCreated = false;
+  const closedSupersededIssueNumbers: number[] = [];
 
   if (ghToken && ghRepo) {
     const label = alertLabelForKind(alert.kind);
     const listUrl = `https://api.github.com/repos/${ghRepo}/issues?state=open&labels=${encodeURIComponent(label)}&per_page=100`;
     const listResp = await fetchImpl(listUrl, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${ghToken}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "SpellwakeAlerts/1.0 (+https://spellwake.com)",
-      },
+      headers: githubHeaders(ghToken),
     });
     if (!listResp.ok) {
       throw new Error(`GitHub issue lookup failed (HTTP ${listResp.status}).`);
     }
-    const existingList = (await listResp.json()) as Array<{
-      number?: number;
-      html_url?: string;
-      body?: string | null;
-      pull_request?: unknown;
-    }>;
+    const existingList = (await listResp.json()) as GithubIssueSummary[];
     const match = existingList.find(
       (issue) => !issue.pull_request && (issue.body ?? "").includes(marker),
     );
+    const closeSuperseded = async (activeNumber: number) => {
+      if (!alert.supersedesPrefix) return;
+      const prefixMarker = `<!-- spellwake-alert:${alert.supersedesPrefix}`;
+      for (const issue of existingList) {
+        if (
+          issue.pull_request ||
+          !issue.number ||
+          issue.number === activeNumber ||
+          !(issue.body ?? "").includes(prefixMarker)
+        ) {
+          continue;
+        }
+        await closeGithubIssueWithComment(
+          ghRepo,
+          ghToken,
+          issue.number,
+          `Superseded by #${activeNumber} (${alert.fingerprint}).`,
+          fetchImpl,
+        );
+        closedSupersededIssueNumbers.push(issue.number);
+      }
+    };
+
     if (match?.number && match.html_url) {
       githubIssueNumber = match.number;
       githubIssueUrl = match.html_url;
+      await closeSuperseded(githubIssueNumber);
       // Already alerted while this issue remains open: do not re-email!
       return {
         fingerprint: alert.fingerprint,
         githubIssueNumber,
         githubIssueUrl,
         githubIssueCreated: false,
+        closedSupersededIssueNumbers,
         resendEmailId: null,
       };
     }
 
     const createResp = await fetchImpl(`https://api.github.com/repos/${ghRepo}/issues`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${ghToken}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "Content-Type": "application/json",
-        "User-Agent": "SpellwakeAlerts/1.0 (+https://spellwake.com)",
-      },
+      headers: githubHeaders(ghToken, true),
       body: JSON.stringify({
         title: alert.title,
         body: bodyWithMarker,
@@ -221,6 +328,7 @@ export async function dispatchDeduplicatedAlert(
     githubIssueNumber = created.number;
     githubIssueUrl = created.html_url;
     githubIssueCreated = true;
+    await closeSuperseded(githubIssueNumber);
   }
 
   let resendEmailId: string | null = null;
@@ -248,6 +356,7 @@ export async function dispatchDeduplicatedAlert(
     githubIssueNumber,
     githubIssueUrl,
     githubIssueCreated,
+    closedSupersededIssueNumbers,
     resendEmailId,
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
@@ -20,7 +20,6 @@ import {
   ratingText,
   recordShort,
   rewardOf,
-  seasonOf,
   standingSealId,
   STARTING_RATING,
   tierLabelOf,
@@ -166,23 +165,29 @@ function computeRemaining(targetMs: number): {
   return { days, hours, minutes, seconds };
 }
 
-export function SeasonCountdown({ endAt }: { endAt: string }): ReactElement {
+export function SeasonCountdown({ endAt }: { endAt: string }): ReactElement | null {
   const targetMs = useMemo(() => {
     const parsed = Date.parse(endAt);
-    return Number.isFinite(parsed)
-      ? parsed
-      : Date.parse(seasonOf(new Date()).endAt);
+    return Number.isFinite(parsed) ? parsed : null;
   }, [endAt]);
 
-  const [rem, setRem] = useState(() => computeRemaining(targetMs));
+  const [rem, setRem] = useState(() =>
+    targetMs !== null ? computeRemaining(targetMs) : null,
+  );
 
   useEffect(() => {
+    if (targetMs === null) {
+      setRem(null);
+      return;
+    }
     setRem(computeRemaining(targetMs));
     const timer = window.setInterval(() => {
       setRem(computeRemaining(targetMs));
     }, 1000);
     return () => window.clearInterval(timer);
   }, [targetMs]);
+
+  if (targetMs === null || rem === null) return null;
 
   return (
     <div
@@ -252,12 +257,46 @@ function FormatCard({
     readonly x: number;
     readonly y: number;
   } | null>(null);
+  const [wants3D, setWants3D] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const pendingTiltRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const tiltRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+      if (tiltRafRef.current !== null) window.cancelAnimationFrame(tiltRafRef.current);
+    };
+  }, []);
 
   const unplayed = isUnplayed(row);
   const tier = tierOf(row.rating, row.tier);
   const tone = tierToneOf(row, tier);
   const step = divisionStepProgress(row, tier);
   const reward = rewardOf(row.rating, row.record, row.tier);
+
+  const startHoverIntent = () => {
+    if (wants3D || hoverTimerRef.current !== null) return;
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setWants3D(true);
+      if (pendingTiltRef.current) setHoverTilt(pendingTiltRef.current);
+    }, 60);
+  };
+
+  const resetHover = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (tiltRafRef.current !== null) {
+      window.cancelAnimationFrame(tiltRafRef.current);
+      tiltRafRef.current = null;
+    }
+    pendingTiltRef.current = null;
+    setHoverTilt(null);
+    setWants3D(false);
+  };
 
   return (
     <button
@@ -266,16 +305,30 @@ function FormatCard({
       aria-pressed={isSelected}
       data-unranked={unplayed || undefined}
       onClick={onSelect}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "touch") return;
+        startHoverIntent();
+      }}
       onPointerMove={(event) => {
+        if (event.pointerType === "touch") return;
         const rect = event.currentTarget.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
         const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-        setHoverTilt({ x, y });
+        pendingTiltRef.current = { x, y };
+        if (!wants3D) {
+          startHoverIntent();
+          return;
+        }
+        if (tiltRafRef.current === null) {
+          tiltRafRef.current = window.requestAnimationFrame(() => {
+            tiltRafRef.current = null;
+            if (pendingTiltRef.current) setHoverTilt(pendingTiltRef.current);
+          });
+        }
       }}
-      onPointerLeave={() => {
-        if (hoverTilt !== null) setHoverTilt(null);
-      }}
+      onPointerLeave={resetHover}
+      onPointerCancel={resetHover}
     >
       <span className={s.formatCardStage} data-tier={tone}>
         <span className={s.formatSealWrap}>
@@ -283,8 +336,8 @@ function FormatCard({
             portrait={portrait}
             sealId={sealForRow(row)}
             diameter={204}
-            interactive3D="preview"
-            hoverTilt={hoverTilt}
+            interactive3D={wants3D ? "preview" : false}
+            hoverTilt={wants3D ? hoverTilt : null}
           />
         </span>
       </span>
@@ -356,7 +409,7 @@ function FormatInspector({
   const seasonCloseCoins = displayCoins - earnedOnRankUp;
 
   const played = row.record ? playedOf(row.record) : null;
-  const isQualified = played === null || played >= tier.requiredMatches;
+  const isQualified = played !== null && played >= tier.requiredMatches;
 
   return (
     <div className={m.inspectorBody}>
@@ -484,9 +537,9 @@ function FormatInspector({
                 amount={isQualified ? seasonCloseCoins : displayCoins}
                 iconSrc={COIN}
               />
-              {!isQualified && (
+              {!isQualified && played !== null && (
                 <span className={s.rewardQualRatio}>
-                  {played ?? 0} / {tier.requiredMatches}
+                  {played} / {tier.requiredMatches}
                 </span>
               )}
             </div>
@@ -498,13 +551,13 @@ function FormatInspector({
                   <CoinAmount amount={earnedOnRankUp} iconSrc={COIN} />
                 </span>
               </div>
-            ) : (
+            ) : played !== null ? (
               <div className={s.qualBlock}>
                 <div className={s.qualHead}>
                   <span>Qualification</span>
                   <span className={s.qualValue}>
-                    {tier.requiredMatches - (played ?? 0)}{" "}
-                    {tier.requiredMatches - (played ?? 0) === 1
+                    {tier.requiredMatches - played}{" "}
+                    {tier.requiredMatches - played === 1
                       ? "match"
                       : "matches"}{" "}
                     left
@@ -517,15 +570,14 @@ function FormatInspector({
                       width: `${Math.min(
                         100,
                         Math.round(
-                          ((played ?? 0) / Math.max(1, tier.requiredMatches)) *
-                            100,
+                          (played / Math.max(1, tier.requiredMatches)) * 100,
                         ),
                       )}%`,
                     }}
                   />
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
         </>
       )}
@@ -600,15 +652,13 @@ export function SeasonPage({
     source.status === "loading" || ranks?.state === "loading";
   const showDesktopInspector = !isCompact && selected !== null;
   const seasonEndAt =
-    source.status === "ready"
-      ? (source.season.endAt ?? seasonOf(new Date()).endAt)
-      : null;
+    source.status === "ready" ? (source.season?.endAt ?? null) : null;
 
   return (
     <section className={m.ledgerPage} aria-label="Ranking" role="region">
       <header className={s.seasonHeader}>
         <h1 className={s.seasonTitle}>
-          {source.status === "ready"
+          {source.status === "ready" && source.season
             ? `Season ${source.season.label}`
             : "This Season"}
         </h1>

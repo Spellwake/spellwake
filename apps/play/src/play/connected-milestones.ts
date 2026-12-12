@@ -88,7 +88,7 @@ export function useConnectedMilestones(): {
       queryClient.setQueryData(queryKey, data.milestones);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["account-summary"] }),
-        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["economy-inventory"] }),
       ]);
     },
   });

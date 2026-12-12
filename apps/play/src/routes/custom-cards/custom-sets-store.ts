@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { atomWithStorage } from "jotai/utils";
+import type { SyncStorage } from "jotai/vanilla/utils/atomWithStorage";
 import {
   renderCardFrameToPreviewBlob,
   type CardFaceFrameInput,
@@ -60,6 +61,8 @@ export {
   type ImportedPrintingSeed,
 } from "../../custom-cards/card-printing";
 
+const BUILTIN_SET_ICON_URL_CACHE = new Map<string, string>();
+
 export function customSetIconDataUrl(set: CustomSet): string {
   if (set.iconKind === "upload" && set.uploadedIconDataUrl) {
     return set.uploadedIconDataUrl;
@@ -67,8 +70,12 @@ export function customSetIconDataUrl(set: CustomSet): string {
   const icon =
     BUILTIN_SET_ICONS.find((entry) => entry.id === set.builtinIconId) ??
     BUILTIN_SET_ICONS[0]!;
+  const cached = BUILTIN_SET_ICON_URL_CACHE.get(icon.id);
+  if (cached) return cached;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#e8dcc4"><path d="${icon.svgPath}" fill-rule="evenodd"/></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  BUILTIN_SET_ICON_URL_CACHE.set(icon.id, url);
+  return url;
 }
 
 /**
@@ -218,6 +225,113 @@ export function formatCustomCardDiagnostic(diag: {
   return { summary: sanitized || "Card isn't playable yet.", clause };
 }
 
+/**
+ * Module-level singleton Jotai SyncStorage that debounces BOTH `JSON.stringify`
+ * and `localStorage.setItem` by `delayMs` (flushing on `pagehide` and
+ * `visibilitychange: hidden`), serves fresh pending writes synchronously on
+ * `getItem`, and preserves cross-tab `storage` event sync without leaking
+ * window listeners.
+ */
+function createDebouncedJsonStorage<T>(delayMs = 400): SyncStorage<T> {
+  const pendingValues = new Map<string, T>();
+  let timer: number | null = null;
+  let listenersAttached = false;
+
+  const getLocalStorage = (): Storage | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  };
+
+  const flush = (): void => {
+    if (timer !== null && typeof window !== "undefined") {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    if (pendingValues.size === 0) return;
+    const base = getLocalStorage();
+    if (!base) {
+      pendingValues.clear();
+      return;
+    }
+    for (const [k, v] of pendingValues) {
+      try {
+        base.setItem(k, JSON.stringify(v));
+      } catch {
+        // Ignore quota/storage errors on best-effort local cache.
+      }
+    }
+    pendingValues.clear();
+  };
+
+  const ensureFlushListeners = (): void => {
+    if (listenersAttached || typeof window === "undefined") return;
+    listenersAttached = true;
+    window.addEventListener("pagehide", flush);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") flush();
+      });
+    }
+  };
+
+  return {
+    getItem(key: string, initialValue: T): T {
+      if (pendingValues.has(key)) return pendingValues.get(key) as T;
+      const base = getLocalStorage();
+      if (!base) return initialValue;
+      const raw = base.getItem(key);
+      if (raw === null) return initialValue;
+      try {
+        return JSON.parse(raw) as T;
+      } catch {
+        return initialValue;
+      }
+    },
+    setItem(key: string, newValue: T): void {
+      ensureFlushListeners();
+      pendingValues.set(key, newValue);
+      if (typeof window === "undefined") return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(flush, delayMs);
+    },
+    removeItem(key: string): void {
+      pendingValues.delete(key);
+      const base = getLocalStorage();
+      try {
+        base?.removeItem(key);
+      } catch {
+        // Ignore storage errors.
+      }
+    },
+    subscribe(key: string, callback: (value: T) => void, initialValue: T) {
+      if (typeof window === "undefined") return () => {};
+      const handler = (event: StorageEvent) => {
+        if (event.storageArea !== getLocalStorage() || event.key !== key) return;
+        pendingValues.delete(key);
+        if (event.newValue === null) {
+          callback(initialValue);
+          return;
+        }
+        try {
+          callback(JSON.parse(event.newValue) as T);
+        } catch {
+          callback(initialValue);
+        }
+      };
+      window.addEventListener("storage", handler);
+      return () => window.removeEventListener("storage", handler);
+    },
+  };
+}
+
+const debouncedPrintingsStorage = createDebouncedJsonStorage<
+  Record<string, CustomCardPrinting[]>
+>(400);
+
 export const customSetsAtom = atomWithStorage<CustomSet[]>(
   "spellwake:custom-card-sets:v1",
   [DEFAULT_CUSTOM_SET],
@@ -225,11 +339,86 @@ export const customSetsAtom = atomWithStorage<CustomSet[]>(
 
 export const customCardPrintingsAtom = atomWithStorage<
   Record<string, CustomCardPrinting[]>
->("spellwake:custom-card-printings:v1", {});
+>("spellwake:custom-card-printings:v1", {}, debouncedPrintingsStorage);
 
+const MAX_PREVIEW_URL_CACHE = 64;
 const previewUrlCache = new Map<string, string>();
+const activePreviewUrlRefs = new Map<string, number>();
+const pendingRevokePreviewUrls = new Set<string>();
 const artDataUrlCache = new Map<string, string>();
 const artDataUrlInflight = new Map<string, Promise<string | null>>();
+
+function touchPreviewUrlCache(key: string): string | null {
+  const hit = previewUrlCache.get(key);
+  if (!hit) return null;
+  previewUrlCache.delete(key);
+  previewUrlCache.set(key, hit);
+  return hit;
+}
+
+function retainPreviewUrl(url: string): void {
+  activePreviewUrlRefs.set(url, (activePreviewUrlRefs.get(url) ?? 0) + 1);
+}
+
+function releasePreviewUrl(url: string): void {
+  const next = (activePreviewUrlRefs.get(url) ?? 0) - 1;
+  if (next > 0) {
+    activePreviewUrlRefs.set(url, next);
+    return;
+  }
+  activePreviewUrlRefs.delete(url);
+  if (pendingRevokePreviewUrls.has(url)) {
+    pendingRevokePreviewUrls.delete(url);
+    URL.revokeObjectURL(url);
+  }
+}
+
+function schedulePreviewUrlRevoke(url: string): void {
+  if ((activePreviewUrlRefs.get(url) ?? 0) > 0) {
+    pendingRevokePreviewUrls.add(url);
+  } else {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function putPreviewUrlCache(key: string, nextUrl: string): void {
+  const existing = previewUrlCache.get(key);
+  if (existing && existing !== nextUrl) {
+    previewUrlCache.delete(key);
+    schedulePreviewUrlRevoke(existing);
+  }
+  previewUrlCache.set(key, nextUrl);
+  if (previewUrlCache.size <= MAX_PREVIEW_URL_CACHE) return;
+  for (const [candidateKey, candidateUrl] of previewUrlCache) {
+    if (previewUrlCache.size <= MAX_PREVIEW_URL_CACHE) break;
+    if (candidateKey === key) continue;
+    if ((activePreviewUrlRefs.get(candidateUrl) ?? 0) > 0) continue;
+    previewUrlCache.delete(candidateKey);
+    URL.revokeObjectURL(candidateUrl);
+  }
+}
+
+function hashLongValue(value: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+  }
+  return `#${value.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
+
+function computeFramePreviewKey(
+  input: CardFaceFrameInput,
+  width: number,
+): string {
+  // Replace huge base64 strings (e.g. 200 KB artwork/set data URLs) with compact
+  // deterministic hashes so typing never allocates/retains megabytes of Map keys.
+  return `${width}:${JSON.stringify(input, (_k, v) =>
+    typeof v === "string" && v.length > 160 ? hashLongValue(v) : v,
+  )}`;
+}
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -277,43 +466,63 @@ function fetchCustomArtDataUrl(
   return task;
 }
 
-function useCustomArtDataUrl(
+function useCustomArtDataUrlState(
   apiOrigin: string,
   artPath: string | null | undefined,
   bearer: string | null,
-): string | null {
+): { url: string | null; isSettled: boolean } {
   const key = artPath ? `${apiOrigin}${artPath}` : null;
-  const [url, setUrl] = useState<string | null>(() => {
-    if (!artPath) return null;
-    if (artPath.startsWith("data:")) return artPath;
-    return key ? (artDataUrlCache.get(key) ?? null) : null;
+  const [state, setState] = useState<{
+    key: string | null;
+    url: string | null;
+    settled: boolean;
+  }>(() => {
+    if (!artPath) return { key: null, url: null, settled: true };
+    if (artPath.startsWith("data:")) {
+      return { key, url: artPath, settled: true };
+    }
+    const hit = key ? artDataUrlCache.get(key) : undefined;
+    return { key, url: hit ?? null, settled: hit !== undefined || !bearer };
   });
 
   useEffect(() => {
     if (!artPath) {
-      setUrl(null);
+      setState({ key: null, url: null, settled: true });
       return;
     }
     if (artPath.startsWith("data:")) {
-      setUrl(artPath);
+      setState({ key, url: artPath, settled: true });
       return;
     }
     const cached = key ? artDataUrlCache.get(key) : undefined;
     if (cached) {
-      setUrl(cached);
+      setState({ key, url: cached, settled: true });
       return;
     }
-    if (!bearer) return;
+    if (!bearer) {
+      setState({ key, url: null, settled: true });
+      return;
+    }
     let alive = true;
+    setState({ key, url: null, settled: false });
     void fetchCustomArtDataUrl(apiOrigin, artPath, bearer).then((resolved) => {
-      if (alive && resolved) setUrl(resolved);
+      if (alive) {
+        setState({ key, url: resolved, settled: true });
+      }
     });
     return () => {
       alive = false;
     };
   }, [apiOrigin, artPath, bearer, key]);
 
-  return url;
+  if (!artPath) return { url: null, isSettled: true };
+  if (artPath.startsWith("data:")) return { url: artPath, isSettled: true };
+  const hit = key ? artDataUrlCache.get(key) : undefined;
+  if (hit) return { url: hit, isSettled: true };
+  if (state.key === key) {
+    return { url: state.url, isSettled: state.settled };
+  }
+  return { url: null, isSettled: !bearer };
 }
 
 /** Returns the authenticated API path for a saved custom card revision's face art, if present. */
@@ -328,16 +537,12 @@ export function customCardArtPath(
   return `/v1/custom-cards/revisions/${encodeURIComponent(rev.revisionId)}/art/${faceIndex}`;
 }
 
-/**
- * Resolves authenticated server-stored face artwork as immutable `data:` URLs
- * for any face that has saved revision artwork (`copyFromRevisionId`) without a local data URL.
- */
-export function useResolvedCustomCardFaces(
+function useResolvedCustomCardFacesState(
   faces: readonly StudioDraftFace[],
   apiOrigin: string,
   bearer: string | null,
   enabled = true,
-): readonly StudioDraftFace[] {
+): { faces: readonly StudioDraftFace[]; isPending: boolean } {
   const frontRev =
     enabled && !faces[0]?.artUrl ? (faces[0]?.copyFromRevisionId ?? null) : null;
   const backRev =
@@ -349,25 +554,45 @@ export function useResolvedCustomCardFaces(
     ? `/v1/custom-cards/revisions/${encodeURIComponent(backRev)}/art/1`
     : null;
 
-  const frontArtUrl = useCustomArtDataUrl(apiOrigin, frontPath, bearer);
-  const backArtUrl = useCustomArtDataUrl(apiOrigin, backPath, bearer);
+  const frontArt = useCustomArtDataUrlState(apiOrigin, frontPath, bearer);
+  const backArt = useCustomArtDataUrlState(apiOrigin, backPath, bearer);
 
-  return useMemo(() => {
+  const resolvedFaces = useMemo(() => {
     const f0 = faces[0];
     const f1 = faces[1];
-    const needs0 = Boolean(f0 && !f0.artUrl && frontArtUrl);
-    const needs1 = Boolean(f1 && !f1.artUrl && backArtUrl);
+    const needs0 = Boolean(f0 && !f0.artUrl && frontArt.url);
+    const needs1 = Boolean(f1 && !f1.artUrl && backArt.url);
     if (!needs0 && !needs1) return faces;
     return faces.map((face, idx) => {
-      if (idx === 0 && !face.artUrl && frontArtUrl) {
-        return { ...face, artUrl: frontArtUrl };
+      if (idx === 0 && !face.artUrl && frontArt.url) {
+        return { ...face, artUrl: frontArt.url };
       }
-      if (idx === 1 && !face.artUrl && backArtUrl) {
-        return { ...face, artUrl: backArtUrl };
+      if (idx === 1 && !face.artUrl && backArt.url) {
+        return { ...face, artUrl: backArt.url };
       }
       return face;
     });
-  }, [faces, frontArtUrl, backArtUrl]);
+  }, [faces, frontArt.url, backArt.url]);
+
+  return {
+    faces: resolvedFaces,
+    isPending: Boolean(
+      enabled && (!frontArt.isSettled || !backArt.isSettled),
+    ),
+  };
+}
+
+/**
+ * Resolves authenticated server-stored face artwork as immutable `data:` URLs
+ * for any face that has saved revision artwork (`copyFromRevisionId`) without a local data URL.
+ */
+export function useResolvedCustomCardFaces(
+  faces: readonly StudioDraftFace[],
+  apiOrigin: string,
+  bearer: string | null,
+  enabled = true,
+): readonly StudioDraftFace[] {
+  return useResolvedCustomCardFacesState(faces, apiOrigin, bearer, enabled).faces;
 }
 
 /**
@@ -380,16 +605,26 @@ export function useCustomCardPreviewUrl(
   debounceMs = 120,
   width = 560,
 ): string | null {
-  const key = input ? `${width}:${JSON.stringify(input)}` : null;
-  const cachedNow = key ? (previewUrlCache.get(key) ?? null) : null;
+  const key = useMemo(
+    () => (input ? computeFramePreviewKey(input, width) : null),
+    [input, width],
+  );
+  const cachedNow = key ? touchPreviewUrlCache(key) : null;
   const [url, setUrl] = useState<string | null>(cachedNow);
+  const displayedUrl = cachedNow ?? url;
+
+  useEffect(() => {
+    if (!displayedUrl) return;
+    retainPreviewUrl(displayedUrl);
+    return () => releasePreviewUrl(displayedUrl);
+  }, [displayedUrl]);
 
   useEffect(() => {
     if (!input || !key) {
       setUrl(null);
       return;
     }
-    const cached = previewUrlCache.get(key);
+    const cached = touchPreviewUrlCache(key);
     if (cached) {
       setUrl(cached);
       return;
@@ -400,15 +635,7 @@ export function useCustomCardPreviewUrl(
         .then((blob) => {
           if (!alive) return;
           const nextUrl = URL.createObjectURL(blob);
-          previewUrlCache.set(key, nextUrl);
-          if (previewUrlCache.size > 240) {
-            const firstKey = previewUrlCache.keys().next().value;
-            if (firstKey) {
-              const old = previewUrlCache.get(firstKey);
-              if (old) URL.revokeObjectURL(old);
-              previewUrlCache.delete(firstKey);
-            }
-          }
+          putPreviewUrlCache(key, nextUrl);
           setUrl(nextUrl);
         })
         .catch(() => {
@@ -428,7 +655,7 @@ export function useCustomCardPreviewUrl(
     };
   }, [key, input, debounceMs, width]);
 
-  return cachedNow ?? url;
+  return displayedUrl;
 }
 
 /**
@@ -438,7 +665,7 @@ export function useCustomCardPreviewUrl(
  * yet for this `(revisionId, faceIndex, printingVisualSignature)`, persisting the output
  * immediately so subsequent views and matches stay instant until the card is edited again.
  */
-export function useBakedCustomCardUrl(params: {
+export function useBakedCustomCardState(params: {
   card: VaultCard;
   printing: CustomCardPrinting;
   customSet: CustomSet | null;
@@ -446,7 +673,7 @@ export function useBakedCustomCardUrl(params: {
   apiOrigin: string;
   bearer: string | null;
   enabled?: boolean;
-}): string | null {
+}): { url: string | null; isPending: boolean } {
   const { card, printing, customSet, faceIndex, apiOrigin, bearer, enabled = true } = params;
   const revisionId = card.currentRevision.revisionId;
   const visualSignature = useMemo(
@@ -456,10 +683,16 @@ export function useBakedCustomCardUrl(params: {
   const bakedKey = makeBakedCardKey(revisionId, faceIndex, visualSignature);
   const memHit = enabled ? peekBakedCustomCardUrl(bakedKey) : null;
 
-  const [state, setState] = useState<{ key: string; url: string | null; missed: boolean }>(() => ({
+  const [state, setState] = useState<{
+    key: string;
+    url: string | null;
+    missed: boolean;
+    failed: boolean;
+  }>(() => ({
     key: bakedKey,
     url: memHit,
     missed: false,
+    failed: false,
   }));
 
   const hasMatchingServerBake = Boolean(
@@ -472,14 +705,14 @@ export function useBakedCustomCardUrl(params: {
     if (!enabled) return;
     const hitNow = peekBakedCustomCardUrl(bakedKey);
     if (hitNow) {
-      setState({ key: bakedKey, url: hitNow, missed: false });
+      setState({ key: bakedKey, url: hitNow, missed: false, failed: false });
       return;
     }
     let alive = true;
     void readBakedCustomCardUrl(bakedKey).then(async (stored) => {
       if (!alive) return;
       if (stored) {
-        setState({ key: bakedKey, url: stored, missed: false });
+        setState({ key: bakedKey, url: stored, missed: false, failed: false });
         return;
       }
       if (hasMatchingServerBake && apiOrigin && bearer) {
@@ -493,11 +726,11 @@ export function useBakedCustomCardUrl(params: {
         });
         if (!alive) return;
         if (remote) {
-          setState({ key: bakedKey, url: remote, missed: false });
+          setState({ key: bakedKey, url: remote, missed: false, failed: false });
           return;
         }
       }
-      setState({ key: bakedKey, url: null, missed: true });
+      setState({ key: bakedKey, url: null, missed: true, failed: false });
     });
     return () => {
       alive = false;
@@ -514,16 +747,19 @@ export function useBakedCustomCardUrl(params: {
     visualSignature,
   ]);
 
-  const needsBake = Boolean(enabled && !memHit && state.key === bakedKey && state.missed);
+  const needsBake = Boolean(
+    enabled && !memHit && state.key === bakedKey && state.missed && !state.failed,
+  );
   const rawFaces = useMemo(() => vaultCardToDraftFaces(card), [card]);
-  const resolvedFaces = useResolvedCustomCardFaces(rawFaces, apiOrigin, bearer, needsBake);
+  const resolved = useResolvedCustomCardFacesState(
+    rawFaces,
+    apiOrigin,
+    bearer,
+    needsBake,
+  );
 
   const waitingForSavedArt = Boolean(
-    needsBake &&
-      bearer &&
-      apiOrigin &&
-      ((rawFaces[0]?.copyFromRevisionId && !resolvedFaces[0]?.artUrl) ||
-        (rawFaces[1]?.copyFromRevisionId && !resolvedFaces[1]?.artUrl)),
+    needsBake && bearer && apiOrigin && resolved.isPending,
   );
 
   useEffect(() => {
@@ -532,7 +768,7 @@ export function useBakedCustomCardUrl(params: {
     const frameInput = buildCustomCardFrameInput({
       layout: card.currentRevision.layout,
       rarity: card.currentRevision.rarity,
-      faces: resolvedFaces,
+      faces: resolved.faces,
       faceIndex,
       printing,
       setCode: customSet?.code ?? null,
@@ -547,11 +783,20 @@ export function useBakedCustomCardUrl(params: {
       width: BAKED_CARD_WIDTH,
       apiOrigin,
       bearer,
-    }).then((bakedUrl) => {
-      if (alive && bakedUrl) {
-        setState({ key: bakedKey, url: bakedUrl, missed: false });
-      }
-    });
+    })
+      .then((bakedUrl) => {
+        if (!alive) return;
+        if (bakedUrl) {
+          setState({ key: bakedKey, url: bakedUrl, missed: false, failed: false });
+        } else {
+          setState({ key: bakedKey, url: null, missed: false, failed: true });
+        }
+      })
+      .catch(() => {
+        if (alive) {
+          setState({ key: bakedKey, url: null, missed: false, failed: true });
+        }
+      });
     return () => {
       alive = false;
     };
@@ -559,15 +804,32 @@ export function useBakedCustomCardUrl(params: {
     needsBake,
     waitingForSavedArt,
     card,
-    resolvedFaces,
+    resolved.faces,
     faceIndex,
     printing,
     customSet,
     revisionId,
     visualSignature,
     bakedKey,
+    apiOrigin,
+    bearer,
   ]);
 
-  if (memHit) return memHit;
-  return state.key === bakedKey ? state.url : null;
+  if (memHit) return { url: memHit, isPending: false };
+  if (!enabled) return { url: null, isPending: false };
+  if (state.key !== bakedKey) return { url: null, isPending: true };
+  if (state.url) return { url: state.url, isPending: false };
+  return { url: null, isPending: !state.failed };
+}
+
+export function useBakedCustomCardUrl(params: {
+  card: VaultCard;
+  printing: CustomCardPrinting;
+  customSet: CustomSet | null;
+  faceIndex: 0 | 1;
+  apiOrigin: string;
+  bearer: string | null;
+  enabled?: boolean;
+}): string | null {
+  return useBakedCustomCardState(params).url;
 }

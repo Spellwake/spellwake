@@ -717,7 +717,7 @@ fn mana_costing_activated_ability_sets_has_any_legal_non_pass_and_surfaces_abili
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::literal(1),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 },
             ))],
         ),

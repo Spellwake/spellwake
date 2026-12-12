@@ -16,6 +16,7 @@ import {
   type Env,
   type ExecutionContext,
 } from "./cf-env.ts";
+import { runCodeModeDecision } from "./code-mode.ts";
 import { LlmClientError, decideWithLlm } from "./llm-client.ts";
 import { SeatSessionDO } from "./session-do.ts";
 
@@ -23,7 +24,17 @@ export { SeatSessionDO };
 export type { Env, ExecutionContext } from "./cf-env.ts";
 export { probeCandidateActions, ProbeClientError } from "./probe-client.ts";
 export {
+  capturePlayerScreenshot,
+  ScreenshotClientError,
+} from "./screenshot-client.ts";
+export {
+  runCodeModeDecision,
+  buildCodeModeEntryModule,
+  SPELLWAKE_SDK_MODULE_SOURCE,
+} from "./code-mode.ts";
+export {
   decideWithLlm,
+  invokeResponsesJson,
   derivePromptCacheKey,
   selectTierConfig,
   LlmClientError,
@@ -220,7 +231,18 @@ export function createWorkerHandler(options?: WorkerHandlerOptions) {
           llmOptions.now = options.now;
         }
 
-        const llmOutput = await decideWithLlm(decisionRequest, env, llmOptions);
+        const useCodeMode =
+          env.LOADER !== undefined &&
+          env.AI_CODE_MODE?.trim().toLowerCase() !== "off";
+
+        const llmOutput = useCodeMode
+          ? await runCodeModeDecision(
+              decisionRequest,
+              env,
+              env.LOADER!,
+              llmOptions,
+            )
+          : await decideWithLlm(decisionRequest, env, llmOptions);
         const responsePayload: AiWorkerDecisionResponse = {
           protocolVersion: AI_WORKER_PROTOCOL_VERSION,
           plan: llmOutput.plan,

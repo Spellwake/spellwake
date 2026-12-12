@@ -29,7 +29,7 @@ type DeckDraft =
   | { kind: "settings"; command: Omit<ChangeDeckSettings, "requestId"> };
 type CommandAction =
   | { type: "submit"; expected: DeckJournal | null; draft: DeckDraft }
-  | { type: "recover"; expected: DeckJournal };
+  | { type: "recover"; expected: DeckJournal; checkOnly?: boolean };
 
 /** Exact-body recovery survives sessions; all journal transitions share one exclusive lock. */
 export function useDeckCommand(slot: DeckJournalSlot) {
@@ -53,6 +53,18 @@ export function useDeckCommand(slot: DeckJournalSlot) {
   );
   const journal = useAtomValue(store.stateAtom);
   const act = useSetAtom(store.actionAtom);
+  const clearStale = async (): Promise<void> => {
+    try {
+      window.localStorage.removeItem(store.key);
+    } catch {
+      // Ignore storage access errors.
+    }
+    if (owner && services) {
+      await withAccountStorageLock(services.api.origin, owner.accountId, () =>
+        act({ type: "refresh" }),
+      );
+    }
+  };
   const run = useMutation({
     mutationFn: async (input: CommandAction): Promise<DeckJournal> => {
       if (!owner || !services) throw new Error("Sign in to save your deck.");
@@ -64,6 +76,7 @@ export function useDeckCommand(slot: DeckJournalSlot) {
           withAccountStorageLock(services.api.origin, owner.accountId, () =>
             act(action),
           ),
+        abandon: clearStale,
         build: (draft) =>
           deckCommandSchema.parse({
             ...draft,
@@ -101,6 +114,7 @@ export function useDeckCommand(slot: DeckJournalSlot) {
   return {
     journal,
     run,
+    clearStale,
     isCurrent: () => owner !== null && isCurrentSession(owner),
   };
 }

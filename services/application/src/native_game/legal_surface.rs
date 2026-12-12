@@ -1967,24 +1967,51 @@ fn probe_spell_object(
         return Some(spell);
     }
 
-    // 7. Alternative cost (`use_alternative: true`) — e.g. free / reduced alternative costs.
-    if native_prog
-        .is_some_and(|p| p.conditional_cost.is_some() || p.madness.is_some() || p.miracle.is_some())
-        && let Some(spell) = probe_cast_with_resources_simple(
-            scope,
-            object,
-            zone,
-            &cost_text,
-            &ManaPlan::free(),
-            None,
-            false,
-            None,
-            true,
-            &[],
-            candidate_targets,
-        )
-    {
-        return Some(spell);
+    // 7. Alternative cost (`use_alternative: true`) - free, reduced, and paid conditional costs
+    // (including `MutateHybrid` / `MayhemHybrid` expanded hybrid mana options).
+    if let Some(prog) = native_prog {
+        let mut alt_plans: Vec<ManaPlan> = Vec::new();
+        if prog.conditional_cost.is_some() || prog.madness.is_some() || prog.miracle.is_some() {
+            alt_plans.push(ManaPlan::free());
+        }
+        if let Some(cc) = &prog.conditional_cost {
+            use spellwake_engine::program::ConditionalCastCost;
+            let alt_costs: Vec<&spellwake_engine::mana::ManaCost> = match cc {
+                ConditionalCastCost::MutateHybrid(costs)
+                | ConditionalCastCost::MayhemHybrid(costs) => costs.iter().collect(),
+                ConditionalCastCost::Mutate(mc)
+                | ConditionalCastCost::Mayhem(mc)
+                | ConditionalCastCost::ControlsCommander(mc)
+                | ConditionalCastCost::Prowl(mc)
+                | ConditionalCastCost::WebSlinging(mc) => vec![mc],
+                _ => Vec::new(),
+            };
+            for mc in alt_costs {
+                let parsed = ParsedManaCost::from_native(mc, &[], 0);
+                if parsed.total() > 0
+                    && let Some(p) = solve_mana_plan(&parsed, snapshot, mana_sources)
+                {
+                    alt_plans.push(p);
+                }
+            }
+        }
+        for plan in &alt_plans {
+            if let Some(spell) = probe_cast_with_resources_simple(
+                scope,
+                object,
+                zone,
+                &cost_text,
+                plan,
+                None,
+                false,
+                None,
+                true,
+                &[],
+                candidate_targets,
+            ) {
+                return Some(spell);
+            }
+        }
     }
 
     // 8. Resource-backed casts: Escape, Jump-start, Retrace, DiscardForSpell, SacrificeForSpell.
@@ -2303,6 +2330,8 @@ fn probe_cast_with_resources_simple(
         modes: Vec::new(),
         use_alternative,
         additional: Vec::new(),
+        gift_recipient_seat_id: None,
+        sticker_kicker: false,
         source: object.handle.clone(),
         target,
         payment: payment_opt.clone(),
@@ -2378,6 +2407,8 @@ fn probe_modal_spell(
             }],
             use_alternative: false,
             additional: Vec::new(),
+            gift_recipient_seat_id: None,
+            sticker_kicker: false,
             source: object.handle.clone(),
             target: None,
             payment: payment_opt.clone(),
@@ -2400,6 +2431,8 @@ fn probe_modal_spell(
                 }],
                 use_alternative: false,
                 additional: Vec::new(),
+                gift_recipient_seat_id: None,
+                sticker_kicker: false,
                 source: object.handle.clone(),
                 target: None,
                 payment: payment_opt.clone(),
@@ -2522,9 +2555,54 @@ fn probe_activated_ability(
 
     match ability.kind {
         PlayerAbilityKind::Cycling => {
+            let x_syms = native_ability
+                .and_then(|ab| {
+                    native_char.and_then(|c| {
+                        c.printed_text
+                            .activation_tables
+                            .x_mana_symbols
+                            .get(&ab.id)
+                            .copied()
+                    })
+                })
+                .unwrap_or(0);
+            if x_syms > 0 {
+                for x in [1u32, 0u32] {
+                    let Some(x_rc) = RulesCount::try_from(x.to_string()).ok() else {
+                        continue;
+                    };
+                    let mut x_cost = ability_cost.clone();
+                    x_cost.generic += x * u32::from(x_syms);
+                    let Some(x_plan) = (if x_cost.total() > 0 {
+                        solve_mana_plan(&x_cost, snapshot, mana_sources)
+                    } else {
+                        Some(ManaPlan::free())
+                    }) else {
+                        continue;
+                    };
+                    let x_pay = if x_plan.payment.spend.is_empty() {
+                        None
+                    } else {
+                        Some(x_plan.payment.clone())
+                    };
+                    let candidates = [PlayerAction::Cycle {
+                        source: object.handle.clone(),
+                        ability: ability.handle.clone(),
+                        chosen_x: Some(x_rc),
+                        payment: x_pay,
+                    }];
+                    if !probe_candidates_with_plan(scope, &x_plan, &candidates).is_empty() {
+                        activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
+                        special_actions.push(candidates[0].clone());
+                        return;
+                    }
+                }
+                return;
+            }
             let candidates = [PlayerAction::Cycle {
                 source: object.handle.clone(),
                 ability: ability.handle.clone(),
+                chosen_x: None,
                 payment: payment_opt,
             }];
             if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
@@ -3201,6 +3279,7 @@ fn collect_action_handles<'a>(action: &'a PlayerAction, out: &mut Vec<&'a Player
             source,
             ability,
             payment,
+            ..
         }
         | PlayerAction::Transmute {
             source,

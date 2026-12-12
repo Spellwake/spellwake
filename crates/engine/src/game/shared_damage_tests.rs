@@ -34,6 +34,8 @@ fn n04_simultaneous_noncombat_player_losses_are_a_draw_after_shared_root_checks(
         random: None,
         attack_mana: None,
         conclusion: None,
+        #[cfg(debug_assertions)]
+        developer_adjusted: false,
         turn: None,
     };
     let mut facts = TransitionFacts::default();

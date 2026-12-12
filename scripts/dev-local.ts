@@ -482,6 +482,7 @@ export function buildApiEnvironment(params: {
         nativeAssets.commanderManifestSha256,
       );
       hasCommanderAdmission = true;
+      setDefault("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH", "1");
     }
   } else if (!options.isNativeEnabled) {
     for (const key of [
@@ -1032,6 +1033,21 @@ async function main(): Promise<number> {
       codexHomePath,
       options,
     });
+
+    if (
+      binary.profile === "debug" && apiEnv.hasNativeRuntime &&
+      apiEnv.env["SPELLWAKE_SUPABASE_URL"] === LOCAL_SUPABASE_URL &&
+      apiEnv.env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
+    ) {
+      const tools = Bun.spawn(
+        ["docker", "exec", "-i", "supabase_db_spellwake-application-local",
+          "psql", "-X", "-q", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+        { stdin: Bun.file(join(APPLICATION_DIR, "supabase/local/developer-tools.sql")), stderr: "inherit" },
+      );
+      if (await tools.exited !== 0) {
+        console.warn("[api] Local match adjustments are unavailable.");
+      }
+    }
 
     const stripeEnabled = configureLocalStripe(apiEnv.env);
     if (stripeEnabled) {

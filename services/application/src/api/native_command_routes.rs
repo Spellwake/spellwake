@@ -37,6 +37,15 @@ pub(super) async fn execute(
     }
     state
         .blocking(move |config| {
+            #[cfg(debug_assertions)]
+            if !config.developer_tools
+                && matches!(
+                    original.action,
+                    crate::player_wire::PlayerAction::Developer { .. }
+                )
+            {
+                return fail(StatusCode::FORBIDDEN, "action", "not permitted");
+            }
             let actor = match config.actor().and_then(|client| client.resolve(&token)) {
                 Ok(actor) => actor,
                 Err(error) => return actor_error(error),
@@ -50,7 +59,7 @@ pub(super) async fn execute(
                 Ok(backend) => backend,
                 Err(_) => return unavailable(),
             };
-            let repository = NativeSourceRepository::new(backend);
+            let repository = NativeSourceRepository::new(backend.clone());
             match repository.human_original(&actor, &original) {
                 Ok(Some(response)) => return reply(response),
                 Ok(None) => {}
@@ -85,6 +94,14 @@ pub(super) async fn execute(
             else {
                 return unavailable();
             };
+            #[cfg(debug_assertions)]
+            if let crate::player_wire::PlayerAction::Developer { change } = &original.action {
+                match developer_routes::permitted(&backend, runtime, game, &actor, change) {
+                    Ok(true) => {}
+                    Ok(false) => return fail(StatusCode::FORBIDDEN, "action", "not permitted"),
+                    Err(_) => return unavailable(),
+                }
+            }
             match runtime.command_current_checked(&repository, &actor, owner, &access, &original) {
                 Ok(response) => reply(response),
                 Err(_) => unavailable(),

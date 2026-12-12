@@ -114,15 +114,17 @@ export function useConnectedMessaging(
     [directory.data],
   );
 
-  // Fetch the latest message per active conversation for iOS-style sidebar previews.
+  // Fetch the latest message for the top visible active conversations (capped to
+  // avoid unbounded N+1 storms for accounts with large friend lists).
   const conversationIds = useMemo(
-    () => [
-      ...new Set(
-        rawSummaries
-          .map((p) => p.conversationId)
-          .filter((id): id is string => id !== null),
-      ),
-    ],
+    () =>
+      [
+        ...new Set(
+          rawSummaries
+            .map((p) => p.conversationId)
+            .filter((id): id is string => id !== null),
+        ),
+      ].slice(0, 20),
     [rawSummaries],
   );
   const previewQueries = useQueries({
@@ -190,17 +192,28 @@ export function useConnectedMessaging(
     (status.data?.person?.id === personId ? status.data.person : null) ??
     fallbackSummary;
   const activeIdentity = usePublicPlayerIdentity(selected?.id ?? null);
-  const person = selected
-    ? {
-        ...personFrom(
-          selected,
-          selected.conversationId
-            ? (previewQueries.get(selected.conversationId) ?? null)
-            : null,
-        ),
-        portrait: activeIdentity.portrait,
-      }
+  const personHasConversation = useMemo(
+    () =>
+      new Set(
+        rawSummaries
+          .filter((summary) => summary.conversationId !== null)
+          .map((summary) => summary.id),
+      ),
+    [rawSummaries],
+  );
+  const selectedPreview = selected?.conversationId
+    ? (previewQueries.get(selected.conversationId) ?? null)
     : null;
+  const person = useMemo(
+    () =>
+      selected
+        ? {
+            ...personFrom(selected, selectedPreview),
+            portrait: activeIdentity.portrait,
+          }
+        : null,
+    [selected, selectedPreview, activeIdentity.portrait],
+  );
   const conversationId = selected?.conversationId ?? null;
   const messages = useDirectMessages(conversationId, conversationId !== null);
   const tradeSessions = useQuery({
@@ -579,7 +592,9 @@ export function useConnectedMessaging(
     (p) =>
       p.isBlocked ||
       (p.relationship !== "friend" &&
-        (p.relationship !== "none" || p.preview !== null)),
+        (p.relationship !== "none" ||
+          p.preview !== null ||
+          personHasConversation.has(p.id))),
   );
   return {
     status: "ready",

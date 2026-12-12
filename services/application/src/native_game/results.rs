@@ -106,6 +106,13 @@ impl NativeActivity {
             next.turn().map(|turn| turn.position()),
             next_active,
         )?;
+        // A local adjustment (including a lethal one) cannot establish a milestone.
+        // Keep turn accounting and terminal adjudication intact through replay.
+        #[cfg(debug_assertions)]
+        if next.developer_adjusted() {
+            activity.last_milestone_facts.clear();
+            return Ok(activity);
+        }
         activity.last_milestone_facts = activity
             .milestones
             .evaluate_transition(next, candidate.rules_journal());

@@ -27,7 +27,14 @@ function hydrate(): void {
   }
 }
 
-function persist(): void {
+let persistTimer: number | null = null;
+let pageHideBound = false;
+
+function persistNow(): void {
+  if (persistTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(
@@ -52,6 +59,18 @@ function persist(): void {
   }
 }
 
+function schedulePersist(): void {
+  if (typeof window === "undefined") return;
+  if (!pageHideBound) {
+    pageHideBound = true;
+    window.addEventListener("pagehide", () => {
+      if (persistTimer !== null) persistNow();
+    });
+  }
+  if (persistTimer !== null) window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(persistNow, 600);
+}
+
 /** Reads a cached resting-frame snapshot data URL synchronously for instant 0ms paint. */
 export function getBoxSnapshot(key: string): string | null {
   hydrate();
@@ -62,7 +81,7 @@ export function getBoxSnapshot(key: string): string | null {
   return hit;
 }
 
-/** Stores a resting-frame snapshot data URL in memory + localStorage for instant reloads. */
+/** Stores a resting-frame snapshot data URL in memory + debounced localStorage for instant reloads. */
 export function setBoxSnapshot(key: string, dataUrl: string): void {
   if (!dataUrl || dataUrl.length < 64) return;
   hydrate();
@@ -73,19 +92,18 @@ export function setBoxSnapshot(key: string, dataUrl: string): void {
     if (oldest !== undefined) snapshots.delete(oldest);
     else break;
   }
-  persist();
+  schedulePersist();
 }
 
-/**
- * Captures a compact WebP snapshot (max 280px) from the first canvas inside `host`
- * so persisted snapshots stay ~8-14 KB each and load instantaneously.
- */
-export function captureBoxSnapshot(host: HTMLElement | null): string | null {
+/** Captures a compact WebP from the first canvas, capped along its longest edge. */
+export function captureBoxSnapshot(
+  host: HTMLElement | null,
+  maxDim = 280,
+): string | null {
   if (!host) return null;
   const source = host.querySelector("canvas");
   if (!source || source.width === 0 || source.height === 0) return null;
   try {
-    const maxDim = 280;
     const scale = Math.min(1, maxDim / Math.max(source.width, source.height));
     const w = Math.max(1, Math.round(source.width * scale));
     const h = Math.max(1, Math.round(source.height * scale));

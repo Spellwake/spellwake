@@ -1,21 +1,14 @@
-import {
-  useState,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-  type RefObject,
-} from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import NumberFlow from "@number-flow/react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import {
   CoinAmount,
   NotificationDot,
-  designPixels,
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { destinations, type Destination } from "../../routes/navigation";
-import type { OwnIdentity } from "../../account/account-sources";
+import { usePrefetchRoute } from "../../routes/route-preload";
 import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import { SpellwakeLogo } from "./SpellwakeLogo";
 import type { ActiveSystemEventSummary } from "./use-active-system-event";
@@ -34,6 +27,7 @@ function DestinationNav({
   activeSystemEvent?: ActiveSystemEventSummary | null | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
+  const prefetchRoute = usePrefetchRoute();
   return (
     <nav className={s.destinationNav} aria-label="Application">
       {destinations.map((destination) => {
@@ -45,6 +39,8 @@ function DestinationNav({
             to={destination.path}
             className={s.destinationLink}
             aria-current={isCurrent ? "page" : undefined}
+            onPointerEnter={() => prefetchRoute(destination.path)}
+            onFocus={() => prefetchRoute(destination.path)}
           >
             <span className={s.destinationLabel}>
               {destination.label}
@@ -94,50 +90,18 @@ function DestinationNav({
 export function AppHeader({
   current,
   coins,
-  username,
-  identity,
-  accountRef,
-  onViewProfile,
-  onOpenCosmetics,
-  onOpenPolicy,
-  onOpenReportBug,
-  onToggleMessages,
-  isMessagesOpen,
-  newUpdates = 0,
-  messagesRef,
   destinationNotifications,
   activeSystemEvent,
-  hasAccountNotification = false,
-  accountCommandNotifications,
   onSignOut,
   hasDestinations,
   children,
 }: {
   current: Destination | undefined;
   coins: number | null;
-  username: string | null;
-  identity: OwnIdentity;
-  /** The account control, so a dialog it leads to can hand focus back. */
-  accountRef: Ref<HTMLButtonElement>;
-  /** Opens Account settings at Profile. */
-  onViewProfile: () => void;
-  onOpenCosmetics: () => void;
-  onOpenPolicy: () => void;
-  onOpenReportBug: () => void;
-  /** Opens or closes Messages under its button. */
-  onToggleMessages: () => void;
-  isMessagesOpen: boolean;
-  /** Updates not yet seen; the Messages button carries a dot while there are any. */
-  newUpdates?: number;
-  messagesRef: RefObject<HTMLButtonElement | null>;
   /** Top-level destinations that currently have pending attention. */
   destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
   /** Active joinable system event surfaced as a quick-join badge beside League. */
   activeSystemEvent?: ActiveSystemEventSummary | null;
-  /** Shows a gold notification dot on the player portrait account trigger. */
-  hasAccountNotification?: boolean;
-  /** Account dropdown menu command IDs that currently have pending attention. */
-  accountCommandNotifications?: Partial<Record<string, boolean>>;
   /** Null where there is no account to leave, which keeps Sign out off the menu. */
   onSignOut: (() => void) | null;
   /** False on compact layouts, where the dock carries the destinations. */
@@ -145,7 +109,6 @@ export function AppHeader({
   /** Navigation that shares the header, between the mark and the account actions. */
   children?: ReactNode;
 }): ReactElement {
-  const navigate = useNavigate();
   const [logoHovered, setLogoHovered] = useState(false);
   return (
     <header className={s.header} data-frame="header">
@@ -181,7 +144,7 @@ export function AppHeader({
         />
       )}
       {children}
-      <div className={s.headerActions}>
+      <GlobalUtilityCluster onSignOut={onSignOut}>
         <span className={s.balance}>
           <CoinAmount
             amount={coins}
@@ -189,32 +152,7 @@ export function AppHeader({
             renderDigits={(n) => <NumberFlow value={n} />}
           />
         </span>
-        <GlobalUtilityCluster
-          username={username}
-          identity={identity}
-          portraitDiameter={66}
-          portraitWrapClassName={s.portrait}
-          messagesIconSize={designPixels(31)}
-          messagesStrokeWidth={1.5}
-          messagesButtonClassName={s.iconAction}
-          unreadDotClassName={s.newDot}
-          accountButtonClassName={s.account}
-          accountDotClassName={s.accountDot}
-          hasAccountNotification={hasAccountNotification}
-          accountCommandNotifications={accountCommandNotifications}
-          isMessagesOpen={isMessagesOpen}
-          newUpdates={newUpdates}
-          messagesRef={messagesRef}
-          accountRef={accountRef}
-          onToggleMessages={onToggleMessages}
-          onViewProfile={onViewProfile}
-          onOpenCosmetics={onOpenCosmetics}
-          onOpenPolicy={onOpenPolicy}
-          onOpenReportBug={onOpenReportBug}
-          onSignOut={onSignOut}
-          onFallbackNavigate={(command) => void navigate(command)}
-        />
-      </div>
+      </GlobalUtilityCluster>
     </header>
   );
 }

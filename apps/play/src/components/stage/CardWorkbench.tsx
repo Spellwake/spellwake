@@ -12,8 +12,8 @@ export function WorkbenchEmptyCard({
   label?: string;
 }): ReactElement {
   return (
-    <div className={s.inspectorEmpty}>
-      <div className={s.inspectorEmptyContent}>
+    <div className={s.inspectorCardMotion}>
+      <div className={s.inspectorEmptyStage}>
         <div className={s.inspectorCardGhost} aria-hidden="true">
           <span className={s.inspectorGhostTitleBar} />
           <span className={s.inspectorGhostArt} />
@@ -24,8 +24,8 @@ export function WorkbenchEmptyCard({
             <span className={s.inspectorGhostLine} style={{ width: "54%" }} />
           </span>
         </div>
-        <p className={s.inspectorEmptyLabel}>{label}</p>
       </div>
+      <p className={s.inspectorEmptyLabel}>{label}</p>
     </div>
   );
 }

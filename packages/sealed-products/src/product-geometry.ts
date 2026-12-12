@@ -48,6 +48,26 @@ import {
   type BakedMasterCartonInstance,
 } from "./baked-master-carton";
 import {
+  createBakedCollectorDisplayInstance,
+  type BakedCollectorDisplayInstance,
+} from "./baked-collector-display";
+import {
+  createBakedPlaneswalkerBoxInstance,
+  type BakedPlaneswalkerBoxInstance,
+} from "./baked-planeswalker-box";
+import {
+  createBakedThemeBoosterInstance,
+  type BakedThemeBoosterInstance,
+} from "./baked-theme-booster";
+import {
+  createBakedSceneBoxInstance,
+  type BakedSceneBoxInstance,
+} from "./baked-scene-box";
+import {
+  createBakedSpellbookVaultInstance,
+  type BakedSpellbookVaultInstance,
+} from "./baked-spellbook-vault";
+import {
   DEFAULT_PRODUCT_SKIN,
   type SealedProductModelKind,
   type SealedProductSkin,
@@ -197,7 +217,11 @@ function createPackV3MeshGroup(
           artUrl: skin.artUrl ?? null,
           serif: 'Georgia, "Times New Roman", serif',
         },
-        { thickness: thicknessProfile, anisotropy: 4, resolution: 1024 },
+        {
+          thickness: thicknessProfile,
+          anisotropy: 4,
+          resolution: skin.thumbnailMode ? 512 : 1024,
+        },
       );
       if (disposed) {
         baked.dispose();
@@ -681,6 +705,181 @@ export function buildSealedProductModel(
       setOpenProgress = (p) => {
         pendingOpen = clamp01(p);
         bakedCarton?.setOpenProgress(pendingOpen);
+      };
+      break;
+    }
+
+    case "collector_display_box": {
+      let bakedCollector: BakedCollectorDisplayInstance | null = null;
+      let pendingOpen = 0;
+
+      if (typeof document === "undefined") {
+        add(group, new THREE.BoxGeometry(1.68, 0.72, 1.44), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.68, 0.05, 1.44), mats.heroPrintMat, [0, 0.38, 0]);
+        add(group, new THREE.BoxGeometry(1.48, 0.54, 1.24), mats.darkTrim, [0, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedCollectorDisplayInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedCollector = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
+
+      setOpenProgress = (p) => {
+        pendingOpen = clamp01(p);
+        bakedCollector?.setOpenProgress(pendingOpen);
+      };
+      break;
+    }
+
+    case "planeswalker_window_box": {
+      let bakedPlaneswalker: BakedPlaneswalkerBoxInstance | null = null;
+      let pendingOpen = 0;
+
+      if (typeof document === "undefined") {
+        add(group, new THREE.BoxGeometry(1.18, 2.02, 0.6), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(0.92, 1.24, 0.06), mats.heroPrintMat, [0, 0.14, 0.31]);
+        add(group, new THREE.BoxGeometry(0.96, 1.6, 0.44), mats.darkTrim, [0, -0.1, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedPlaneswalkerBoxInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedPlaneswalker = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
+
+      setOpenProgress = (p) => {
+        pendingOpen = clamp01(p);
+        bakedPlaneswalker?.setOpenProgress(pendingOpen);
+      };
+      break;
+    }
+
+    case "theme_booster": {
+      let bakedTheme: BakedThemeBoosterInstance | null = null;
+      let pendingOpen = 0;
+
+      if (typeof document === "undefined") {
+        add(group, new THREE.BoxGeometry(1.12, 2.08, 0.26), mats.heroPrintMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.12, 0.18, 0.06), mats.sideWrapMat, [0, 0.96, -0.1]);
+        add(group, new THREE.BoxGeometry(0.84, 1.22, 0.16), mats.darkTrim, [0, -0.12, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedThemeBoosterInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedTheme = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
+
+      setOpenProgress = (p) => {
+        pendingOpen = clamp01(p);
+        bakedTheme?.setOpenProgress(pendingOpen);
+      };
+      break;
+    }
+
+    case "scene_box": {
+      let bakedScene: BakedSceneBoxInstance | null = null;
+      let pendingOpen = 0;
+
+      if (typeof document === "undefined") {
+        add(group, new THREE.BoxGeometry(1.72, 1.54, 0.32), mats.sideWrapMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.52, 1.06, 0.05), mats.heroPrintMat, [0, 0.08, 0.17]);
+        add(group, new THREE.BoxGeometry(1.56, 1.22, 0.2), mats.darkTrim, [0, -0.06, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedSceneBoxInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedScene = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
+
+      setOpenProgress = (p) => {
+        pendingOpen = clamp01(p);
+        bakedScene?.setOpenProgress(pendingOpen);
+      };
+      break;
+    }
+
+    case "spellbook_vault": {
+      let bakedSpellbook: BakedSpellbookVaultInstance | null = null;
+      let pendingOpen = 0;
+
+      if (typeof document === "undefined") {
+        add(group, new THREE.BoxGeometry(1.36, 1.9, 0.48), mats.heroPrintMat, [0, 0, 0]);
+        add(group, new THREE.BoxGeometry(0.14, 1.9, 0.48), mats.accentMetal, [-0.66, 0, 0]);
+        add(group, new THREE.BoxGeometry(1.12, 1.66, 0.34), mats.darkTrim, [0.02, 0, 0]);
+      } else {
+        readyPromises.push(
+          (async () => {
+            try {
+              const instance = await createBakedSpellbookVaultInstance(skin);
+              if (disposed) {
+                instance.dispose();
+                return;
+              }
+              bakedSpellbook = instance;
+              instance.setOpenProgress(pendingOpen);
+              group.add(instance.group);
+              subDisposables.push(() => instance.dispose());
+            } catch {
+              // Graceful no-op if GLB is unavailable.
+            }
+          })(),
+        );
+      }
+
+      setOpenProgress = (p) => {
+        pendingOpen = clamp01(p);
+        bakedSpellbook?.setOpenProgress(pendingOpen);
       };
       break;
     }

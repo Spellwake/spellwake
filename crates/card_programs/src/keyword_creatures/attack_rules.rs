@@ -559,11 +559,11 @@ pub(super) fn compile(
         let rule = if line == format!("As long as {short} is tapped, no more than one creature can attack you each combat.") {
             AttackRequirement::LimitAttacksAtTappedController
         } else if line == "Creatures can't attack planeswalkers you control unless their controller pays {1} for each creature they control that's attacking a planeswalker you control." {
-            AttackRequirement::PayPerAttacker { protect_player: false, symbol: AttackCostSymbol::OneGeneric }
+            AttackRequirement::PayPerAttacker { protect_player: false, protect_planeswalkers: true, symbol: AttackCostSymbol::OneGeneric }
         } else if let Some(symbol) = line.strip_prefix("Creatures can't attack you or planeswalkers you control unless their controller pays ")
             .and_then(|tail| tail.strip_suffix(" for each of those creatures.")) {
             let symbol = match symbol { "{1}" => AttackCostSymbol::OneGeneric, "{W/P}" => AttackCostSymbol::WhitePhyrexian, _ => return None };
-            AttackRequirement::PayPerAttacker { protect_player: true, symbol }
+            AttackRequirement::PayPerAttacker { protect_player: true, protect_planeswalkers: true, symbol }
         } else if line == "Creatures with flying can't attack you or planeswalkers you control." {
             AttackRequirement::FlyingCannotAttackController
         } else if line == "This creature attacks each combat if able." {

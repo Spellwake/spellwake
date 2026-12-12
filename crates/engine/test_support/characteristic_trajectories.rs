@@ -1098,7 +1098,7 @@ pub(crate) fn cleanup_simultaneous() {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::Literal(2.into()),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 }),
             )],
         ),
@@ -1673,7 +1673,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                 spellwake_engine::program::ValueExpr::Literal(3.into()),
             ),
-            exile_if_dies: false,
+            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
         }),
     ));
     body.push(add_creature(ResolvedDuration::NoStatedDuration));
@@ -1686,7 +1686,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                 spellwake_engine::program::ValueExpr::Literal(3.into()),
             ),
-            exile_if_dies: false,
+            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
         }),
     ));
     let game = world(
@@ -1938,7 +1938,7 @@ pub(crate) fn cleanup_noncreature_marks() {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::Literal(2.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }),
                 )],
             ),

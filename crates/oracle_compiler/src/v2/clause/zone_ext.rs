@@ -436,7 +436,7 @@ pub(super) fn try_parse_put_ext(
                         from: Box::new(SubjectRef::SelfObject),
                         to: Box::new(to),
                         kind: CounterKind::Any,
-                        count: ValueExpr::PriorActionCount(PriorActionKind::ThatMany),
+                        count: Some(ValueExpr::PriorActionCount(PriorActionKind::ThatMany)),
                     },
                     Duration::Instant,
                 )],
@@ -845,7 +845,7 @@ pub(super) fn try_parse_put_ext(
             return Some(Ok((
                 vec![mutate_obj(
                     subject,
-                    ObjectMutation::PutCounters { kind, count },
+                    ObjectMutation::PutUpToCounters { kind, count },
                     Duration::Instant,
                 )],
                 (),
@@ -978,7 +978,7 @@ pub(super) fn try_parse_put_ext(
                             from: Box::new(SubjectRef::SelfObject),
                             to: Box::new(to),
                             kind,
-                            count: ValueExpr::Var(crate::v2::ir::VarName::X),
+                            count: None,
                         },
                         Duration::Instant,
                     )],
@@ -1773,11 +1773,11 @@ pub(super) fn try_parse_move_ext(ts: &mut TokenStream<'_>) -> Option<PResult<(Ve
     }
     ts.restore(cp);
     let count = if ts.eat_word("all") || ts.eat_phrase(&["any", "number", "of"]) {
-        ValueExpr::Const(0)
+        None
     } else if ts.eat_any_word(&["a", "an"]) {
-        ValueExpr::Const(1)
+        Some(ValueExpr::Const(1))
     } else if let Ok(v) = try_parse(ts, parse_value_expr) {
-        v
+        Some(v)
     } else {
         ts.restore(cp);
         return None;
@@ -2282,7 +2282,7 @@ pub(super) fn try_parse_exile_ext(
                     } else {
                         PlayerRef::ThatPlayer
                     }),
-                    ZoneOwner::Opponent => Some(PlayerRef::AnyOpponent),
+                    ZoneOwner::Opponent | ZoneOwner::SingleOpponent => Some(PlayerRef::AnyOpponent),
                     ZoneOwner::Opponents => Some(PlayerRef::EachOpponent),
                     ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
                     ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
@@ -2294,6 +2294,7 @@ pub(super) fn try_parse_exile_ext(
                     ZoneOwner::ChallengeDeck(c) => Some(PlayerRef::ChallengeDeck(c)),
                     ZoneOwner::Default
                     | ZoneOwner::Any
+                    | ZoneOwner::SinglePlayer
                     | ZoneOwner::All
                     | ZoneOwner::TheirOwners
                     | ZoneOwner::TheirControllers

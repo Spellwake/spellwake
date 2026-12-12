@@ -1,4 +1,12 @@
-import { useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  type UIEventHandler,
+} from "react";
 import { motion } from "motion/react";
 import { ArrowUp } from "@spellwake/ui/icons";
 import * as s from "./messages.css";
@@ -6,27 +14,37 @@ import * as s from "./messages.css";
 export const GROUP_GAP_MS = 5 * 60 * 1000;
 export const STAMP_GAP_MS = 15 * 60 * 1000;
 
-export const exactTimeOf = (iso: string): string =>
-  new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const EXACT_TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
+
+export const exactTimeOf = (iso: string): string => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : EXACT_TIME_FORMAT.format(date);
+};
 
 /** iOS-style relative timestamp divider for conversation bursts. */
 export function formatRelativeStamp(iso: string): string {
   const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffMin = Math.floor(diffMs / 60_000);
   if (diffMin < 1) return "Just now";
   if (diffMin < 60) return `${diffMin}m ago`;
 
-  const clock = date.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const clock = CLOCK_FORMAT.format(date);
   const startOfToday = new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -40,10 +58,7 @@ export function formatRelativeStamp(iso: string): string {
   const dayDiff = Math.round((startOfToday - startOfMsgDay) / 86_400_000);
   if (dayDiff === 0) return `Today ${clock}`;
   if (dayDiff === 1) return `Yesterday ${clock}`;
-  const dayLabel = date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
+  const dayLabel = DAY_FORMAT.format(date);
   return `${dayLabel}, ${clock}`;
 }
 
@@ -65,7 +80,7 @@ export function MessageSystemDivider({
  * Canonical Spellwake chat message bubble shared across Messages, Trade Room,
  * Host / Table Lobby, and In-Game Chat.
  */
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   body,
   isMine,
   groupPos = "solo",
@@ -96,11 +111,23 @@ export function MessageBubble({
       </span>
     </motion.div>
   );
-}
+});
+
+export type MessageComposerProps = {
+  label: string;
+  placeholder: string;
+  value: string;
+  maxLength?: number;
+  disabled?: boolean;
+  canSubmit: boolean;
+  isSending?: boolean;
+  onChange: (next: string) => void;
+  onSend: () => void;
+};
 
 /**
  * Canonical Spellwake pill chat composer shared across Messages, Trade Room,
- * Host / Table Lobby, and In-Game Chat.
+ * Host / Table Lobby, Tournament Hub, and In-Game Table Chat.
  * Enter sends; Shift+Enter adds a line; typing in an IME never sends.
  */
 export function MessageComposer({
@@ -113,27 +140,22 @@ export function MessageComposer({
   isSending = false,
   onChange,
   onSend,
-}: {
-  label: string;
-  placeholder: string;
-  value: string;
-  maxLength?: number;
-  disabled?: boolean;
-  canSubmit: boolean;
-  isSending?: boolean;
-  onChange: (next: string) => void;
-  onSend: () => void;
-}): ReactElement {
+}: MessageComposerProps): ReactElement {
   const ready = canSubmit && !disabled && !isSending;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const lastHeightRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    if (value.length === 0 && lastHeightRef.current === null) return;
     el.style.height = "auto";
-    const nextHeight = Math.min(el.scrollHeight, 120);
+    const scrollH = el.scrollHeight;
+    const nextHeight = Math.min(scrollH, 120);
+    lastHeightRef.current = nextHeight;
     el.style.height = `${nextHeight}px`;
-    el.style.overflowY = el.scrollHeight > 120 ? "auto" : "hidden";
+    el.style.overflowY = scrollH > 120 ? "auto" : "hidden";
   }, [value]);
 
   return (
@@ -178,3 +200,151 @@ export function MessageComposer({
     </div>
   );
 }
+
+export type ConversationMessage = {
+  id: string;
+  kind?: "message" | "system";
+  body: string;
+  createdAt: string;
+  /** Grouping key for consecutive messages (e.g. sender account ID or name). */
+  senderKey: string;
+  /** Optional display name shown in hover tooltip before the timestamp. */
+  senderName?: string;
+  isMine: boolean;
+};
+
+/**
+ * Canonical Spellwake conversation view — unified message list, timestamp
+ * dividers, burst grouping, 30px incoming avatars, and pill composer shared
+ * across Messages, Trade Room, Table Lobby, Tournament Hub, and Table Chat.
+ */
+export const MessageConversation = memo(function MessageConversation({
+  messages,
+  scrollRef,
+  ariaLabel = "Messages",
+  tabIndex,
+  onScroll,
+  loading = false,
+  empty,
+  beforeMessages,
+  afterMessages,
+  renderAvatar,
+  statusBar,
+  composer,
+  footer,
+}: {
+  messages: readonly ConversationMessage[];
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  ariaLabel?: string;
+  tabIndex?: number;
+  onScroll?: UIEventHandler<HTMLDivElement>;
+  loading?: boolean;
+  empty?: ReactNode;
+  beforeMessages?: ReactNode;
+  afterMessages?: ReactNode;
+  renderAvatar?: (msg: ConversationMessage) => ReactNode;
+  statusBar?: ReactNode;
+  composer?: MessageComposerProps | null;
+  footer?: ReactNode;
+}): ReactElement {
+  return (
+    <div className={s.main}>
+      <div
+        ref={scrollRef}
+        className={s.body}
+        role="log"
+        aria-label={ariaLabel}
+        tabIndex={tabIndex}
+        onScroll={onScroll}
+      >
+        {loading ? (
+          <div className={s.empty}>
+            <span className={s.spinner} aria-hidden="true" />
+          </div>
+        ) : (
+          <>
+            {beforeMessages}
+            {messages.length === 0
+              ? empty
+              : messages.map((msg, idx) => {
+                  if (msg.kind === "system") {
+                    return (
+                      <MessageSystemDivider key={msg.id}>
+                        {msg.body}
+                      </MessageSystemDivider>
+                    );
+                  }
+                  const prev = idx > 0 ? messages[idx - 1] : null;
+                  const next =
+                    idx + 1 < messages.length ? messages[idx + 1] : null;
+                  const currMs = Date.parse(msg.createdAt);
+                  const prevMs = prev ? Date.parse(prev.createdAt) : null;
+                  const nextMs = next ? Date.parse(next.createdAt) : null;
+                  const showStamp =
+                    !Number.isNaN(currMs) &&
+                    (prevMs === null ||
+                      Number.isNaN(prevMs) ||
+                      currMs - prevMs >= STAMP_GAP_MS);
+                  const samePrev =
+                    !showStamp &&
+                    prev?.kind !== "system" &&
+                    prev?.senderKey === msg.senderKey &&
+                    prevMs !== null &&
+                    !Number.isNaN(currMs) &&
+                    !Number.isNaN(prevMs) &&
+                    currMs - prevMs < GROUP_GAP_MS;
+                  const sameNext =
+                    next?.kind !== "system" &&
+                    next?.senderKey === msg.senderKey &&
+                    nextMs !== null &&
+                    !Number.isNaN(currMs) &&
+                    !Number.isNaN(nextMs) &&
+                    nextMs - currMs < GROUP_GAP_MS;
+                  const groupPos: MessageGroupPosition =
+                    samePrev && sameNext
+                      ? "middle"
+                      : samePrev
+                        ? "last"
+                        : sameNext
+                          ? "first"
+                          : "solo";
+                  const stampLabel = !Number.isNaN(currMs)
+                    ? exactTimeOf(msg.createdAt)
+                    : undefined;
+                  const tooltip =
+                    msg.senderName && stampLabel
+                      ? `${msg.senderName} · ${stampLabel}`
+                      : stampLabel ?? msg.senderName;
+
+                  return (
+                    <div key={msg.id}>
+                      {showStamp && (
+                        <MessageSystemDivider>
+                          {formatRelativeStamp(msg.createdAt)}
+                        </MessageSystemDivider>
+                      )}
+                      <MessageBubble
+                        body={msg.body}
+                        isMine={msg.isMine}
+                        groupPos={groupPos}
+                        groupedWithNext={sameNext}
+                        {...(tooltip ? { title: tooltip } : {})}
+                        avatar={
+                          !msg.isMine && !sameNext && renderAvatar
+                            ? renderAvatar(msg)
+                            : undefined
+                        }
+                      />
+                    </div>
+                  );
+                })}
+            {afterMessages}
+          </>
+        )}
+      </div>
+      {statusBar}
+      {composer && <MessageComposer {...composer} />}
+      {footer}
+    </div>
+  );
+});

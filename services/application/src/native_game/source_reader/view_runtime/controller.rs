@@ -31,6 +31,16 @@ pub enum NativeProbeOutcome {
     StaleBasis,
 }
 
+/// Outcome of a strictly read-only seat-scoped screenshot projection for an AI seat.
+pub enum NativeScreenshotViewOutcome {
+    View {
+        snapshot: Box<PlayerSnapshot>,
+        knowledge: Box<SeatKnowledgeView>,
+    },
+    NotFound,
+    StaleBasis,
+}
+
 /// Dry-run each candidate `PlayerAction` against a read-only `NativeScope` without
 /// mutating game state, retaining artifacts, or writing to any journal.
 #[must_use]
@@ -225,6 +235,10 @@ impl NativeGameRuntime {
         owner: &NativeHostOwner,
         original: &PlayerCommand,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        #[cfg(debug_assertions)]
+        if matches!(original.action, PlayerAction::Developer { .. }) {
+            return Err(invalid());
+        }
         if let Some(response) = repository.controller_original(secrets, proof, original)? {
             return Ok(response);
         }
@@ -430,5 +444,87 @@ impl NativeGameRuntime {
             probe_candidates_on_scope(&scope, &request.candidates)
         };
         Ok(NativeProbeOutcome::Results(results))
+    }
+
+    /// Strictly read-only seat-scoped projection (`PlayerSnapshot` + `SeatKnowledgeView`)
+    /// for rendering an AI player-perspective screenshot.
+    ///
+    /// Enforces `ControllerKind::Ai` on `seat_id`, projects strictly what that seat is
+    /// permitted to see (zero hidden opponent hand or library leakage), and performs zero
+    /// state mutations, zero journal writes, and zero view publication.
+    ///
+    /// # Errors
+    /// Returns `NativeSourceError` if authoritative source recovery or artifact loading fails.
+    pub fn screenshot_view_for_seat(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+        seat_id: Uuid,
+        basis: Option<&crate::player_wire::PlayerBasis>,
+    ) -> Result<NativeScreenshotViewOutcome, NativeSourceError> {
+        if game_id.is_nil() || seat_id.is_nil() {
+            return Err(invalid());
+        }
+        let Some(recovered) = repository.recover_cached(
+            game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(NativeScreenshotViewOutcome::NotFound);
+        };
+        let is_ai_seat = recovered
+            .source()
+            .controllers()
+            .any(|(sid, _, kind)| sid == seat_id && kind == ControllerKind::Ai);
+        if !is_ai_seat {
+            return Ok(NativeScreenshotViewOutcome::NotFound);
+        }
+        if let Some(expected_basis) = basis
+            && *recovered.checkpoint().basis() != *expected_basis
+        {
+            return Ok(NativeScreenshotViewOutcome::StaleBasis);
+        }
+        let binding = recovered
+            .checkpoint()
+            .binding(seat_id)
+            .map_err(|e| NativeSourceError(Failure::Checkpoint(e)))?;
+        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|e| NativeSourceError(Failure::Initial(e)))?;
+        let (snapshot, knowledge) = if let Some(view) = repository.read_existing_live_view(
+            &self.store,
+            binding.clone(),
+            &recovered,
+            &display,
+        )? {
+            let knowledge = recovered.checkpoint().seat_knowledge(
+                seat_id,
+                &display,
+                Some(view.scope()),
+                view.snapshot(),
+            );
+            (view.into_snapshot(), knowledge)
+        } else {
+            let mut scope = NativeScope::new(recovered.checkpoint().state(), binding)
+                .map_err(|e| NativeSourceError(Failure::Bridge(e)))?;
+            let metadata = NativeProjectionMetadata {
+                through_event_sequence: recovered.source().last_event_sequence().clone(),
+                deadline_at: None,
+                disclosure: NativeDisclosure::LiveParticipant,
+            };
+            let snapshot = scope.project(&metadata, &display).map_err(|_| invalid())?;
+            let knowledge =
+                recovered
+                    .checkpoint()
+                    .seat_knowledge(seat_id, &display, Some(&scope), &snapshot);
+            (snapshot, knowledge)
+        };
+        Ok(NativeScreenshotViewOutcome::View {
+            snapshot: Box::new(snapshot),
+            knowledge: Box::new(knowledge),
+        })
     }
 }

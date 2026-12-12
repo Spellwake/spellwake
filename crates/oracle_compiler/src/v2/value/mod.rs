@@ -4582,6 +4582,8 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     subject: Box::new(SubjectRef::SelfObject),
                     kind: CounterKind::Loyalty,
                 })
+            } else if ts.eat_word("intensity") {
+                Some(ValueExpr::ObjectIntensity(Box::new(SubjectRef::SelfObject)))
             } else {
                 None
             };
@@ -4826,12 +4828,37 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         ts.restore(kcp);
     }
 
-    // `its mana value` / `its power` / `its toughness` / `its loyalty` / `his/her power/toughness`
+    // `its mana value` / `its power` / `its toughness` / `its loyalty` / `its intensity` / `his/her power/toughness`
     if ts.eat_phrase(&["its", "loyalty"]) {
         return Ok(ValueExpr::CounterCount {
             subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
             kind: CounterKind::Loyalty,
         });
+    }
+    if ts.eat_phrase(&["its", "intensity"]) {
+        return Ok(ValueExpr::ObjectIntensity(Box::new(SubjectRef::Anaphora(
+            AnaphoraRef::It,
+        ))));
+    }
+    if ts.eat_phrase(&["that", "creature's", "intensity"]) {
+        return Ok(ValueExpr::ObjectIntensity(Box::new(SubjectRef::Anaphora(
+            AnaphoraRef::ThatCreature,
+        ))));
+    }
+    if ts.eat_phrase(&["that", "card's", "intensity"]) {
+        return Ok(ValueExpr::ObjectIntensity(Box::new(SubjectRef::Anaphora(
+            AnaphoraRef::ThatCard,
+        ))));
+    }
+    if ts.eat_phrase(&["that", "permanent's", "intensity"]) {
+        return Ok(ValueExpr::ObjectIntensity(Box::new(SubjectRef::Anaphora(
+            AnaphoraRef::ThatPermanent,
+        ))));
+    }
+    if ts.eat_phrase(&["that", "spell's", "intensity"]) {
+        return Ok(ValueExpr::ObjectIntensity(Box::new(SubjectRef::Anaphora(
+            AnaphoraRef::ThatSpell,
+        ))));
     }
     const PRONOUN_STAT_TABLE: &[(&[&str], StatKind)] = &[
         (&["its", "mana", "value"], StatKind::ManaValue),

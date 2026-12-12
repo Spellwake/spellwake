@@ -20,7 +20,8 @@ export function TaskHeader({
   onRename,
   children,
 }: {
-  back: { label: string; onActivate: () => void };
+  /** Omit for locked-in event flows where leaving requires an explicit Drop. */
+  back?: { label: string; onActivate: () => void } | undefined;
   title: string;
   /** Commits a new, non-empty title. Omit for a fixed title. */
   onRename?: (title: string) => void;
@@ -43,14 +44,16 @@ export function TaskHeader({
   };
   return (
     <header className={s.taskHeader} data-frame="task-header">
-      <ActionButton
-        treatment="compact-form"
-        icon={<ChevronLeft />}
-        onClick={back.onActivate}
-      >
-        {back.label}
-      </ActionButton>
-      <div className={s.taskTitleRow}>
+      {back && (
+        <ActionButton
+          treatment="compact-form"
+          icon={<ChevronLeft />}
+          onClick={back.onActivate}
+        >
+          {back.label}
+        </ActionButton>
+      )}
+      <div className={s.taskTitleRow} data-no-back={!back ? "true" : undefined}>
         {draft === null ? (
           <h1 className={s.taskTitle}>
             {title}

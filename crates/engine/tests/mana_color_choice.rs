@@ -167,7 +167,7 @@ fn world() -> GameState {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }),
                 )],
                 BodyTarget::SINGLE_CREATURE,
@@ -1101,7 +1101,7 @@ fn copy_pending() -> GameState {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }),
                 )],
                 BodyTarget::SINGLE_CREATURE,
@@ -1151,7 +1151,7 @@ fn damage_pending() -> GameState {
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::Literal(3.into()),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                         },
                     )),
                 ],

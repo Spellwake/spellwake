@@ -581,7 +581,7 @@ fn copied_spell_retain_and_changed_targets_are_bound_options() {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -685,7 +685,7 @@ fn trigger_order_then_target_use_actual_instances_and_controller() {
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::literal(1),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                         },
                     ))],
                 )
@@ -848,7 +848,7 @@ fn singleton_damage_effect_order_uses_only_current_offered_application() {
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::literal(3),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                         },
                     ))],
                 ),
@@ -2608,7 +2608,7 @@ fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_inva
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::literal(2),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 },
             ))],
         ),
@@ -2629,7 +2629,7 @@ fn damage_source_choice_projects_public_labels_round_trips_wire_and_rejects_inva
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::literal(2),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 },
             ))],
         ),

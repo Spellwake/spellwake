@@ -829,15 +829,30 @@ fn parse_total_count_sum_expr(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
             && let Ok(first) = try_parse(ts, parse_object_filter)
             && !first.is_empty()
         {
+            let inferred_owner = match first.controller {
+                Some(
+                    crate::ast::ControllerRelation::Opponent
+                    | crate::ast::ControllerRelation::Opponents,
+                ) => Some(crate::v2::ir::ZoneOwner::Opponents),
+                Some(crate::ast::ControllerRelation::You) => Some(crate::v2::ir::ZoneOwner::You),
+                _ => None,
+            };
             let mut acc = ValueExpr::Count(Box::new(first));
             loop {
                 let pcp = ts.checkpoint();
                 if ts.eat_phrase(&["plus", "the"]) {
                     let _ = ts.eat_word("total");
                     if ts.eat_phrase(&["number", "of"])
-                        && let Ok(next) = try_parse(ts, parse_object_filter)
+                        && let Ok(mut next) = try_parse(ts, parse_object_filter)
                         && !next.is_empty()
                     {
+                        if let Some(owner) = inferred_owner {
+                            for z in &mut next.zones {
+                                if z.owner == crate::v2::ir::ZoneOwner::ThatPlayer {
+                                    z.owner = owner;
+                                }
+                            }
+                        }
                         acc = ValueExpr::Add(
                             Box::new(acc),
                             Box::new(ValueExpr::Count(Box::new(next))),

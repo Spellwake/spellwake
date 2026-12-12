@@ -34,7 +34,7 @@ export function ActionButton({
 }: ActionButtonProps) {
   const isPending = Boolean(pending || loading);
   const placement: PendingPlacement =
-    loadingPlacement ?? pendingPlacement ?? "start";
+    loadingPlacement ?? pendingPlacement ?? "center";
   const classes = [
     s.button,
     emphasis === "primary" && s.emphasis,

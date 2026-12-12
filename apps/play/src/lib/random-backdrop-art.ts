@@ -41,29 +41,38 @@ function todayDateKey(): string {
   return `${year}-${month}-${day}`;
 }
 
+let cachedBackdropMemory: CachedBackdrop | null | undefined;
+
 function readCachedBackdrop(): CachedBackdrop | null {
+  if (cachedBackdropMemory !== undefined) return cachedBackdropMemory;
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(DAILY_BACKDROP_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) {
+      cachedBackdropMemory = null;
+      return null;
+    }
     const parsed = CachedBackdropSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
+    cachedBackdropMemory = parsed.success ? parsed.data : null;
+    return cachedBackdropMemory;
   } catch {
+    cachedBackdropMemory = null;
     return null;
   }
 }
 
 function writeCachedBackdrop(date: string, art: BackdropArt): void {
+  const payload: CachedBackdrop = {
+    date,
+    art: {
+      url: art.url,
+      focus: art.focus,
+      artist: art.artist ?? null,
+    },
+  };
+  cachedBackdropMemory = payload;
   if (typeof window === "undefined") return;
   try {
-    const payload: CachedBackdrop = {
-      date,
-      art: {
-        url: art.url,
-        focus: art.focus,
-        artist: art.artist ?? null,
-      },
-    };
     window.localStorage.setItem(
       DAILY_BACKDROP_STORAGE_KEY,
       JSON.stringify(payload),

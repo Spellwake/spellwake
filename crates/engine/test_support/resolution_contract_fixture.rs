@@ -167,7 +167,7 @@ pub fn body(
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             ValueExpr::Literal(quantity(&row["amount"])?),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }))
                 }
                 "CopySpell" => Instruction::StackOp(Box::new(

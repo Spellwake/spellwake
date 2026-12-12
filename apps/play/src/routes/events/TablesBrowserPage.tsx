@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -21,7 +23,8 @@ import { StageEmpty } from "../../components/StageEmpty";
 import { InspectorStage, stageStyles } from "../../components/stage";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useShellLayout } from "../../lib/display-scale";
-import { TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
+import { isAdvancedBotTier } from "../../lib/bot-names";
+import { AdvancedBotPip, TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
 import { PrizeSummaryInline } from "./PrizeBreakdown";
 import { useTableBackdropArt } from "./table-backdrop";
 import {
@@ -68,7 +71,7 @@ function InlineCoin({ amount }: { amount: number }): ReactElement {
   );
 }
 
-function TableRowItem({
+const TableRowItem = memo(function TableRowItem({
   table,
   formatName,
   selected,
@@ -82,8 +85,8 @@ function TableRowItem({
   selected: boolean;
   isActive: boolean;
   leaving?: boolean;
-  onSelect: () => void;
-  onLeaveLobby?: () => void;
+  onSelect: (table: TableSummary) => void;
+  onLeaveLobby?: (table: TableSummary) => void;
 }): ReactElement {
   const entryCoins = totalEntryCoins(table);
   const showPips = table.targetSeats <= 8;
@@ -96,11 +99,11 @@ function TableRowItem({
       className={s.tableRow}
       aria-selected={selected}
       data-active={isActive ? "true" : undefined}
-      onClick={onSelect}
+      onClick={() => onSelect(table)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onSelect();
+          onSelect(table);
         }
       }}
     >
@@ -147,7 +150,7 @@ function TableRowItem({
             pending={Boolean(leaving)}
             onClick={(e) => {
               e.stopPropagation();
-              onLeaveLobby();
+              onLeaveLobby(table);
             }}
           >
             Leave
@@ -164,17 +167,47 @@ function TableRowItem({
       </div>
     </div>
   );
-}
+});
 
 function InspectorCountdown({
   expiresMs,
-  nowMs,
 }: {
   expiresMs: number;
-  nowMs: number;
 }): ReactElement {
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const diffSec = Math.max(0, Math.floor((expiresMs - nowMs) / 1000));
   const hours = Math.floor(diffSec / 3600);
+
+  useEffect(() => {
+    let timerId: number | null = null;
+    const scheduleNext = () => {
+      const now = Date.now();
+      const remMs = expiresMs - now;
+      if (remMs <= 0) {
+        setNowMs(now);
+        return;
+      }
+      const remSec = Math.floor(remMs / 1000);
+      let delayMs: number;
+      if (remSec >= 3600) {
+        const msUntilNextMinute = (remMs % 60_000) || 60_000;
+        const msUntilUnderOneHour = remMs - 3_599_000;
+        delayMs = Math.max(250, Math.min(msUntilNextMinute, msUntilUnderOneHour));
+      } else {
+        delayMs = Math.max(200, (remMs % 1000) || 1000);
+      }
+      timerId = window.setTimeout(() => {
+        setNowMs(Date.now());
+        scheduleNext();
+      }, delayMs);
+    };
+    setNowMs(Date.now());
+    scheduleNext();
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [expiresMs]);
+
   const minutes = Math.floor((diffSec % 3600) / 60);
   const seconds = diffSec % 60;
   const urgent = diffSec <= 10 * 60;
@@ -230,7 +263,6 @@ function TableInspectorContent({
   activeLobbyId,
   joiningId,
   leavingId,
-  nowMs,
   onJoin,
   onReturn,
   onLeave,
@@ -240,7 +272,6 @@ function TableInspectorContent({
   activeLobbyId: string | null;
   joiningId: string | null;
   leavingId: string | null;
-  nowMs: number;
   onJoin: (table: TableSummary) => void;
   onReturn: (table: TableSummary) => void;
   onLeave: (table: TableSummary) => void;
@@ -337,7 +368,7 @@ function TableInspectorContent({
         <div className={s.inspectorTopRow}>
           <p className={stageStyles.inspectorEyebrow}>{eyebrow}</p>
           {table.state === "lobby" && expiresMs !== null && (
-            <InspectorCountdown expiresMs={expiresMs} nowMs={nowMs} />
+            <InspectorCountdown expiresMs={expiresMs} />
           )}
         </div>
         <h2 className={stageStyles.inspectorTitle}>{table.title}</h2>
@@ -360,6 +391,7 @@ function TableInspectorContent({
                   <TableSeatAvatar
                     accountId={slot.accountId}
                     isBot={slot.controllerKind === "ai"}
+                    aiTier={slot.aiTier}
                     diameter={34}
                   />
                   <span
@@ -367,6 +399,10 @@ function TableInspectorContent({
                     data-self={slot.isSelf ? "true" : undefined}
                   >
                     {slot.isSelf ? "You" : slot.username}
+                    {slot.controllerKind === "ai" &&
+                      isAdvancedBotTier(slot.aiTier) && (
+                        <AdvancedBotPip size={11} />
+                      )}
                   </span>
                 </>
               ) : (
@@ -514,12 +550,6 @@ export function TablesBrowserPage({
   });
   const deferredSearch = useDeferredValue(query.q);
   const [mobileInspectOpen, setMobileInspectOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   const formatOptions = useMemo<SelectOption[]>(() => {
     const seen = new Map<string, string>();
@@ -637,12 +667,15 @@ export function TablesBrowserPage({
     selectedFormatName,
   );
 
-  function handleSelect(table: TableSummary) {
-    void setQuery({ table: table.id });
-    if (layout === "compact") {
-      setMobileInspectOpen(true);
-    }
-  }
+  const handleSelect = useCallback(
+    (table: TableSummary) => {
+      void setQuery({ table: table.id });
+      if (layout === "compact") {
+        setMobileInspectOpen(true);
+      }
+    },
+    [setQuery, layout],
+  );
 
   const hasTables = orderedTables.length > 0;
   const hostDisabled = Boolean(activeLobbyId);
@@ -732,8 +765,8 @@ export function TablesBrowserPage({
                       selected={selectedTable?.id === activeLobby.id}
                       isActive
                       leaving={leavingId === activeLobby.id}
-                      onSelect={() => onReturnToLobby(activeLobby)}
-                      onLeaveLobby={() => onLeaveLobby(activeLobby)}
+                      onSelect={onReturnToLobby}
+                      onLeaveLobby={onLeaveLobby}
                     />
                   </>
                 )}
@@ -754,7 +787,7 @@ export function TablesBrowserPage({
                         }
                         selected={selectedTable?.id === table.id}
                         isActive={false}
-                        onSelect={() => handleSelect(table)}
+                        onSelect={handleSelect}
                       />
                     ))}
                   </>
@@ -776,7 +809,7 @@ export function TablesBrowserPage({
                         }
                         selected={selectedTable?.id === table.id}
                         isActive={false}
-                        onSelect={() => handleSelect(table)}
+                        onSelect={handleSelect}
                       />
                     ))}
                   </>
@@ -798,7 +831,7 @@ export function TablesBrowserPage({
                         }
                         selected={selectedTable?.id === table.id}
                         isActive={false}
-                        onSelect={() => handleSelect(table)}
+                        onSelect={handleSelect}
                       />
                     ))}
                   </>
@@ -822,7 +855,7 @@ export function TablesBrowserPage({
                         }
                         selected={selectedTable?.id === table.id}
                         isActive={false}
-                        onSelect={() => handleSelect(table)}
+                        onSelect={handleSelect}
                       />
                     ))}
                   </>
@@ -842,7 +875,6 @@ export function TablesBrowserPage({
                   activeLobbyId={activeLobbyId}
                   joiningId={joiningId}
                   leavingId={leavingId}
-                  nowMs={nowMs}
                   onJoin={onJoinTable}
                   onReturn={onReturnToLobby}
                   onLeave={onLeaveLobby}
@@ -896,7 +928,6 @@ export function TablesBrowserPage({
             activeLobbyId={activeLobbyId}
             joiningId={joiningId}
             leavingId={leavingId}
-            nowMs={nowMs}
             onJoin={(t) => {
               setMobileInspectOpen(false);
               onJoinTable(t);

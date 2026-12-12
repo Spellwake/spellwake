@@ -736,92 +736,249 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
     ) -> bool {
         effects.iter().any(|eff| match eff {
-            v2::Effect::MutatePlayer {
-                mutation:
-                    v2::PlayerMutation::AddMana(v2::ManaSpec::ColorFromDomain {
-                        domain: v2::ManaColorDomain::ExiledWithSelf,
-                        ..
-                    })
-                    | v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendPurpose(
-                        v2::ManaSpendPurpose::CastLastExiledWithSelf,
-                    )),
+            v2::Effect::MutatePlayer { mutation, .. } => match mutation {
+                v2::PlayerMutation::AddMana(v2::ManaSpec::ColorFromDomain {
+                    domain: v2::ManaColorDomain::ExiledWithSelf,
+                    ..
+                })
+                | v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendPurpose(
+                    v2::ManaSpendPurpose::CastLastExiledWithSelf,
+                )) => true,
+                v2::PlayerMutation::GrantPlayPermission { subject, .. }
+                | v2::PlayerMutation::RetargetAtRandom { subject }
+                | v2::PlayerMutation::RollDieAndStore {
+                    target: subject, ..
+                }
+                | v2::PlayerMutation::ActivateLoyaltyAsThoughUnactivated(subject) => {
+                    subject_reads_exiled(subject)
+                }
+                v2::PlayerMutation::Retarget {
+                    subject,
+                    new_target,
+                } => {
+                    subject_reads_exiled(subject)
+                        || new_target.as_deref().is_some_and(subject_reads_exiled)
+                }
+                v2::PlayerMutation::AddManaSpendRider {
+                    spell_filter,
+                    rider,
+                } => filter_reads_exiled(spell_filter) || effects_read(rider, value_reads_exiled),
+                v2::PlayerMutation::Behold(flt) => filter_reads_exiled(flt),
+                v2::PlayerMutation::ChooseFilteredCardName { filter: flt }
+                | v2::PlayerMutation::GuessCardNameOnDraft { filter: flt, .. } => {
+                    filter_reads_exiled(flt)
+                }
+                v2::PlayerMutation::GainCounters { count: amount, .. }
+                | v2::PlayerMutation::ScaledAction { amount, .. }
+                | v2::PlayerMutation::Amass { amount, .. }
+                | v2::PlayerMutation::Empower { amount, .. }
+                | v2::PlayerMutation::XMaxBound(amount)
+                | v2::PlayerMutation::OpenAttractions(amount)
+                | v2::PlayerMutation::ReduceSpeed { amount, .. } => value_reads_exiled(amount),
+                _ => false,
+            },
+            v2::Effect::IntroduceCard { subject, .. } => subject_reads_exiled(subject),
+            v2::Effect::ZoneOp {
+                subject,
+                except,
+                count,
                 ..
-            } => true,
-            v2::Effect::IntroduceCard { subject, .. } => matches!(
-                subject.as_ref(),
-                v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject
-                )
-            ),
-            v2::Effect::ZoneOp { subject, count, .. } => {
-                let subj_reads = match subject {
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject,
-                    ) => true,
-                    v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
-                        f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                    }
-                    _ => false,
-                };
-                subj_reads || count.as_ref().is_some_and(|c| value_reads_exiled(&c.count))
+            } => {
+                subject_reads_exiled(subject)
+                    || except.as_deref().is_some_and(subject_reads_exiled)
+                    || count.as_ref().is_some_and(|c| value_reads_exiled(&c.count))
+            }
+            v2::Effect::CopyObject { subject, count, .. } => {
+                subject_reads_exiled(subject) || value_reads_exiled(count)
+            }
+            v2::Effect::ApplyContinuous { effect, .. } => {
+                static_reads_exiled(effect, value_reads_exiled)
+            }
+            v2::Effect::PromptChoice { kind, .. } | v2::Effect::SecretlyChoose { kind, .. } => {
+                choice_kind_reads_exiled(kind, value_reads_exiled)
             }
             v2::Effect::BindVariable { expr, body, .. } => {
                 value_reads_exiled(expr) || effects_read(body, value_reads_exiled)
             }
-            v2::Effect::MutateObject { mutation, .. } => match mutation {
-                v2::ObjectMutation::PutCounters { count, .. }
-                | v2::ObjectMutation::RemoveCounters {
-                    count: Some(count), ..
-                } => value_reads_exiled(count),
-                v2::ObjectMutation::ModifyPT { scale: Some(s), .. } => value_reads_exiled(s),
-                _ => false,
-            },
-            v2::Effect::AdjustLife { amount, .. } | v2::Effect::DealDamage { amount, .. } => {
-                value_reads_exiled(amount)
+            v2::Effect::DefineVariable { expr, .. } => value_reads_exiled(expr),
+            v2::Effect::MutateObject {
+                subject, mutation, ..
+            } => {
+                subject_reads_exiled(subject)
+                    || match mutation {
+                        v2::ObjectMutation::PutCounters { count, .. }
+                        | v2::ObjectMutation::RemoveCounters {
+                            count: Some(count), ..
+                        } => value_reads_exiled(count),
+                        v2::ObjectMutation::ModifyPT { scale: Some(s), .. } => {
+                            value_reads_exiled(s)
+                        }
+                        _ => false,
+                    }
+            }
+            v2::Effect::AdjustLife { amount, .. } => value_reads_exiled(amount),
+            v2::Effect::DealDamage {
+                source,
+                target,
+                amount,
+                ..
+            } => {
+                subject_reads_exiled(source)
+                    || subject_reads_exiled(target)
+                    || value_reads_exiled(amount)
             }
             v2::Effect::CreateToken { count, .. } => value_reads_exiled(count),
             v2::Effect::Optional { body, .. }
-            | v2::Effect::ForEach { body, .. }
             | v2::Effect::ScopedDuration { body, .. }
-            | v2::Effect::Unless { body, .. } => effects_read(body, value_reads_exiled),
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::ReflexiveTrigger(body)
+            | v2::Effect::ReplacePrevious(body)
+            | v2::Effect::DelayedTrigger { body, .. }
+            | v2::Effect::StartingWith { body, .. }
+            | v2::Effect::RepeatAsManyTimesAsYouChoose { body }
+            | v2::Effect::BeforePriorFight(body)
+            | v2::Effect::AsATeam(body)
+            | v2::Effect::IfDidntPay { body, .. } => effects_read(body, value_reads_exiled),
+            v2::Effect::Unless {
+                body, condition, ..
+            } => {
+                effects_read(body, value_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::Effect::UnlessEffect { body, unless } => {
+                effects_read(body, value_reads_exiled) || effects_read(unless, value_reads_exiled)
+            }
+            v2::Effect::ForEach { over, body } => {
+                for_each_domain_reads_exiled(over, value_reads_exiled)
+                    || effects_read(body, value_reads_exiled)
+            }
+            v2::Effect::FriendOrFoe {
+                friend_body,
+                foe_body,
+            } => {
+                effects_read(friend_body, value_reads_exiled)
+                    || effects_read(foe_body, value_reads_exiled)
+            }
             v2::Effect::BranchCondition {
                 condition,
                 then_body,
                 else_body,
                 ..
             } => {
-                cond_reads_exiled(condition)
+                cond_reads_exiled(condition, value_reads_exiled)
                     || effects_read(then_body, value_reads_exiled)
                     || effects_read(else_body, value_reads_exiled)
             }
+            v2::Effect::EntersTappedAndAttacking { subject, .. }
+            | v2::Effect::EntersBlocking { subject, .. }
+            | v2::Effect::EntersFlipped { subject, .. }
+            | v2::Effect::PutCardUnderLibraryTop { subject, .. } => subject_reads_exiled(subject),
             v2::Effect::RestartGame {
                 keep_exiled: Some(f),
-            } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
+            } => filter_reads_exiled(f),
             _ => false,
         })
     }
-    let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
-        fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
-            filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                || filter.predicates.iter().any(|p| {
-                    matches!(
-                        p,
-                        v2::FilterPredicate::AffectedByPriorAction(_)
-                            | v2::FilterPredicate::AmongPriorCards
-                    )
-                })
+    fn choice_kind_reads_exiled(
+        kind: &v2::ChoiceKind,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
+        match kind {
+            v2::ChoiceKind::ChooseObject(subj)
+            | v2::ChoiceKind::ChooseKeywordAndGrant { subject: subj, .. }
+            | v2::ChoiceKind::ChooseCounterFromList { subject: subj, .. }
+            | v2::ChoiceKind::ChooseCounterOn(subj)
+            | v2::ChoiceKind::ChooseRandomMissingCounter { subject: subj, .. } => {
+                subject_reads_exiled(subj)
+            }
+            v2::ChoiceKind::ChooseColorOfFilter(flt)
+            | v2::ChoiceKind::ChooseObjectsRange { filter: flt, .. } => filter_reads_exiled(flt),
+            v2::ChoiceKind::Modal { modes, .. } => modes
+                .iter()
+                .any(|m| effects_read(&m.body, value_reads_exiled)),
+            v2::ChoiceKind::ModalConditionalUpgrade {
+                condition, modes, ..
+            } => {
+                cond_reads_exiled(condition, value_reads_exiled)
+                    || modes
+                        .iter()
+                        .any(|m| effects_read(&m.body, value_reads_exiled))
+            }
+            v2::ChoiceKind::Spree { modes } => modes
+                .iter()
+                .any(|m| effects_read(&m.body, value_reads_exiled)),
+            v2::ChoiceKind::VillainousChoice { options }
+            | v2::ChoiceKind::ChooseBranch(options) => {
+                options.iter().any(|b| effects_read(b, value_reads_exiled))
+            }
+            _ => false,
         }
+    }
+    fn for_each_domain_reads_exiled(
+        over: &v2::ForEachDomain,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
+        match over {
+            v2::ForEachDomain::PlayersMatching(subj) | v2::ForEachDomain::ColorsOfSubject(subj) => {
+                subject_reads_exiled(subj)
+            }
+            v2::ForEachDomain::Object(flt)
+            | v2::ForEachDomain::ColorAmong(flt)
+            | v2::ForEachDomain::GraveyardWith(flt)
+            | v2::ForEachDomain::EachPlayerWhoDidntMoveMatching { filter: flt, .. } => {
+                filter_reads_exiled(flt)
+            }
+            v2::ForEachDomain::EachPlayerWhoDidnt { prior_action, .. } => {
+                effects_read(prior_action, value_reads_exiled)
+            }
+            v2::ForEachDomain::Count(val) | v2::ForEachDomain::EachUnitOfValue(val) => {
+                value_reads_exiled(val)
+            }
+            _ => false,
+        }
+    }
+    fn subject_reads_exiled(subject: &v2::SubjectRef) -> bool {
+        match subject {
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
+            )
+            | v2::SubjectRef::ExiledCardsUsedToCraft => true,
+            v2::SubjectRef::Group(f)
+            | v2::SubjectRef::All(f)
+            | v2::SubjectRef::Each(f)
+            | v2::SubjectRef::Counted { filter: f, .. }
+            | v2::SubjectRef::TargetObject { filter: f, .. }
+            | v2::SubjectRef::PlayersDealtCombatDamageBy { source: f, .. }
+            | v2::SubjectRef::PlayerWhoControls { filter: f, .. }
+            | v2::SubjectRef::LastDamageSourceController { source: f, .. } => {
+                filter_reads_exiled(f)
+            }
+            v2::SubjectRef::Compound(parts) => parts.iter().any(subject_reads_exiled),
+            v2::SubjectRef::CompoundChoice { items, .. } => items.iter().any(subject_reads_exiled),
+            v2::SubjectRef::PlayerOtherThanController { of, .. } => subject_reads_exiled(of),
+            _ => false,
+        }
+    }
+    fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
+        filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            || filter.predicates.iter().any(|p| match p {
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay) => {
+                    true
+                }
+                v2::FilterPredicate::SharesPropertyWith { reference, .. } => {
+                    subject_reads_exiled(reference)
+                }
+                v2::FilterPredicate::AnyOf(filters) => filters.iter().any(filter_reads_exiled),
+                _ => false,
+            })
+    }
+    let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
         fn rec(e: &v2::ValueExpr) -> bool {
             match e {
-                v2::ValueExpr::ObjectStat { subject, .. } => match subject.as_ref() {
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
-                    ) => true,
-                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
-                        filter_reads_exiled(f)
-                    }
-                    _ => false,
-                },
+                v2::ValueExpr::SharedCardTypesWithExiledBySelf => true,
+                v2::ValueExpr::ObjectStat { subject, .. } => subject_reads_exiled(subject),
                 v2::ValueExpr::AggregateStat { filter, .. } | v2::ValueExpr::Count(filter) => {
                     filter_reads_exiled(filter)
                 }
@@ -834,22 +991,43 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         }
         rec(expr)
     };
-    fn cond_reads_exiled(cond: &v2::ConditionExpr) -> bool {
+    fn cond_reads_exiled(
+        cond: &v2::ConditionExpr,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
         match cond {
-            v2::ConditionExpr::SharesTypeWith { other, .. } => match other.as_ref() {
-                v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
-                    f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                }
-                _ => false,
-            },
+            v2::ConditionExpr::SharesTypeWith { subject, other, .. } => {
+                subject_reads_exiled(subject) || subject_reads_exiled(other)
+            }
             v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => true,
-            v2::ConditionExpr::FilterCheck { filter, .. } => {
-                filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            v2::ConditionExpr::FilterCheck { filter, .. }
+            | v2::ConditionExpr::ZoneHasCount { filter, .. } => filter_reads_exiled(filter),
+            v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+                value_reads_exiled(lhs) || value_reads_exiled(rhs)
             }
             v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
-                cond_reads_exiled(a) || cond_reads_exiled(b)
+                cond_reads_exiled(a, value_reads_exiled) || cond_reads_exiled(b, value_reads_exiled)
             }
-            v2::ConditionExpr::Not(inner) => cond_reads_exiled(inner),
+            v2::ConditionExpr::Not(inner) => cond_reads_exiled(inner, value_reads_exiled),
+            _ => false,
+        }
+    }
+    fn trigger_event_reads_exiled(ev: &v2::TriggerEvent) -> bool {
+        match ev {
+            v2::TriggerEvent::SpellCast { spell, .. }
+            | v2::TriggerEvent::SpellCopied { spell, .. } => {
+                spell.as_ref().is_some_and(filter_reads_exiled)
+            }
+            v2::TriggerEvent::ZoneChange { subject, .. } | v2::TriggerEvent::Dies { subject } => {
+                subject_reads_exiled(subject)
+            }
+            v2::TriggerEvent::Attacks { subject, .. } => {
+                subject.as_ref().is_some_and(subject_reads_exiled)
+            }
+            v2::TriggerEvent::DealsDamage { source, target, .. } => {
+                source.as_ref().is_some_and(subject_reads_exiled)
+                    || target.as_ref().is_some_and(subject_reads_exiled)
+            }
             _ => false,
         }
     }
@@ -869,21 +1047,37 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             v2::StaticAbility::ZoneCastPermission {
                 filter, condition, ..
             } => {
-                filter
-                    .as_ref()
-                    .is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
-                    || condition.as_ref().is_some_and(cond_reads_exiled)
+                filter.as_ref().is_some_and(filter_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
             }
             v2::StaticAbility::ZoneCastPermissionExt {
                 filter, condition, ..
             } => {
-                filter
-                    .as_ref()
-                    .is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
-                    || condition.as_ref().is_some_and(cond_reads_exiled)
+                filter.as_ref().is_some_and(filter_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::StaticAbility::CostModifier {
+                subject,
+                scale,
+                condition,
+                ..
+            } => {
+                filter_reads_exiled(subject)
+                    || scale.as_ref().is_some_and(value_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::StaticAbility::CostModifierMaxCap { inner, .. } => {
+                static_reads_exiled(inner, value_reads_exiled)
             }
             v2::StaticAbility::Conditional { condition, inner } => {
-                cond_reads_exiled(condition) || static_reads_exiled(inner, value_reads_exiled)
+                cond_reads_exiled(condition, value_reads_exiled)
+                    || static_reads_exiled(inner, value_reads_exiled)
             }
             v2::StaticAbility::SubjectRule {
                 rule: v2::SubjectStaticRule::CopyActivatedAbilities(f),
@@ -899,6 +1093,22 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             v2::StaticAbility::BindVariable { expr, inner, .. } => {
                 value_reads_exiled(expr) || static_reads_exiled(inner, value_reads_exiled)
             }
+            v2::StaticAbility::CantCastSpellsMatching {
+                filter, condition, ..
+            } => {
+                filter_reads_exiled(filter)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
+            v2::StaticAbility::RuleRestriction {
+                subject, condition, ..
+            } => {
+                subject.as_ref().is_some_and(subject_reads_exiled)
+                    || condition
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, value_reads_exiled))
+            }
             v2::StaticAbility::Compound(list) => list
                 .iter()
                 .any(|s| static_reads_exiled(s, value_reads_exiled)),
@@ -911,22 +1121,30 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         || face.abilities.iter().any(|ab| match ab {
             v2::Ability::Triggered { trigger, body, .. } => {
                 effects_read(body, &value_reads_exiled)
-                    || trigger.intervening_if.as_ref().is_some_and(|c| {
-                        cond_reads_exiled(c)
-                            || match c {
-                                v2::ConditionExpr::ZoneHasCount { filter, .. } => {
-                                    filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                                }
-                                v2::ConditionExpr::Compare { lhs, rhs, .. } => {
-                                    value_reads_exiled(lhs) || value_reads_exiled(rhs)
-                                }
-                                _ => false,
-                            }
+                    || trigger.events.iter().any(trigger_event_reads_exiled)
+                    || trigger
+                        .intervening_if
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, &value_reads_exiled))
+                    || trigger
+                        .trigger_time_cond
+                        .as_ref()
+                        .is_some_and(|c| cond_reads_exiled(c, &value_reads_exiled))
+            }
+            v2::Ability::Activated {
+                body, restrictions, ..
+            } => {
+                effects_read(body, &value_reads_exiled)
+                    || restrictions.iter().any(|r| match r {
+                        v2::ActivationRestriction::OnlyIf(c) => {
+                            cond_reads_exiled(c, &value_reads_exiled)
+                        }
+                        _ => false,
                     })
             }
-            v2::Ability::Activated { body, .. }
-            | v2::Ability::Loyalty { body, .. }
-            | v2::Ability::SagaChapter { body, .. } => effects_read(body, &value_reads_exiled),
+            v2::Ability::Loyalty { body, .. } | v2::Ability::SagaChapter { body, .. } => {
+                effects_read(body, &value_reads_exiled)
+            }
             _ => false,
         })
 }
@@ -1597,7 +1815,7 @@ fn extract_self_counter_removed_delayed(
     else {
         return None;
     };
-    if trig.intervening_if.is_some() {
+    if !trig.has_no_conditions() {
         return None;
     }
     let [
@@ -1714,6 +1932,7 @@ fn build_exile_replacement_effect(
             to: None,
             subject,
             by_controller_spell_or_ability: false,
+            entered_tapped: None,
         },
     };
     let exile_op = v2::Effect::ZoneOp {
@@ -2464,7 +2683,7 @@ fn extract_spell_delayed_step(
     bool,
     bool,
 )> {
-    if trigger.intervening_if.is_some() {
+    if !trigger.has_no_conditions() {
         return None;
     }
     let [v2::TriggerEvent::StepBegins { step, owner }] = trigger.events.as_slice() else {
@@ -2523,6 +2742,26 @@ fn is_spell_delayed_event(ev: &v2::TriggerEvent) -> bool {
         } => true,
         _ => false,
     }
+}
+
+fn body_moves_self_from_hand(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp { subject, from, .. } => {
+            matches!(subject, v2::SubjectRef::SelfObject)
+                && from.iter().any(|z| z.zone == v2::ZoneKind::Hand)
+        }
+        v2::Effect::ExchangeFromHandWithPermanentOrSpell { .. } => true,
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_moves_self_from_hand(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => body_moves_self_from_hand(then_body) || body_moves_self_from_hand(else_body),
+        _ => false,
+    })
 }
 
 fn body_moves_self_from_exile(body: &[v2::Effect]) -> bool {
@@ -2602,7 +2841,7 @@ fn body_grants_self_graveyard_cast(body: &[v2::Effect]) -> bool {
 }
 
 fn is_spell_delayed_event_trigger(trigger: &v2::TriggerSpec) -> bool {
-    trigger.intervening_if.is_none()
+    trigger.has_no_conditions()
         && !trigger.events.is_empty()
         && trigger.events.iter().all(is_spell_delayed_event)
 }
@@ -2944,6 +3183,26 @@ fn lower_face_v2_inner(
         &program,
         &mut ctx,
     );
+    ctx.card_alternative_mana_cost = compiled.statics.iter().find_map(|st| match st {
+        v2::StaticAbility::AlternativeCost(costs)
+        | v2::StaticAbility::ZoneCastPermission {
+            filter: None,
+            zone: None,
+            mode: v2::CastPermissionMode::AlternativeCost(costs),
+            ..
+        } => match costs.as_slice() {
+            [v2::Cost::Mana(mc)] => Some(mc.clone()),
+            _ => None,
+        },
+        v2::StaticAbility::Conditional { inner, .. } => match inner.as_ref() {
+            v2::StaticAbility::AlternativeCost(costs) => match costs.as_slice() {
+                [v2::Cost::Mana(mc)] => Some(mc.clone()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    });
     populate_entry_choice_labels(&compiled.replacements, &mut ctx);
     for st in &compiled.statics {
         if let v2::StaticAbility::EntersSecretChoiceMatch {
@@ -3173,6 +3432,29 @@ fn lower_face_v2_inner(
                 )
             {
                 lower_static_into_program(effect, &mut program, &mut ctx)?;
+            } else if let v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation:
+                    v2::ObjectMutation::BecomeColors {
+                        colors,
+                        keep_existing_colors: false,
+                    },
+                duration: v2::Duration::Permanent,
+                ..
+            } = eff
+            {
+                // CR 604.3: Unconditional self-color-setting text on a spell card
+                // ("Ghostfire is colorless.") is a characteristic-defining ability
+                // functioning in all zones, not a resolution effect.
+                let lifted = v2::StaticAbility::SubjectRule {
+                    subject: v2::SubjectRef::SelfObject,
+                    rule: v2::SubjectStaticRule::SetColors {
+                        colors: *colors,
+                        keep_existing: false,
+                    },
+                    condition: None,
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
             } else if let v2::Effect::ApplyContinuous { effect, duration } = eff
                 && let v2::StaticAbility::ZoneCastPermission {
                     player,
@@ -3312,12 +3594,7 @@ fn lower_face_v2_inner(
                 actor: v2::PlayerRef::You,
                 body,
             } = eff
-                && let [
-                    v2::Effect::ApplyContinuous {
-                        effect,
-                        duration: v2::Duration::ForAsLongAs(condition),
-                    },
-                ] = body.as_slice()
+                && let [v2::Effect::ApplyContinuous { effect, duration }] = body.as_slice()
                 && let v2::StaticAbility::ZoneCastPermission {
                     player,
                     filter,
@@ -3327,12 +3604,17 @@ fn lower_face_v2_inner(
                     condition: inner_cond,
                 } = effect.as_ref()
                 && zr.zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    duration,
+                    v2::Duration::Instant | v2::Duration::Permanent | v2::Duration::ForAsLongAs(_)
+                )
             {
-                let merged_cond = match inner_cond {
-                    Some(ic) => {
-                        v2::ConditionExpr::And(condition.clone(), Box::new(ic.clone()))
-                    }
-                    None => (**condition).clone(),
+                let merged_cond = match (duration, inner_cond) {
+                    (v2::Duration::ForAsLongAs(dur_cond), Some(ic)) => Some(
+                        v2::ConditionExpr::And(dur_cond.clone(), Box::new(ic.clone())),
+                    ),
+                    (v2::Duration::ForAsLongAs(dur_cond), None) => Some((**dur_cond).clone()),
+                    (_, ic) => ic.clone(),
                 };
                 let lifted = v2::StaticAbility::ZoneCastPermission {
                     player: *player,
@@ -3340,7 +3622,7 @@ fn lower_face_v2_inner(
                     subject: Some(v2::SubjectRef::SelfObject),
                     zone: Some(*zr),
                     mode: mode.clone(),
-                    condition: Some(merged_cond),
+                    condition: merged_cond,
                 };
                 lower_static_into_program(&lifted, &mut program, &mut ctx)?;
             } else if let v2::Effect::BranchCondition {
@@ -3380,7 +3662,9 @@ fn lower_face_v2_inner(
                 v2::Effect::ApplyReplacement { replacement, .. }
                     if matches!(
                         replacement.as_ref(),
-                        v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+                        v2::Replacement::Rule(
+                            v2::ReplacementRuleKind::CastSpellGraveyardExileInstead,
+                        )
                     ) || matches!(
                         replacement.as_ref(),
                         v2::Replacement::EventInstead {
@@ -3726,6 +4010,11 @@ fn lower_face_v2_inner(
                     body.push(folded);
                 }
             }
+            // Hoist unconditional or conditional `this spell can't be countered` out of the
+            // spell's resolution body onto `program.cannot_be_countered` /
+            // `program.cannot_be_countered_if` so it functions on the stack (CR 113.6b) rather
+            // than emitting a resolution-time `TemporaryRuleKind::CantBeCountered { next_only }`.
+            hoist_self_cannot_be_countered(&mut spell_exec_effects, None, &mut program, &mut ctx)?;
             // Fold `<Self> deals N damage ... . The damage can't be prevented.` (e.g. Flames of the
             // Blood Hand, Combust, Pinpoint Avalanche) into `KeywordAbility::DamageCannotBePrevented`
             // on the spell so the preceding damage is actually unpreventable without making unrelated
@@ -4323,7 +4612,10 @@ fn lower_face_v2_inner(
         lower_replacement_into_program(rep, &mut program, &mut ctx)?;
     }
 
-    // 4. Lower static abilities (including lossless Leveler band structures).
+    // 4. Lower static abilities (including lossless Leveler band structures and Class level gates).
+    let is_class = program
+        .enchantment_subtypes
+        .contains(&EnchantmentSubtype::Class);
     let has_leveler_structure = compiled.statics.iter().any(|st| {
         matches!(
             st,
@@ -4336,15 +4628,45 @@ fn lower_face_v2_inner(
         lower_leveler_statics(compiled, &mut program, &mut ctx)?;
     } else {
         let mut st_idx = 0usize;
+        let mut current_static_class_level: Option<u8> = None;
         let mut last_battlefield_static_ids: Vec<
             spellwake_engine::characteristics::StaticAbilityId,
         > = Vec::new();
         while st_idx < compiled.statics.len() {
+            let prev_ids_before_slice: BTreeSet<
+                spellwake_engine::characteristics::StaticAbilityId,
+            > = program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .map(StaticContinuousAbility::id)
+                .collect();
             if let Some(consumed) = super::static_ability::try_lower_keyword_cost_formula_slice(
                 &compiled.statics[st_idx..],
                 &mut program,
                 &mut ctx,
             )? {
+                if is_class && let Some(lvl) = current_static_class_level {
+                    let gate =
+                        spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl);
+                    let added_ids: Vec<spellwake_engine::characteristics::StaticAbilityId> =
+                        program
+                            .continuous
+                            .iter()
+                            .chain(&program.additional_battlefield_abilities)
+                            .map(StaticContinuousAbility::id)
+                            .filter(|id| !prev_ids_before_slice.contains(id))
+                            .collect();
+                    for id in added_ids {
+                        let combined = match program.static_conditions.remove(&id) {
+                            Some(prev) => {
+                                spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                            }
+                            None => gate.clone(),
+                        };
+                        program.static_conditions.insert(id, combined);
+                    }
+                }
                 last_battlefield_static_ids.clear();
                 st_idx += consumed;
                 continue;
@@ -4352,6 +4674,14 @@ fn lower_face_v2_inner(
             let st_cur_idx = st_idx;
             let st = &compiled.statics[st_idx];
             st_idx += 1;
+            if is_class
+                && let v2::StaticAbility::LevelStructure(v2::LevelMarker::ClassLevel(lvl)) = st
+                && *lvl >= 2
+            {
+                current_static_class_level = Some(*lvl);
+                last_battlefield_static_ids.clear();
+                continue;
+            }
             if is_spell
                 && matches!(
                     st,
@@ -4416,19 +4746,33 @@ fn lower_face_v2_inner(
                 .collect();
             let normalized = normalize_static_ability_v2(st);
             lower_static_into_program(&normalized, &mut program, &mut ctx)?;
-            let added: Vec<&StaticContinuousAbility> = program
+            let added: Vec<(spellwake_engine::characteristics::StaticAbilityId, bool)> = program
                 .continuous
                 .iter()
                 .chain(&program.additional_battlefield_abilities)
                 .filter(|ability| !prev_ids.contains(&ability.id()))
+                .map(|ability| {
+                    (
+                        ability.id(),
+                        matches!(ability, StaticContinuousAbility::Battlefield { .. }),
+                    )
+                })
                 .collect();
-            if !added.is_empty()
-                && added
-                    .iter()
-                    .all(|ability| matches!(ability, StaticContinuousAbility::Battlefield { .. }))
-            {
-                last_battlefield_static_ids =
-                    added.into_iter().map(StaticContinuousAbility::id).collect();
+            if is_class && let Some(lvl) = current_static_class_level {
+                let gate =
+                    spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl);
+                for &(id, _) in &added {
+                    let combined = match program.static_conditions.remove(&id) {
+                        Some(prev) => {
+                            spellwake_engine::toolbox::ConditionExpr::and(gate.clone(), prev)
+                        }
+                        None => gate.clone(),
+                    };
+                    program.static_conditions.insert(id, combined);
+                }
+            }
+            if !added.is_empty() && added.iter().all(|&(_, is_bf)| is_bf) {
+                last_battlefield_static_ids = added.into_iter().map(|(id, _)| id).collect();
             } else {
                 last_battlefield_static_ids.clear();
             }
@@ -4436,9 +4780,6 @@ fn lower_face_v2_inner(
     }
 
     // 5. Lower abilities (activated, triggered, loyalty, saga chapters, class levels, table rows).
-    let is_class = program
-        .enchantment_subtypes
-        .contains(&EnchantmentSubtype::Class);
     let mut current_class_level: Option<u8> = None;
     let mut table_rows: Vec<(u16, Option<u16>, bool, &v2::TableRowPayload)> = Vec::new();
     let mut die_table_rows_consumed = false;
@@ -4508,6 +4849,19 @@ fn lower_face_v2_inner(
                             added.id,
                             combine_restrictions(existing, ActivationRestriction::OnlyFromExile),
                         );
+                    }
+                } else if body_moves_self_from_hand(&fused_body)
+                    && !body_moves_self_from_graveyard(&fused_body)
+                {
+                    for added in &program.activated[prev_act_len..] {
+                        if !added.source_cost.discards_source() && !added.source_cost.is_ninjutsu()
+                        {
+                            let existing = program.activation_tables.restrictions.remove(&added.id);
+                            program.activation_tables.restrictions.insert(
+                                added.id,
+                                combine_restrictions(existing, ActivationRestriction::OnlyFromHand),
+                            );
+                        }
                     }
                 }
                 if is_class && let Some(lvl) = current_class_level {
@@ -4679,6 +5033,7 @@ fn lower_face_v2_inner(
                         .map(|ta| Instruction::ScheduleDelayedEventTrigger {
                             trigger: Box::new(ta.condition),
                             extra_triggers: Vec::new(),
+                            grouping: ta.grouping,
                             body: Box::new(ta.body),
                             expires: ResolvedDuration::UntilEndOfTurn,
                             once,
@@ -4765,6 +5120,7 @@ fn lower_face_v2_inner(
                             from_outside_hand: false,
                         }],
                         intervening_if: rewritten_if,
+                        trigger_time_cond: trigger.trigger_time_cond.clone(),
                     })
                 } else {
                     None
@@ -5293,7 +5649,8 @@ pub fn compile_v2_with_inventory(
             let indicator = card
                 .oracle_id
                 .as_deref()
-                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)));
+                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)))
+                .or_else(|| card.faces.get(1).and_then(|f| f.color_indicator.as_deref()));
             compile_v2_transforming_inner(
                 card,
                 inventory,
@@ -5306,7 +5663,8 @@ pub fn compile_v2_with_inventory(
             let indicator = card
                 .oracle_id
                 .as_deref()
-                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)));
+                .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)))
+                .or_else(|| card.faces.get(1).and_then(|f| f.color_indicator.as_deref()));
             compile_v2_modal_dfc_inner(card, inventory, vocab, indicator, loyalty_source_verified)
         }
         "flip" => compile_v2_flip(card, vocab),
@@ -5644,6 +6002,7 @@ fn faces_have_identical_characteristics(a: &CatalogFace, b: &CatalogFace) -> boo
         && a.mana_cost == b.mana_cost
         && a.power == b.power
         && a.toughness == b.toughness
+        && a.color_indicator == b.color_indicator
 }
 
 /// Whether `ir` explicitly transforms `SelfObject` (e.g. transforming double-faced token `Incubator // Phyrexian`, CR 111.10i / CR 712).
@@ -5758,7 +6117,8 @@ fn compile_v2_double_faced_token(
         let indicator = card
             .oracle_id
             .as_deref()
-            .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)));
+            .and_then(|id| inventory.and_then(|inv| inv.back_color_indicator(id)))
+            .or(back_face.color_indicator.as_deref());
         return compile_v2_transforming_inner(
             card,
             inventory,
@@ -5885,19 +6245,32 @@ fn compile_v2_reversible(
         // identical oracle text and the inventory contains the canonical `adventure` printing
         // sharing the same `oracle_id` and face names with distinct spell text, compile that
         // canonical printing so the Adventure/Omen spell face retains its true printed effects.
-        if front_face.oracle_text == back_face.oracle_text
-            && let Some(oid) = card.oracle_id.as_deref()
-            && let Some(inv) = inventory
-            && let Some(canonical) = inv.cards.iter().find(|other| {
-                other.layout == "adventure"
-                    && other.oracle_id.as_deref() == Some(oid)
-                    && other.faces.len() == 2
-                    && other.faces[0].name == front_face.name
-                    && other.faces[1].name == back_face.name
-                    && other.faces[1].oracle_text != other.faces[0].oracle_text
-            })
-        {
-            return compile_v2_adventure(canonical, vocab);
+        if front_face.oracle_text == back_face.oracle_text {
+            let canonical = inventory.and_then(|inv| {
+                let matches_canonical = |other: &InventoryCard| {
+                    other.layout == "adventure"
+                        && other.faces.len() == 2
+                        && other.faces[0].name == front_face.name
+                        && other.faces[1].name == back_face.name
+                        && other.faces[1].oracle_text != other.faces[0].oracle_text
+                };
+                if let Some(oid) = card.oracle_id.as_deref() {
+                    inv.cards.iter().find(|other| {
+                        other.oracle_id.as_deref() == Some(oid) && matches_canonical(other)
+                    })
+                } else {
+                    let mut iter = inv.cards.iter().filter(|other| matches_canonical(other));
+                    let first = iter.next();
+                    if iter.next().is_none() { first } else { None }
+                }
+            });
+            return if let Some(canonical) = canonical {
+                compile_v2_adventure(canonical, vocab)
+            } else {
+                Err(LoweringError::InvalidMetadata(
+                    "v2:meta:reversible-adventure-missing-canonical",
+                ))
+            };
         }
         return compile_v2_adventure(card, vocab);
     }
@@ -7043,7 +7416,8 @@ fn lower_case_solve_condition(
     );
     program.triggered.push(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
-        condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(gate),
+        condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
+            .only_if_rechecked(gate),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,
@@ -8921,7 +9295,7 @@ fn try_lower_triggered_mana_rule(
     trigger: &v2::TriggerSpec,
     body: &[v2::Effect],
 ) -> Option<spellwake_engine::mana::TriggeredManaRule> {
-    if trigger.intervening_if.is_some() || trigger.events.len() != 1 || body.len() != 1 {
+    if !trigger.has_no_conditions() || trigger.events.len() != 1 || body.len() != 1 {
         return None;
     }
     if let v2::TriggerEvent::LandAbilityAddsMana {
@@ -9187,4 +9561,114 @@ fn extract_listed_control_filters(
         lowered.push(crate::v2_lowering::filter::lower_object_filter(f, ctx).ok()?);
     }
     Some(lowered)
+}
+
+/// Hoist unconditional or conditional `this spell can't be countered` effects out of a spell's
+/// resolution body onto `program.cannot_be_countered` / `program.cannot_be_countered_if` so the
+/// uncounterable rule functions while the spell is on the stack (CR 113.6b).
+fn hoist_self_cannot_be_countered(
+    effects: &mut Vec<v2::Effect>,
+    guard: Option<&v2::ConditionExpr>,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut kept = Vec::with_capacity(effects.len());
+    for mut eff in std::mem::take(effects) {
+        match &mut eff {
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation: v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantBeCountered),
+                ..
+            } => {
+                if let Some(cond) = guard {
+                    let engine_cond =
+                        crate::v2_lowering::condition::lower_condition_expr(cond, ctx)?;
+                    crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                        program,
+                        engine_cond,
+                    );
+                } else {
+                    program.cannot_be_countered = true;
+                    program.cannot_be_countered_if = None;
+                }
+            }
+            v2::Effect::ApplyContinuous { effect, .. }
+                if matches!(
+                    effect.as_ref(),
+                    v2::StaticAbility::RuleRestriction {
+                        subject: None | Some(v2::SubjectRef::SelfObject),
+                        rule: v2::RuleRestrictionKind::CantBeCountered,
+                        ..
+                    }
+                ) =>
+            {
+                let v2::StaticAbility::RuleRestriction {
+                    condition: inner_cond,
+                    ..
+                } = effect.as_ref()
+                else {
+                    unreachable!();
+                };
+                match (guard, inner_cond.as_ref()) {
+                    (None, None) => {
+                        program.cannot_be_countered = true;
+                        program.cannot_be_countered_if = None;
+                    }
+                    (Some(g), None) => {
+                        let engine_cond =
+                            crate::v2_lowering::condition::lower_condition_expr(g, ctx)?;
+                        crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                            program,
+                            engine_cond,
+                        );
+                    }
+                    (None, Some(c)) => {
+                        let engine_cond =
+                            crate::v2_lowering::condition::lower_condition_expr(c, ctx)?;
+                        crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                            program,
+                            engine_cond,
+                        );
+                    }
+                    (Some(g), Some(c)) => {
+                        let combined =
+                            v2::ConditionExpr::And(Box::new(g.clone()), Box::new(c.clone()));
+                        let engine_cond =
+                            crate::v2_lowering::condition::lower_condition_expr(&combined, ctx)?;
+                        crate::v2_lowering::static_ability::merge_cannot_be_countered_if(
+                            program,
+                            engine_cond,
+                        );
+                    }
+                }
+            }
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                let then_guard = match guard {
+                    None => condition.clone(),
+                    Some(g) => {
+                        v2::ConditionExpr::And(Box::new(g.clone()), Box::new(condition.clone()))
+                    }
+                };
+                hoist_self_cannot_be_countered(then_body, Some(&then_guard), program, ctx)?;
+                if !else_body.is_empty() {
+                    let not_cond = v2::ConditionExpr::Not(Box::new(condition.clone()));
+                    let else_guard = match guard {
+                        None => not_cond,
+                        Some(g) => v2::ConditionExpr::And(Box::new(g.clone()), Box::new(not_cond)),
+                    };
+                    hoist_self_cannot_be_countered(else_body, Some(&else_guard), program, ctx)?;
+                }
+                if !then_body.is_empty() || !else_body.is_empty() {
+                    kept.push(eff);
+                }
+            }
+            _ => kept.push(eff),
+        }
+    }
+    *effects = kept;
+    Ok(())
 }

@@ -485,20 +485,25 @@ async fn internal_reconcile_validates_domains_deduplicates_and_respects_busy_lea
 
 #[tokio::test]
 async fn quick_test_requires_current_supporter_before_room_creation() {
-    for supporter in [false, true] {
+    for (supporter, tier_rank) in [(false, None), (true, Some(1u64)), (true, Some(2u64))] {
+        let allowed = supporter && tier_rank.is_some_and(|rank| rank >= 2);
         let (token, mut session) = identity();
         session["data"]["state"] = json!("active");
         session["data"]["accountId"] = json!(Uuid::new_v4());
         let room = Uuid::new_v4();
+        let status_data = match tier_rank {
+            Some(rank) => json!({"supporter": supporter, "tier": {"rank": rank}}),
+            None => json!({"supporter": supporter}),
+        };
         let mut steps = vec![
             caller_step("/rest/v1/rpc/read_current_session", &token, session),
             caller_step(
                 "/rest/v1/rpc/read_my_patreon_status",
                 &token,
-                json!({"status":"success","data":{"supporter":supporter}}),
+                json!({"status":"success","data":status_data}),
             ),
         ];
-        if supporter {
+        if allowed {
             steps.push(Step::json(
                 "/rest/v1/rpc/create_open_play_quick_test_room_command",
                 json!({"status":"success","data":{"roomId":room}}),
@@ -520,7 +525,7 @@ async fn quick_test_requires_current_supporter_before_room_creation() {
             )
             .await
             .unwrap();
-        if supporter {
+        if allowed {
             assert_eq!(response.status(), StatusCode::ACCEPTED);
             assert_eq!(body(response).await["data"]["roomId"], json!(room));
         } else {
@@ -530,6 +535,6 @@ async fn quick_test_requires_current_supporter_before_room_creation() {
                 "supporter_required"
             );
         }
-        assert_eq!(backend.finish().len(), if supporter { 3 } else { 2 });
+        assert_eq!(backend.finish().len(), if allowed { 3 } else { 2 });
     }
 }

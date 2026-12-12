@@ -9,6 +9,7 @@
 !crates/oracle_compiler/**
 !crates/card_programs/**
 !crates/content/**
+!tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json
 !services/
 !services/application/
 !services/application/Cargo.toml

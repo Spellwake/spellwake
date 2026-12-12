@@ -98,10 +98,9 @@ export function ReplayRoute(): ReactElement {
 /** League · History, backed by the application API. */
 export function HistoryRoute(): ReactElement {
   const navigate = useNavigate();
-  return (
-    <HistoryPage
-      source={useConnectedHistory()}
-      onOpen={(matchId) => void navigate(`/league/history/${matchId}`)}
-    />
+  const handleOpen = useCallback(
+    (matchId: string) => void navigate(`/league/history/${matchId}`),
+    [navigate],
   );
+  return <HistoryPage source={useConnectedHistory()} onOpen={handleOpen} />;
 }

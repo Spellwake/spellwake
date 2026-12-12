@@ -352,6 +352,9 @@ export const dmAttachmentMessageSchema = z.object({
 export const openingChoiceResponseSchema = z.object({
   gameId: identifierSchema,
   chooserSeatId: identifierSchema,
-  selectedFirstSeatId: identifierSchema.nullable(),
-  playFirst: z.boolean().nullable(),
+  firstSeatId: identifierSchema.nullable(),
+  yourChoice: z.boolean(),
+  rolls: z.array(z.number().int().min(1).max(20)).nullable(),
+  seatIds: z.array(identifierSchema).optional(),
+  rollRounds: z.array(z.array(z.number().int().min(1).max(20))).optional(),
 });

@@ -20,6 +20,8 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         (&["land", "casualty"], KeywordKind::LandCasualty),
         (&["first", "strike"], KeywordKind::FirstStrike),
         (&["double", "strike"], KeywordKind::DoubleStrike),
+        (&["double", "team"], KeywordKind::DoubleTeam),
+        (&["starting", "intensity"], KeywordKind::Intensity),
         (&["split", "second"], KeywordKind::SplitSecond),
         (&["cumulative", "upkeep"], KeywordKind::CumulativeUpkeep),
         (&["basic", "landcycling"], KeywordKind::BasicLandcycling),
@@ -142,7 +144,49 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         return Err(ts.err("expected keyword"));
     };
     let low = w.to_ascii_lowercase();
-    let kind = match low.as_str() {
+    let kind = if let Some(kw) = lookup_single_word_keyword(&low) {
+        kw
+    } else {
+        match low.as_str() {
+            _ if (ts.vocab.lookup_subtype(&low).is_some() || lookup_card_type(&low).is_some())
+                && ts.eat_word("offering") =>
+            {
+                KeywordKind::Offering
+            }
+            other
+                if other.ends_with("cycling")
+                    && other.len() > "cycling".len()
+                    && parse_typecycling_prefix(
+                        &other[..other.len() - "cycling".len()],
+                        ts.vocab,
+                    )
+                    .is_some() =>
+            {
+                KeywordKind::Typecycling
+            }
+            other
+                if other.ends_with("walk")
+                    && other.len() > "walk".len()
+                    && parse_landwalk_prefix(
+                        None,
+                        &other[..other.len() - "walk".len()],
+                        ts.vocab,
+                    )
+                    .is_some() =>
+            {
+                KeywordKind::Landwalk
+            }
+            _ => {
+                ts.restore(cp);
+                return Err(ts.err("expected known MTG keyword"));
+            }
+        }
+    };
+    Ok(kind)
+}
+
+fn lookup_single_word_keyword(word: &str) -> Option<KeywordKind> {
+    let kind = match word {
         "flying" => KeywordKind::Flying,
         "deathtouch" => KeywordKind::Deathtouch,
         "haste" => KeywordKind::Haste,
@@ -360,33 +404,11 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         "storied" => KeywordKind::Storied,
         "tiered" => KeywordKind::Tiered,
         "web-slinging" => KeywordKind::WebSlinging,
-        _ if (ts.vocab.lookup_subtype(&low).is_some() || lookup_card_type(&low).is_some())
-            && ts.eat_word("offering") =>
-        {
-            KeywordKind::Offering
-        }
-        other
-            if other.ends_with("cycling")
-                && other.len() > "cycling".len()
-                && parse_typecycling_prefix(&other[..other.len() - "cycling".len()], ts.vocab)
-                    .is_some() =>
-        {
-            KeywordKind::Typecycling
-        }
-        other
-            if other.ends_with("walk")
-                && other.len() > "walk".len()
-                && parse_landwalk_prefix(None, &other[..other.len() - "walk".len()], ts.vocab)
-                    .is_some() =>
-        {
-            KeywordKind::Landwalk
-        }
-        _ => {
-            ts.restore(cp);
-            return Err(ts.err("expected known MTG keyword"));
-        }
+        "intensity" => KeywordKind::Intensity,
+        "specialize" => KeywordKind::Specialize,
+        _ => return None,
     };
-    Ok(kind)
+    Some(kind)
 }
 
 fn parse_typecycling_prefix(
@@ -399,9 +421,21 @@ fn parse_typecycling_prefix(
             ..Default::default()
         });
     }
+    if let Some(st) = lookup_supertype(prefix) {
+        return Some(ObjectFilter {
+            required_supertypes: st,
+            ..Default::default()
+        });
+    }
     if let Some(sub) = vocab.lookup_subtype(prefix) {
         return Some(ObjectFilter {
             subtypes: vec![sub.to_string()],
+            ..Default::default()
+        });
+    }
+    if let Some(kw) = lookup_single_word_keyword(prefix) {
+        return Some(ObjectFilter {
+            required_keywords: vec![kw],
             ..Default::default()
         });
     }
@@ -735,6 +769,10 @@ fn parse_keyword_spec_inner(
                     .map(KeywordParam::Number)
             }
         }
+        KeywordKind::Intensity => ts
+            .next_number(false)
+            .and_then(|n| u16::try_from(n).ok())
+            .map(KeywordParam::Number),
         KeywordKind::Devour => parse_x_bound_or_number(ts).or_else(|| {
             // `Devour <filter> <N|X>` (e.g. `Devour artifact 1`)
             let dcp = ts.checkpoint();
@@ -812,6 +850,7 @@ fn parse_keyword_spec_inner(
         | KeywordKind::LevelUp
         | KeywordKind::Scavenge
         | KeywordKind::Freerunning
+        | KeywordKind::Specialize
         | KeywordKind::MoreThanMeetsTheEye
         | KeywordKind::Replicate
         | KeywordKind::Sneak
@@ -1022,14 +1061,30 @@ fn parse_keyword_spec_inner(
                 None
             };
             allow_commas.and_then(|commas| {
-                let mut parts = Vec::new();
-                while let Some(w) = ts.next_word() {
-                    parts.push(w);
-                    if commas && ts.eat_comma() {
-                        parts.push(",");
+                let start = ts.peek()?.span.start;
+                let mut end = start;
+                let mut consumed = false;
+                while let Some(tok) = ts.peek() {
+                    let ok = match tok.kind {
+                        TokenKind::Word(_) | TokenKind::Number(_) => true,
+                        TokenKind::Comma if commas => matches!(
+                            ts.peek_n(1).map(|next| &next.kind),
+                            Some(TokenKind::Word(_) | TokenKind::Number(_))
+                        ),
+                        _ => false,
+                    };
+                    if !ok {
+                        break;
                     }
+                    end = tok.span.end;
+                    consumed = true;
+                    ts.next_tok();
                 }
-                (!parts.is_empty()).then(|| KeywordParam::PartnerName(parts.join(" ")))
+                consumed
+                    .then(|| ts.source.get(start..end).map(str::trim))
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| KeywordParam::PartnerName(s.to_string()))
             })
         }
         _ => None,
@@ -1079,6 +1134,7 @@ fn mana_value_filter_param(op: CompareOp, value: ValueExpr) -> KeywordParam {
             op,
             value: Box::new(value),
             total: false,
+            base: false,
         }],
         ..Default::default()
     }))

@@ -358,14 +358,24 @@ pub(crate) fn lower_wave5_r4_b_effect(
             let target_q = atoms::lower_subject_to_query(target, acc, ctx)?;
             let ctrl_ps = atoms::lower_player_ref(*controller, acc, ctx)?;
             let idx_slot = ctx.alloc_binding()?;
+            let trig_count = EngineValueExpr::ObjectStat {
+                subject: spellwake_engine::program::ValueObjectRef::TargetObject,
+                stat: spellwake_engine::program::ObjectStatKind::TriggeredAbilityCount,
+            };
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::compare(
+                    trig_count.clone(),
+                    Comparison::GreaterOrEqual,
+                    EngineValueExpr::literal(RulesInteger::from(1)),
+                )),
+                destination: 0,
+            });
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: ctrl_ps.clone(),
                 domain: PromptDomain::Number {
                     min: Box::new(EngineValueExpr::literal(RulesInteger::from(1))),
-                    max: Box::new(EngineValueExpr::ObjectStat {
-                        subject: spellwake_engine::program::ValueObjectRef::TargetObject,
-                        stat: spellwake_engine::program::ObjectStatKind::TriggeredAbilityCount,
-                    }),
+                    max: Box::new(trig_count),
                 },
                 category: ChoiceCategory::Generic,
                 bind_to: idx_slot,
@@ -381,6 +391,12 @@ pub(crate) fn lower_wave5_r4_b_effect(
                     ability_index: Some(idx_slot),
                 }),
             ))));
+            let skip_end = acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                acc.instructions.get_mut(branch_idx)
+            {
+                *destination = skip_end;
+            }
             Ok(())
         }
 

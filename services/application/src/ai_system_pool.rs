@@ -39,6 +39,69 @@ pub enum AiDeckSourceProvider {
     EdhrecBracket,
     Mtggoldfish,
     Mtgtop8,
+    Archidekt,
+    CuratedSeed,
+}
+
+/// Typed wire contract for `app.select_ai_pool_deck(p_query jsonb)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPoolQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_mode: Option<AiSelectionMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legality_revision_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<AiDeckTier>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_bracket: Option<u8>,
+    #[serde(default)]
+    pub exact_bracket: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_universes_beyond: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_identity: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archetype_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_deck_ids: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_revision_ids: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_commander_definition_ids: Vec<Uuid>,
+}
+
+/// Typed wire response returned by `app.select_ai_pool_deck(p_query jsonb)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPoolSelection {
+    pub found: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub deck_id: Option<Uuid>,
+    #[serde(default)]
+    pub deck_revision_id: Option<Uuid>,
+    #[serde(default)]
+    pub format_key: Option<String>,
+    #[serde(default)]
+    pub tier: Option<AiDeckTier>,
+    #[serde(default)]
+    pub commander_bracket: Option<u8>,
+    #[serde(default)]
+    pub commander_names: Vec<String>,
+    #[serde(default)]
+    pub color_identity: Vec<String>,
+    #[serde(default)]
+    pub includes_ub: bool,
+    #[serde(default)]
+    pub source_provider: Option<AiDeckSourceProvider>,
 }
 
 /// Server-only metadata for a single hidden AI `system_pool` deck.
@@ -51,6 +114,8 @@ pub struct SystemPoolDeckCandidate {
     pub tier: AiDeckTier,
     pub commander_bracket: Option<u8>,
     pub commander_name: Option<String>,
+    #[serde(default)]
+    pub commander_names: Vec<String>,
     pub stage2_verified: bool,
     pub active: bool,
     pub legality_revision_id: Option<Uuid>,
@@ -144,7 +209,7 @@ pub fn compute_target_commander_bracket(
 pub fn is_commander_bracket_format(format_key: &str) -> bool {
     matches!(
         format_key.trim().to_ascii_lowercase().as_str(),
-        "commander" | "edh" | "predh" | "paupercommander" | "duel"
+        "commander" | "edh" | "predh" | "paupercommander" | "duel" | "oathbreaker" | "tlr"
     )
 }
 
@@ -197,22 +262,35 @@ pub fn select_hidden_system_pool_deck(
     let excluded_commanders: BTreeSet<String> = req
         .already_picked_commanders
         .iter()
-        .map(|c| c.trim().to_ascii_lowercase())
+        .map(|c| crate::commander_brackets::normalize_card_lookup_name(c))
         .collect();
 
     // Base eligibility: active, Stage 2 verified, exact format match, exact active legality revision.
     let base: Vec<&SystemPoolDeckCandidate> = pool
         .iter()
         .filter(|d| {
+            let commander_conflict = if !d.commander_names.is_empty() {
+                d.commander_names.iter().any(|n| {
+                    excluded_commanders
+                        .contains(&crate::commander_brackets::normalize_card_lookup_name(n))
+                })
+            } else {
+                d.commander_name.as_deref().is_some_and(|n| {
+                    let full = crate::commander_brackets::normalize_card_lookup_name(n);
+                    excluded_commanders.contains(&full)
+                        || n.split(" // ").any(|part| {
+                            excluded_commanders.contains(
+                                &crate::commander_brackets::normalize_card_lookup_name(part),
+                            )
+                        })
+                })
+            };
             d.active
                 && d.stage2_verified
                 && d.legality_revision_id == Some(req.active_legality_revision_id)
                 && d.format_key.eq_ignore_ascii_case(&fmt_lower)
                 && !excluded_decks.contains(&d.deck_id)
-                && d.commander_name
-                    .as_deref()
-                    .map(|n| !excluded_commanders.contains(&n.trim().to_ascii_lowercase()))
-                    .unwrap_or(true)
+                && !commander_conflict
         })
         .collect();
 
@@ -331,6 +409,7 @@ mod tests {
             tier,
             commander_bracket: bracket,
             commander_name: commander.map(str::to_owned),
+            commander_names: commander.map(|c| vec![c.to_owned()]).unwrap_or_default(),
             stage2_verified: true,
             active: true,
             legality_revision_id: Some(rev),
@@ -543,5 +622,45 @@ mod tests {
             },
         );
         assert!(welcome_cmd.is_none());
+    }
+
+    #[test]
+    fn partner_commander_overlap_is_excluded_even_when_only_one_partner_matches() {
+        let rev = Uuid::new_v4();
+        let mut partner_deck = mk_deck(
+            "commander",
+            AiDeckTier::Competitive,
+            Some(5),
+            Some("Kraum, Ludevic's Opus // Tymna the Weaver"),
+            rev,
+        );
+        partner_deck.commander_names = vec![
+            "Kraum, Ludevic's Opus".to_owned(),
+            "Tymna the Weaver".to_owned(),
+        ];
+        let alt_deck = mk_deck(
+            "commander",
+            AiDeckTier::Competitive,
+            Some(5),
+            Some("Kinnan, Bonder Prodigy"),
+            rev,
+        );
+        let pick = select_hidden_system_pool_deck(
+            &[partner_deck, alt_deck.clone()],
+            &AiDeckSelectionRequest {
+                mode: AiSelectionMode::Open,
+                format_key: "commander",
+                active_legality_revision_id: rev,
+                welcome_milestones_active: false,
+                host_assigned_deck_id: None,
+                human_commander_brackets: &[5],
+                explicit_target_bracket: None,
+                already_picked_deck_ids: &[],
+                already_picked_commanders: &["Tymna the Weaver".to_owned()],
+                entropy_seed: 0,
+            },
+        )
+        .expect("must skip overlapping partner pair and choose non-overlapping commander");
+        assert_eq!(pick.deck_id, alt_deck.deck_id);
     }
 }

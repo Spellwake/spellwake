@@ -63,6 +63,7 @@ export type AbilityActivationMode =
   | { kind: "direct"; action: MatchActionCommand }
   | { kind: "target"; multi?: boolean }
   | { kind: "untargeted-x" }
+  | { kind: "cycle-x" }
   | { kind: "loyalty-x" }
   | { kind: "creatures"; label: string }
   | { kind: "cost-objects"; needsTarget: boolean }
@@ -343,6 +344,9 @@ export function classifyAbility(
         action: buildActivateManaAction(object.handle, ability.handle),
       };
     case "cycling":
+      if (X_COST_RE.test(ability.label)) {
+        return { kind: "cycle-x" };
+      }
       return {
         kind: "direct",
         action: buildCycleAction(object.handle, ability.handle),
@@ -523,7 +527,17 @@ export function buildActivateManaAction(
 export function buildCycleAction(
   source: string,
   ability: string,
+  chosenX?: number,
 ): MatchActionCommand {
+  if (chosenX !== undefined) {
+    return {
+      kind: "cycle",
+      source,
+      ability,
+      chosenX: normalizeRulesCount(chosenX),
+      payment: null,
+    };
+  }
   return { kind: "cycle", source, ability, payment: null };
 }
 

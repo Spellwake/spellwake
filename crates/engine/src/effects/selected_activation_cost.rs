@@ -320,6 +320,12 @@ impl EffectWindow {
             && activation.source_cost.sacrifices_source()
             && work.action != ZoneActionKind::SacrificeCost
         {
+            let before_source = self
+                .window
+                .cards()
+                .get(activation.source.id())
+                .cloned()
+                .unwrap_or_else(|| activation.source.clone());
             let (win, src_after) = self.window.pay_announced_source_cost(
                 entry,
                 actor,
@@ -330,7 +336,7 @@ impl EffectWindow {
             self.window = win;
             activation.resulting_source = src_after.id();
             extra_source_sacrifice = Some(crate::object_identity::ObjectMovement {
-                before: activation.source.clone(),
+                before: before_source,
                 after: src_after,
             });
         }

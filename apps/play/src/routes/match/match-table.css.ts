@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /**
@@ -8,8 +9,8 @@ import { shellTokens } from "../../components/shell/shell.css";
  * render on the WebGL2 canvas; transparent hit/anchor boxes align interactive
  * controls and SVG overlays to the projected 3D cards.
  */
-const ivory = "#f4ead2";
-const gold = "#e7cf9f";
+const ivory = t.ink.ivory;
+const gold = t.ink.goldBright;
 // Unified luminous Spellwake teal-blue across both spell targeting and combat arrows.
 const combatTeal = "#5ec7c4";
 const blockTeal = "#9cd8d4";
@@ -45,7 +46,7 @@ export const loadingVeil = style({
 });
 export const loadingVeilLabel = style({
   color: ivory,
-  font: `500 15px/1.3 ${shellTokens.serif}`,
+  font: `500 ${t.type.sm}/1.3 ${shellTokens.serif}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   opacity: 0.76,
@@ -97,18 +98,13 @@ export const badge = style({
   padding: "3PX 6PX",
   borderRadius: "999PX",
   border: `1.5PX solid ${gold}`,
-  background: "#0c1016f2",
+  ...navigationGlass,
   color: ivory,
   font: `600 12PX/1 ${shellTokens.serif}`,
   textAlign: "center",
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
-export const countBadge = style([
-  badge,
-  { right: "auto", left: "-4PX", bottom: "-4PX" },
-]);
-
 export const seatLabel = style({
   position: "absolute",
   transform: "translate(-50%, -50%)",
@@ -167,63 +163,42 @@ export const seatCrestHitbox = style({
   },
 });
 
-/** Compact life badge anchored cleanly BELOW the 3D seal's bottom rim so it never covers the portrait. */
-export const seatCrestLifeBadge = style({
+export const seatCrestCaption = style({
   position: "absolute",
   left: "50%",
-  top: "calc(100% + 2px)",
+  top: "calc(100% + 4px)",
   transform: "translateX(-50%)",
-  minWidth: "34px",
-  padding: "2px 9px",
-  borderRadius: "999px",
-  background: "rgba(11, 14, 21, 0.9)",
-  border: "1.5px solid rgba(215, 183, 124, 0.72)",
-  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.72)",
-  color: "#fff5dc",
-  font: `700 14px/1.15 ${shellTokens.serif}`,
-  fontVariantNumeric: "tabular-nums",
-  textAlign: "center",
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+  padding: "6px 14px",
+  borderRadius: t.radius.pill,
+  ...navigationGlass,
+  border: `1px solid ${glassEdge}`,
+  boxShadow: t.shadow.card,
+  color: t.ink.ivory,
   pointerEvents: "auto",
   cursor: "pointer",
-  transition: "border-color 160ms ease, box-shadow 160ms ease",
   selectors: {
     [`${seatCrest}[data-inert="true"] &`]: {
       cursor: "default",
       pointerEvents: "none",
     },
-    [`${seatCrest}[data-size="compact"] &`]: {
-      minWidth: "28px",
-      padding: "1px 7px",
-      fontSize: "12px",
-    },
-    [`${seatCrest}[data-targetable="true"] &`]: {
-      borderColor: combatTeal,
-      boxShadow: `0 0 10px rgba(94, 199, 196, 0.65), 0 4px 12px rgba(0, 0, 0, 0.72)`,
-    },
-    [`${seatCrest}[data-targeted="true"] &`]: {
-      borderColor: blockTeal,
-      boxShadow: `0 0 14px rgba(127, 233, 224, 0.8), 0 4px 12px rgba(0, 0, 0, 0.72)`,
-    },
+    [`${seatCrest}[data-targetable="true"] &`]: { borderColor: combatTeal },
+    [`${seatCrest}[data-targeted="true"] &`]: { borderColor: blockTeal },
   },
 });
 
-/** Clean, understated serif name sitting directly below the life badge (no heavy chrome). */
 export const seatCrestName = style({
-  position: "absolute",
-  left: "50%",
-  top: "calc(100% + 28px)",
-  transform: "translateX(-50%)",
-  color: ivory,
-  font: `600 12.5px/1.1 ${shellTokens.serif}`,
-  letterSpacing: "0.02em",
-  textShadow: "0 1px 6px rgba(0, 0, 0, 0.96), 0 0 2px rgba(0, 0, 0, 0.9)",
-  pointerEvents: "none",
-  selectors: {
-    [`${seatCrest}[data-size="compact"] &`]: {
-      top: "calc(100% + 23px)",
-      fontSize: "11px",
-    },
-  },
+  maxWidth: "min(200px, 36vw)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  font: `500 ${t.type.md}/1.2 ${t.font.display}`,
+});
+
+export const seatCrestLifeBadge = style({
+  font: `600 ${t.type.lg}/1.1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
 });
 
 /** Compact icon-only counter badges flanking cleanly beside the 3D seal. */
@@ -243,30 +218,30 @@ export const seatCrestCounterChip = style({
   alignItems: "center",
   gap: "3px",
   padding: "2px 6px",
-  borderRadius: "999px",
-  border: "1px solid rgba(215, 183, 124, 0.45)",
-  background: "rgba(11, 14, 21, 0.9)",
-  boxShadow: "0 3px 8px rgba(0, 0, 0, 0.65)",
-  color: "#ece5d5",
-  font: `700 11px/1 ${shellTokens.sans}`,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
+  boxShadow: t.shadow.card,
+  color: t.ink.ivory,
+  font: `700 ${t.type.xs}/1 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
   pointerEvents: "auto",
   selectors: {
     '&[data-tone="poison"]': {
-      borderColor: "rgba(128, 214, 134, 0.72)",
-      color: "#9ef0a3",
+      borderColor: t.status.successBorder,
+      color: t.status.successInk,
     },
     '&[data-tone="energy"]': {
-      borderColor: "rgba(235, 191, 98, 0.72)",
-      color: "#fbd680",
+      borderColor: t.status.warningBorder,
+      color: t.status.warningInk,
     },
     '&[data-tone="experience"]': {
-      borderColor: "rgba(147, 190, 240, 0.72)",
-      color: "#a7d0ff",
+      borderColor: t.status.infoBorder,
+      color: t.status.infoInk,
     },
     '&[data-tone="rad"]': {
-      borderColor: "rgba(176, 224, 92, 0.72)",
-      color: "#cbf278",
+      borderColor: t.status.liveBorder,
+      color: t.status.liveInk,
     },
   },
 });
@@ -324,7 +299,7 @@ export const seatAnchor = style({
     // A player who is out of the game stays in their seat, muted.
     "&[data-out]": { opacity: 0.54 },
     '&[data-recipient="marked"]': {
-      boxShadow: `0 0 0 2PX ${gold}, 0 0 14PX ${gold}88`,
+      boxShadow: `0 0 0 2PX ${gold}, 0 0 14PX color-mix(in srgb, ${gold} 53%, transparent)`,
     },
   },
 });
@@ -339,7 +314,7 @@ export const pillLayer = style({
 });
 export const leader = style({
   fill: "none",
-  stroke: `${gold}d9`,
+  stroke: `color-mix(in srgb, ${gold} 85%, transparent)`,
   strokeWidth: "1.4PX",
   strokeLinecap: "round",
 });
@@ -355,9 +330,8 @@ export const pill = style({
   boxSizing: "border-box",
   borderRadius: "7PX",
   border: `1PX solid ${gold}`,
-  background: "rgba(12, 16, 23, 0.88)",
-  backdropFilter: "blur(12px)",
-  boxShadow: "0 8PX 20PX rgba(0, 0, 0, 0.56)",
+  ...navigationGlass,
+  boxShadow: t.shadow.card,
   color: ivory,
   pointerEvents: "auto",
   vars: { "--pill-step": "36PX" },
@@ -389,7 +363,7 @@ export const pillStep = style({
       outline: `2PX solid ${ivory}`,
       outlineOffset: "-4PX",
     },
-    "&:not(:disabled):hover": { background: "#ffffff14" },
+    "&:not(:disabled):hover": { background: t.chrome.selected },
   },
 });
 export const pillAmount = style({
@@ -492,7 +466,7 @@ export const modeDialog = style({
   margin: 0,
   padding: 0,
   border: 0,
-  background: "#0b100ccc",
+  background: t.glass.panel,
   color: ivory,
   overflow: "hidden",
   userSelect: "none",
@@ -552,7 +526,7 @@ export const modeNext = style({});
 globalStyle(`${modeFooter} > button${modeNext}:enabled`, {
   borderColor: "#fff3c9",
   background: "linear-gradient(180deg, #f6e7b4, #d8c07a)",
-  color: "#1d1a10",
+  color: t.ink.inverse,
   textShadow: "none",
 });
 globalStyle(`${modeFooter} > button${modeNext}:enabled:hover`, {
@@ -577,80 +551,6 @@ export const sourceFace = style({
   top: 0,
   filter: "drop-shadow(0 6PX 14PX #000a)",
 });
-export const sourceLines = style({
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  overflow: "visible",
-  fill: ivory,
-  filter: "drop-shadow(0 1PX 2PX #000a)",
-});
-globalStyle(`${sourceLines} path`, {
-  fill: "none",
-  stroke: ivory,
-  strokeWidth: 1.75,
-  strokeLinecap: "round",
-});
-export const sourceLineEnd = style({
-  fill: "#1a211b",
-  stroke: ivory,
-  strokeWidth: 2,
-});
-
-/**
- * Pending targeted spell hovering cleanly in front of your hand with a live
- * luminous teal-blue targeting arrow pointing directly to the cursor.
- */
-export const pendingCastLayer = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 5,
-  pointerEvents: "none",
-  overflow: "visible",
-  userSelect: "none",
-});
-
-export const pendingCastCard = style({
-  position: "absolute",
-  left: 0,
-  right: 0,
-  marginInline: "auto",
-  bottom: "clamp(140px, 20vh, 215px)",
-  width: "clamp(165px, 20vh, 238px)",
-  aspectRatio: "63 / 88",
-  borderRadius: "11px",
-  overflow: "hidden",
-  border: `2px solid ${combatTeal}`,
-  boxShadow: `0 18px 44px rgba(0, 0, 0, 0.68), 0 0 26px rgba(94, 199, 196, 0.42)`,
-  background: "#12161d",
-  selectors: {
-    '&[data-placement="side"]': {
-      left: "auto",
-      right: "24px",
-      marginInline: 0,
-      bottom: "clamp(150px, 21vh, 225px)",
-    },
-  },
-  "@media": {
-    "(max-height: 700px)": {
-      bottom: "132px",
-      width: "152px",
-      selectors: {
-        '&[data-placement="side"]': {
-          bottom: "144px",
-        },
-      },
-    },
-  },
-});
-
-export const pendingCastImg = style({
-  display: "block",
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-});
 
 export const pendingCastFallback = style({
   display: "flex",
@@ -660,8 +560,8 @@ export const pendingCastFallback = style({
   height: "100%",
   boxSizing: "border-box",
   color: ivory,
-  font: `500 14px/1.25 ${shellTokens.serif}`,
-  background: "linear-gradient(160deg, #1b2230, #0d1118)",
+  font: `500 ${t.type.sm}/1.25 ${shellTokens.serif}`,
+  background: t.glass.elevated,
 });
 
 export const pendingCastArrowSvg = style({

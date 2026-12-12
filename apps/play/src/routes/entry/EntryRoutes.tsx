@@ -37,6 +37,13 @@ import {
   readInvite,
   takeHeldInvite,
 } from "../../data/room-invite";
+import {
+  holdTableInvite,
+  readHeldTableInvite,
+  readTableInvite,
+  takeHeldTableInvite,
+  tableInviteLocation,
+} from "../../data/table-invite";
 import { useConnectedOnboarding } from "../../play/connected-onboarding";
 import {
   CodeScreen,
@@ -59,8 +66,11 @@ const SESSION_WAIT_MS = 10_000;
  * final screen, because a redirect that leads to another redirect can stall
  * while the page between them is still leaving.
  */
-const landing = (destination: string): string =>
-  destination === "/collection" ? "/collection/decks" : destination;
+const landing = (destination: string): string => {
+  const table = readHeldTableInvite();
+  if (table) return tableInviteLocation(table);
+  return destination === "/collection" ? "/collection/decks" : destination;
+};
 const browserCallback = (): string =>
   browserAuthCallback(window.location.origin, import.meta.env.BASE_URL);
 
@@ -72,13 +82,6 @@ const browserCallback = (): string =>
 export function useIsEnteringAccount(): boolean {
   const { state } = useAccount();
   const onboarding = useConnectedOnboarding();
-  const location = useLocation();
-  if (
-    import.meta.env.DEV &&
-    new URLSearchParams(location.search).get("preview") === "demo"
-  ) {
-    return false;
-  }
   if (state.status === "unconfigured") return false;
   if (state.status !== "ready" || state.session.accountId === null) {
     return true;
@@ -154,26 +157,39 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   const onboarding = useConnectedOnboarding();
   const location = useLocation();
   const navigate = useNavigate();
-  const isSignedOut = state.status === "signed_out";
-  const isSettled = state.status === "ready" && !!state.session.accountId;
+  const needsEntry = state.status === "signed_out" ||
+    (state.status === "ready" && (!state.session.accountId ||
+      (onboarding.state.status === "ready" && !onboarding.state.data.completed)));
+  const isSettled = state.status === "ready" && !!state.session.accountId &&
+    state.session.state !== "deletion_pending" &&
+    (onboarding.state.status === "unavailable" ||
+      (onboarding.state.status === "ready" && onboarding.state.data.completed));
   // Sign-in carries only a plain destination, so an invitation link opened
   // while signed out is kept in this tab and taken up once the account is in.
   useEffect(() => {
-    if (!isSignedOut) return;
+    if (!needsEntry) return;
     const invite = readInvite(location);
-    if (invite) holdInvite(invite);
-  }, [isSignedOut, location]);
+    const table = readTableInvite(location);
+    if (table) {
+      takeHeldInvite();
+      holdTableInvite(table);
+    } else if (invite) {
+      takeHeldTableInvite();
+      holdInvite(invite);
+    }
+  }, [needsEntry, location]);
   useEffect(() => {
     if (!isSettled) return;
+    const table = takeHeldTableInvite();
+    if (table) {
+      if (!readTableInvite(location)) {
+        void navigate(tableInviteLocation(table), { replace: true });
+      }
+      return;
+    }
     const invite = takeHeldInvite();
     if (invite) void navigate(inviteLocation(invite), { replace: true });
-  }, [isSettled, navigate]);
-  if (
-    import.meta.env.DEV &&
-    new URLSearchParams(location.search).get("preview") === "demo"
-  ) {
-    return children;
-  }
+  }, [isSettled, location, navigate]);
   if (state.status === "unconfigured") return children;
   if (state.status === "signed_out") {
     const next = authDestination(location.pathname);
