@@ -210,6 +210,7 @@ fn parse_json_entry_array(
 /// Supports both section headers (`## 7 Points`, `10 points:`) followed by card lines
 /// and inline notations (`- Black Lotus (7)`, `Black Lotus - 7`, `Black Lotus: 7`).
 pub fn parse_canlander_points_text(raw: &str) -> Result<Vec<(String, i64)>, CanlanderSyncError> {
+    let mut table_parsed = Vec::new();
     let mut parsed = Vec::new();
     let mut current_section_points: Option<i64> = None;
 
@@ -236,11 +237,18 @@ pub fn parse_canlander_points_text(raw: &str) -> Result<Vec<(String, i64)>, Canl
             continue;
         }
 
-        if let Some((name, pts)) = parse_inline_points_line(line) {
+        if let Some((name, pts)) = parse_tab_table_points_line(line) {
+            table_parsed.push((name.clone(), pts));
+            parsed.push((name, pts));
+        } else if let Some((name, pts)) = parse_inline_points_line(line) {
             parsed.push((name, pts));
         } else if let Some(section_pts) = current_section_points {
             parsed.push((line.to_owned(), section_pts));
         }
+    }
+
+    if table_parsed.len() >= MIN_CANLANDER_POINTED_CARDS {
+        return Ok(table_parsed);
     }
 
     if parsed.is_empty() {
@@ -249,6 +257,26 @@ pub fn parse_canlander_points_text(raw: &str) -> Result<Vec<(String, i64)>, Canl
         ));
     }
     Ok(parsed)
+}
+
+fn parse_tab_table_points_line(line: &str) -> Option<(String, i64)> {
+    if !line.contains('\t') {
+        return None;
+    }
+    let cells: Vec<&str> = line
+        .split('\t')
+        .map(str::trim)
+        .filter(|cell| !cell.is_empty())
+        .collect();
+    if cells.len() < 2 {
+        return None;
+    }
+    let pts = cells[1].parse::<i64>().ok()?;
+    let name = cells[0].trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some((name.to_owned(), pts))
 }
 
 fn parse_section_points_header(heading: &str) -> Option<i64> {
