@@ -270,6 +270,187 @@ export const settingGroup = style({
   scrollbarWidth: "thin",
   paddingInline: "4px",
 });
+export const controlsSectionHeading = style({
+  margin: "14px 6px 4px",
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: t.ink.muted,
+  selectors: {
+    "&:first-child": {
+      marginTop: "2px",
+    },
+  },
+});
+export const controlsDeviceBar = style({
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: "6px",
+  padding: "4px",
+  margin: "2px 6px 10px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.recessed,
+});
+export const controlsDeviceButton = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "6px",
+  height: "32px",
+  padding: "0 10px",
+  borderRadius: t.radius.sm,
+  border: `1px solid transparent`,
+  background: "transparent",
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1.15 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      color: t.ink.ivory,
+      background: t.chrome.hover,
+    },
+    '&[aria-pressed="true"]': {
+      background: t.chrome.selected,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.goldBright,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+export const controllerStatusValue = style({
+  font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
+  color: t.ink.primary,
+  textAlign: "right",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  maxWidth: "56%",
+  selectors: {
+    '&[data-connected="false"]': {
+      color: t.ink.muted,
+    },
+  },
+});
+export const keybindRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  minHeight: "48px",
+  padding: "6px 6px",
+  borderBottom: `1px solid ${t.glass.divider}`,
+});
+export const keybindActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flexShrink: 0,
+});
+export const keybindButton = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "112px",
+  height: "34px",
+  padding: "0 12px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.recessed,
+  color: t.ink.ivory,
+  font: `500 ${t.type.xs}/1.15 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "0.02em",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: t.chrome.hover,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.ivoryHover,
+    },
+    '&[data-listening="true"]': {
+      background: t.chrome.selected,
+      borderColor: t.ink.goldBright,
+      color: t.ink.goldBright,
+    },
+    '&[data-unbound="true"]': {
+      color: t.ink.muted,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+  "@media": {
+    "(pointer: coarse)": {
+      minHeight: "40px",
+    },
+  },
+});
+export const keybindReset = style({
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "32px",
+  height: "32px",
+  padding: 0,
+  borderRadius: t.radius.sm,
+  border: `1px solid transparent`,
+  background: "transparent",
+  color: t.ink.muted,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: t.chrome.hover,
+      borderColor: t.glass.border,
+      color: t.ink.ivory,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+export const controlsFooter = style({
+  display: "flex",
+  justifyContent: "flex-end",
+  padding: "12px 6px 4px",
+});
+export const controlsResetAll = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  height: "34px",
+  padding: "0 12px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.border}`,
+  background: "transparent",
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1.15 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: t.chrome.hover,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.ivory,
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
 export const devOverlayBar = style({
   position: "absolute",
   left: "16px",

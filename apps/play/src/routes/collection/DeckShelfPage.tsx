@@ -38,8 +38,8 @@ const GAP_COPY: Record<Exclude<SourceGap, "loading">, { title: string }> = {
 /** The deck Play was pressed for, and the two ways out of what it opens. */
 export type PlayProps = {
   deck: { id: string; name: string; format: string };
-  /** Opens the lobby with this deck. */
-  onFriends: () => void;
+  /** Opens the table creation dialog with this deck's format. */
+  onCreateTable: () => void;
   onClose: () => void;
 };
 const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
@@ -246,10 +246,15 @@ export function DeckShelfPage({
       {playing &&
         play({
           deck: playing,
-          onFriends: () =>
+          onCreateTable: () => {
+            const params = new URLSearchParams({
+              host: "1",
+              format: playing.format,
+            });
             void navigate(
-              `${mode === "open" ? "/open-play/lobby" : "/collection/lobby"}?deck=${playing.id}`,
-            ),
+              `${mode === "open" ? "/open-play/tables" : "/collection/tables"}?${params.toString()}`,
+            );
+          },
           onClose: () => setPlaying(null),
         })}
       {isImporting && shelf && (

@@ -15,7 +15,7 @@ import {
   Swords,
 } from "@spellwake/ui/icons";
 import { Navigate } from "react-router-dom";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
@@ -65,11 +65,15 @@ import {
   createInitialPriorityState,
   isEditableTarget,
   resetYieldsOnNewTurn,
+  resolveControlChordCommand,
   resolvePriorityShortcut,
   shouldAutoPassPriority,
   togglePhaseStop,
   type PriorityShortcutState,
 } from "../../match/priority-shortcuts";
+import { matchControlsAtom, readMatchControls } from "../../match/controls";
+import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
+import { useMatchGamepad } from "../../match/use-match-gamepad";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
 import {
   devSceneOptionsAtom,
@@ -642,6 +646,11 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   }, [source.commandError]);
   const [storedPrefs, storePrefs] = useAtom(matchPreferences);
   const preferences = readPreferences(storedPrefs);
+  const storedControls = useAtomValue(matchControlsAtom);
+  const matchControls = useMemo(
+    () => readMatchControls(storedControls),
+    [storedControls],
+  );
   const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
   const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
   const {
@@ -1277,6 +1286,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   useEffect(() => {
     if (watching) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Control") {
         if (
           !event.repeat &&
@@ -1298,11 +1308,11 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           return;
         }
         ctrlModifierChordRef.current.otherKeyPressed = true;
-        return;
       }
 
       const command = resolvePriorityShortcut(event, {
         modalOpen: modalBlockingShortcuts,
+        controls: matchControls,
       });
       if (!command) return;
       if (command.kind === "cancel_yields" && chatOpen) {
@@ -1354,14 +1364,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       ) {
         return;
       }
-      setPriorityShortcuts((current) =>
-        applyPriorityShortcut(
-          current,
-          chord.shiftSeen
-            ? { kind: "toggle_full_control" }
-            : { kind: "arm_full_control_once" },
-        ),
-      );
+      const command = resolveControlChordCommand(matchControls, chord.shiftSeen);
+      if (!command) return;
+      setPriorityShortcuts((current) => applyPriorityShortcut(current, command));
     };
 
     const onWindowBlur = () => {
@@ -1383,6 +1388,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   }, [
     watching,
     modalBlockingShortcuts,
+    matchControls,
     chatOpen,
     hasPriority,
     source,
@@ -1391,6 +1397,64 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     casting.dividing,
     handlePassPriority,
   ]);
+
+  const camera = useTableCameraHotkeys({
+    seats: snapshot.players,
+    viewerSeatId: snapshot.viewerSeatId,
+    currentView: tableView,
+    onChangeView: setView,
+    disabled: modalBlockingShortcuts || chatOpen || effectiveFreeLook,
+  });
+
+  useMatchGamepad({
+    viewerSeatId: snapshot.viewerSeatId,
+    disabled: watching || chatOpen,
+    modalOpen: modalBlockingShortcuts,
+    targetingActive: casting.prompt !== null || combat.ui !== null,
+    onCancelTargeting: casting.activeSource ? casting.cancel : undefined,
+    onInspectCard: (handle) => {
+      if (objectByHandle.has(handle)) {
+        setInspectedHandle(handle);
+      }
+    },
+    onPriorityCommand: (command) => {
+      if (command.kind === "pass_or_resolve") {
+        if (
+          hasPriority &&
+          !source.commandPending &&
+          !passInFlightRef.current &&
+          !declaring &&
+          !activeDecision &&
+          !casting.dividing &&
+          !source.chooseOpening
+        ) {
+          handlePassPriority();
+        }
+        return;
+      }
+      setPriorityShortcuts((current) => applyPriorityShortcut(current, command));
+    },
+    onToggleSettings: () => setSettingsOpen((current) => !current),
+    onCloseOverlay: () => {
+      if (conceding === "asking") {
+        setConceding("closed");
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (leaveOpen) {
+        setLeaveOpen(false);
+      } else if (leavingMatch) {
+        setLeavingMatch(false);
+      } else if (actionSheet) {
+        setActionSheet(null);
+      } else if (inspectedHandle) {
+        setInspectedHandle(null);
+      } else if (pileView) {
+        setPileView(null);
+      } else if (chatOpen) {
+        setChatOpen(false);
+      }
+    },
+  });
 
   // Execute auto-pass once per accepted event sequence when yielding priority.
   useEffect(() => {
@@ -1652,16 +1716,10 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
               tableView={tableView}
               seatMarks={declaring?.seatMarks ?? reading.seatMarks}
               gameEnded={Boolean(result)}
-              onToggleOverview={() =>
-                setView(
-                  tableView.kind === "overview"
-                    ? { kind: "seat", seatId: snapshot.viewerSeatId }
-                    : { kind: "overview" },
-                )
-              }
+              onToggleOverview={camera.toggleOverview}
               onActivateSeat={(seatId) => {
                 if (declaring?.onSeat(seatId)) return;
-                setView({ kind: "seat", seatId });
+                camera.visit({ kind: "seat", seatId });
               }}
             />
             {(viewingOtherSeat || (openingHand && !presentingHand)) && !result && (
@@ -1670,7 +1728,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   type="button"
                   className={overlay.returnSeatButton}
                   onClick={() =>
-                    setView({ kind: "seat", seatId: snapshot.viewerSeatId })
+                    camera.visit({ kind: "seat", seatId: snapshot.viewerSeatId })
                   }
                 >
                   <ArrowLeft size="1.1em" aria-hidden="true" />
@@ -1934,7 +1992,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           onSceneHandle={handleSceneHandle}
           onTableReady={handleTableReady}
           onLoadProgress={handleLoadProgress}
-          onSelectSeat={(seatId) => setView({ kind: "seat", seatId })}
+          onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
           onCard={handleCardAction}
           onCardPlay={handleCardPlay}
           onCardInspect={handleCardInspect}

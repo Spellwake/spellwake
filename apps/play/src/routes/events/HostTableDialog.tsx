@@ -404,6 +404,7 @@ export function HostTableDialog({
   mode,
   profiles,
   formats,
+  initialFormat = null,
   packs,
   cubes,
   hostPrizeAssets = [],
@@ -416,6 +417,8 @@ export function HostTableDialog({
   mode: EventPlayMode;
   profiles: readonly TableProfileOption[];
   formats: readonly FormatOption[];
+  /** Optional deck format name to pre-select when opened from a deck's Play dialog. */
+  initialFormat?: string | null;
   packs: readonly LimitedPackOption[];
   cubes: readonly LimitedCubeOption[];
   hostPrizeAssets?: readonly HostPrizeAssetOption[];
@@ -432,8 +435,15 @@ export function HostTableDialog({
     selectableProfiles.find((p) => p.key === "free_for_all") ??
     selectableProfiles[0] ??
     profiles[0];
+  const matchedInitialFormat = initialFormat
+    ? formats.find(
+        (f) => f.name.toLowerCase() === initialFormat.trim().toLowerCase(),
+      )
+    : undefined;
   const defaultFormat =
-    formats.find((f) => /\bcommander\b/i.test(f.name)) ?? formats[0];
+    matchedInitialFormat ??
+    formats.find((f) => /\bcommander\b/i.test(f.name)) ??
+    formats[0];
   const defaultPack = packs[0];
 
   const [topMode, setTopMode] = useState<TopPlayMode>("constructed");

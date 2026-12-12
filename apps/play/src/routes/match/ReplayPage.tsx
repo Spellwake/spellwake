@@ -30,6 +30,7 @@ import {
   type ShuffleVerificationReport,
 } from "../../match/shuffle-verifier";
 import { seatBoard, type TableView } from "../../match/table-model";
+import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import { useMatchTableSettings } from "../../match/use-match-table-settings";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
@@ -291,7 +292,6 @@ function ReadyReplay({
     seatId: string;
     zone: "library" | "graveyard" | "exile";
   } | null>(null);
-  const viewer = snapshot?.viewerSeatId ?? null;
   const shownView: TableView | null = snapshot
     ? view &&
       (view.kind === "overview" ||
@@ -299,6 +299,14 @@ function ReadyReplay({
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId }
     : null;
+
+  const camera = useTableCameraHotkeys({
+    seats: snapshot?.players ?? [],
+    viewerSeatId: snapshot?.viewerSeatId ?? "",
+    currentView: shownView ?? { kind: "overview" },
+    onChangeView: setView,
+    disabled: !snapshot || Boolean(inspectedCard || browsedPile),
+  });
 
   useEffect(() => {
     setInspectedCard(null);
@@ -358,14 +366,8 @@ function ReadyReplay({
               seatNames={source.seatNames}
               seatBadges={source.seatBadges}
               tableView={shownView}
-              onToggleOverview={() =>
-                setView(
-                  shownView.kind === "overview"
-                    ? { kind: "seat", seatId: viewer ?? snapshot.viewerSeatId }
-                    : { kind: "overview" },
-                )
-              }
-              onActivateSeat={(seatId) => setView({ kind: "seat", seatId })}
+              onToggleOverview={camera.toggleOverview}
+              onActivateSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
             />
           ) : null
         }
@@ -391,6 +393,7 @@ function ReadyReplay({
             roomCatalogLoading={roomCatalogLoading}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
+            onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
             onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
           />
         ) : (

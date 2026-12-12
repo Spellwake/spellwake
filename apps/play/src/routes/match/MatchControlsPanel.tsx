@@ -1,0 +1,398 @@
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useAtom } from "jotai";
+import { Camera, RotateCcw } from "@spellwake/ui/icons";
+import { SelectMenu, SettingSwitch, toast } from "@spellwake/ui";
+import {
+  DEFAULT_MATCH_CONTROLS,
+  GAMEPAD_GLYPH_OPTIONS,
+  MATCH_CONTROL_DEFINITIONS,
+  SEAT_CAMERA_BEHAVIOR_OPTIONS,
+  captureControlChordOnKeyUp,
+  captureKeyBindingOnKeyDown,
+  formatKeyBinding,
+  hasCustomMatchControls,
+  isMatchControlCustomized,
+  isMatchGamepadControlCustomized,
+  matchControlsAtom,
+  parseGamepadGlyphOverride,
+  parseSeatCameraBehavior,
+  readMatchControls,
+  rebindMatchControl,
+  rebindMatchGamepadControl,
+  resetMatchControl,
+  resetMatchGamepadControl,
+  type GamepadBinding,
+  type KeyBinding,
+  type MatchControlActionId,
+  type MatchControlDefinition,
+} from "../../match/controls";
+import {
+  formatControllerFamilyLabel,
+  formatGamepadBinding,
+  type ControllerGlyphFamily,
+} from "../../match/gamepad-profiles";
+import {
+  listenForGamepadBindingCapture,
+  useConnectedControllers,
+} from "../../match/use-match-gamepad";
+import * as account from "../account/account-modal.css";
+import * as s from "./match.css";
+
+type ControlInputDevice = "keyboard" | "controller";
+
+const CAMERA_DEFINITIONS = MATCH_CONTROL_DEFINITIONS.filter(
+  (def) => def.group === "camera",
+);
+const GAMEPLAY_DEFINITIONS = MATCH_CONTROL_DEFINITIONS.filter(
+  (def) => def.group === "gameplay",
+);
+
+/**
+ * In-game Controls tab inside MatchSettings: keyboard and native multi-controller
+ * (Xbox, PlayStation, Nintendo Switch, GameCube, Wii, generic) bindings plus
+ * camera peek behavior and haptics.
+ */
+export function MatchControlsPanel({
+  active,
+}: {
+  /** True while the Controls tab is visible inside an open Settings dialog. */
+  readonly active: boolean;
+}): ReactElement {
+  const [stored, store] = useAtom(matchControlsAtom);
+  const controls = readMatchControls(stored);
+  const controllers = useConnectedControllers();
+  const primaryController = controllers[0] ?? null;
+
+  const [device, setDevice] = useState<ControlInputDevice>("keyboard");
+  const [listeningAction, setListeningAction] =
+    useState<MatchControlActionId | null>(null);
+
+  const controlsRef = useRef(controls);
+  controlsRef.current = controls;
+  const storeRef = useRef(store);
+  storeRef.current = store;
+
+  useEffect(() => {
+    if (!active) {
+      setListeningAction(null);
+    }
+  }, [active]);
+
+  // Keyboard rebinding capture loop
+  useEffect(() => {
+    if (!listeningAction || device !== "keyboard") return;
+
+    const pendingCtrl = {
+      down: false,
+      shiftSeen: false,
+      otherKeyPressed: false,
+    };
+
+    const commit = (binding: KeyBinding) => {
+      const result = rebindMatchControl(
+        controlsRef.current,
+        listeningAction,
+        binding,
+      );
+      storeRef.current(result.config);
+      setListeningAction(null);
+      if (result.clearedActions.length > 0) {
+        const names = result.clearedActions.map((def) => def.label).join(", ");
+        toast(`Reassigned from ${names}.`, { id: "controls-reassigned" });
+      }
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+
+      // Escape cancels listening without closing the Settings dialog.
+      if (
+        event.key === "Escape" &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        setListeningAction(null);
+        return;
+      }
+
+      if (event.key === "Control") {
+        pendingCtrl.down = true;
+        pendingCtrl.shiftSeen = event.shiftKey;
+        pendingCtrl.otherKeyPressed = false;
+        return;
+      }
+      if (pendingCtrl.down && event.key === "Shift") {
+        pendingCtrl.shiftSeen = true;
+        return;
+      }
+
+      const captured = captureKeyBindingOnKeyDown(event);
+      if (!captured) return;
+      if (pendingCtrl.down) {
+        pendingCtrl.otherKeyPressed = true;
+      }
+      commit(captured);
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key !== "Control" || !pendingCtrl.down) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const { shiftSeen, otherKeyPressed } = pendingCtrl;
+      pendingCtrl.down = false;
+      pendingCtrl.shiftSeen = false;
+      pendingCtrl.otherKeyPressed = false;
+      if (otherKeyPressed) return;
+      commit(captureControlChordOnKeyUp(shiftSeen));
+    };
+
+    const onBlur = () => {
+      setListeningAction(null);
+    };
+
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    window.addEventListener("keyup", onKeyUp, { capture: true });
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("keyup", onKeyUp, { capture: true });
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [listeningAction, device]);
+
+  // Native Web Gamepad API rebinding capture loop
+  useEffect(() => {
+    if (!listeningAction || device !== "controller") return;
+
+    const commit = (binding: GamepadBinding) => {
+      const result = rebindMatchGamepadControl(
+        controlsRef.current,
+        listeningAction,
+        binding,
+      );
+      storeRef.current(result.config);
+      setListeningAction(null);
+      if (result.clearedActions.length > 0) {
+        const names = result.clearedActions.map((def) => def.label).join(", ");
+        toast(`Reassigned from ${names}.`, { id: "controls-reassigned" });
+      }
+    };
+
+    const cancelOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setListeningAction(null);
+    };
+    const onBlur = () => setListeningAction(null);
+
+    const stopCapture = listenForGamepadBindingCapture(commit);
+    window.addEventListener("keydown", cancelOnEscape, { capture: true });
+    window.addEventListener("blur", onBlur);
+    return () => {
+      stopCapture();
+      window.removeEventListener("keydown", cancelOnEscape, { capture: true });
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [listeningAction, device]);
+
+  const effectiveGlyphFamily: ControllerGlyphFamily =
+    controls.gamepadGlyphOverride === "auto"
+      ? (primaryController?.family ?? "xbox")
+      : controls.gamepadGlyphOverride;
+
+  const controllerSummary = primaryController
+    ? controllers.length > 1
+      ? `${primaryController.displayName} (+${controllers.length - 1})`
+      : primaryController.displayName
+    : "None connected";
+
+  const renderRow = (def: MatchControlDefinition): ReactElement => {
+    const entry = controls.bindings[def.id];
+    const listening = listeningAction === def.id;
+    const isKeyboard = device === "keyboard";
+    const customized = isKeyboard
+      ? isMatchControlCustomized(controls, def.id)
+      : isMatchGamepadControlCustomized(controls, def.id);
+    const currentBinding = isKeyboard ? entry.keyboard : entry.gamepad ?? null;
+    const labelText = listening
+      ? isKeyboard
+        ? "Press key…"
+        : "Press button…"
+      : isKeyboard
+        ? formatKeyBinding(entry.keyboard)
+        : formatGamepadBinding(entry.gamepad, effectiveGlyphFamily);
+
+    return (
+      <div key={def.id} className={s.keybindRow}>
+        <span className={account.rowTitle}>{def.label}</span>
+        <span className={s.keybindActions}>
+          {customized && (
+            <button
+              type="button"
+              className={s.keybindReset}
+              aria-label={`Reset ${def.label} to default`}
+              title="Reset to default"
+              onClick={() => {
+                setListeningAction(null);
+                store(
+                  isKeyboard
+                    ? resetMatchControl(controls, def.id)
+                    : resetMatchGamepadControl(controls, def.id),
+                );
+              }}
+            >
+              <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={s.keybindButton}
+            data-listening={listening ? "true" : undefined}
+            data-unbound={!listening && !currentBinding ? "true" : undefined}
+            aria-pressed={listening}
+            aria-label={`${def.label}: ${labelText}`}
+            onClick={() =>
+              setListeningAction((current) =>
+                current === def.id ? null : def.id,
+              )
+            }
+          >
+            {labelText}
+          </button>
+        </span>
+      </div>
+    );
+  };
+
+  const anyCustomized = hasCustomMatchControls(controls);
+
+  return (
+    <div className={s.settingGroup} role="tabpanel" aria-label="Controls">
+      <div
+        className={s.controlsDeviceBar}
+        role="group"
+        aria-label="Input device"
+      >
+        <button
+          type="button"
+          className={s.controlsDeviceButton}
+          aria-pressed={device === "keyboard"}
+          onClick={() => {
+            setListeningAction(null);
+            setDevice("keyboard");
+          }}
+        >
+          Keyboard
+        </button>
+        <button
+          type="button"
+          className={s.controlsDeviceButton}
+          aria-pressed={device === "controller"}
+          onClick={() => {
+            setListeningAction(null);
+            setDevice("controller");
+          }}
+        >
+          Controller
+        </button>
+      </div>
+
+      {device === "controller" && (
+        <>
+          <h3 className={s.controlsSectionHeading}>Device</h3>
+          <div className={account.staticRow}>
+            <span className={account.rowTitle}>
+              {primaryController
+                ? formatControllerFamilyLabel(primaryController.family)
+                : "Controller"}
+            </span>
+            <span
+              className={s.controllerStatusValue}
+              data-connected={primaryController ? "true" : "false"}
+              title={primaryController?.id ?? "Press any button to connect"}
+            >
+              {controllerSummary}
+            </span>
+          </div>
+          <div className={account.staticRow}>
+            <span className={account.rowTitle}>Button prompts</span>
+            <span className={s.settingControl}>
+              <SelectMenu
+                label="Controller button prompts"
+                value={controls.gamepadGlyphOverride}
+                options={GAMEPAD_GLYPH_OPTIONS}
+                onValueChange={(value) => {
+                  setListeningAction(null);
+                  store({
+                    ...controls,
+                    gamepadGlyphOverride: parseGamepadGlyphOverride(value),
+                  });
+                }}
+              />
+            </span>
+          </div>
+          <div className={account.staticRow}>
+            <span className={account.rowTitle}>Vibration</span>
+            <SettingSwitch
+              label="Controller vibration"
+              checked={controls.gamepadVibration}
+              onCheckedChange={(gamepadVibration) => {
+                setListeningAction(null);
+                store({ ...controls, gamepadVibration });
+              }}
+            />
+          </div>
+        </>
+      )}
+
+      <h3 className={s.controlsSectionHeading}>Camera</h3>
+      <div className={account.staticRow}>
+        <span className={account.rowLeft}>
+          <span className={account.rowIcon}>
+            <Camera aria-hidden="true" size={20} strokeWidth={1.7} />
+          </span>
+          <span className={account.rowTitle}>Seat hotkeys</span>
+        </span>
+        <span className={s.settingControl}>
+          <SelectMenu
+            label="Seat hotkey behavior"
+            value={controls.seatCameraBehavior}
+            options={SEAT_CAMERA_BEHAVIOR_OPTIONS}
+            onValueChange={(value) => {
+              setListeningAction(null);
+              store({
+                ...controls,
+                seatCameraBehavior: parseSeatCameraBehavior(value),
+              });
+            }}
+          />
+        </span>
+      </div>
+      {CAMERA_DEFINITIONS.map(renderRow)}
+
+      <h3 className={s.controlsSectionHeading}>Priority</h3>
+      {GAMEPLAY_DEFINITIONS.map(renderRow)}
+
+      <div className={s.controlsFooter}>
+        <button
+          type="button"
+          className={s.controlsResetAll}
+          disabled={!anyCustomized}
+          onClick={() => {
+            setListeningAction(null);
+            store(DEFAULT_MATCH_CONTROLS);
+            toast("Controls reset to defaults.", { id: "controls-reset" });
+          }}
+        >
+          <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
+          Reset defaults
+        </button>
+      </div>
+    </div>
+  );
+}

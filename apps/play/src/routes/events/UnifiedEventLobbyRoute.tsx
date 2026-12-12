@@ -75,11 +75,25 @@ export function UnifiedEventLobbyRoute({
   const location = useLocation();
   const invitation = readTableInvite(location);
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
 
-  const [hostDialogOpen, setHostDialogOpen] = useState(false);
+  const hostParam = searchParams.get("host") === "1";
+  const hostFormatParam = searchParams.get("format");
+  const [hostDialogOpen, setHostDialogOpen] = useState(hostParam);
+  const [hostInitialFormat, setHostInitialFormat] = useState<string | null>(
+    hostParam ? hostFormatParam : null,
+  );
+  useEffect(() => {
+    if (!hostParam) return;
+    setHostInitialFormat(hostFormatParam);
+    setHostDialogOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("host");
+    next.delete("format");
+    setSearchParams(next, { replace: true });
+  }, [hostParam, hostFormatParam, searchParams, setSearchParams]);
   const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
@@ -1217,7 +1231,10 @@ export function UnifiedEventLobbyRoute({
         loading={tablesListQuery.isLoading}
         joiningId={joiningId}
         leavingId={leavingId}
-        onOpenHostDialog={() => setHostDialogOpen(true)}
+        onOpenHostDialog={() => {
+          setHostInitialFormat(null);
+          setHostDialogOpen(true);
+        }}
         onJoinTable={(table) => {
           if (table.playMode === "open") {
             void handleConfirmJoin(table, {
@@ -1242,12 +1259,16 @@ export function UnifiedEventLobbyRoute({
             mode={activeMode}
             profiles={resolvedProfiles}
             formats={formatOptions}
+            initialFormat={hostInitialFormat}
             packs={resolvedPacks}
             cubes={resolvedCubes}
             hostPrizeAssets={resolvedHostPrizeAssets}
             tradeRestricted={tradeRestricted}
             submitting={submittingHost}
-            onClose={() => setHostDialogOpen(false)}
+            onClose={() => {
+              setHostDialogOpen(false);
+              setHostInitialFormat(null);
+            }}
             onCreate={(payload) => void handleCreateTable(payload)}
           />
         </Suspense>

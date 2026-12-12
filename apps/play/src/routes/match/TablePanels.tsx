@@ -58,6 +58,7 @@ import {
   type DevSceneOptions,
   type MatchPreferences,
 } from "../../match/table-panels";
+import { MatchControlsPanel } from "./MatchControlsPanel";
 import * as account from "../account/account-modal.css";
 import * as inbox from "../messages/messages.css";
 import * as s from "./match.css";
@@ -253,6 +254,7 @@ export function MatchSettings({
   const [section, setSection] = useState("game");
   const tabs = [
     { value: "game", label: "Game" },
+    { value: "controls", label: "Controls" },
     ...(devEnabled ? [{ value: "developer", label: "Developer" }] : []),
   ];
   const bakedRoomCount = rooms.filter(
@@ -279,16 +281,14 @@ export function MatchSettings({
         <header className={account.viewHeader}>
           <h2 className={account.viewTitle}>Settings</h2>
         </header>
-        {devEnabled && (
-          <TabBar
-            label="Settings"
-            tabs={tabs}
-            value={section}
-            onValueChange={setSection}
-            layout="stretch"
-          />
-        )}
-        {(!devEnabled || section === "game") && (
+        <TabBar
+          label="Settings"
+          tabs={tabs}
+          value={section}
+          onValueChange={setSection}
+          layout="stretch"
+        />
+        {section === "game" && (
           <div className={s.settingGroup} role="tabpanel" aria-label="Game">
             {CHANNELS.map(({ key, name, Icon }) => (
               <div key={key} className={account.staticRow}>
@@ -338,6 +338,9 @@ export function MatchSettings({
               />
             </div>
           </div>
+        )}
+        {section === "controls" && (
+          <MatchControlsPanel active={open && section === "controls"} />
         )}
         {devEnabled && section === "developer" && (
           <div

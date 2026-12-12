@@ -1,3 +1,11 @@
+import {
+  DEFAULT_MATCH_CONTROLS,
+  inferEventCode,
+  isControlModifierChord,
+  matchActionBinding,
+  type MatchControlsConfig,
+} from "./controls";
+
 /**
  * MTGO-grade priority shortcuts, Yield / Auto-Pass state machine, Full Control
  * toggle, and hover-cast Auto-Tap mana preview.
@@ -90,45 +98,63 @@ export function isInteractiveTarget(
   return false;
 }
 
+const PRIORITY_COMMAND_ORDER: readonly PriorityShortcutCommand["kind"][] = [
+  "toggle_hard_yield_eot",
+  "toggle_smart_yield_eot",
+  "toggle_full_control",
+  "arm_full_control_once",
+  "pass_or_resolve",
+  "undo_mana",
+  "cancel_yields",
+];
+
 /**
- * Translates a match table keyboard event into a deterministic priority command.
- * Ignores keystrokes inside editable inputs, key repeats, and Space/Enter on
- * focused interactive UI controls.
+ * Resolves a standalone Control or Control+Shift release chord against the
+ * player's configured gameplay bindings.
+ */
+export function resolveControlChordCommand(
+  controls: MatchControlsConfig,
+  shiftSeen: boolean,
+): PriorityShortcutCommand | null {
+  for (const kind of PRIORITY_COMMAND_ORDER) {
+    const binding = controls.bindings[kind].keyboard;
+    if (!isControlModifierChord(binding)) continue;
+    if (Boolean(binding?.shift) === shiftSeen) {
+      return { kind };
+    }
+  }
+  return null;
+}
+
+/**
+ * Translates a match table keyboard event into a deterministic priority command
+ * using the player's configured in-game controls. Ignores keystrokes inside
+ * editable inputs, key repeats, and Space/Enter on focused interactive UI controls.
  */
 export function resolvePriorityShortcut(
   event: KeyboardEventLike,
-  options: { readonly modalOpen?: boolean } = {},
+  options: {
+    readonly modalOpen?: boolean;
+    readonly controls?: MatchControlsConfig;
+  } = {},
 ): PriorityShortcutCommand | null {
   if (options.modalOpen || event.repeat || isEditableTarget(event.target)) {
     return null;
   }
-  if (event.altKey || event.metaKey) return null;
+  const controls = options.controls ?? DEFAULT_MATCH_CONTROLS;
+  const eventCode = inferEventCode(event);
 
-  if (event.key === "F6") {
-    return event.shiftKey
-      ? { kind: "toggle_hard_yield_eot" }
-      : { kind: "toggle_smart_yield_eot" };
-  }
-  if (
-    (event.key === "Control" && event.shiftKey) ||
-    (event.key === "Shift" && event.ctrlKey)
-  ) {
-    return { kind: "toggle_full_control" };
-  }
-  if (event.key === "Control" && !event.shiftKey) {
-    return { kind: "arm_full_control_once" };
-  }
-  if (event.ctrlKey) return null;
-
-  if (event.key === " " || event.code === "Space" || event.key === "Enter") {
-    if (isInteractiveTarget(event.target)) return null;
-    return { kind: "pass_or_resolve" };
-  }
-  if (event.key === "z" || event.key === "Z") {
-    return { kind: "undo_mana" };
-  }
-  if (event.key === "Escape") {
-    return { kind: "cancel_yields" };
+  for (const kind of PRIORITY_COMMAND_ORDER) {
+    const entry = controls.bindings[kind];
+    if (!matchActionBinding(event, entry)) continue;
+    if (
+      kind === "pass_or_resolve" &&
+      (eventCode === "Space" || eventCode === "Enter") &&
+      isInteractiveTarget(event.target)
+    ) {
+      return null;
+    }
+    return { kind };
   }
   return null;
 }

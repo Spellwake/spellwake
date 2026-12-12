@@ -1,18 +1,14 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Search, Users } from "@spellwake/ui/icons";
+import { Medal, Users } from "@spellwake/ui/icons";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
-import { ActionButton, Dialog, RadioGroup, SettingSwitch } from "@spellwake/ui";
+import { ActionButton, Dialog } from "@spellwake/ui";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import type { PlayMode } from "../../decks/deck-sources";
-import {
-  LENGTH_LABEL,
-  type FindMatchSource,
-  type MatchLength,
-} from "../../play/find-match";
+import type { FindMatchSource, MatchLength } from "../../play/find-match";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./play-dialog.css";
 
@@ -32,21 +28,21 @@ function Elapsed({ since }: { since: number }): ReactElement {
 }
 
 /**
- * What Play on a deck offers: a table with friends (the lobby), or a match
- * found for you, which goes from searching straight to the table.
+ * Simple two-option Play modal for a deck: jump straight into Ranked
+ * matchmaking, or open Create table with this deck's format pre-selected.
  */
 export function PlayDialog({
   deck,
   mode,
   find,
   player,
-  onFriends,
+  onCreateTable,
   onClose,
 }: {
   deck: { name: string; format: string };
   mode: PlayMode;
   find: FindMatchSource;
-  /** Optional player portrait and seals; ranked matchmaking always overrides with formatRankSealId. */
+  /** Optional player portrait and seals; ranked matchmaking always uses formatRankSealId. */
   player?:
     | {
         portrait: PortraitData | null;
@@ -54,13 +50,10 @@ export function PlayDialog({
         formatRankSealId: PortraitSealId;
       }
     | undefined;
-  /** Opens the lobby with this deck. */
-  onFriends: () => void;
+  /** Opens the table creation dialog for this deck. */
+  onCreateTable: () => void;
   onClose: () => void;
 }): ReactElement {
-  const [choosing, setChoosing] = useState<"how" | "match">("how");
-  const [wanted, setWanted] = useState<MatchLength>("single");
-  const [ranked, setRanked] = useState(mode === "collection");
   const [stopping, setStopping] = useState(false);
   useToastFeedback(
     find.failure
@@ -68,14 +61,10 @@ export function PlayDialog({
       : [],
   );
   const lengths = find.lengths;
-  // A format with one match length offers that one.
-  const length: MatchLength =
-    lengths && !lengths[wanted]
-      ? lengths.single
-        ? "single"
-        : "three"
-      : wanted;
+  const length: MatchLength = lengths?.single ? "single" : "three";
   const canQueue = !!lengths && (lengths.single || lengths.three);
+  const isStarting = find.phase === "starting";
+
   const stop = (then?: () => void) => {
     setStopping(true);
     void find.cancel().finally(() => {
@@ -86,9 +75,8 @@ export function PlayDialog({
 
   if (find.phase === "searching" || find.phase === "found") {
     const isFound = find.phase === "found";
-    const isCompetitiveQueue = ranked && mode === "collection";
     const queueSealId: PortraitSealId = player
-      ? isCompetitiveQueue
+      ? mode === "collection"
         ? player.formatRankSealId
         : player.equippedSealId
       : DEFAULT_UNBADGED_SEAL_ID;
@@ -96,7 +84,7 @@ export function PlayDialog({
       <Dialog
         open
         size="compact"
-        title={isFound ? "Match found" : "Finding a match"}
+        title={isFound ? "Match found" : "Finding a ranked match"}
         {...(find.terms ? { subtitle: find.terms } : {})}
         // Closing the dialog ends the search with it; a found match is not left.
         onClose={() => (isFound ? undefined : stop(onClose))}
@@ -123,7 +111,7 @@ export function PlayDialog({
             <p className={s.line}>Taking you to the table…</p>
           ) : (
             <p className={s.line}>
-              Searching for players{" "}
+              Searching for an opponent{" "}
               {find.since !== null && <Elapsed since={find.since} />}
             </p>
           )}
@@ -132,67 +120,6 @@ export function PlayDialog({
     );
   }
 
-  if (choosing === "match")
-    return (
-      <Dialog
-        open
-        size="compact"
-        title="Find a match"
-        subtitle={`${deck.name} · ${deck.format}`}
-        onClose={onClose}
-        busy={find.phase === "starting"}
-        actions={
-          <>
-            <ActionButton
-              disabled={find.phase === "starting"}
-              onClick={() => setChoosing("how")}
-            >
-              Back
-            </ActionButton>
-            <ActionButton
-              emphasis="primary"
-              disabled={!canQueue}
-              pending={find.phase === "starting"}
-              onClick={() => find.find(length, ranked && mode === "collection")}
-            >
-              Find match
-            </ActionButton>
-          </>
-        }
-      >
-        <div className={s.options}>
-          <RadioGroup
-            label="Match length"
-            treatment="chips"
-            value={length}
-            disabled={find.phase === "starting"}
-            options={(["single", "three"] as const).map((value) => ({
-              value,
-              label: LENGTH_LABEL[value],
-              disabled: !lengths?.[value],
-            }))}
-            onValueChange={(value) =>
-              setWanted(value === "three" ? "three" : "single")
-            }
-          />
-          {mode === "collection" && (
-            <div className={s.setting}>
-              <span className={s.settingText}>
-                <span className={s.choiceTitle}>Ranked</span>
-                <span className={s.choiceHint}>Counts toward your rank.</span>
-              </span>
-              <SettingSwitch
-                label="Ranked"
-                checked={ranked}
-                disabled={find.phase === "starting"}
-                onCheckedChange={setRanked}
-              />
-            </div>
-          )}
-        </div>
-      </Dialog>
-    );
-
   return (
     <Dialog
       open
@@ -200,32 +127,36 @@ export function PlayDialog({
       title={`Play ${deck.name}`}
       subtitle={deck.format}
       onClose={onClose}
+      busy={isStarting}
     >
       <div className={s.choices}>
-        <button type="button" className={s.choice} onClick={onFriends}>
-          <Users className={s.choiceIcon} aria-hidden="true" />
+        <button
+          type="button"
+          className={s.choice}
+          disabled={isStarting || (lengths !== null && !canQueue)}
+          onClick={() => void find.find(length, true)}
+        >
+          <Medal className={s.choiceIcon} aria-hidden="true" />
           <span className={s.choiceText}>
-            <span className={s.choiceTitle}>Play with friends</span>
+            <span className={s.choiceTitle}>Ranked</span>
             <span className={s.choiceHint}>
-              Open a table. Invite friends or add bots.
+              {lengths !== null && !canQueue
+                ? `Not available for ${deck.format} yet.`
+                : "Competitive matchmaking."}
             </span>
           </span>
         </button>
         <button
           type="button"
           className={s.choice}
-          disabled={lengths !== null && !canQueue}
-          onClick={() => setChoosing("match")}
+          disabled={isStarting}
+          onClick={onCreateTable}
         >
-          <Search className={s.choiceIcon} aria-hidden="true" />
+          <Users className={s.choiceIcon} aria-hidden="true" />
           <span className={s.choiceText}>
-            <span className={s.choiceTitle}>Find a match</span>
+            <span className={s.choiceTitle}>Create table</span>
             <span className={s.choiceHint}>
-              {lengths !== null && !canQueue
-                ? `Not available for ${deck.format} yet.`
-                : mode === "collection"
-                  ? "Be matched with a player. Ranked or casual."
-                  : "Be matched with a player."}
+              Open a custom table with this deck.
             </span>
           </span>
         </button>

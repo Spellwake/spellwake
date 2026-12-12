@@ -27,7 +27,7 @@ const lobbyPathForMode = (mode: PlayMode): string =>
 function AccountPlay({
   mode,
   deck,
-  onFriends,
+  onCreateTable,
   onClose,
 }: PlayProps & { mode: PlayMode }): ReactElement {
   const navigate = useNavigate();
@@ -55,7 +55,7 @@ function AccountPlay({
           identity.formatRankSeals?.[deck.format.toLowerCase()] ??
           DEFAULT_UNBADGED_SEAL_ID,
       }}
-      onFriends={onFriends}
+      onCreateTable={onCreateTable}
       onClose={onClose}
     />
   );

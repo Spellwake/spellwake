@@ -329,7 +329,6 @@ function TableInspectorContent({
   if (table.isRanked) optionTags.push("Ranked");
   if (table.allowCustomCards) optionTags.push("Custom Cards");
   if (table.shareHostDecks) optionTags.push("Shared Decks");
-  if (table.allowAiBots) optionTags.push("AI Bots");
 
   const packRequirement =
     isLimited && table.packMixLabel

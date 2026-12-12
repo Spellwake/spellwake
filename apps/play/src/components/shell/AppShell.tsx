@@ -43,6 +43,7 @@ import { CompactNavigation, CompactSections } from "./CompactNavigation";
 import { SectionRail } from "./SectionRail";
 import { useShellNotifications } from "./use-shell-notifications";
 import { useActiveSystemEvent } from "./use-active-system-event";
+import { useGlobalGamepad } from "./use-global-gamepad";
 import * as s from "./shell.css";
 
 /**
@@ -64,6 +65,10 @@ export function AppShell(): ReactElement {
   // An account awaiting deletion is held outside the app, with no navigation.
   const isRestricted = useIsAccountRestricted();
   const frame = isEntering || isRestricted ? "focus" : routeFrame;
+  useGlobalGamepad({
+    disabled: frame === "immersive",
+    canNavigateBack: frame === "focus" && !isEntering && !isRestricted,
+  });
   const openAccountSettings = useOpenAccountSettings();
   const { openCosmetics } = useOpenCosmetics();
   const openPolicy = useOpenPolicy();
