@@ -47,6 +47,7 @@ import {
   type Tile,
 } from "./CosmeticPicker";
 import * as s from "./cosmetics.css";
+import * as pets from "./pets.css";
 
 const PLAYMAT_GROUP_ORDER: Readonly<Record<string, number>> = {
   brand: 0,
@@ -216,7 +217,15 @@ export function CosmeticsDialog({
   const galleryRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(galleryRef, `${filter}|${kind}|${query}`);
 
-  const categories = ready?.categories ?? [];
+  const readyCategories = ready?.categories;
+  const optionalSelection = selection?.optional;
+  const categories = useMemo(
+    () =>
+      (readyCategories ?? []).filter(
+        (k) => k !== "pet" || !isAppearance || optionalSelection?.includes("pet"),
+      ),
+    [readyCategories, isAppearance, optionalSelection],
+  );
   useEffect(() => {
     if (categories.length > 0 && !categories.includes(kind)) {
       setKind(categories[0] ?? "sleeve");
@@ -232,6 +241,14 @@ export function CosmeticsDialog({
     [categories],
   );
   const isEffectKind = effectCategories.includes(kind);
+  const ownsPet = ready?.items.some((item) => item.kind === "pet" && item.isOwned);
+
+  function chooseCategory(category: CosmeticKind) {
+    if (category === "pet" && kind !== "pet" && filter === "owned" && !ownsPet) {
+      handleViewChange("all");
+    }
+    setKind(category);
+  }
 
   const activeSelection = isAppearance
     ? (selection ?? null)
@@ -264,7 +281,7 @@ export function CosmeticsDialog({
         ? activeSelection.saved[kind]
         : null;
   const optionalKinds =
-    activeSelection?.optional ?? ready?.defaults?.optional ?? ["sleeve", "playmat"];
+    activeSelection?.optional ?? ready?.defaults?.optional ?? ["sleeve", "playmat", "pet"];
   const isOptionalKind = optionalKinds.includes(kind);
 
   // `undefined` follows the category's saved default (or first tile).
@@ -307,6 +324,10 @@ export function CosmeticsDialog({
       const match = tiles.find((t) => (t.item?.id ?? null) === inspectedId);
       if (match) return match;
     }
+    // Preview the first available pet without changing the checked None choice.
+    if (kind === "pet" && filter === "all" && !ownsPet && !savedDefaultId) {
+      return tiles.find((tile) => tile.item) ?? tiles[0] ?? null;
+    }
     if (activeSelection) {
       const savedMatch = tiles.find(
         (t) => (t.item?.id ?? null) === savedDefaultId,
@@ -314,7 +335,7 @@ export function CosmeticsDialog({
       if (savedMatch) return savedMatch;
     }
     return tiles[0] ?? null;
-  }, [inspectedId, tiles, activeSelection, savedDefaultId]);
+  }, [inspectedId, tiles, activeSelection, savedDefaultId, kind, filter, ownsPet]);
 
   const selectedTileId = activeTile ? (activeTile.item?.id ?? null) : null;
   const selected =
@@ -383,7 +404,7 @@ export function CosmeticsDialog({
       ? selected.look.imageUrl
       : null;
 
-  const isInteractiveWebGL = Boolean(
+  const isInteractiveWebGL = kind === "pet" || Boolean(
     selected?.look &&
       ("sleeve3d" in selected.look ||
         "dice3d" in selected.look ||
@@ -522,7 +543,9 @@ export function CosmeticsDialog({
           <header className={s.catalogHeader}>
             <h2 className={s.catalogTitle}>{dialogTitle}</h2>
           </header>
-          <div className={s.categoryRow}>
+          <div
+            className={categories.includes("pet") ? pets.categoryRow : s.categoryRow}
+          >
             <div
               role="tablist"
               aria-label="Cosmetic categories"
@@ -539,7 +562,7 @@ export function CosmeticsDialog({
                     aria-controls={panelId}
                     tabIndex={isActive ? 0 : -1}
                     className={s.categoryPill}
-                    onClick={() => setKind(cat)}
+                    onClick={() => chooseCategory(cat)}
                   >
                     {isActive && (
                       <motion.span
@@ -729,7 +752,7 @@ export function AppearanceDialog({
       card_effect: initial.card_effect ?? accountSaved.card_effect,
       sleeve_effect: initial.sleeve_effect ?? accountSaved.sleeve_effect,
       playmat_effect: initial.playmat_effect ?? accountSaved.playmat_effect,
-      pet: initial.pet ?? accountSaved.pet,
+      pet: resolvedOptional.includes("pet") ? initial.pet : null,
     };
   }, [initial, accountSaved, resolvedOptional]);
   const selection = useMemo<AppearanceSelectionOverride>(

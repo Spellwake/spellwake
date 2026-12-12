@@ -33,17 +33,32 @@ export const portraitSealAppAssets = [
   ...portraitSealIds.map((id) => `seals/glb/${id}.glb` as const),
 ] as const;
 
-/**
- * Application UI artwork packaged under `app/` in the pinned runtime asset
- * snapshot (beside `logo.svg` and `tabletop/cards/spellwake-sleeve-midnight.svg`).
- */
-export const appAssets = [
-  "coin.svg",
+/** Site branding is separate from the package root SVG used by native icon builds. */
+export const siteBrandAssets = [
+  "logo.svg",
+  "logo-morph.json",
+  "logo-step.json",
+  "logo-morph.webp",
   "favicon-32x32.png",
   "apple-touch-icon.png",
   "icon-192.png",
   "icon-512.png",
   "og-image.png",
+] as const;
+
+/** Application UI artwork packaged under `app/` in the pinned runtime snapshot. */
+export const appAssets = [
+  "cosmetics/pets/wick/flow.bin",
+  "cosmetics/pets/cinder/model.bin",
+  "cosmetics/pets/cinder/shadow.bin",
+  "cosmetics/pets/cinder/breath.bin",
+  "cosmetics/pets/cinder/tail.bin",
+  "cosmetics/pets/rattle/model.bin",
+  "cosmetics/pets/rattle/shadow.bin",
+  "cosmetics/pets/gilt/model.bin",
+  "cosmetics/pets/gilt/shadow.bin",
+  ...siteBrandAssets,
+  "coin.svg",
   "models/deck-box-leather.glb",
   // What the deck box paints its faces from; without them every box is blank.
   "materials/leather-color.jpg",

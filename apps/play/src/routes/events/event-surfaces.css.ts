@@ -526,41 +526,6 @@ export const stepBtn = style({
   },
 });
 
-export const curveBars = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-  gap: "6px",
-  alignItems: "end",
-  height: "74px",
-  padding: "8px 8px 4px",
-  borderRadius: "8px",
-  border: `1px solid ${quietRule}`,
-  background: "rgba(10, 13, 19, 0.56)",
-});
-
-export const curveCol = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  gap: "4px",
-  height: "100%",
-});
-
-export const curveBar = style({
-  width: "100%",
-  borderRadius: "4px 4px 2px 2px",
-  background:
-    "linear-gradient(180deg, rgba(231, 207, 159, 0.85), rgba(169, 138, 89, 0.45))",
-  minHeight: "3px",
-});
-
-export const curveLabel = style({
-  font: `500 10.5px/1 ${t.font.face}`,
-  color: "rgba(189, 181, 167, 0.80)",
-  fontVariantNumeric: "tabular-nums",
-});
-
 export const deckRow = style({
   appearance: "none",
   width: "100%",

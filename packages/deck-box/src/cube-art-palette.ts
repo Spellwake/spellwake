@@ -21,13 +21,14 @@ export type CoverCropRect = {
 
 /**
  * Computes a center-weighted `cover` source rectangle so any card art aspect
- * ratio fills the 2:1 panoramic lid wrap cleanly without stretching.
+ * ratio fills the lid at its physical aspect ratio without stretching.
  */
 export function computeCoverCropRect(
   sourceWidth: number,
   sourceHeight: number,
   targetWidth: number,
   targetHeight: number,
+  alignment?: number,
 ): CoverCropRect {
   if (
     sourceWidth <= 0 ||
@@ -35,22 +36,26 @@ export function computeCoverCropRect(
     targetWidth <= 0 ||
     targetHeight <= 0
   ) {
-    return { sx: 0, sy: 0, sw: Math.max(0, sourceWidth), sh: Math.max(0, sourceHeight) };
+    return {
+      sx: 0,
+      sy: 0,
+      sw: Math.max(0, sourceWidth),
+      sh: Math.max(0, sourceHeight),
+    };
   }
   const sourceAspect = sourceWidth / sourceHeight;
   const targetAspect = targetWidth / targetHeight;
   if (sourceAspect > targetAspect) {
     const sw = sourceHeight * targetAspect;
     return {
-      sx: (sourceWidth - sw) * 0.5,
+      sx: (sourceWidth - sw) * (alignment ?? 0.5),
       sy: 0,
       sw,
       sh: sourceHeight,
     };
   }
   const sh = sourceWidth / targetAspect;
-  // Bias slightly upward (38% from top) so character portraits/faces stay centered in panoramic crops.
-  const sy = (sourceHeight - sh) * 0.38;
+  const sy = (sourceHeight - sh) * (alignment ?? 0.38);
   return {
     sx: 0,
     sy,
@@ -144,69 +149,134 @@ export function extractArtPaletteFromPixels(
 }
 
 /**
- * Downsamples a showcase card image to 96x48 and extracts its metallic trim palette.
+ * Choose a crop along the overflowing axis. Integrate local contrast inside each
+ * candidate, tapering the outer band so detailed features stay clear of the
+ * seam. A gentle prior settles ties in skies and other low-detail images.
  */
-export function extractArtPalette(
-  image: CanvasImageSource,
-): CubeArtPalette {
-  const sampleCanvas = document.createElement("canvas");
-  sampleCanvas.width = 96;
-  sampleCanvas.height = 48;
-  const ctx = sampleCanvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) {
-    const gold = new THREE.Color(CLASSIC_GOLD_COLOR);
-    return { sampled: gold.clone(), complementary: gold.clone(), gold };
+export function findArtAlignment(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  sourceAspect: number,
+  targetAspect = 2,
+): number {
+  const vertical = sourceAspect <= targetAspect;
+  const size = vertical ? height : width;
+  const span =
+    size *
+    (vertical ? sourceAspect / targetAspect : targetAspect / sourceAspect);
+  const preferred = vertical ? 0.38 : 0.5;
+  if (span < 1 || size - span < 1) return preferred;
+  const histogram = new Float32Array(size);
+  const luminance = new Float32Array(width * height);
+  for (let i = 0; i < luminance.length; i++) {
+    luminance[i] =
+      (pixels[i * 4] ?? 0) * 0.3 +
+      (pixels[i * 4 + 1] ?? 0) * 0.6 +
+      (pixels[i * 4 + 2] ?? 0) * 0.1;
   }
-  ctx.drawImage(image, 0, 0, 96, 48);
-  const data = ctx.getImageData(0, 0, 96, 48).data;
-  return extractArtPaletteFromPixels(data);
+  // Score structure in two directions. A bright horizon or a single wing
+  // edge should not pull the crop away from smaller details like eyes.
+  for (let y = 2; y < height - 2; y++) {
+    for (let x = 2; x < width - 2; x++) {
+      if ((pixels[(y * width + x) * 4 + 3] ?? 0) < 128) continue;
+      let xx = 0,
+        xy = 0,
+        yy = 0;
+      for (let row = y - 1; row <= y + 1; row++) {
+        for (let col = x - 1; col <= x + 1; col++) {
+          const i = row * width + col;
+          const dx = (luminance[i + 1] ?? 0) - (luminance[i - 1] ?? 0);
+          const dy = (luminance[i + width] ?? 0) - (luminance[i - width] ?? 0);
+          xx += dx * dx;
+          xy += dx * dy;
+          yy += dy * dy;
+        }
+      }
+      const energy = (xx * yy - xy * xy) / (xx + yy + 1);
+      const axis = vertical ? y : x;
+      histogram[axis] = (histogram[axis] ?? 0) + energy;
+    }
+  }
+  let best = preferred;
+  let bestScore = 0;
+  for (let step = 0; step <= 32; step++) {
+    const position = step / 32;
+    const center = (size - span) * position + span / 2;
+    let score = 0;
+    for (let i = 0; i < size; i++) {
+      const distance = Math.abs(i + 0.5 - center) / (span / 2);
+      const weight = Math.max(0, Math.min(1, (1 - distance) * 4));
+      score += weight * (1 - 0.35 * distance * distance) * (histogram[i] ?? 0);
+    }
+    score *= 1 - 0.26 * (1 - span / size) * (position - preferred) ** 2;
+    if (score > bestScore) {
+      bestScore = score;
+      best = position;
+    }
+  }
+  return best;
 }
 
-/**
- * Composites a 2:1 panoramic showcase artwork texture (`1024x512`) with a crisp
- * double hairline collector border in the active metallic trim color.
- *
- * Sets `flipY = false` and `SRGBColorSpace` for glTF UV compatibility.
- */
-export function createShowcaseLidTexture(
-  image: CanvasImageSource,
-  sourceWidth: number,
-  sourceHeight: number,
-  accentColor: THREE.Color,
-): THREE.CanvasTexture {
-  const width = 1024;
-  const height = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const crop = computeCoverCropRect(sourceWidth, sourceHeight, width, height);
-    ctx.drawImage(
-      image,
-      crop.sx,
-      crop.sy,
-      crop.sw,
-      crop.sh,
-      0,
-      0,
-      width,
-      height,
-    );
-    const hexCss = `#${accentColor.getHexString()}`;
-    ctx.strokeStyle = hexCss;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(13, 13, width - 26, height - 26);
-    ctx.globalAlpha = 0.65;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(20, 20, width - 40, height - 40);
-    ctx.globalAlpha = 1;
+/** Favor a recurring hue over a single bright pixel when dyeing the hide. */
+export function leatherDye(pixels: Uint8ClampedArray): THREE.Color {
+  let dx = 0,
+    dy = 0,
+    mass = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if ((pixels[i + 3] ?? 0) < 128) continue;
+    const r = pixels[i] ?? 0,
+      g = pixels[i + 1] ?? 0,
+      b = pixels[i + 2] ?? 0;
+    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    const angle = Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
+    dx += chroma * chroma * Math.cos(angle);
+    dy += chroma * chroma * Math.sin(angle);
+    mass += chroma * chroma;
   }
+  const hue = Math.atan2(dy, dx) / (Math.PI * 2);
+  const strength =
+    Math.hypot(dx, dy) / Math.max(mass, (pixels.length / 4) * 0.04, 1);
+  if (strength < 0.09) return new THREE.Color(0x383943);
+  return new THREE.Color().setHSL(
+    hue,
+    0.77 * strength,
+    0.365,
+    THREE.SRGBColorSpace,
+  );
+}
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.flipY = false;
-  texture.anisotropy = 8;
-  texture.needsUpdate = true;
-  return texture;
+/** One small readback per selected artwork, independent of the render loop. */
+export function analyzeBoxArtwork(
+  image: ImageBitmap | HTMLImageElement,
+  targetAspect: number,
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 112;
+  canvas.height = 80;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Canvas unavailable for box artwork.");
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const aspect =
+    "naturalWidth" in image
+      ? image.naturalWidth / image.naturalHeight
+      : image.width / image.height;
+  const alignment = findArtAlignment(
+    pixels,
+    canvas.width,
+    canvas.height,
+    aspect,
+    targetAspect,
+  );
+  return { pixels, alignment };
+}
+
+export function sampleCubeArtwork(image: ImageBitmap, targetAspect = 2) {
+  const { pixels, alignment } = analyzeBoxArtwork(image, targetAspect);
+  return {
+    palette: extractArtPaletteFromPixels(pixels),
+    dye: leatherDye(pixels),
+    alignment,
+  };
 }

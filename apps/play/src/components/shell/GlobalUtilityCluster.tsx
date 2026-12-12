@@ -1,4 +1,10 @@
-import type { ReactElement, Ref, RefObject } from "react";
+import {
+  createContext,
+  useContext,
+  type ReactElement,
+  type Ref,
+  type RefObject,
+} from "react";
 import {
   CircleAlert,
   CircleUserRound,
@@ -7,9 +13,15 @@ import {
   MessageSquare,
   Palette,
 } from "@spellwake/ui/icons";
-import { ActionMenu, NotificationDot, type MenuCommand } from "@spellwake/ui";
+import {
+  designPixels,
+  ActionMenu,
+  NotificationDot,
+  type MenuCommand,
+} from "@spellwake/ui";
 import type { OwnIdentity } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
+import * as s from "./shell.css";
 
 const VIEW_PROFILE = "view-profile";
 const COSMETICS = "cosmetics";
@@ -39,7 +51,9 @@ export function buildAccountCommands({
       label: username ?? "View profile",
       ...(username ? { detail: "View profile" } : {}),
       leading: <CircleUserRound />,
-      ...(commandNotifications?.[VIEW_PROFILE] ? { hasNotification: true } : {}),
+      ...(commandNotifications?.[VIEW_PROFILE]
+        ? { hasNotification: true }
+        : {}),
     },
     {
       id: COSMETICS,
@@ -80,118 +94,79 @@ export function buildAccountCommands({
   ];
 }
 
-export interface GlobalUtilityClusterProps {
+interface UtilityBindings {
   username: string | null;
   identity: OwnIdentity;
-  portraitDiameter: number;
-  portraitWrapClassName?: string;
-  messagesIconSize: number | string;
-  messagesStrokeWidth?: number;
-  messagesButtonClassName: string;
-  messagesWrapClassName?: string;
-  unreadDotClassName: string;
-  accountButtonClassName: string;
-  accountDotClassName?: string | undefined;
   hasAccountNotification?: boolean | undefined;
   accountCommandNotifications?: Partial<Record<string, boolean>> | undefined;
   isMessagesOpen: boolean;
   newUpdates?: number;
-  messagesRef?: RefObject<HTMLButtonElement | null>;
-  accountRef?: Ref<HTMLButtonElement>;
+  messagesRef: RefObject<HTMLButtonElement | null>;
+  accountRef: Ref<HTMLButtonElement>;
   onToggleMessages: () => void;
   onViewProfile: () => void;
   onOpenCosmetics: () => void;
   onOpenPolicy: () => void;
-  onOpenReportBug?: (() => void) | undefined;
-  onSignOut?: (() => void) | null;
-  onLeaveTable?: (() => void) | null;
-  onFallbackNavigate?: (command: string) => void;
+  onOpenReportBug: () => void;
 }
 
-/**
- * Shared global utility controls: Messages button with unread indicator plus
- * the Account menu anchored on the player's 27-seal Portrait.
- */
+// The shell owns the overlay anchors and unread state in every frame.
+export const GlobalUtilities = createContext<UtilityBindings | null>(null);
+
+/** Keep the controls, their spacing and both notification dots identical across frames. */
 export function GlobalUtilityCluster({
-  username,
-  identity,
-  portraitDiameter,
-  portraitWrapClassName,
-  messagesIconSize,
-  messagesButtonClassName,
-  messagesWrapClassName,
-  unreadDotClassName,
-  accountButtonClassName,
-  accountDotClassName,
-  hasAccountNotification = false,
-  accountCommandNotifications,
-  isMessagesOpen,
-  newUpdates = 0,
-  messagesRef,
-  accountRef,
-  onToggleMessages,
-  onViewProfile,
-  onOpenCosmetics,
-  onOpenPolicy,
-  onOpenReportBug,
+  children,
   onSignOut = null,
   onLeaveTable = null,
-  onFallbackNavigate,
-}: GlobalUtilityClusterProps): ReactElement {
-  const messagesButton = (
-    <button
-      ref={messagesRef}
-      type="button"
-      data-messages-trigger="true"
-      className={messagesButtonClassName}
-      aria-label={
-        newUpdates > 0
-          ? `Messages and notifications, ${newUpdates} new updates`
-          : "Messages and notifications"
-      }
-      aria-expanded={isMessagesOpen}
-      onClick={onToggleMessages}
-    >
-      <MessageSquare
-        size={messagesIconSize}
-        style={{ transform: "scaleX(-1)" }}
-        aria-hidden="true"
-      />
-      {!messagesWrapClassName && newUpdates > 0 && (
-        <NotificationDot
-          size="md"
-          placement="corner"
-          className={unreadDotClassName}
-        />
-      )}
-    </button>
-  );
-
-  const portraitNode = (
-    <Portrait
-      portrait={identity.portrait}
-      sealId={identity.sealId}
-      diameter={portraitDiameter}
-    />
-  );
-
+}: {
+  /** Optional wallet shown just before the global controls in the browse header. */
+  children?: ReactElement;
+  onSignOut?: (() => void) | null;
+  onLeaveTable?: (() => void) | null;
+}): ReactElement {
+  const bindings = useContext(GlobalUtilities);
+  if (!bindings)
+    throw new Error("Global utilities require the application shell.");
+  const {
+    username,
+    identity,
+    hasAccountNotification,
+    accountCommandNotifications,
+    isMessagesOpen,
+    newUpdates = 0,
+    messagesRef,
+    accountRef,
+    onToggleMessages,
+    onViewProfile,
+    onOpenCosmetics,
+    onOpenPolicy,
+    onOpenReportBug,
+  } = bindings;
   return (
-    <>
-      {messagesWrapClassName ? (
-        <span className={messagesWrapClassName}>
-          {messagesButton}
-          {newUpdates > 0 && (
-            <NotificationDot
-              size="md"
-              placement="corner"
-              className={unreadDotClassName}
-            />
-          )}
-        </span>
-      ) : (
-        messagesButton
-      )}
-
+    <div className={s.headerActions}>
+      {children}
+      <button
+        ref={messagesRef}
+        type="button"
+        data-messages-trigger="true"
+        className={s.iconAction}
+        aria-label={
+          newUpdates > 0
+            ? `Messages and notifications, ${newUpdates} new updates`
+            : "Messages and notifications"
+        }
+        aria-expanded={isMessagesOpen}
+        onClick={onToggleMessages}
+      >
+        <MessageSquare
+          size={designPixels(31)}
+          style={{ transform: "scaleX(-1)" }}
+          aria-hidden="true"
+        />
+        {newUpdates > 0 && (
+          <NotificationDot size="md" placement="corner" className={s.newDot} />
+        )}
+      </button>
       <ActionMenu
         label="Account"
         commands={buildAccountCommands({
@@ -206,33 +181,34 @@ export function GlobalUtilityCluster({
           else if (command === VIEW_PROFILE) onViewProfile();
           else if (command === COSMETICS) onOpenCosmetics();
           else if (command === POLICY) onOpenPolicy();
-          else if (command === REPORT_BUG) onOpenReportBug?.();
-          else onFallbackNavigate?.(command);
+          else if (command === REPORT_BUG) onOpenReportBug();
         }}
         trigger={
           <button
             ref={accountRef}
             type="button"
-            className={accountButtonClassName}
+            className={s.account}
             aria-label={
               hasAccountNotification ? "Account, new updates" : "Account"
             }
           >
-            {portraitWrapClassName ? (
-              <span className={portraitWrapClassName}>{portraitNode}</span>
-            ) : (
-              portraitNode
-            )}
+            <span className={s.portrait}>
+              <Portrait
+                portrait={identity.portrait}
+                sealId={identity.sealId}
+                diameter={66}
+              />
+            </span>
             {hasAccountNotification && (
               <NotificationDot
                 size="md"
                 placement="corner"
-                className={accountDotClassName}
+                className={s.accountDot}
               />
             )}
           </button>
         }
       />
-    </>
+    </div>
   );
 }

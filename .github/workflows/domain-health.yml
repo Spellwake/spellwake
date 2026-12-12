@@ -71,8 +71,35 @@ jobs:
             --include-browser-e2e \
             --output domain-health-out/health-status.json \
             --badges-dir domain-health-out/badges
-      - name: Run catalog-refresh and health-check unit tests
-        run: python3 -m unittest discover -s tests/catalogue -p 'test_catalog_refresh_and_health.py'
+      - name: Run full-system black-box journeys and generate journey badges
+        if: ${{ !cancelled() }}
+        env:
+          SPELLWAKE_CANARY_API_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_API_URL || '' }}
+          SPELLWAKE_SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_SUPABASE_URL || '' }}
+          SPELLWAKE_SUPABASE_SECRET_KEY: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_SUPABASE_SECRET_KEY || '' }}
+          WEB_RELEASE_URL: ${{ github.event_name != 'pull_request' && secrets.WEB_RELEASE_URL || '' }}
+          SPELLWAKE_CANARY_AI_WORKER_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_AI_WORKER_URL || '' }}
+          SPELLWAKE_CANARY_SUPABASE_URL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_SUPABASE_URL || '' }}
+          SPELLWAKE_CANARY_SUPABASE_ANON_KEY: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_SUPABASE_ANON_KEY || '' }}
+          SPELLWAKE_CANARY_EMAIL: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_EMAIL || '' }}
+          SPELLWAKE_CANARY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_PASSWORD || '' }}
+          SPELLWAKE_CANARY_MAX_LATENCY_MS: ${{ github.event_name != 'pull_request' && secrets.SPELLWAKE_CANARY_MAX_LATENCY_MS || '' }}
+        run: |
+          mkdir -p domain-health-out/badges
+          live_flag=""
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            live_flag="--live"
+          fi
+          python3 scripts/run_journeys.py \
+            --include-browser \
+            $live_flag \
+            --output domain-health-out/journeys-status.json \
+            --badges-dir domain-health-out/badges
+      - name: Run catalog-refresh, health-check, and journey canary unit tests
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m unittest discover -s tests/catalogue -p 'test_catalog_refresh_and_health.py'
+          python3 -m unittest discover -s tests/journeys/live-staging-canary -p 'test_*.py'
       - name: Stop the job's Postgres container
         if: always()
         shell: bash
@@ -84,27 +111,36 @@ jobs:
       - name: Publish domain health summary
         if: always()
         run: |
-          if [ ! -f domain-health-out/health-status.json ]; then exit 0; fi
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
-          import json
-          data = json.load(open("domain-health-out/health-status.json"))
-          print("## Spellwake Domain Health Summary")
-          print("")
-          print("| Domain | Local CI Status | Live / Hosted Status | Passed Tests | Missing Hosted Credentials / Gaps |")
-          print("| --- | --- | --- | ---: | --- |")
-          for d in data["domains"]:
-              creds = ", ".join(d["hostedCredentialsRequired"])
-              print(f"| {d['label']} | `{d['localBadge']['message']}` | `{d['liveBadge']['message']}` | {d['passedTests']} | {creds} |")
-          bench = data.get("rulesBenchmarks")
-          if bench:
-              s = bench["summary"]
+          import json, os
+          if os.path.isfile("domain-health-out/health-status.json"):
+              data = json.load(open("domain-health-out/health-status.json"))
+              print("## Spellwake Domain Health Summary")
               print("")
-              print("## Rules Engine Interaction Benchmarks")
+              print("| Domain | Local CI Status | Live / Hosted Status | Passed Tests | Missing Hosted Credentials / Gaps |")
+              print("| --- | --- | --- | ---: | --- |")
+              for d in data["domains"]:
+                  creds = ", ".join(d["hostedCredentialsRequired"])
+                  print(f"| {d['label']} | `{d['localBadge']['message']}` | `{d['liveBadge']['message']}` | {d['passedTests']} | {creds} |")
+              bench = data.get("rulesBenchmarks")
+              if bench:
+                  s = bench["summary"]
+                  print("")
+                  print("## Rules Engine Interaction Benchmarks")
+                  print("")
+                  print(f"- **Status:** `{bench['badge']['message']}` ({s['totalBenchmarks']} specs, {s['totalCases']} cases)")
+                  print(f"- **Registry & schema validation:** `{'pass' if bench['validationPassed'] else 'fail'}`")
+                  if s["missingCapabilities"]:
+                      print(f"- **Pending engine capabilities:** {len(s['missingCapabilities'])}")
+          if os.path.isfile("domain-health-out/journeys-status.json"):
+              jdata = json.load(open("domain-health-out/journeys-status.json"))
               print("")
-              print(f"- **Status:** `{bench['badge']['message']}` ({s['totalBenchmarks']} specs, {s['totalCases']} cases)")
-              print(f"- **Registry & schema validation:** `{'pass' if bench['validationPassed'] else 'fail'}`")
-              if s["missingCapabilities"]:
-                  print(f"- **Pending engine capabilities:** {len(s['missingCapabilities'])}")
+              print("## Full-System Black-Box Journeys")
+              print("")
+              print("| Journey | Status | Passed Checks | Failed Checks |")
+              print("| --- | --- | ---: | ---: |")
+              for j in jdata.get("journeys", []):
+                  print(f"| {j['label']} | `{j['badge']['message']}` | {j['passedChecks']} | {j['failedChecks']} |")
           PY
       - name: Upload domain health report and badges
         if: always()

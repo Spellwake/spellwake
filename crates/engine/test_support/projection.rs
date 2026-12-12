@@ -525,6 +525,8 @@ pub fn reply(value: &DecisionReply) -> Value {
 }
 pub fn input(value: &GameInput) -> Value {
     let command = match &value.command {
+        #[cfg(debug_assertions)]
+        GameCommand::Developer(_) => json!({"tag":"Developer"}),
         GameCommand::Concede => json!({"tag":"Concede"}),
         GameCommand::Pass => json!({"tag":"Pass"}),
         GameCommand::PlayLand { land } => json!({"tag":"PlayLand","land":opaque(land)}),

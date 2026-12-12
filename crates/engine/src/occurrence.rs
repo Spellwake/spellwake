@@ -2164,7 +2164,7 @@ impl RulesView<'_> {
         let spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
         if spell.object.zone() != ObjectZone::Stack
             || spell.object.controller() != Some(controller)
-            || spell.object.card_id().is_none()
+            || (spell.object.card_id().is_none() && !spell.object.is_spell_copy())
             || current.object != *object
             || current.controller != Some(controller)
             || current.abilities.source != *object

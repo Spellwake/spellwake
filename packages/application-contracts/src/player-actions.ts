@@ -358,7 +358,36 @@ export const playerChoiceSchema = z.discriminatedUnion("kind", [
       ),
   }),
 ]).refine(x=>!("face" in x && x.face && "adventure" in x && x.adventure));
+export const developerCardSchema = z.strictObject({
+  name: z.string().min(1).max(300).refine((name) => name.trim().length > 0),
+  definitionId: identifierSchema,
+  printingId: identifierSchema,
+});
+export type DeveloperCard = z.infer<typeof developerCardSchema>;
+export const developerCardsSchema = z.strictObject({
+  cards: z.array(developerCardSchema).max(8),
+});
+
+// Native command receipts preserve rules quantities as canonical decimal strings.
+const manaAmount = rulesCountSchema.refine((value) => Number(value) <= 999);
+export const developerChangeSchema = z.discriminatedUnion("kind", [
+  developerCardSchema.extend({ kind: z.literal("give-card") }),
+  z.strictObject({
+    kind: z.literal("add-mana"),
+    amounts: z.tuple([manaAmount, manaAmount, manaAmount, manaAmount, manaAmount, manaAmount])
+      .refine((values) => values.some((value) => value !== "0")),
+  }),
+  z.strictObject({ kind: z.literal("set-life"), total: rulesIntegerSchema.refine((value) => Math.abs(Number(value)) <= 999) }),
+  z.strictObject({
+    kind: z.literal("add-counters"),
+    counter: z.enum(["poison", "experience", "energy"]),
+    amount: manaAmount.refine((value) => value !== "0"),
+  }),
+]);
+export type DeveloperChange = z.infer<typeof developerChangeSchema>;
+
 export const playerActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("developer"), change: developerChangeSchema }),
   z.strictObject({kind:z.literal("cast-face-down"),source:playerHandleSchema,appearance:z.enum(["morph","disguise"]),payment:playerPaymentSchema.nullable()}),
   z.strictObject({kind:z.literal("turn-face-up"),source:playerHandleSchema,ability:z.number().int().min(0).max(65535),payment:playerPaymentSchema.nullable()}),
   z.strictObject({

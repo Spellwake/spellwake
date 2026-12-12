@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import type { BoxAppearance } from "./box-appearance";
 import type { BoxMotion } from "./box-motion";
 import {
@@ -6,6 +13,7 @@ import {
   getBoxSnapshot,
   setBoxSnapshot,
 } from "./box-snapshot-cache";
+import { BOX_SNAPSHOT_WIDTH, deckBoxSnapshotKey } from "./box-still";
 import type { BoxView } from "./box-view";
 import {
   createViewportResource,
@@ -37,8 +45,10 @@ export function DeckBox({
   stageClassName,
   statusClassName,
 }: DeckBoxProps): ReactElement {
+  const statusId = useId();
   const host = useRef<HTMLSpanElement>(null);
   const lifetime = useRef<ViewportResource<BoxMotion> | null>(null);
+  const hoverMountTimer = useRef<number | null>(null);
   const isOpen = useRef(false);
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
@@ -48,45 +58,40 @@ export function DeckBox({
   const [hasPainted, setHasPainted] = useState(false);
   const azimuth = view?.azimuth;
   const elevation = view?.elevation;
-  const appearanceKey = useMemo(
-    () => JSON.stringify(appearance),
-    [appearance],
-  );
+  const appearanceKey = useMemo(() => JSON.stringify(appearance), [appearance]);
   const lastAppliedAppearanceKey = useRef<string | null>(null);
   const snapshotKey = useMemo(
-    () =>
-      `deck|${modelUrl}|${azimuth ?? ""}|${elevation ?? ""}|${appearanceKey}`,
-    [modelUrl, azimuth, elevation, appearanceKey],
+    () => deckBoxSnapshotKey(modelUrl, appearance, view),
+    [modelUrl, appearance, view],
   );
   const snapshotKeyRef = useRef(snapshotKey);
   snapshotKeyRef.current = snapshotKey;
   const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
     getBoxSnapshot(snapshotKey),
   );
+  // When a cached resting snapshot already exists, stay on the 0ms <img> until
+  // the user hovers or focuses this box so returning to Decks mounts 0 WebGL scenes.
+  const [wants3D, setWants3D] = useState<boolean>(
+    () => !getBoxSnapshot(snapshotKey),
+  );
   useEffect(() => {
-    setCachedSnapshot(getBoxSnapshot(snapshotKey));
+    const snap = getBoxSnapshot(snapshotKey);
+    setCachedSnapshot(snap);
+    if (!snap) setWants3D(true);
   }, [snapshotKey]);
 
   useEffect(() => {
+    if (!wants3D) {
+      setHasPainted(false);
+      setStatus("ready");
+      return;
+    }
+    setHasPainted(false);
     const element = host.current;
     if (!element) return;
     let initialAppearanceKey = "";
-    let snapshotTimer: number | null = null;
-    const scheduleSnapshot = (): void => {
-      if (isOpen.current) return;
-      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
-      snapshotTimer = window.setTimeout(() => {
-        snapshotTimer = null;
-        if (isOpen.current) return;
-        const url = captureBoxSnapshot(element);
-        if (url) {
-          setBoxSnapshot(snapshotKeyRef.current, url);
-          setCachedSnapshot(url);
-        }
-      }, 120);
-    };
     const resource = createViewportResource<BoxMotion>({
-      parallel: true,
+      parallel: false,
       load: async (signal) => {
         const { mountBoxMotion } = await import("./box-motion");
         signal.throwIfAborted();
@@ -101,9 +106,15 @@ export function DeckBox({
               ? { azimuth, elevation }
               : undefined,
           signal,
-          onDraw: () => {
+          onDraw: (cacheable) => {
             setHasPainted(true);
-            scheduleSnapshot();
+            const key = snapshotKeyRef.current;
+            if (!cacheable || isOpen.current || getBoxSnapshot(key)) return;
+            const url = captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
+            if (url) {
+              setBoxSnapshot(key, url);
+              setCachedSnapshot(url);
+            }
           },
         });
       },
@@ -136,12 +147,11 @@ export function DeckBox({
     );
     observer.observe(element);
     return () => {
-      if (snapshotTimer !== null) window.clearTimeout(snapshotTimer);
       observer.disconnect();
       resource.dispose();
       lifetime.current = null;
     };
-  }, [modelUrl, artworkUrl, azimuth, elevation]);
+  }, [wants3D, modelUrl, artworkUrl, azimuth, elevation]);
 
   useEffect(() => {
     if (lastAppliedAppearanceKey.current === appearanceKey) return;
@@ -151,8 +161,29 @@ export function DeckBox({
     handle.setAppearance(appearanceRef.current);
   }, [appearanceKey]);
 
+  useEffect(() => {
+    return () => {
+      if (hoverMountTimer.current !== null) {
+        window.clearTimeout(hoverMountTimer.current);
+      }
+    };
+  }, []);
+
   function open(value: boolean): void {
     isOpen.current = value;
+    if (hoverMountTimer.current !== null) {
+      window.clearTimeout(hoverMountTimer.current);
+      hoverMountTimer.current = null;
+    }
+    if (value && !wants3D) {
+      // Short hover intent delay so sweeping cursor across cached boxes does not
+      // queue 3D mounts for boxes the pointer immediately left.
+      hoverMountTimer.current = window.setTimeout(() => {
+        hoverMountTimer.current = null;
+        if (isOpen.current) setWants3D(true);
+      }, 90);
+      return;
+    }
     lifetime.current?.current()?.setOpen(value);
   }
 
@@ -161,11 +192,14 @@ export function DeckBox({
       type="button"
       className={className}
       aria-label={`Inspect ${name}`}
+      aria-describedby={!hasPainted && !cachedSnapshot ? statusId : undefined}
       onPointerEnter={(event) => {
         if (event.pointerType !== "touch") open(true);
       }}
       onPointerLeave={() => open(false)}
-      onFocus={() => open(true)}
+      onFocus={(event) => {
+        if (event.currentTarget.matches(":focus-visible")) open(true);
+      }}
       onBlur={() => open(false)}
       onClick={onInspect}
     >
@@ -192,10 +226,13 @@ export function DeckBox({
         )}
       </span>
       {!hasPainted && !cachedSnapshot && (
-        <span className={statusClassName} role="status">
-          {status === "error"
-            ? "Preview unavailable · Open deck"
-            : "Loading deck box…"}
+        <span
+          id={statusId}
+          className={statusClassName}
+          role="status"
+          data-state={status}
+        >
+          {status === "error" ? "Preview unavailable" : "Loading deck box…"}
         </span>
       )}
     </button>

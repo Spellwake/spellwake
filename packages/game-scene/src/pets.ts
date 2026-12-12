@@ -1,0 +1,82 @@
+import { WICK_ID, wickSubject, createWick, loadWick, wickVolume } from "./wick";
+
+/** Only renderer bindings live here. Availability, ownership and pricing come from the catalogue. */
+export interface PetSpec {
+  readonly id: string;
+  readonly action: string;
+  readonly subject: typeof wickSubject;
+  readonly load: (base: string) => Promise<{
+    create: () => SeatPet;
+    dispose: () => void;
+  }>;
+}
+
+export interface SeatPet {
+  readonly root: import("three").Group;
+  readonly pick: import("three").Mesh;
+  readonly tick: (time: number, reduced: boolean, offset: number) => boolean;
+  readonly flare: (time: number) => void;
+  readonly dispose: () => void;
+}
+
+const pets: PetSpec[] = [
+  {
+    id: WICK_ID,
+    action: "Stoke Wick",
+    subject: wickSubject,
+    async load(base) {
+      const volume = wickVolume(await loadWick(base));
+      return {
+        create() {
+          const wick = createWick(volume, true);
+          return {
+            ...wick,
+            tick: (time, reduced, offset) =>
+              wick.tick(time, reduced, 0, 0, offset),
+          };
+        },
+        dispose: () => volume.dispose(),
+      };
+    },
+  },
+  {
+    id: "e0000007-0002-4000-8000-000000000001",
+    action: "Make Cinder breathe fire",
+    async subject(base, trigger, preview) {
+      const { cinderSubject } = await import("./cinder");
+      return cinderSubject(base, trigger, preview);
+    },
+    async load(base) {
+      const { loadCinder } = await import("./cinder");
+      return loadCinder(base);
+    },
+  },
+  {
+    id: "e0000007-0003-4000-8000-000000000001",
+    action: "Make Rattle fall apart",
+    async subject(base, trigger, preview) {
+      const { rattleSubject } = await import("./rattle");
+      return rattleSubject(base, trigger, preview);
+    },
+    async load(base) {
+      const { loadRattle } = await import("./rattle");
+      return loadRattle(base);
+    },
+  },
+  {
+    id: "e0000007-0004-4000-8000-000000000001",
+    action: "Make Gilt flip a coin",
+    async subject(base, trigger, preview) {
+      const { giltSubject } = await import("./gilt");
+      return giltSubject(base, trigger, preview);
+    },
+    async load(base) {
+      const { loadGilt } = await import("./gilt");
+      return loadGilt(base);
+    },
+  },
+];
+
+export function petForId(id: string | undefined) {
+  return pets.find((pet) => pet.id === id);
+}

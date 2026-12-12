@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import badge_svg  # noqa: E402
 import catalog_refresh  # noqa: E402
 import health_checks  # noqa: E402
+import run_journeys  # noqa: E402
 import rules_benchmarks  # noqa: E402
 import reported_card_benchmarks  # noqa: E402
 
@@ -81,6 +83,29 @@ def _write_snapshot(directory: Path, prefix: str, updated_at: str, cards: list[d
 
 
 class CatalogRefreshTests(unittest.TestCase):
+    def test_live_vocabulary_preserves_verified_input_on_regression(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(catalog_refresh.subprocess, "run") as run:
+            root = Path(tmp)
+            self.assertEqual(catalog_refresh.resolve_vocabulary(None, False, root), catalog_refresh.DEFAULT_VOCAB_PATH)
+            self.assertEqual(catalog_refresh.resolve_vocabulary(root / "pin", True, root), root / "pin")
+            run.assert_not_called()
+            current = catalog_refresh.DEFAULT_VOCAB_PATH.read_bytes()
+            run.return_value.stdout = current
+            path = catalog_refresh.resolve_vocabulary(None, True, root)
+            self.assertEqual(json.loads(path.read_bytes()), json.loads(current))
+            saved = path.read_bytes()
+            old = json.loads(current)
+            old["rules_revision"] = "CR-20260925"
+            run.return_value.stdout = json.dumps(old).encode()
+            with self.assertRaises(ValueError):
+                catalog_refresh.resolve_vocabulary(None, True, root)
+            self.assertEqual(path.read_bytes(), saved)
+
+    def test_catalog_vocabulary_recognizes_gwyndalas_creature_types(self) -> None:
+        vocabulary = json.loads(catalog_refresh.DEFAULT_VOCAB_PATH.read_bytes())
+        members = {label.replace("’", "'") for label in vocabulary["members"]}
+        self.assertTrue({"Vau-N'Akat", "Advisor"}.issubset(members))
+
     def test_should_download_snapshot_skips_unchanged_descriptor(self) -> None:
         prev = {
             "updatedAt": "2026-10-29T21:01:58.033+00:00",
@@ -157,12 +182,12 @@ class CatalogRefreshTests(unittest.TestCase):
 
 
 class HealthChecksTests(unittest.TestCase):
-    def test_cosmetics_pets_subdomain_keeps_domain_honestly_partial_until_wired(self) -> None:
+    def test_cosmetics_includes_pets_and_regresses_to_partial_if_qualification_is_lost(self) -> None:
         cosmetics_spec = next(d for d in health_checks.DOMAINS if d.slug == "cosmetics")
         sub_slugs = [s.slug for s in cosmetics_spec.subdomains]
         self.assertEqual(sub_slugs, ["card-backs", "sleeves", "dice", "playmats", "pets"])
         pets_sub = next(s for s in cosmetics_spec.subdomains if s.slug == "pets")
-        self.assertTrue(pets_sub.unqualified_reason)
+        self.assertIsNone(pets_sub.unqualified_reason)
 
         synth = health_checks.DomainSpec(
             slug="cosmetics-synth",
@@ -181,6 +206,17 @@ class HealthChecksTests(unittest.TestCase):
         )
         result = health_checks.evaluate_domain(
             synth, run_db=True, run_frontend=True, db_available=True
+        )
+        self.assertEqual(result["localStatus"], "local-verified")
+        self.assertEqual(result["unqualifiedSubdomains"], [])
+        self.assertTrue(all(s["status"] == "local-verified" for s in result["subdomains"]))
+
+        incomplete = replace(synth, subdomains=tuple(
+            replace(sub, unqualified_reason="Missing approved artwork") if sub.slug == "pets" else sub
+            for sub in synth.subdomains
+        ))
+        result = health_checks.evaluate_domain(
+            incomplete, run_db=True, run_frontend=True, db_available=True
         )
         self.assertEqual(result["localStatus"], "local-partial")
         self.assertEqual(result["localBadge"]["color"], "yellow")
@@ -550,6 +586,109 @@ class HealthChecksTests(unittest.TestCase):
         errors = rules_benchmarks.validate_benchmark_spec(spec, path=spec_path)
         self.assertTrue(any("not in cards" in e for e in errors), errors)
         self.assertTrue(any("must be sequential" in e for e in errors), errors)
+
+
+class FullSystemJourneyTests(unittest.TestCase):
+    def test_registry_registers_all_six_journeys_with_valid_files(self) -> None:
+        journeys = run_journeys.load_journeys_from_registry()
+        slugs = [j.slug for j in journeys]
+        self.assertEqual(
+            slugs,
+            [
+                "play-ai-core",
+                "system-events",
+                "economy-loop",
+                "supporter-entitlements",
+                "browser-tabletop",
+                "live-staging-canary",
+            ],
+        )
+        for j in journeys:
+            self.assertGreater(len(j.steps), 0, f"{j.slug} has no steps")
+            for step in j.steps:
+                if step.kind == "postgres_sql":
+                    self.assertIsNotNone(step.path)
+                    self.assertTrue((ROOT / str(step.path)).is_file(), f"missing SQL file {step.path}")
+                elif step.kind in ("python", "playwright") and len(step.args) >= 2:
+                    self.assertTrue((ROOT / str(step.args[1])).is_file(), f"missing script {step.args[1]}")
+
+    def test_live_only_and_gated_journeys_report_honest_unknown_or_skipped(self) -> None:
+        journeys = {j.slug: j for j in run_journeys.load_journeys_from_registry()}
+        canary_spec = journeys["live-staging-canary"]
+        for run_live in (False, True):
+            with patch.dict("os.environ", {"SPELLWAKE_CANARY_API_URL": "https://api.example"}, clear=True):
+                result = run_journeys.evaluate_journey(
+                    canary_spec,
+                    template_db=None,
+                    run_browser=False,
+                    run_live=run_live,
+                )
+            self.assertEqual(result["status"], "unknown")
+            self.assertEqual(result["badge"]["color"], "lightgrey")
+            self.assertIn("live creds", result["badge"]["message"])
+
+        db_res = run_journeys.evaluate_journey(
+            journeys["play-ai-core"],
+            template_db=None,
+            run_browser=False,
+            run_live=False,
+        )
+        self.assertEqual(db_res["status"], "unknown")
+        self.assertEqual(db_res["badge"]["color"], "lightgrey")
+
+        browser_res = run_journeys.evaluate_journey(
+            journeys["browser-tabletop"],
+            template_db=None,
+            run_browser=False,
+            run_live=False,
+        )
+        self.assertEqual(browser_res["status"], "unknown")
+        self.assertIn("browser", browser_res["badge"]["message"])
+        self.assertEqual(browser_res["badge"]["color"], "lightgrey")
+
+    def test_real_subprocess_zero_pass_and_min_passes_honesty_plus_badges(self) -> None:
+        zero_step = run_journeys.JourneyStep(
+            kind="python",
+            label="zero pass check",
+            args=(sys.executable, "-c", "print('nothing emitted')"),
+            cwd=ROOT,
+            expected_min_passes=1,
+        )
+        zero_out = run_journeys.run_command_step(zero_step)
+        self.assertEqual(zero_out["status"], "unknown")
+        self.assertEqual(zero_out["passed"], 0)
+
+        under_min_step = run_journeys.JourneyStep(
+            kind="python",
+            label="under min pass check",
+            args=(sys.executable, "-c", "print('JOURNEY_PASS: only one')"),
+            cwd=ROOT,
+            expected_min_passes=2,
+        )
+        under_out = run_journeys.run_command_step(under_min_step)
+        self.assertEqual(under_out["status"], "failing")
+        self.assertEqual(under_out["passed"], 1)
+
+        journeys = {j.slug: j for j in run_journeys.load_journeys_from_registry()}
+        spec = journeys["play-ai-core"]
+        with patch.object(run_journeys, "run_sql_journey_step", return_value=zero_out), patch.object(
+            run_journeys, "run_command_step", return_value=zero_out
+        ):
+            res = run_journeys.evaluate_journey(
+                spec,
+                template_db="fake_template",
+                run_browser=False,
+                run_live=False,
+            )
+        self.assertNotEqual(res["status"], "passing")
+        self.assertNotEqual(res["badge"]["color"], "green")
+        with tempfile.TemporaryDirectory() as tmp:
+            badges_dir = Path(tmp)
+            run_journeys.write_journey_badges({"journeys": [res]}, badges_dir)
+            svg = badges_dir / "journey-play-ai-core.svg"
+            self.assertTrue(svg.is_file())
+            self.assertIn("<svg", svg.read_text(encoding="utf-8"))
+            self.assertTrue((badges_dir / "journey-endpoints.json").is_file())
 
 
 if __name__ == "__main__":

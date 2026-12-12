@@ -1705,6 +1705,7 @@ impl EffectWindow {
             } => {
                 let bound_filter = Box::new(if filter.has_mana_value_at_most_x() {
                     if let Some(x) = entry
+                        .or_else(|| self.window.resolving())
                         .and_then(|e| e.chosen_x())
                         .and_then(RulesInteger::to_usize)
                         .and_then(|v| u32::try_from(v).ok())
@@ -2212,9 +2213,27 @@ impl EffectWindow {
                 .unwrap_or_default(),
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
+                    let bound_filter = if filter.has_mana_value_at_most_x() {
+                        if let Some(x) = entry
+                            .or_else(|| self.window.resolving())
+                            .and_then(|e| e.chosen_x())
+                            .and_then(RulesInteger::to_usize)
+                            .and_then(|v| u32::try_from(v).ok())
+                        {
+                            filter.bind_mana_value_at_most_x(x)
+                        } else {
+                            **filter
+                        }
+                    } else {
+                        **filter
+                    };
                     let ids = c.env.objects(*binding).to_vec();
                     self.filter_query_candidates_with_extremum(
-                        ids, **filter, controller, source_id, &evaluated,
+                        ids,
+                        bound_filter,
+                        controller,
+                        source_id,
+                        &evaluated,
                     )
                 })
                 .unwrap_or_default(),

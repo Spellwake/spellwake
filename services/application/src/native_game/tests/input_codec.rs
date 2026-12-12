@@ -41,6 +41,8 @@ pub(super) fn verify(scope: &NativeScope<'_>, prepared: &PreparedNativeInput) {
 }
 fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
     let command = match &input.command {
+        #[cfg(debug_assertions)]
+        GameCommand::Developer(_) => "developer",
         GameCommand::Concede => "concede",
         GameCommand::CastWithResources { .. } => "cast-with-resources",
         GameCommand::CastUntargeted { .. } => "cast-untargeted",
@@ -165,6 +167,39 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
 fn passing() -> GameState {
     state(vec![])
 }
+#[cfg(debug_assertions)]
+#[test]
+fn developer_adjustments_reconstruct_exactly_from_private_inputs() {
+    use crate::player_wire::{DeveloperChange, DeveloperCounter};
+    let mut source = passing();
+    source
+        .register_conjure_card("Forest", Program::land(Default::default(), vec![]))
+        .unwrap();
+    let view = scope(&source, viewer_a());
+    for change in [
+        DeveloperChange::GiveCard {
+            name: "Forest".into(),
+            definition_id: uuid::Uuid::from_u128(1),
+            printing_id: uuid::Uuid::from_u128(2),
+        },
+        DeveloperChange::AddMana {
+            amounts: [1, 0, 0, 2, 0, 3].map(Into::into),
+        },
+        DeveloperChange::SetLife { total: 8.into() },
+        DeveloperChange::AddCounters {
+            counter: DeveloperCounter::Energy,
+            amount: 2.into(),
+        },
+    ] {
+        let original = command(&view, PlayerAction::Developer { change });
+        // Receipt lookup rejects JSON numbers even where serde could decode them.
+        let raw = serde_json::value::to_raw_value(&original).unwrap();
+        assert!(crate::source_protocol::original_source_octets(&raw).is_some());
+        let prepared = view.propose(&original).unwrap();
+        verify(&view, &prepared);
+    }
+}
+
 fn pass_record(source: &GameState) -> (NativeScope<'_>, Vec<u8>) {
     let view = scope(source, viewer_a());
     let prepared = view

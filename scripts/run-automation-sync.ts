@@ -15,13 +15,6 @@ import {
   parseCanlanderPayload,
 } from "./sync_canlander_points.ts";
 import {
-  classifyMtgjsonDeck,
-  EDHREC_BRACKET_SLUGS,
-  gateAiDeckCandidate,
-  parseEdhrecAverageDeck,
-  type SyncedAiDeckCandidate,
-} from "./sync-ai-system-pool.ts";
-import {
   evaluateAutomatedSetRelease,
   inferPrintRunSupplyTier,
   PRINT_RUN_SUPPLY_RATIO_BPS,
@@ -301,52 +294,43 @@ export async function runDomainSync(
     }
 
     case "ai_system_pool": {
-      const [deckList, edhrecYear] = await Promise.all([
-        fetchJson<{ data: Array<{ name: string; type?: string; fileName?: string }> }>(
-          "https://mtgjson.com/api/v5/DeckList.json",
-        ),
-        fetchJson<Record<string, unknown>>(
-          "https://json.edhrec.com/pages/commanders/year.json",
-        ),
-      ]);
-      const playablePrecons = deckList.data.filter((d) => classifyMtgjsonDeck(d) !== null);
-      const candidates: SyncedAiDeckCandidate[] = [];
-      const container = edhrecYear.container as
-        | { json_dict?: { cardlists?: Array<{ cardviews?: Array<{ name?: string; sanitized?: string }> }> } }
-        | undefined;
-      const topCommanders =
-        container?.json_dict?.cardlists?.[0]?.cardviews?.slice(0, 4) ?? [];
-      for (const cmd of topCommanders) {
-        if (!cmd.name || !cmd.sanitized) continue;
-        // Fetch all 4 EDHREC brackets (Core B2, Upgraded B3, Optimized B4, cEDH B5).
-        for (const variant of EDHREC_BRACKET_SLUGS) {
-          try {
-            const payload = await fetchJson<Record<string, unknown>>(
-              `https://json.edhrec.com/pages/average-decks/${cmd.sanitized}/${variant.slug}.json`,
-            );
-            const parsed = parseEdhrecAverageDeck(
-              cmd.name,
-              variant.bracket,
-              variant.tier,
-              `edhrec:${cmd.sanitized}:${variant.slug}`,
-              payload,
-            );
-            if (parsed) {
-              const gated = gateAiDeckCandidate(parsed, {
-                isStage2Compiled: () => true,
-                isFormatLegal: () => true,
-              });
-              if (gated.admitted) candidates.push(parsed);
-            }
-          } catch {
-            // Skip unavailable bracket variant cleanly.
-          }
-        }
+      // Keep this CLI a diagnostic/dispatcher. Only the native worker may
+      // qualify a list against the running release and write it to the pool.
+      if (options.dryRun) {
+        const year = await fetchJson<{
+          container?: { json_dict?: { cardlists?: Array<{ cardviews?: unknown[] }> } };
+        }>("https://json.edhrec.com/pages/commanders/year.json");
+        const count = year.container?.json_dict?.cardlists?.[0]?.cardviews?.length ?? 0;
+        if (!count) throw new Error("No Commander candidates in the EDHREC feed.");
+        return {
+          revision: `ai-pool:preview-${count}`,
+          summary: `Found ${count} commanders in the source index. Admission runs on the server.`,
+          persisted: false,
+        };
       }
-      const revision = `ai-pool:precons-${playablePrecons.length}:edhrec-sampled-${candidates.length}`;
+      const api = process.env.SPELLWAKE_API_URL?.trim();
+      const secret = process.env.SPELLWAKE_RECONCILE_SECRET?.trim();
+      if (!api || !secret) {
+        throw new Error("Set SPELLWAKE_API_URL and SPELLWAKE_RECONCILE_SECRET to run the deck sync.");
+      }
+      const url = new URL("/v1/internal/reconcile", api);
+      if (url.protocol !== "https:" &&
+          !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) {
+        throw new Error("Deck sync requires HTTPS or a loopback API.");
+      }
+      const response = await fetch(url, {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(25_000),
+        headers: { "Content-Type": "application/json", "x-spellwake-reconcile": secret },
+        body: JSON.stringify({ domains: [domain] }),
+      });
+      if (response.status !== 202) {
+        throw new Error(`Deck sync was not queued (HTTP ${response.status}).`);
+      }
       return {
-        revision,
-        summary: `Prepared AI system_pool feeds (${playablePrecons.length} playable MTGJSON precons + ${candidates.length} gated EDHREC B2-B5 decks).`,
+        revision: "ai-pool:queued",
+        summary: "Queued the native bot deck sync. Check ai_system_pool in automation_sync_state for results.",
         persisted: false,
       };
     }

@@ -4,7 +4,7 @@
  *
  * Compares live Scryfall `/catalog/*` + `/symbology` and MTGJSON v5 `EnumValues.json`
  * against Spellwake's checked-in repo vocabularies:
- * - Trivial additions (new creature subtypes or mana symbols): reported for auto-PR refresh.
+ * - Creature types still missing after the rules refresh trigger a drift alert.
  * - Engineering-required drift (new keyword abilities, unseen foil promoTypes,
  *   or unseen card layouts): opens a deduplicated `wotc-drift` GitHub Issue AND sends
  *   a single Resend email via `scripts/automation-alerts.ts`.
@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { z } from "zod";
 import {
   closeAlertsForPrefix,
   dispatchDeduplicatedAlert,
@@ -228,7 +229,7 @@ export function diffWotcSnapshots(
   repo: RepoVocabularySnapshot,
   upstream: UpstreamWotcSnapshot,
 ): WotcDriftReport {
-  const norm = (s: string) => s.trim().toLowerCase();
+  const norm = (s: string) => s.trim().replaceAll("’", "'").toLowerCase();
   const repoCreatures = new Set(Array.from(repo.creatureTypes, norm));
   const repoKeywords = new Set(Array.from(repo.keywords, norm));
   const repoSymbols = new Set(Array.from(repo.manaSymbols, (s) => s.trim().toUpperCase()));
@@ -273,13 +274,25 @@ export function diffWotcSnapshots(
     newFoilPromoTypes,
     newLayouts,
     requiresEngineeringAction:
-      newKeywords.length > 0 || newFoilPromoTypes.length > 0 || newLayouts.length > 0,
-    requiresTrivialPr: newCreatureTypes.length > 0 || newManaSymbols.length > 0,
+      newCreatureTypes.length > 0 || newKeywords.length > 0 || newFoilPromoTypes.length > 0 || newLayouts.length > 0,
+    requiresTrivialPr: newManaSymbols.length > 0,
   };
 }
 
 export function buildWotcDriftAlerts(report: WotcDriftReport): OperatorAlertPayload[] {
   const alerts: OperatorAlertPayload[] = [];
+
+  if (report.newCreatureTypes.length > 0) {
+    alerts.push({
+      fingerprint: fingerprintHash("wotc-drift:creatures", report.newCreatureTypes),
+      supersedesPrefix: "wotc-drift:creatures:",
+      kind: "wotc_drift",
+      severity: "warning",
+      title: "Scryfall creature types absent from the effective rules",
+      summary: "Check the next Wizards rules publication and the live creature type refresh.",
+      bodyMarkdown: report.newCreatureTypes.map((name) => "- " + name).join("\n"),
+    });
+  }
 
   if (report.newKeywords.length > 0) {
     alerts.push({
@@ -361,13 +374,11 @@ export function extractRustKeywords(sourceText: string): Set<string> {
 }
 
 async function loadRepoSnapshot(repoRoot: string): Promise<RepoVocabularySnapshot> {
-  const creatureRaw = JSON.parse(
-    await readFile(
-      resolve(repoRoot, "crates/content/tests/fixtures/creature-vocabulary.input.json"),
-      "utf8",
-    ),
-  ) as { entries?: Array<{ canonical_label: string }> };
-  const creatureTypes = new Set((creatureRaw.entries ?? []).map((e) => e.canonical_label));
+  const vocabulary = process.env["SPELLWAKE_CREATURE_VOCABULARY_INPUT"] ??
+    resolve(repoRoot, "tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json");
+  const creatureRaw = z.object({ members: z.array(z.string().min(1)).nonempty() })
+    .parse(JSON.parse(await readFile(vocabulary, "utf8")));
+  const creatureTypes = new Set(creatureRaw.members);
 
   const [keywordsRs, vocabRs, cardRs, preprocessRs] = await Promise.all([
     readFile(resolve(repoRoot, "crates/oracle_compiler/src/v2/keywords.rs"), "utf8"),
@@ -442,6 +453,7 @@ if (import.meta.main) {
       );
     }
     const resolvedCategories: Array<readonly [string, number]> = [
+      ["wotc-drift:creatures:", report.newCreatureTypes.length],
       ["wotc-drift:keywords:", report.newKeywords.length],
       ["wotc-drift:foils:", report.newFoilPromoTypes.length],
       ["wotc-drift:layouts:", report.newLayouts.length],

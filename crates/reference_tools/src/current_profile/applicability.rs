@@ -1479,6 +1479,8 @@ native!(spellwake_engine::effects::DecisionReply, self, {
 });
 native!(GameInput, self, {
     match &self.command {
+        #[cfg(debug_assertions)]
+        GameCommand::Developer(_) => Err(ApplicabilityError),
         GameCommand::ActivateManaWithRestrictedPayment { .. }
         | GameCommand::ActivateWithRestrictedMana { .. }
         | GameCommand::ActivateManaWithCostObjects { .. }

@@ -3,6 +3,14 @@ import { named, otherParty, targetOf, toMarkRead, updates } from "./updates";
 
 const id = (n: number) =>
   `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
+
+test("a table invitation opens the event confirmation and rejects mismatched metadata", () => {
+  const body = JSON.stringify({ eventId: id(101), invitedBy: id(7) });
+  const list = updates([item(1, "event_invite", body), item(2, "event_invite", body)]);
+  expect(list).toHaveLength(1);
+  expect(targetOf(list[0]!)).toEqual({ to: "table", eventId: id(101) });
+  expect(named(list[0]!, new Map([[id(7), "Rae"]])).text).toBe("Rae invited you to a game");
+});
 const item = (
   n: number,
   sourceKind: string,

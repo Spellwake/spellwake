@@ -31,8 +31,10 @@ import {
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   InspectorStage,
+  SplitStageSkeleton,
   stageStyles,
   tiltHoverHandlers,
+  useImageFoldReady,
 } from "../../components/stage";
 import {
   activeFilterCount,
@@ -274,8 +276,22 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       : []),
   ];
 
+  const isDataLoading =
+    matches.length === 0 &&
+    (source.status === "loading" ||
+      (ready?.isAppending && ready.cards.length === 0));
+  const foldUrls = useMemo(
+    () => matches.slice(0, 12).map((entry) => entry.printing.faceUrl),
+    [matches],
+  );
+  const foldReady = useImageFoldReady(foldUrls, !isDataLoading, {
+    limit: 12,
+    timeoutMs: 1200,
+  });
+  const showSkeleton = isDataLoading || (matches.length > 0 && !foldReady);
+
   // A dense grid takes a shorter beat between tiles than a list of rows.
-  const arrival = useArrival(matches.length > 0, {
+  const arrival = useArrival(matches.length > 0 && !showSkeleton, {
     stagger: m.stagger / 2,
     most: 14,
   });
@@ -365,13 +381,16 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
         </div>
       )}
 
-      <div
-        className={
-          showDesktopInspector
-            ? stageStyles.splitGrid
-            : stageStyles.splitGridSolo
-        }
-      >
+      {showSkeleton ? (
+        <SplitStageSkeleton label="Loading cards" variant="cards" />
+      ) : (
+        <div
+          className={
+            showDesktopInspector
+              ? stageStyles.splitGrid
+              : stageStyles.splitGridSolo
+          }
+        >
         {matches.length > 0 ? (
           <div
             ref={scrollRegion}
@@ -435,10 +454,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           </div>
         ) : (
           <StageEmpty>
-            {source.status === "loading" ||
-            (ready?.isAppending && ready.cards.length === 0) ? (
-              <EmblemLoader label="Loading cards" />
-            ) : source.status === "signed-out" ||
+            {source.status === "signed-out" ||
               source.status === "unregistered" ? (
               <EmptyState {...GAP_COPY[source.status]} />
             ) : source.status === "unavailable" ||
@@ -475,6 +491,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           </InspectorStage>
         )}
       </div>
+      )}
 
       {isFilterOpen && filters && !isCompact && (
         <FilterPanel

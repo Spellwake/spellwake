@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct CombinedPermanent {
     /// The first component occupies the normal origin field of GameObject.
     additional: Vec<ObjectOrigin>,
+    #[cfg(debug_assertions)]
+    developer_printings: BTreeMap<CardId, std::sync::Arc<DeveloperPrinting>>,
     pub(super) definition: Program,
     // Source-backed top face for display; inherited abilities live in definition.
     top_face: Box<Program>,
@@ -89,6 +91,23 @@ impl GameObjects {
         let meld_face = (!on_top)
             .then(|| new_host.combined.as_ref().and_then(|v| v.meld_face))
             .flatten();
+        #[cfg(debug_assertions)]
+        let developer_printings = {
+            let mut printings = new_host
+                .combined
+                .as_ref()
+                .map(|previous| previous.developer_printings.clone())
+                .unwrap_or_default();
+            for card in [host_object, incoming] {
+                if let (Some(id), Some(printing)) = (card.card_id(), &card.developer_printing) {
+                    printings.insert(id, printing.clone());
+                }
+            }
+            if on_top {
+                new_host.developer_printing = incoming.developer_printing.clone();
+            }
+            printings
+        };
         let mut additional = new_host
             .combined
             .take()
@@ -103,6 +122,8 @@ impl GameObjects {
         }
         new_host.combined = Some(Box::new(CombinedPermanent {
             additional,
+            #[cfg(debug_assertions)]
+            developer_printings,
             top_face: Box::new(top_face),
             definition,
             mutations,
@@ -148,8 +169,17 @@ impl GameObjects {
         let (id, next_identity) = self.allocate_identity()?;
         let revision = self.next_revision(self.revision)?;
         let melded = GameObject {
+            #[cfg(debug_assertions)]
+            developer_printing: first_obj.developer_printing.clone(),
             combined: Some(Box::new(CombinedPermanent {
                 additional: vec![ObjectOrigin::Card(second_card)],
+                #[cfg(debug_assertions)]
+                developer_printings: second_obj
+                    .developer_printing
+                    .clone()
+                    .map(|printing| (second_card, printing))
+                    .into_iter()
+                    .collect(),
                 top_face: Box::new(definition.clone()),
                 definition,
                 mutations: 0,
@@ -201,6 +231,12 @@ impl GameObjects {
             let mut component = top_after.clone();
             component.id = id;
             component.origin = origin.clone();
+            #[cfg(debug_assertions)]
+            {
+                component.developer_printing = component
+                    .card_id()
+                    .and_then(|id| combined.developer_printings.get(&id).cloned());
+            }
             if let Some(card) = component.card_id() {
                 self.by_card.insert(card, id);
                 self.insert_ordered_zone(id, before.owner, destination);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { playerSnapshotSchema } from "@spellwake/application-contracts";
 import { PREVIEW_SEATS, previewSnapshot } from "../match/preview-table";
-import { collectPlayerCounters } from "../match/seat-counters";
+import { collectPlayerCounters, collectSeatResources } from "../match/seat-counters";
 import {
   layoutTable,
   overviewCells,
@@ -17,6 +17,25 @@ const alex = PREVIEW_SEATS[1].seatId;
 describe("the preview table", () => {
   test("is a snapshot the player-view contract accepts", () => {
     expect(playerSnapshotSchema.safeParse(snapshot).success).toBe(true);
+  });
+
+  test("the library stays put when a graveyard empties and exile occupies the row above", () => {
+    const view = { kind: "seat", seatId: you } as const;
+    const initial = layoutTable(snapshot, view, stage);
+    const grave = initial.placements.find((p) => p.seatId === you && p.kind === "graveyard")!;
+    const library = initial.placements.find((p) => p.seatId === you && p.kind === "library")!;
+    expect(grave.x).toBeLessThan(library.x);
+    const zones = snapshot.zones.map((zone) => {
+      if (zone.visibility === "hidden") return zone;
+      if (zone.zoneType === "graveyard" && zone.ownerSeatId === you) return { ...zone, objects: [] };
+      if (zone.zoneType === "exile") return { ...zone, objects: [grave.object!.handle] };
+      return zone;
+    });
+    const after = layoutTable({ ...snapshot, zones }, view, stage);
+    const moved = after.placements.find((p) => p.seatId === you && p.kind === "exile")!;
+    expect(moved.x).toBe(grave.x);
+    expect(moved.y).toBeLessThan(grave.y);
+    expect(after.placements.find((p) => p.key === library.key)?.x).toBe(library.x);
   });
 
   test("each seat's board is read from the shared battlefield", () => {
@@ -149,6 +168,34 @@ describe("laying out the table", () => {
 });
 
 describe("on-board player seat counters", () => {
+  test("a seat keeps counters as mana clears and removes both groups on elimination", () => {
+    const player = {
+      ...snapshot.players[0]!,
+      eliminated: false,
+      poison: "3",
+      counters: [{ name: "experience", count: "2" }],
+      manaPool: [
+        { color: "blue" as const, amount: "2" },
+        { color: "red" as const, amount: "0" },
+        { color: "colourless" as const, amount: "12" },
+      ],
+    };
+    const mixed = collectSeatResources(player);
+    expect(mixed.counters.map((c) => c.key)).toEqual(["poison", "experience"]);
+    expect(mixed.mana).toEqual([
+      { symbol: "U", label: "Blue mana", count: "2" },
+      { symbol: "C", label: "Colorless mana", count: "12" },
+    ]);
+    expect(collectSeatResources({ ...player, manaPool: [] })).toEqual({
+      counters: mixed.counters,
+      mana: [],
+    });
+    expect(collectSeatResources({ ...player, eliminated: true })).toEqual({
+      counters: [],
+      mana: [],
+    });
+  });
+
   test("merges poison and custom player counters without duplicates and skips zeros", () => {
     expect(
       collectPlayerCounters({ poison: "0", counters: [] }),

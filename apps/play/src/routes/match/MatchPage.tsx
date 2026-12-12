@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -10,22 +8,18 @@ import {
   type ReactElement,
 } from "react";
 import {
-  Circle,
+  ArrowLeft,
   Comments,
-  Grip,
   Lock,
   Settings,
-  Sparkles,
   Swords,
-  Wrench,
 } from "@spellwake/ui/icons";
+import { Navigate } from "react-router-dom";
 import { useAtom } from "jotai";
 import {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
   type CameraEventCue,
-  type LiveCameraTuning,
-  type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
   type SceneEffectEvent,
   type SceneHarnessBridge,
@@ -35,7 +29,6 @@ import type {
   PlayerDecision,
   PlayerObject,
   PlayerTarget,
-  PlayerTurn,
 } from "@spellwake/application-contracts";
 import {
   ActionButton,
@@ -44,13 +37,11 @@ import {
   EmptyState,
   LoadingShape,
   LoadingState,
-  PlayerIdentity,
+  NotificationDot,
   TextField,
-  type MatchPhase,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
-import * as frame from "../../components/shell/frames.css";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
 import {
   DOCK_MARGIN,
@@ -76,6 +67,7 @@ import {
   resetYieldsOnNewTurn,
   resolvePriorityShortcut,
   shouldAutoPassPriority,
+  togglePhaseStop,
   type PriorityShortcutState,
 } from "../../match/priority-shortcuts";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
@@ -100,16 +92,6 @@ import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
-
-/**
- * DEMO_DATA_MUST_DELETE: DEV-only 3D match director panel. Tree-shaken out of
- * production builds because `import.meta.env.DEV` is statically `false`.
- */
-const MatchDevDirector = import.meta.env.DEV
-  ? lazy(async () => ({
-      default: (await import("./MatchDevDirector")).MatchDevDirector,
-    }))
-  : null;
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
@@ -139,33 +121,15 @@ import {
   type StackBrowserCard,
 } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
-import { Portrait } from "../../account/Portrait";
-import { SeatPortrait } from "./SeatPortrait";
+import { MatchSeatBar } from "./MatchSeatBar";
 import * as overlay from "./card-overlays.css";
-import * as table from "./match-table.css";
+import * as hud from "./match-hud.css";
 import * as s from "./match.css";
 
-const ICON = designPixels(20);
+import { OpeningHand } from "./OpeningHand";
+import { RollResults } from "./OpeningRoll";
 
-export const PHASE_MAP: Record<
-  PlayerTurn["phase"],
-  { phase: MatchPhase; label: string }
-> = {
-  beginning: { phase: "beginning", label: "Beginning" },
-  "precombat-main": { phase: "first-main", label: "First main" },
-  combat: { phase: "combat", label: "Combat" },
-  "postcombat-main": { phase: "second-main", label: "Second main" },
-  ending: { phase: "end", label: "Ending" },
-};
-
-const MANA_SHORT: Record<string, string> = {
-  white: "W",
-  blue: "U",
-  black: "B",
-  red: "R",
-  green: "G",
-  colourless: "C",
-};
+const ICON = designPixels(22);
 
 function objectName(obj: PlayerObject): string {
   return obj.identity.kind === "known"
@@ -178,13 +142,26 @@ function targetLabel(
   objects: ReadonlyMap<string, PlayerObject>,
   seatNames: ReadonlyMap<string, string>,
 ): string {
-  if (target.kind === "seat") return seatNames.get(target.seatId) ?? "Player";
+  if (target.kind === "seat") return seatNames.get(target.seatId) ?? "";
   if (target.kind === "object") {
     const obj = objects.get(target.handle);
     return obj ? objectName(obj) : target.handle;
   }
   return `Stack ${target.handle}`;
 }
+
+const optionTitles: Partial<Record<PlayerDecision["kind"], string>> = {
+  "planeswalker-type": "Choose a planeswalker type",
+  "attack-direction": "Choose an attack direction",
+  "zone-replacement": "Choose a destination",
+  "copy-targets": "Choose targets for the copy",
+  "damage-order": "Choose damage order",
+  "damage-source": "Choose a damage source",
+  "mana-color": "Choose a mana color",
+  "creature-type": "Choose a creature type",
+  modes: "Choose a mode",
+  "card-name": "Choose a card name",
+};
 
 function DecisionPanel({
   decision,
@@ -227,10 +204,10 @@ function DecisionPanel({
         pool={pool}
         nameOf={(handle) => {
           const object = objects.get(handle);
-          return object ? objectName(object) : "Card";
+          return object ? objectName(object) : "";
         }}
         labelOf={(target) => targetLabel(target, objects, seatNames)}
-        seatNameOf={(seatId) => seatNames.get(seatId) ?? "Player"}
+        seatNameOf={(seatId) => seatNames.get(seatId) ?? ""}
         pending={pending}
         onChoose={onChoose}
       />
@@ -239,7 +216,9 @@ function DecisionPanel({
   if (d.kind === "options") {
     return (
       <div className={s.decisionCard} role="region" aria-label="Decision">
-        <p className={s.decisionTitle}>Choose an option ({decision.kind})</p>
+        {optionTitles[decision.kind] && (
+          <p className={s.decisionTitle}>{optionTitles[decision.kind]}</p>
+        )}
         <div className={s.decisionRow}>
           {d.options.map((opt) => (
             <ActionButton
@@ -284,12 +263,20 @@ function DecisionPanel({
         return [...curr, handle];
       });
     };
+    const countLabel = `${min === max ? min : `${min}–${max}`} ${max === 1 ? "card" : "cards"}`;
+    const instructions: Partial<Record<PlayerDecision["kind"], string>> = {
+      bottom: `Put ${countLabel} on the bottom of your library`,
+      discard: `Discard ${countLabel}`,
+      "entry-reveal": "Choose a card to reveal",
+      "return-commanders": "Return commanders to the command zone",
+      "trigger-target": `Choose ${countLabel} to target`,
+    };
     const valid =
       selectedHandles.length >= min && selectedHandles.length <= max;
     return (
       <div className={s.decisionCard} role="region" aria-label="Choose cards">
         <p className={s.decisionTitle}>
-          Select {min === max ? min : `${min}–${max}`} card(s) ({decision.kind})
+          {instructions[decision.kind] ?? `Choose ${countLabel}`}
         </p>
         <div className={s.decisionRow}>
           {d.objects.map((handle) => {
@@ -298,6 +285,7 @@ function DecisionPanel({
             return (
               <ActionButton
                 key={handle}
+                aria-pressed={active}
                 disabled={pending}
                 onClick={() => toggle(handle)}
               >
@@ -661,18 +649,19 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     assetBaseUrl: roomAssetBaseUrl,
     isLoading: roomCatalogLoading,
   } = useRoomCatalog();
+  const roomSeed = source.matchId ?? source.gameId;
+  const roomSeatCount = snapshot.players.length;
   const roomRequest = useMemo(
     () =>
       resolveRoomMountRequest(
         preferences.roomId,
         roomCatalog,
         roomAssetBaseUrl,
+        { seed: roomSeed, seatCount: roomSeatCount },
       ),
-    [preferences.roomId, roomCatalog, roomAssetBaseUrl],
+    [preferences.roomId, roomCatalog, roomAssetBaseUrl, roomSeed, roomSeatCount],
   );
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
-  const [sceneHandleState, setSceneHandleState] =
-    useState<LiveMatchSceneHandle | null>(null);
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
   const [tableReady, setTableReady] = useState(false);
   const [viewerLoadProgress, setViewerLoadProgress] = useState(0.14);
@@ -687,15 +676,8 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   }, []);
   const handleSceneHandle = useCallback((handle: LiveMatchSceneHandle | null) => {
     sceneHandleRef.current = handle;
-    setSceneHandleState(handle);
   }, []);
 
-  const [devCosmeticsOverride, setDevCosmeticsOverride] =
-    useState<LiveMatchCosmeticsUpdate | null>(null);
-  const [devCameraCueOverride, setDevCameraCueOverride] = useState<
-    CameraEventCue | "auto"
-  >("auto");
-  const [devCameraTuning, setDevCameraTuning] = useState<LiveCameraTuning>({});
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
@@ -773,10 +755,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   );
 
   const effectiveFreeLook = devEnabled && devOptions.freeLook;
-  const effectiveLightingMode = devEnabled ? devOptions.lightingMode : "baked";
-  const effectiveSeatCountOverride = devEnabled
-    ? devOptions.previewSeatCount
-    : null;
   const showDevPerfHud = devEnabled && devOptions.showPerfHud;
 
   // Non-prod keyboard shortcut: press F to toggle Free-Look camera inspection.
@@ -827,8 +805,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       .filter((o): o is PlayerObject => Boolean(o));
   };
 
-  const exileObjects = objectsIn(zoneByType.exile);
-  const commandObjects = objectsIn(zoneByType.command);
+  const exileObjects = objectsIn(zoneByType.exile).filter(
+    (card) => !snapshot.players.some((player) => player.seatId === card.ownerSeatId),
+  );
 
   const viewerPlayer = snapshot.players.find(
     (p) => p.seatId === snapshot.viewerSeatId,
@@ -862,12 +841,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     () =>
       new Map(
         snapshot.players.map((player) => {
-          const name = seatNames.get(player.seatId) ?? "Player";
+          const name = seatNames.get(player.seatId) ?? "";
+          const outTag =
+            player.seatId === snapshot.viewerSeatId ? "Conceded" : "Out";
           return [
             player.seatId,
-            player.eliminated
-              ? `${name} · ${player.seatId === snapshot.viewerSeatId ? "Conceded" : "Out"}`
-              : name,
+            player.eliminated ? (name ? `${name} · ${outTag}` : outTag) : name,
           ] as const;
         }),
       ),
@@ -887,17 +866,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         d.respondingSeatIds.includes(snapshot.viewerSeatId),
       );
 
+  const openingHand = activeDecision && (
+    (activeDecision.kind === "mulligan" && activeDecision.domain.kind === "options") ||
+    (activeDecision.kind === "bottom" && activeDecision.domain.kind === "objects")
+  ) ? activeDecision : null;
+  const presentingHand = Boolean(openingHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId);
   const combat = useCombat(activeDecision ?? null, source);
-
-  const phaseInfo = snapshot.turn
-    ? PHASE_MAP[snapshot.turn.phase]
-    : { phase: "beginning" as MatchPhase, label: "Opening" };
-
-  const turnLabel = snapshot.turn
-    ? isViewerTurn
-      ? "Your turn"
-      : `${seatNames.get(snapshot.turn.activeSeatIds[0] ?? "") ?? "Opponent"}’s turn`
-    : "Preparing game";
 
   const artFor = (obj: PlayerObject): string | undefined =>
     obj.identity.kind !== "known"
@@ -920,7 +894,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   const damage = useDamage(activeDecision ?? null, source, (handle) => {
     const object = objectByHandle.get(handle);
     return {
-      name: object ? objectName(object) : "Card",
+      name: object ? objectName(object) : "",
       face: object ? artFor(object) : undefined,
     };
   });
@@ -950,9 +924,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     },
     (target) =>
       target.kind === "seat"
-        ? (seatNames.get(target.seatId) ?? "Player")
+        ? (seatNames.get(target.seatId) ?? "")
         : target.kind === "object"
-          ? ((object) => (object ? objectName(object) : "Card"))(
+          ? ((object) => (object ? objectName(object) : ""))(
               objectByHandle.get(target.handle),
             )
           : "Spell",
@@ -1002,10 +976,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                 : inspected !== null
                   ? "inspect"
                   : "idle";
-  const effectiveCameraCue: CameraEventCue =
-    devEnabled && devCameraCueOverride !== "auto"
-      ? devCameraCueOverride
-      : derivedCameraCue;
+  const effectiveCameraCue: CameraEventCue = derivedCameraCue;
 
   const activateAbility = (
     obj: PlayerObject,
@@ -1271,6 +1242,35 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     Boolean(source.chooseOpening) ||
     Boolean(result);
 
+  const handlePassPriority = useCallback(() => {
+    if (
+      !hasPriority ||
+      source.commandPending ||
+      passInFlightRef.current ||
+      declaring ||
+      activeDecision ||
+      casting.dividing ||
+      source.chooseOpening
+    ) {
+      return;
+    }
+    lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
+    passInFlightRef.current = true;
+    setPriorityShortcuts((current) =>
+      applyPriorityShortcut(current, { kind: "pass_or_resolve" }),
+    );
+    void source.sendAction({ kind: "pass" }).finally(() => {
+      passInFlightRef.current = false;
+    });
+  }, [
+    hasPriority,
+    source,
+    declaring,
+    activeDecision,
+    casting.dividing,
+    snapshot.throughEventSequence,
+  ]);
+
   useEffect(() => {
     if (watching) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1315,17 +1315,11 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           !passInFlightRef.current &&
           !declaring &&
           !activeDecision &&
-          !casting.dividing
+          !casting.dividing &&
+          !source.chooseOpening
         ) {
           event.preventDefault();
-          lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
-          passInFlightRef.current = true;
-          setPriorityShortcuts((current) =>
-            applyPriorityShortcut(current, command),
-          );
-          void source.sendAction({ kind: "pass" }).finally(() => {
-            passInFlightRef.current = false;
-          });
+          handlePassPriority();
         }
         return;
       }
@@ -1389,14 +1383,15 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     chatOpen,
     hasPriority,
     source,
-    snapshot.throughEventSequence,
     declaring,
     activeDecision,
     casting.dividing,
+    handlePassPriority,
   ]);
 
   // Execute auto-pass once per accepted event sequence when yielding priority.
   useEffect(() => {
+    if (devEnabled && settingsOpen) return;
     if (watching || result || source.commandPending || passInFlightRef.current) {
       return;
     }
@@ -1416,6 +1411,8 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         Boolean(casting.dividing) ||
         Boolean(casting.modeChoice) ||
         Boolean(source.chooseOpening),
+      currentPhaseKey: snapshot.turn?.phase ?? null,
+      currentStepKey: snapshot.turn?.step ?? null,
     });
     if (
       autoPass &&
@@ -1431,9 +1428,13 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     watching,
     result,
     source,
+    devEnabled,
+    settingsOpen,
     snapshot.stack,
     snapshot.viewerSeatId,
     snapshot.throughEventSequence,
+    snapshot.turn?.phase,
+    snapshot.turn?.step,
     priorityShortcuts,
     hasPriority,
     declaring,
@@ -1459,27 +1460,18 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
     return partitionStackEntries(snapshot.stack, spellHandles, isViewerTurn);
   }, [snapshot.zones, snapshot.stack, isViewerTurn]);
   // Live server-clock heartbeat so a silent socket freeze never looks like opponent slow-play.
-  const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState<number>(() =>
-    Date.now(),
-  );
-  const [heartbeatNowMs, setHeartbeatNowMs] = useState<number>(() =>
-    Date.now(),
-  );
+  const [heartbeatNowMs, setHeartbeatNowMs] = useState(Date.now);
+  const monitorSync = source.lastServerSyncAtMs !== undefined && !result && source.connectionState === "live";
   useEffect(() => {
-    const now = Date.now();
-    setLastServerSyncAtMs(now);
-    setHeartbeatNowMs(now);
-  }, [source.snapshot, source.connectionState]);
-  useEffect(() => {
-    if (result || source.connectionState === "ended") return;
+    if (!monitorSync) return;
     const timer = window.setInterval(() => {
       setHeartbeatNowMs(Date.now());
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [result, source.connectionState]);
+  }, [monitorSync]);
   const heartbeat = evaluateConnectionHeartbeat(
     source.connectionState,
-    lastServerSyncAtMs,
+    source.lastServerSyncAtMs ?? heartbeatNowMs,
     heartbeatNowMs,
   );
 
@@ -1571,9 +1563,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       setFreeLook(freeLook) {
         setDevOptions((current) => ({ ...current, freeLook }));
       },
-      setLightingMode(lightingMode) {
-        setDevOptions((current) => ({ ...current, lightingMode }));
-      },
       triggerEffect(event) {
         return sceneHandleRef.current?.triggerEffect(event) ?? false;
       },
@@ -1606,6 +1595,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         snapshot={snapshot}
         seatNames={seatNames}
         seatBadges={seatBadges}
+        title={source.formatName}
+        subtitle={
+          source.isSingleGame === false && source.series
+            ? `Game ${source.series.gameNumber} · Preparing table`
+            : "Preparing table"
+        }
       />
       <ImmersiveFrame
         playersLabel="Players"
@@ -1614,7 +1609,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           <>
             <button
               type="button"
-              className={`${frame.hudButton} ${s.circleHudButton}`}
+              className={hud.circleHudAction}
               aria-label="Settings"
               aria-expanded={settingsOpen}
               onClick={() => {
@@ -1625,139 +1620,70 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
             >
               <Settings size={ICON} aria-hidden="true" />
             </button>
-            <span className={s.chatButton}>
-              <button
-                type="button"
-                className={`${frame.hudButton} ${s.circleHudButton}`}
-                aria-label={
-                  unreadChat ? "Table chat, unread messages" : "Table chat"
-                }
-                aria-expanded={chatOpen}
-                onClick={() => {
-                  // Opening the chat lifts the band for good and tucks the DEV drawer.
-                  if (!chatOpen && result) setResultRaised(false);
-                  if (!chatOpen && devOptions.directorOpen) {
-                    setDevOptions((curr) => ({ ...curr, directorOpen: false }));
-                  }
-                  setChatOpen(!chatOpen);
-                }}
-              >
-                <Comments size={ICON} aria-hidden="true" />
-              </button>
+            <button
+              type="button"
+              className={hud.circleHudAction}
+              aria-label={
+                unreadChat ? "Table chat, unread messages" : "Table chat"
+              }
+              aria-expanded={chatOpen}
+              onClick={() => {
+                // Opening the chat lifts the band for good.
+                if (!chatOpen && result) setResultRaised(false);
+                setChatOpen(!chatOpen);
+              }}
+            >
+              <Comments size={ICON} aria-hidden="true" />
               {unreadChat && (
-                <span className={s.unreadDot} aria-hidden="true" />
+                <NotificationDot size="md" placement="corner" className={hud.unreadChatDot} />
               )}
-            </span>
-            {devEnabled && (
-              <button
-                type="button"
-                className={`${frame.hudButton} ${s.circleHudButton}`}
-                aria-label="Developer tools"
-                aria-expanded={devOptions.directorOpen}
-                title="Dev Director (`)"
-                onClick={() => {
-                  const nextOpen = !devOptions.directorOpen;
-                  if (nextOpen) setChatOpen(false);
-                  setDevOptions((curr) => ({ ...curr, directorOpen: nextOpen }));
-                }}
-              >
-                <Wrench size={ICON} aria-hidden="true" />
-              </button>
-            )}
+            </button>
           </>
         }
         players={
           <>
-            <button
-              type="button"
-              className={`${frame.hudButton} ${s.circleHudButton}`}
-              aria-label={
-                tableView.kind === "overview"
-                  ? "Return to your board"
-                  : "View the whole table"
-              }
-              aria-pressed={tableView.kind === "overview"}
-              onClick={() =>
+            <MatchSeatBar
+              snapshot={snapshot}
+              seatNames={seatNames}
+              seatBadges={seatBadges}
+              tableView={tableView}
+              seatMarks={declaring?.seatMarks ?? reading.seatMarks}
+              gameEnded={Boolean(result)}
+              onToggleOverview={() =>
                 setView(
                   tableView.kind === "overview"
                     ? { kind: "seat", seatId: snapshot.viewerSeatId }
                     : { kind: "overview" },
                 )
               }
-            >
-              {tableView.kind === "overview" ? (
-                <Circle
-                  size={designPixels(11)}
-                  fill="currentColor"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Grip size={ICON} aria-hidden="true" />
-              )}
-            </button>
-            {snapshot.players.map((player, seatIndex) => {
-              const name = seatNames.get(player.seatId) ?? "Player";
-              const out = player.eliminated;
-              const takingTurn =
-                !result &&
-                (snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false);
-              return (
-                <span
-                  key={player.seatId}
-                  className={table.seatAnchor}
-                  data-anchor={`seat:${player.seatId}`}
-                  data-out={out || undefined}
-                  data-recipient={(
-                    declaring?.seatMarks ?? reading.seatMarks
-                  ).get(player.seatId)}
+              onActivateSeat={(seatId) => {
+                if (declaring?.onSeat(seatId)) return;
+                setView({ kind: "seat", seatId });
+              }}
+            />
+            {(viewingOtherSeat || (openingHand && !presentingHand)) && !result && (
+              <div className={overlay.returnSeatWrap}>
+                <button
+                  type="button"
+                  className={overlay.returnSeatButton}
+                  onClick={() =>
+                    setView({ kind: "seat", seatId: snapshot.viewerSeatId })
+                  }
                 >
-                  <PlayerIdentity
-                    presentation="seat"
-                    name={shownNames.get(player.seatId) ?? name}
-                    {...(out ? {} : { life: Number(player.life) || 0 })}
-                    actionLabel={
-                      player.seatId === snapshot.viewerSeatId
-                        ? "View your board"
-                        : `View ${name}’s board`
-                    }
-                    onActivate={() => {
-                      if (declaring?.onSeat(player.seatId)) return;
-                      setView({ kind: "seat", seatId: player.seatId });
-                    }}
-                    takingTurn={takingTurn}
-                    viewingOpponent={
-                      tableView.kind === "seat" &&
-                      tableView.seatId === player.seatId &&
-                      player.seatId !== snapshot.viewerSeatId
-                    }
-                    portrait={
-                      seatBadges?.get(player.seatId) ? (
-                        <Portrait
-                          portrait={seatBadges.get(player.seatId)!.portrait}
-                          sealId={seatBadges.get(player.seatId)!.sealId}
-                          diameter={32}
-                        />
-                      ) : (
-                        <SeatPortrait name={name} index={seatIndex} />
-                      )
-                    }
-                  />
-                </span>
-              );
-            })}
+                  <ArrowLeft size="1.1em" aria-hidden="true" />
+                  {openingHand ? "Return to opening hand" : "Return to your board"}
+                </button>
+              </div>
+            )}
           </>
         }
         trailing={
-          <MatchGlobalTrailing
-            iconSize={ICON}
-            onLeaveTable={handleLeaveTable}
-          />
+          <MatchGlobalTrailing onLeaveTable={handleLeaveTable} />
         }
         side={
           <>
             {!result &&
               (exileObjects.length > 0 ||
-                commandObjects.length > 0 ||
                 (viewerPlayer?.emblems?.length ?? 0) > 0) && (
                 <div className={s.zoneCluster}>
                   {exileObjects.length > 0 && (
@@ -1767,15 +1693,6 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                       onClick={() => openZoneCards("Exile", exileObjects)}
                     >
                       Exile ({exileObjects.length})
-                    </button>
-                  )}
-                  {commandObjects.length > 0 && (
-                    <button
-                      type="button"
-                      className={s.zonePill}
-                      onClick={() => openZoneCards("Command", commandObjects)}
-                    >
-                      Command ({commandObjects.length})
                     </button>
                   )}
                   {(viewerPlayer?.emblems ?? []).map((emblem, idx) => {
@@ -1821,42 +1738,14 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   })}
                 </div>
               )}
-            {!result && (
-              <span
-                className={s.statusBadge}
-                role="status"
-                data-heartbeat={
-                  heartbeat.isWarning
-                    ? "warning"
-                    : heartbeat.status === "live"
-                      ? "live"
-                      : "neutral"
-                }
-                title={
-                  heartbeat.isWarning
-                    ? "Server clock sync is delayed or reconnecting."
-                    : "Connected to authoritative server match clock."
-                }
-              >
-                <span className={s.heartbeatDot} aria-hidden="true" />
-                {heartbeat.label}
-              </span>
-            )}
-            {!result && viewerPlayer && viewerPlayer.manaPool.length > 0 && (
-              <div className={s.manaBar} aria-label="Mana pool">
-                <Sparkles size={13} aria-hidden="true" />
-                {viewerPlayer.manaPool.map((m, idx) => (
-                  <span key={m.color}>
-                    {idx > 0 ? " · " : ""}
-                    {m.amount}
-                    {MANA_SHORT[m.color] ?? m.color}
-                  </span>
-                ))}
-              </div>
-            )}
             {damage && <DamageSources sources={damage.sources} />}
             <div className={s.sideDecisions}>
-              {source.chooseOpening && !result && (
+              {!result && heartbeat.isWarning && (
+                <span className={hud.bottomHudStatus} data-tone="warning" role="status">
+                  {heartbeat.label}
+                </span>
+              )}
+              {source.chooseOpening && !activeDecision && !result && (
                 <div className={s.decisionCard}>
                   <p className={s.decisionTitle}>Choose play or draw</p>
                   <div className={s.decisionRow}>
@@ -1875,7 +1764,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   </div>
                 </div>
               )}
-              {activeDecision && !declaring && !casting.dividing && (
+              {activeDecision && !openingHand && !declaring && !casting.dividing && (
                 <DecisionPanel
                   key={activeDecision.decision}
                   decision={activeDecision}
@@ -1904,40 +1793,51 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   onLeave={source.onLeave}
                 />
               )
-            ) : (
+            ) : snapshot.turn && (!activeDecision || declaring) ? (
               <TurnPhaseRail
-                turnLabel={turnLabel}
-                phase={phaseInfo.phase}
-                phaseLabel={phaseInfo.label}
+                phase={snapshot.turn?.phase ?? null}
+                step={snapshot.turn?.step ?? null}
+                stops={priorityShortcuts.stops}
+                onToggleStop={(stopKey) =>
+                  setPriorityShortcuts((current) =>
+                    togglePhaseStop(current, stopKey),
+                  )
+                }
                 watching={watching}
+                skipActive={priorityShortcuts.yieldMode !== "none"}
+                skipDisabled={Boolean(
+                  declaring ||
+                    activeDecision ||
+                    casting.dividing ||
+                    source.chooseOpening,
+                )}
+                onToggleSkip={() =>
+                  setPriorityShortcuts((current) =>
+                    applyPriorityShortcut(
+                      current,
+                      current.yieldMode !== "none"
+                        ? { kind: "cancel_yields" }
+                        : { kind: "toggle_smart_yield_eot" },
+                    ),
+                  )
+                }
                 primary={
                   watching
                     ? null
                     : declaring
                       ? declaring.primary
-                      : hasPriority
+                      : hasPriority && !activeDecision && !source.chooseOpening
                         ? {
-                            label: snapshot.stack.length > 0 ? "Resolve" : "Next",
+                            label: snapshot.stack.length > 0 ? "Resolve" : "Pass",
                             pending: source.commandPending,
-                            onActivate: () =>
-                              void source.sendAction({ kind: "pass" }),
+                            onActivate: handlePassPriority,
                           }
                         : null
                 }
                 secondary={declaring?.secondary ?? null}
-                status={
-                  declaring
-                    ? declaring.status
-                    : activeDecision
-                      ? `Action required: ${activeDecision.kind}`
-                      : priorityStatusNote
-                        ? priorityStatusNote
-                        : hasPriority && combat.note
-                          ? combat.note
-                          : null
-                }
+                status={declaring?.status ?? priorityStatusNote ?? (hasPriority ? combat.note : null)}
               />
-            )}
+            ) : null}
           </>
         }
       >
@@ -1946,6 +1846,8 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           view={tableView}
           seatNames={shownNames}
           seatBadges={seatBadges}
+          seatPets={source.seatPets}
+          seatAppearances={source.seatAppearances}
           faceOf={artFor}
           marks={declaring?.marks ?? reading.marks}
           isPlayable={(object) =>
@@ -1962,6 +1864,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                 source.castOffers !== undefined,
               ))
           }
+          presentingHand={presentingHand}
           handTucked={
             casting.prompt !== null || combat.ui !== null || damage !== null
           }
@@ -2005,17 +1908,12 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           graphicsQuality={preferences.graphicsQuality}
           cameraAngle={preferences.cameraAngle}
           cameraCue={effectiveCameraCue}
-          cameraTuning={devEnabled ? devCameraTuning : null}
+          cameraTuning={null}
           fastMode={preferences.spikeFastMode}
-          cosmeticsOverride={devEnabled ? devCosmeticsOverride : null}
-          showAnchorDebug={devEnabled && devOptions.showAnchorDebug}
-          showEdgeZones={devEnabled && devOptions.showEdgeZones}
-          foilAllCards={devEnabled && devOptions.foilAllCards}
+          cosmeticsOverride={null}
           roomRequest={roomRequest}
           roomCatalogLoading={roomCatalogLoading}
-          seatCountOverride={effectiveSeatCountOverride}
           freeLook={effectiveFreeLook}
-          lightingMode={effectiveLightingMode}
           onMetrics={showDevPerfHud ? setSceneMetrics : undefined}
           onSceneHandle={handleSceneHandle}
           onTableReady={handleTableReady}
@@ -2026,13 +1924,23 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           onCardInspect={handleCardInspect}
           onCancelTargeting={casting.activeSource ? casting.cancel : undefined}
           onPile={(pile, seatId) => {
+            const seatLabel = seatNames.get(seatId);
             const owner =
               seatId === snapshot.viewerSeatId
                 ? "Your"
-                : `${seatNames.get(seatId) ?? "Player"}’s`;
+                : seatLabel
+                  ? `${seatLabel}’s`
+                  : "";
             const board = seatBoard(snapshot, seatId);
+            if (pile === "exile") {
+              openZoneCards(owner ? `${owner} exile` : "Exile", board.exile);
+              return;
+            }
             if (pile === "graveyard") {
-              openZoneCards(`${owner} graveyard`, board.graveyard);
+              openZoneCards(
+                owner ? `${owner} graveyard` : "Graveyard",
+                board.graveyard,
+              );
               return;
             }
             // Universal folded-fan stack browser also supports Library (mixed face-down + revealed cards).
@@ -2058,49 +1966,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                 });
               }
             }
-            openStackBrowser(`${owner} library`, cards);
+            openStackBrowser(owner ? `${owner} library` : "Library", cards);
           }}
         />
-        {viewingOtherSeat && !result && (
-          <div className={overlay.returnSeatWrap}>
-            <button
-              type="button"
-              className={overlay.returnSeatButton}
-              onClick={() =>
-                setView({ kind: "seat", seatId: snapshot.viewerSeatId })
-              }
-            >
-              Return to your board
-            </button>
-          </div>
-        )}
-        {devEnabled && MatchDevDirector && (
-          <Suspense fallback={null}>
-            <MatchDevDirector
-              devControls={source.devControls}
-              devOptions={devOptions}
-              setDevOptions={setDevOptions}
-              preferences={preferences}
-              onPreferenceChange={(patch) =>
-                storePrefs({ ...preferences, ...patch })
-              }
-              rooms={roomCatalog.rooms}
-              tableView={tableView}
-              onTableViewChange={setView}
-              viewerSeatId={snapshot.viewerSeatId}
-              cosmeticsOverride={devCosmeticsOverride}
-              onCosmeticsOverrideChange={setDevCosmeticsOverride}
-              cameraCueOverride={devCameraCueOverride}
-              onCameraCueOverrideChange={setDevCameraCueOverride}
-              cameraTuning={devCameraTuning}
-              onCameraTuningChange={setDevCameraTuning}
-              sceneHandle={sceneHandleState}
-              sceneMetrics={sceneMetrics}
-              onPassAction={() => void source.sendAction({ kind: "pass" })}
-              onTriggerVfx={triggerTabletopEffect}
-            />
-          </Suspense>
-        )}
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
           <div className={s.devOverlayBar} role="region" aria-label="Developer scene status">
             {effectiveFreeLook && (
@@ -2125,6 +1993,23 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
             )}
           </div>
         )}
+        {openingHand && (
+          <OpeningHand
+            hidden={!presentingHand}
+            key={openingHand.decision}
+            decision={openingHand}
+            result={source.opening && openingHand.kind === "mulligan" && (
+              <RollResults opening={source.opening} compact />
+            )}
+            cards={objectsIn(zoneByType.viewerHand)}
+            pending={source.commandPending}
+            faceOf={artFor}
+            inspect={handleCardInspect}
+            answer={(response) => void source.sendAction({
+              kind: "choose", decision: openingHand.decision, response,
+            })}
+          />
+        )}
         <CombatLines lines={declaring?.lines ?? []} follow={follow} />
         <CastPrompt prompt={casting.prompt} />
         <DamagePills
@@ -2140,6 +2025,28 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
           faceOf={artFor}
           selectedId={reading.selectedId}
           onSelect={reading.select}
+          onInspectStack={() => {
+            const stackCards: StackBrowserCard[] = [...snapshot.stack]
+              .reverse()
+              .map((entry) => {
+                const obj = entry.sourceObject
+                  ? (objectByHandle.get(entry.sourceObject) ?? null)
+                  : null;
+                const controller = seatNames.get(entry.controllerSeatId);
+                return {
+                  id: entry.handle,
+                  object: obj,
+                  faceUp: true,
+                  fallbackTitle: entry.label,
+                  fallbackSubtitle: controller
+                    ? `${controller} · Stack`
+                    : "Stack",
+                };
+              });
+            if (stackCards.length > 0) {
+              openStackBrowser("Stack", stackCards);
+            }
+          }}
           pending={null}
           targets={
             casting.stackTargets.size > 0
@@ -2187,6 +2094,7 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
       <ModeChoice choice={casting.modeChoice} />
       <MatchSettings
         open={settingsOpen}
+        developerSource={watching || result ? undefined : source}
         onClose={() => setSettingsOpen(false)}
         rooms={roomCatalog.rooms}
         onConcede={
@@ -2291,6 +2199,9 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
 }
 
 export function MatchPage({ source }: { source: MatchSource }): ReactElement {
+  if (source.status === "opening") {
+    return <Navigate to={`/events/${encodeURIComponent(source.eventId)}`} replace />;
+  }
   if (source.status === "loading") {
     return (
       <section className={s.emptyShell} aria-label="Loading match">

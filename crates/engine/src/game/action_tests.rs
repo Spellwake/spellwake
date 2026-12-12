@@ -13,6 +13,9 @@ use crate::{
 const A: SeatId = SeatId(0);
 const B: SeatId = SeatId(1);
 
+#[cfg(debug_assertions)]
+mod developer;
+
 fn fixture() -> GameState {
     let mut cards: Vec<_> = (1..=2)
         .map(|id| SeedCard {

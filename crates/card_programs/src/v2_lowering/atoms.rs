@@ -5439,13 +5439,14 @@ fn lower_target_object_filter(
             v2::ZoneKind::Graveyard => {
                 let obj = lower_object_filter(filter, ctx)?;
                 match zone.owner {
-                    v2::ZoneOwner::Default | v2::ZoneOwner::You => {
-                        Ok(BodyTarget::filtered_own_graveyard(obj))
-                    }
+                    v2::ZoneOwner::You => Ok(BodyTarget::filtered_own_graveyard(obj)),
                     v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, true))
                     }
-                    v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
+                    v2::ZoneOwner::Default
+                    | v2::ZoneOwner::Any
+                    | v2::ZoneOwner::All
+                    | v2::ZoneOwner::EachPlayer => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, false))
                     }
                     v2::ZoneOwner::TargetPlayer => Ok(BodyTarget::filtered_any_graveyard(

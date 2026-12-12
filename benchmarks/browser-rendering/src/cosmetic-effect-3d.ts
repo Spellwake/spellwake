@@ -307,6 +307,12 @@ export function mountCosmeticEffect3D(
     8,
   );
 
+  let needsRender = true;
+  const wakeStage = (): void => {
+    needsRender = true;
+    sharedWebGLStudio.wake();
+  };
+
   if (spec.mode === "card_wear") {
     const tierSpec = cardWearTierSpec(spec.tier);
     const profile = createCardWearProfile(spec.seed);
@@ -369,6 +375,7 @@ export function mountCosmeticEffect3D(
         (tex) => {
           frontMat.map = tex;
           frontMat.needsUpdate = true;
+          wakeStage();
         },
         maxAnisotropy,
       ),
@@ -378,6 +385,7 @@ export function mountCosmeticEffect3D(
         (tex) => {
           backMat.map = tex;
           backMat.needsUpdate = true;
+          wakeStage();
         },
         maxAnisotropy,
       ),
@@ -453,6 +461,7 @@ export function mountCosmeticEffect3D(
         (tex) => {
           cardFrontMat.map = tex;
           cardFrontMat.needsUpdate = true;
+          wakeStage();
         },
         maxAnisotropy,
       ),
@@ -462,6 +471,7 @@ export function mountCosmeticEffect3D(
         (tex) => {
           cardBackMat.map = tex;
           cardBackMat.needsUpdate = true;
+          wakeStage();
         },
         maxAnisotropy,
       ),
@@ -525,6 +535,7 @@ export function mountCosmeticEffect3D(
             backSleeveMat.map = tex;
             backSleeveMat.color.setHex(0xffffff);
             backSleeveMat.needsUpdate = true;
+            wakeStage();
           },
           maxAnisotropy,
         ),
@@ -593,7 +604,7 @@ export function mountCosmeticEffect3D(
           : {}),
         onReady: () => {
           texture.needsUpdate = true;
-          sharedWebGLStudio.wake();
+          wakeStage();
         },
       });
       texture.needsUpdate = true;
@@ -653,6 +664,7 @@ export function mountCosmeticEffect3D(
     lastY = event.clientY;
     displayCanvas.setPointerCapture(event.pointerId);
     displayCanvas.style.cursor = "grabbing";
+    wakeStage();
   };
   const onPointerMove = (event: PointerEvent): void => {
     if (!dragging) return;
@@ -665,10 +677,12 @@ export function mountCosmeticEffect3D(
       -1.15,
       Math.min(1.25, targetRotX + dy * 0.009),
     );
+    wakeStage();
   };
   const endDrag = (): void => {
     dragging = false;
     displayCanvas.style.cursor = "grab";
+    wakeStage();
   };
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
@@ -678,12 +692,21 @@ export function mountCosmeticEffect3D(
       minZ,
       Math.min(maxZ, targetCamZ + event.deltaY * 0.008),
     );
+    wakeStage();
+  };
+  const onVisibilityChange = (): void => {
+    if (typeof document !== "undefined" && !document.hidden) {
+      wakeStage();
+    }
   };
   displayCanvas.addEventListener("pointerdown", onPointerDown);
   displayCanvas.addEventListener("pointermove", onPointerMove);
   displayCanvas.addEventListener("pointerup", endDrag);
   displayCanvas.addEventListener("pointercancel", endDrag);
   displayCanvas.addEventListener("wheel", onWheel, { passive: false });
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
 
   const resizeObserver = new ResizeObserver((entries) => {
     const entry = entries[0];
@@ -692,7 +715,7 @@ export function mountCosmeticEffect3D(
     curHeight = Math.max(Math.round(entry.contentRect.height) || height, 100);
     camera.aspect = curWidth / curHeight;
     camera.updateProjectionMatrix();
-    sharedWebGLStudio.wake();
+    wakeStage();
   });
   resizeObserver.observe(container);
 
@@ -701,9 +724,21 @@ export function mountCosmeticEffect3D(
 
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `effect-stage:${spec.mode}:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed,
+    isActive: () => {
+      if (disposed) return false;
+      if (typeof document !== "undefined" && document.hidden) return false;
+      if (needsRender || dragging) return true;
+      const continuous = !reducedMotion && (!isPlaymat || !userDragged);
+      if (continuous) return true;
+      return (
+        Math.abs(targetRotX - rotX) > 0.0005 ||
+        Math.abs(targetRotY - rotY) > 0.0005 ||
+        Math.abs(targetCamZ - camZ) > 0.002
+      );
+    },
     render: (_renderer, now) => {
       if (disposed) return;
+      needsRender = false;
       const elapsed = (now - startTime) * 0.001;
       if (!dragging && !reducedMotion) {
         if (isPlaymat) {
@@ -743,6 +778,9 @@ export function mountCosmeticEffect3D(
       disposed = true;
       unregisterLive();
       resizeObserver.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
       displayCanvas.removeEventListener("pointerdown", onPointerDown);
       displayCanvas.removeEventListener("pointermove", onPointerMove);
       displayCanvas.removeEventListener("pointerup", endDrag);
@@ -757,16 +795,22 @@ export function mountCosmeticEffect3D(
 const cachedCardImages = new Map<string, Promise<HTMLImageElement | null>>();
 
 function loadCachedImage(url: string): Promise<HTMLImageElement | null> {
-  const existing = cachedCardImages.get(url);
-  if (existing) return existing;
+  const isDataUrl = url.startsWith("data:");
+  if (!isDataUrl) {
+    const existing = cachedCardImages.get(url);
+    if (existing) return existing;
+  }
   const promise = new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      if (!isDataUrl) cachedCardImages.delete(url);
+      resolve(null);
+    };
     img.src = url;
   });
-  cachedCardImages.set(url, promise);
+  if (!isDataUrl) cachedCardImages.set(url, promise);
   return promise;
 }
 
@@ -779,225 +823,271 @@ export async function renderCosmeticEffectTile3D(
   spec: Extract<CosmeticEffect3DSpec, { mode: "card_wear" | "sleeve_wear" }>,
   width = 200,
   height = 280,
+  signal?: AbortSignal,
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   try {
-    const renderer = sharedWebGLStudio.getRenderer();
-    if (!renderer) return null;
-    renderer.setPixelRatio(1);
-    renderer.setSize(width, height, false);
-    renderer.toneMappingExposure = 1.16;
+    if (!sharedWebGLStudio.getRenderer()) return null;
 
-    const faceImg = await loadCachedImage(spec.cardFaceUrl);
-    const faceTex = faceImg
-      ? (() => {
-          const t = new THREE.Texture(faceImg);
-          t.colorSpace = THREE.SRGBColorSpace;
-          t.needsUpdate = true;
-          return t;
-        })()
-      : makeFallbackCardTexture("face");
+    const [faceImg, sleeveBackImg] = await Promise.all([
+      loadCachedImage(spec.cardFaceUrl),
+      spec.mode === "sleeve_wear" && spec.sleeveBackUrl
+        ? loadCachedImage(spec.sleeveBackUrl)
+        : Promise.resolve(null),
+    ]);
+    if (signal?.aborted) return null;
 
-    const scene = new THREE.Scene();
-    const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
-    if (sharedEnv) scene.environment = sharedEnv;
-    scene.environmentIntensity = 0.55;
-
-    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
-    camera.position.set(0, 0.04, 7.6);
-    camera.lookAt(0, 0, 0);
-
-    // Match mountCosmeticEffect3D's exact neutral gallery 3-point lighting + PMREM so grid
-    // tiles look identical to the left 3D showcase with generous breathing room.
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x090c12, 0.36));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.45);
-    keyLight.position.set(2.6, 5.2, 5.4);
-    scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
-    fillLight.position.set(-4.4, 2.4, 3.8);
-    scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xfff1d6, 1.15);
-    rimLight.position.set(0.4, 3.4, -5.0);
-    scene.add(rimLight);
-
-    const pivot = new THREE.Group();
-    pivot.rotation.set(0.06, -0.24, 0);
-    scene.add(pivot);
-
-    const disposers: Array<() => void> = [() => faceTex.dispose()];
-
-    if (spec.mode === "card_wear") {
-      const tierSpec = cardWearTierSpec(spec.tier);
-      const profile = createCardWearProfile(spec.seed);
-      const frontWear = createCardWearTextures(profile, false, 256, 360);
-      disposers.push(frontWear.dispose);
-
-      const frontMat = new THREE.MeshPhysicalMaterial({
-        map: faceTex,
-        roughness: 0.34,
-        metalness: 0.02,
-        clearcoat: 0.28,
-        clearcoatRoughness: 0.26,
-      });
-      const stockMat = new THREE.MeshStandardMaterial({
-        color: tierSpec.wear > 0.35 ? 0xc8bfa8 : 0x201d19,
-        roughness: 0.85,
-        metalness: 0.02,
-      });
-      if (tierSpec.wear > 0.001 || tierSpec.bend > 0.001) {
-        patchCardFaceMaterial(
-          frontMat,
-          {
-            wearAmount: { value: tierSpec.wear },
-            bendAmount: { value: tierSpec.bend },
-            wearMask: { value: frontWear.maskTex },
-          },
-          frontWear.normalTex,
-          tierSpec.wear,
-          tierSpec.bend,
-        );
-      }
-      const stockGeo = createCardStockGeometry();
-      const frontGeo = buildSubdividedCardFace(
-        CARD_WIDTH,
-        CARD_HEIGHT,
-        CARD_CORNER_RADIUS,
-        tierSpec.bend,
-        spec.seed,
-        0.0085,
-        false,
-      );
-      pivot.add(
-        new THREE.Mesh(stockGeo, stockMat),
-        new THREE.Mesh(frontGeo, frontMat),
-      );
-      disposers.push(() => {
-        stockGeo.dispose();
-        frontGeo.dispose();
-        frontMat.dispose();
-        stockMat.dispose();
-      });
-    } else {
-      const tierSpec = sleeveWearTierSpec(spec.tier);
-      const profile = createSleeveWearProfile(spec.seed);
-      const frontWear = createSleeveWearTextures(profile, false, 256, 360);
-      const backWear = createSleeveWearTextures(profile, true, 256, 360);
-      const wornGeos = createWornSleeveGeometries(
-        profile,
-        tierSpec.cornerBend,
-        tierSpec.lipWave,
-        false,
-        40,
-        54,
-      );
-      disposers.push(frontWear.dispose, backWear.dispose, wornGeos.dispose);
-
-      const cardShape = createCardSilhouette();
-      const cardFrontGeo = createMappedFaceGeometry(
-        cardShape,
-        CARD_WIDTH,
-        CARD_HEIGHT,
-        12,
-      );
-      cardFrontGeo.translate(0, 0, 0.002);
-      const cardFrontMat = new THREE.MeshStandardMaterial({
-        map: faceTex,
-        roughness: 0.45,
-        metalness: 0.02,
-      });
-      pivot.add(new THREE.Mesh(cardFrontGeo, cardFrontMat));
-      // Show the sleeve back first, matching the Sleeves tab and the left preview.
-      pivot.rotation.y = Math.PI - 0.24;
-      pivot.rotation.x = 0.06;
-
-      const uniforms = {
-        bend: { value: tierSpec.cornerBend },
-        grime: { value: tierSpec.grimeHaze },
-        maskFront: { value: frontWear.maskTex },
-        maskBack: { value: backWear.maskTex },
+    return await new Promise<string | null>((resolve) => {
+      let settled = false;
+      let cancelQueued: (() => void) | null = null;
+      const finish = (value: string | null): void => {
+        if (settled) return;
+        settled = true;
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve(value);
       };
-      const frontFilmMat = new THREE.MeshPhysicalMaterial({
-        color: 0xf4f7fb,
-        transparent: true,
-        opacity: tierSpec.grimeHaze > 0.01 ? 0.18 : 0.09,
-        roughness: 0.1,
-        metalness: 0.02,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.08,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      const sleeveColor = spec.sleeveColorHex ?? 0x16181e;
-      const sleeveBackImg = spec.sleeveBackUrl
-        ? await loadCachedImage(spec.sleeveBackUrl)
-        : null;
-      const sleeveBackTex = sleeveBackImg
-        ? (() => {
-            const t = new THREE.Texture(sleeveBackImg);
-            t.colorSpace = THREE.SRGBColorSpace;
-            t.needsUpdate = true;
-            return t;
-          })()
-        : null;
-      if (sleeveBackTex) disposers.push(() => sleeveBackTex.dispose());
-      const isMatteSleeve = spec.sleeveFinish !== "smooth";
-      const backSleeveMat = new THREE.MeshPhysicalMaterial({
-        color: sleeveBackTex ? 0xffffff : sleeveColor,
-        ...(sleeveBackTex ? { map: sleeveBackTex } : {}),
-        roughness: isMatteSleeve ? 0.88 : 0.14,
-        metalness: isMatteSleeve ? 0.02 : 0.04,
-        clearcoat: isMatteSleeve ? 0.0 : 0.85,
-        clearcoatRoughness: isMatteSleeve ? 0.8 : 0.1,
-        envMapIntensity: isMatteSleeve ? 0.35 : 1.05,
-        side: THREE.DoubleSide,
-      });
-      const seamMat = new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(sleeveColor),
-        roughness: isMatteSleeve ? 0.65 : 0.24,
-        metalness: 0.03,
-        side: THREE.DoubleSide,
-      });
-      if (tierSpec.cornerBend > 0.001 || tierSpec.grimeHaze > 0.001) {
-        patchSleeveFrontMaterial(
-          frontFilmMat,
-          uniforms,
-          frontWear.normalTex,
-          tierSpec.cornerBend,
-          tierSpec.grimeHaze,
-        );
-        patchSleeveBackMaterial(
-          backSleeveMat,
-          uniforms,
-          backWear.normalTex,
-          tierSpec.cornerBend,
-          tierSpec.grimeHaze,
-        );
+      const onAbort = (): void => {
+        cancelQueued?.();
+        finish(null);
+      };
+      if (signal) {
+        if (signal.aborted) {
+          finish(null);
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
       }
-      const frontFilmMesh = new THREE.Mesh(wornGeos.frontFilm, frontFilmMat);
-      frontFilmMesh.renderOrder = 2;
-      pivot.add(
-        new THREE.Mesh(wornGeos.backFace, backSleeveMat),
-        new THREE.Mesh(wornGeos.seam, seamMat),
-        frontFilmMesh,
-      );
-      disposers.push(() => {
-        cardFrontGeo.dispose();
-        cardFrontMat.dispose();
-        frontFilmMat.dispose();
-        backSleeveMat.dispose();
-        seamMat.dispose();
-      });
-    }
 
-    renderer.render(scene, camera);
-    const dataUrl = renderer.domElement.toDataURL("image/png");
-    for (const fn of disposers) fn();
-    return dataUrl;
+      cancelQueued = sharedWebGLStudio.enqueueStill(() => {
+        if (settled || signal?.aborted) {
+          finish(null);
+          return;
+        }
+        const disposers: Array<() => void> = [];
+        try {
+          const vp = sharedWebGLStudio.prepareViewport(width, height);
+          if (!vp) {
+            finish(null);
+            return;
+          }
+          const { renderer, pixelW, pixelH, srcY } = vp;
+          renderer.toneMappingExposure = 1.16;
+
+          const faceTex = faceImg
+            ? (() => {
+                const t = new THREE.Texture(faceImg);
+                t.colorSpace = THREE.SRGBColorSpace;
+                t.needsUpdate = true;
+                return t;
+              })()
+            : makeFallbackCardTexture("face");
+          disposers.push(() => faceTex.dispose());
+
+          const scene = new THREE.Scene();
+          const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
+          if (sharedEnv) scene.environment = sharedEnv;
+          scene.environmentIntensity = 0.55;
+
+          const camera = new THREE.PerspectiveCamera(32, pixelW / pixelH, 0.1, 40);
+          camera.position.set(0, 0.04, 7.6);
+          camera.lookAt(0, 0, 0);
+
+          // Match mountCosmeticEffect3D's exact neutral gallery 3-point lighting + PMREM so grid
+          // tiles look identical to the left 3D showcase with generous breathing room.
+          scene.add(new THREE.HemisphereLight(0xffffff, 0x090c12, 0.36));
+          const keyLight = new THREE.DirectionalLight(0xffffff, 2.45);
+          keyLight.position.set(2.6, 5.2, 5.4);
+          scene.add(keyLight);
+          const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+          fillLight.position.set(-4.4, 2.4, 3.8);
+          scene.add(fillLight);
+          const rimLight = new THREE.DirectionalLight(0xfff1d6, 1.15);
+          rimLight.position.set(0.4, 3.4, -5.0);
+          scene.add(rimLight);
+
+          const pivot = new THREE.Group();
+          pivot.rotation.set(0.06, -0.24, 0);
+          scene.add(pivot);
+
+          if (spec.mode === "card_wear") {
+            const tierSpec = cardWearTierSpec(spec.tier);
+            const profile = createCardWearProfile(spec.seed);
+            const frontWear = createCardWearTextures(profile, false, 256, 360);
+            disposers.push(frontWear.dispose);
+
+            const frontMat = new THREE.MeshPhysicalMaterial({
+              map: faceTex,
+              roughness: 0.34,
+              metalness: 0.02,
+              clearcoat: 0.28,
+              clearcoatRoughness: 0.26,
+            });
+            const stockMat = new THREE.MeshStandardMaterial({
+              color: tierSpec.wear > 0.35 ? 0xc8bfa8 : 0x201d19,
+              roughness: 0.85,
+              metalness: 0.02,
+            });
+            if (tierSpec.wear > 0.001 || tierSpec.bend > 0.001) {
+              patchCardFaceMaterial(
+                frontMat,
+                {
+                  wearAmount: { value: tierSpec.wear },
+                  bendAmount: { value: tierSpec.bend },
+                  wearMask: { value: frontWear.maskTex },
+                },
+                frontWear.normalTex,
+                tierSpec.wear,
+                tierSpec.bend,
+              );
+            }
+            const stockGeo = createCardStockGeometry();
+            const frontGeo = buildSubdividedCardFace(
+              CARD_WIDTH,
+              CARD_HEIGHT,
+              CARD_CORNER_RADIUS,
+              tierSpec.bend,
+              spec.seed,
+              0.0085,
+              false,
+            );
+            pivot.add(
+              new THREE.Mesh(stockGeo, stockMat),
+              new THREE.Mesh(frontGeo, frontMat),
+            );
+            disposers.push(() => {
+              stockGeo.dispose();
+              frontGeo.dispose();
+              frontMat.dispose();
+              stockMat.dispose();
+            });
+          } else {
+            const tierSpec = sleeveWearTierSpec(spec.tier);
+            const profile = createSleeveWearProfile(spec.seed);
+            const frontWear = createSleeveWearTextures(profile, false, 256, 360);
+            const backWear = createSleeveWearTextures(profile, true, 256, 360);
+            const wornGeos = createWornSleeveGeometries(
+              profile,
+              tierSpec.cornerBend,
+              tierSpec.lipWave,
+              false,
+              40,
+              54,
+            );
+            disposers.push(frontWear.dispose, backWear.dispose, wornGeos.dispose);
+
+            const cardShape = createCardSilhouette();
+            const cardFrontGeo = createMappedFaceGeometry(
+              cardShape,
+              CARD_WIDTH,
+              CARD_HEIGHT,
+              12,
+            );
+            cardFrontGeo.translate(0, 0, 0.002);
+            const cardFrontMat = new THREE.MeshStandardMaterial({
+              map: faceTex,
+              roughness: 0.45,
+              metalness: 0.02,
+            });
+            pivot.add(new THREE.Mesh(cardFrontGeo, cardFrontMat));
+            // Show the sleeve back first, matching the Sleeves tab and the left preview.
+            pivot.rotation.y = Math.PI - 0.24;
+            pivot.rotation.x = 0.06;
+
+            const uniforms = {
+              bend: { value: tierSpec.cornerBend },
+              grime: { value: tierSpec.grimeHaze },
+              maskFront: { value: frontWear.maskTex },
+              maskBack: { value: backWear.maskTex },
+            };
+            const frontFilmMat = new THREE.MeshPhysicalMaterial({
+              color: 0xf4f7fb,
+              transparent: true,
+              opacity: tierSpec.grimeHaze > 0.01 ? 0.18 : 0.09,
+              roughness: 0.1,
+              metalness: 0.02,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.08,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            });
+            const sleeveColor = spec.sleeveColorHex ?? 0x16181e;
+            const sleeveBackTex = sleeveBackImg
+              ? (() => {
+                  const t = new THREE.Texture(sleeveBackImg);
+                  t.colorSpace = THREE.SRGBColorSpace;
+                  t.needsUpdate = true;
+                  return t;
+                })()
+              : null;
+            if (sleeveBackTex) disposers.push(() => sleeveBackTex.dispose());
+            const isMatteSleeve = spec.sleeveFinish !== "smooth";
+            const backSleeveMat = new THREE.MeshPhysicalMaterial({
+              color: sleeveBackTex ? 0xffffff : sleeveColor,
+              ...(sleeveBackTex ? { map: sleeveBackTex } : {}),
+              roughness: isMatteSleeve ? 0.88 : 0.14,
+              metalness: isMatteSleeve ? 0.02 : 0.04,
+              clearcoat: isMatteSleeve ? 0.0 : 0.85,
+              clearcoatRoughness: isMatteSleeve ? 0.8 : 0.1,
+              envMapIntensity: isMatteSleeve ? 0.35 : 1.05,
+              side: THREE.DoubleSide,
+            });
+            const seamMat = new THREE.MeshPhysicalMaterial({
+              color: new THREE.Color(sleeveColor),
+              roughness: isMatteSleeve ? 0.65 : 0.24,
+              metalness: 0.03,
+              side: THREE.DoubleSide,
+            });
+            if (tierSpec.cornerBend > 0.001 || tierSpec.grimeHaze > 0.001) {
+              patchSleeveFrontMaterial(
+                frontFilmMat,
+                uniforms,
+                frontWear.normalTex,
+                tierSpec.cornerBend,
+                tierSpec.grimeHaze,
+              );
+              patchSleeveBackMaterial(
+                backSleeveMat,
+                uniforms,
+                backWear.normalTex,
+                tierSpec.cornerBend,
+                tierSpec.grimeHaze,
+              );
+            }
+            const frontFilmMesh = new THREE.Mesh(wornGeos.frontFilm, frontFilmMat);
+            frontFilmMesh.renderOrder = 2;
+            pivot.add(
+              new THREE.Mesh(wornGeos.backFace, backSleeveMat),
+              new THREE.Mesh(wornGeos.seam, seamMat),
+              frontFilmMesh,
+            );
+            disposers.push(() => {
+              cardFrontGeo.dispose();
+              cardFrontMat.dispose();
+              frontFilmMat.dispose();
+              backSleeveMat.dispose();
+              seamMat.dispose();
+            });
+          }
+
+          renderer.render(scene, camera);
+          const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
+            pixelW,
+            pixelH,
+            srcY,
+            "image/png",
+          );
+          finish(dataUrl);
+        } catch {
+          finish(null);
+        } finally {
+          for (const fn of disposers) fn();
+        }
+      });
+    });
   } catch {
     return null;
   }
 }
-
-let playmatTileRenderQueue: Promise<void> = Promise.resolve();
 
 /**
  * Render an exact 3D beveled neoprene playmat studio still (with optional
@@ -1005,15 +1095,16 @@ let playmatTileRenderQueue: Promise<void> = Promise.resolve();
  * showcase 1:1.
  *
  * Image/SVG painting runs concurrently, then the WebGL snapshot is serialized
- * through `playmatTileRenderQueue` so simultaneous tiles never clobber the
- * shared renderer, and timed-out loads return `null` rather than caching a
- * blank fallback slab.
+ * through `sharedWebGLStudio.enqueueStill` using the monotonic shared viewport
+ * so simultaneous tiles never thrash or clobber the renderer.
  */
 export async function renderCosmeticPlaymatTile3D(
   spec: Extract<CosmeticEffect3DSpec, { mode: "playmat" }>,
   width = 260,
   height = 164,
+  signal?: AbortSignal,
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   try {
     if (!sharedWebGLStudio.getRenderer()) return null;
     const playmatSpec =
@@ -1028,14 +1119,30 @@ export async function renderCosmeticPlaymatTile3D(
 
     const loadedOk = await new Promise<boolean>((resolve) => {
       let settled = false;
+      let cancelPaint: (() => void) | undefined;
       const finish = (ok: boolean): void => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
+        if (signal) signal.removeEventListener("abort", onAbort);
         resolve(ok);
       };
-      const timer = window.setTimeout(() => finish(false), 10000);
-      paintPlaymatCanvas(ctx, 512, 320, playmatSpec, {
+      const onAbort = (): void => {
+        cancelPaint?.();
+        finish(false);
+      };
+      if (signal) {
+        if (signal.aborted) {
+          resolve(false);
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      const timer = window.setTimeout(() => {
+        cancelPaint?.();
+        finish(false);
+      }, 10000);
+      cancelPaint = paintPlaymatCanvas(ctx, 512, 320, playmatSpec, {
         assetBaseUrl: spec.assetBaseUrl,
         ...(spec.effectId
           ? {
@@ -1049,23 +1156,50 @@ export async function renderCosmeticPlaymatTile3D(
       });
     });
 
-    if (!loadedOk) return null;
+    if (!loadedOk || signal?.aborted) return null;
 
     return await new Promise<string | null>((resolve) => {
-      playmatTileRenderQueue = playmatTileRenderQueue.then(() => {
+      let settled = false;
+      let cancelQueued: (() => void) | null = null;
+      const finish = (value: string | null): void => {
+        if (settled) return;
+        settled = true;
+        if (signal) signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      };
+      const onAbort = (): void => {
+        cancelQueued?.();
+        finish(null);
+      };
+      if (signal) {
+        if (signal.aborted) {
+          finish(null);
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+
+      cancelQueued = sharedWebGLStudio.enqueueStill(() => {
+        if (settled || signal?.aborted) {
+          finish(null);
+          return;
+        }
+        let playmat: ReturnType<typeof buildPlaymatMesh> | null = null;
+        let texture: THREE.CanvasTexture | null = null;
+        let topMat: THREE.MeshPhysicalMaterial | null = null;
+        let edgeMat: THREE.MeshStandardMaterial | null = null;
         try {
-          const renderer = sharedWebGLStudio.getRenderer();
-          if (!renderer) {
-            resolve(null);
+          const vp = sharedWebGLStudio.prepareViewport(width, height);
+          if (!vp) {
+            finish(null);
             return;
           }
-          const texture = new THREE.CanvasTexture(canvas);
+          const { renderer, pixelW, pixelH, srcY } = vp;
+          texture = new THREE.CanvasTexture(canvas);
           texture.colorSpace = THREE.SRGBColorSpace;
           texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
           texture.needsUpdate = true;
 
-          renderer.setPixelRatio(1);
-          renderer.setSize(width, height, false);
           renderer.toneMappingExposure = 1.16;
 
           const scene = new THREE.Scene();
@@ -1073,7 +1207,7 @@ export async function renderCosmeticPlaymatTile3D(
           if (sharedEnv) scene.environment = sharedEnv;
           scene.environmentIntensity = 0.55;
 
-          const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
+          const camera = new THREE.PerspectiveCamera(32, pixelW / pixelH, 0.1, 40);
           camera.position.set(0, 0.82, 6.2);
           camera.lookAt(0, 0, 0);
 
@@ -1088,34 +1222,40 @@ export async function renderCosmeticPlaymatTile3D(
           rimLight.position.set(0.4, 3.4, -5.0);
           scene.add(rimLight);
 
-          const topMat = new THREE.MeshPhysicalMaterial({
+          topMat = new THREE.MeshPhysicalMaterial({
             map: texture,
             roughness: 0.74,
             metalness: 0.0,
             sheen: 0.0,
             envMapIntensity: 0.35,
           });
-          const edgeMat = new THREE.MeshStandardMaterial({
+          edgeMat = new THREE.MeshStandardMaterial({
             color: 0x161920,
             roughness: 0.92,
             metalness: 0.04,
           });
 
-          const playmat = buildPlaymatMesh(4.55, 2.84, 0.075, 0.14, topMat, edgeMat);
+          playmat = buildPlaymatMesh(4.55, 2.84, 0.075, 0.14, topMat, edgeMat);
           const pivot = new THREE.Group();
           pivot.rotation.set(0.62, -0.18, 0);
           pivot.add(playmat.group);
           scene.add(pivot);
 
           renderer.render(scene, camera);
-          const dataUrl = renderer.domElement.toDataURL("image/png");
-          playmat.dispose();
-          texture.dispose();
-          topMat.dispose();
-          edgeMat.dispose();
-          resolve(dataUrl);
+          const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
+            pixelW,
+            pixelH,
+            srcY,
+            "image/png",
+          );
+          finish(dataUrl);
         } catch {
-          resolve(null);
+          finish(null);
+        } finally {
+          playmat?.dispose();
+          texture?.dispose();
+          topMat?.dispose();
+          edgeMat?.dispose();
         }
       });
     });

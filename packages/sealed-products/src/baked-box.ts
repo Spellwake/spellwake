@@ -422,61 +422,72 @@ export async function createBakedBoxInstance(
   const tier: PackTier =
     skin.packTier ?? (isFoil ? "collector" : "play");
 
+  const isThumb = Boolean(skin.thumbnailMode);
   const [template, packTemplates, artImg, symbolImg, innerPackMaps] =
     await Promise.all([
       loadBakedBoxTemplate(),
-      loadBakedPackTemplates(),
+      isThumb ? Promise.resolve(null) : loadBakedPackTemplates(),
       fetchImageCors(skin.artUrl ?? null),
       fetchImageCors(skin.symbolUrl ?? null),
-      buildBakedPackMaps(
-        {
-          setName: skin.title,
-          kind:
-            tier === "collector"
-              ? "Collector Booster"
-              : tier === "set"
-                ? "Set Booster"
-                : tier === "draft"
-                  ? "Draft Booster"
-                  : "Play Booster",
-          tier,
-          palette: {
-            hue: hexCss(skin.primaryColor),
-            deep: hexCss(skin.trimColor),
-            glow: `${hexCss(skin.accentColor)}90`,
-          },
-          symbolUrl: skin.symbolUrl ?? null,
-          artUrl: skin.artUrl ?? null,
-          serif: 'Georgia, "Times New Roman", serif',
-        },
-        { anisotropy: 4, resolution: 1024 },
-      ),
+      isThumb
+        ? Promise.resolve(null)
+        : buildBakedPackMaps(
+            {
+              setName: skin.title,
+              kind:
+                tier === "collector"
+                  ? "Collector Booster"
+                  : tier === "set"
+                    ? "Set Booster"
+                    : tier === "draft"
+                      ? "Draft Booster"
+                      : "Play Booster",
+              tier,
+              palette: {
+                hue: hexCss(skin.primaryColor),
+                deep: hexCss(skin.trimColor),
+                glow: `${hexCss(skin.accentColor)}90`,
+              },
+              symbolUrl: skin.symbolUrl ?? null,
+              artUrl: skin.artUrl ?? null,
+              serif: 'Georgia, "Times New Roman", serif',
+            },
+            { anisotropy: 4, resolution: 1024 },
+          ),
     ]);
 
-  const lidMaps = paintBoxPanel("outer_lid", 1024, 640, skin, artImg, symbolImg);
-  const marqueeMaps = paintBoxPanel(
-    "inner_marquee",
-    1024,
-    640,
+  const lidMaps = paintBoxPanel(
+    "outer_lid",
+    isThumb ? 512 : 1024,
+    isThumb ? 320 : 640,
     skin,
     artImg,
     symbolImg,
   );
+  const marqueeMaps = isThumb
+    ? null
+    : paintBoxPanel("inner_marquee", 1024, 640, skin, artImg, symbolImg);
   const sideMaps = paintBoxPanel(
     "front_back",
-    1024,
-    430,
+    isThumb ? 512 : 1024,
+    isThumb ? 216 : 430,
     skin,
     artImg,
     symbolImg,
   );
-  const endMaps = paintBoxPanel("end_wall", 768, 512, skin, artImg, symbolImg);
+  const endMaps = paintBoxPanel(
+    "end_wall",
+    isThumb ? 384 : 768,
+    isThumb ? 256 : 512,
+    skin,
+    artImg,
+    symbolImg,
+  );
 
   if (artImg && "close" in artImg) artImg.close();
   if (symbolImg && "close" in symbolImg) symbolImg.close();
 
   const lidMat = makePanelMaterial(lidMaps, isFoil);
-  const marqueeMat = makePanelMaterial(marqueeMaps, isFoil);
   const sideMat = makePanelMaterial(sideMaps, isFoil);
   const endMat = makePanelMaterial(endMaps, isFoil);
   const innerMat = new THREE.MeshPhysicalMaterial({
@@ -485,6 +496,9 @@ export async function createBakedBoxInstance(
     roughness: 0.84,
     envMapIntensity: 0.7,
   });
+  const marqueeMat = marqueeMaps
+    ? makePanelMaterial(marqueeMaps, isFoil)
+    : innerMat;
   const lidEdgeMat = new THREE.MeshPhysicalMaterial({
     color: skin.accentColor,
     metalness: 0.8,
@@ -492,11 +506,14 @@ export async function createBakedBoxInstance(
     clearcoat: 0.45,
     envMapIntensity: 1.3,
   });
-  const innerPackMat = createBakedPackFoilMaterial(
-    innerPackMaps,
-    packTemplates.normalMap,
-    packTemplates.aoMap,
-  );
+  const innerPackMat =
+    innerPackMaps && packTemplates
+      ? createBakedPackFoilMaterial(
+          innerPackMaps,
+          packTemplates.normalMap,
+          packTemplates.aoMap,
+        )
+      : innerMat;
 
   const cloned = template.clone(true);
   const group = new THREE.Group();
@@ -586,17 +603,17 @@ export async function createBakedBoxInstance(
     setOpenProgress,
     dispose() {
       lidMaps.dispose();
-      marqueeMaps.dispose();
+      marqueeMaps?.dispose();
       sideMaps.dispose();
       endMaps.dispose();
-      innerPackMaps.dispose();
+      innerPackMaps?.dispose();
       lidMat.dispose();
-      marqueeMat.dispose();
+      if (marqueeMat !== innerMat) marqueeMat.dispose();
       sideMat.dispose();
       endMat.dispose();
       innerMat.dispose();
       lidEdgeMat.dispose();
-      innerPackMat.dispose();
+      if (innerPackMat !== innerMat) innerPackMat.dispose();
     },
   };
 }

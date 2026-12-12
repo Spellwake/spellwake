@@ -87,6 +87,7 @@ WHERE (
     OR lower(title) LIKE '%codex bundle%'
     OR lower(title) LIKE '%arcanum bundle%'
     OR lower(title) LIKE '%beam me up bundle%'
+    OR lower(title) LIKE '%compleat%'
   )
   AND lower(title) NOT LIKE '%land pack%'
   AND lower(title) NOT LIKE '%secret lair%'
@@ -122,7 +123,32 @@ WHERE (
     OR lower(title) LIKE '%beginner box%'
   )
   AND lower(title) NOT LIKE '%box topper%'
+  AND lower(title) NOT LIKE '%booster%'
   AND (product_line <> 'multiplayer_box' OR physical_model_kind <> 'multiplayer_board_box');
+
+-- 5b. Restore any Archenemy / Clue Edition booster packs or booster boxes to booster_pack / booster_box
+UPDATE app.sealed_product
+SET product_line = 'booster_box',
+    physical_model_kind = 'booster_box',
+    is_container = true
+WHERE lower(title) LIKE '%booster box%'
+  AND (product_line <> 'booster_box' OR physical_model_kind NOT IN ('booster_box', 'collector_display_box'));
+
+UPDATE app.sealed_product
+SET product_line = 'draft_booster',
+    physical_model_kind = 'booster_pack',
+    is_container = false,
+    pack_count = 1
+WHERE (lower(title) LIKE '%archenemy%booster%' OR lower(title) LIKE '%clue edition%booster%')
+  AND lower(title) NOT LIKE '%booster box%'
+  AND (product_line <> 'draft_booster' OR physical_model_kind <> 'booster_pack');
+
+-- 5c. Deckmasters 2001 Garfield vs Finkel Tin -> duel_deck / starter_kit_box
+UPDATE app.sealed_product
+SET product_line = 'duel_deck',
+    physical_model_kind = 'starter_kit_box'
+WHERE lower(title) LIKE '%garfield vs%finkel%'
+  AND (product_line <> 'duel_deck' OR physical_model_kind <> 'starter_kit_box');
 
 -- 6. Commander Kits/Packs & Brawl Decks -> commander_deck / commander_precon_box
 UPDATE app.sealed_product

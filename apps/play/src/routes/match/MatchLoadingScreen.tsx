@@ -1,23 +1,119 @@
-import type { ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
-import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import type { Portrait as AccountPortrait } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
-import { fixedTableSlots } from "../../match/table-model";
-import { SeatPortrait } from "./SeatPortrait";
-import * as s from "./match.css";
+import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
+import * as s from "./match-loading.css";
 
 export interface MatchSeatBadge {
   portrait: AccountPortrait | null;
   sealId: PortraitSealId;
 }
 
+function LoadingSeatCard({
+  seatIndex,
+  name,
+  isViewer,
+  badge,
+  commanderText,
+  pct,
+  isReady,
+  isConnecting,
+  render3D,
+}: {
+  seatIndex: number;
+  name: string;
+  isViewer: boolean;
+  badge: MatchSeatBadge | undefined;
+  commanderText: string | null;
+  pct: number | null;
+  isReady: boolean;
+  isConnecting: boolean;
+  render3D: boolean;
+}): ReactElement {
+  const [hoverTilt, setHoverTilt] = useState<{
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+
+  return (
+    <div
+      className={s.seatCard}
+      style={{ animationDelay: `${seatIndex * 70}ms` }}
+      data-viewer={isViewer ? "true" : undefined}
+      data-seat-ready={isReady ? "true" : undefined}
+      data-connecting={isConnecting ? "true" : undefined}
+      onPointerMove={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+        setHoverTilt({ x, y });
+      }}
+      onPointerLeave={() => {
+        if (hoverTilt !== null) setHoverTilt(null);
+      }}
+    >
+      <div className={s.seatTop}>
+        <div className={s.avatarWrap}>
+          <Portrait
+            portrait={badge?.portrait ?? null}
+            sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
+            diameter={76}
+            interactive3D={render3D ? "preview" : false}
+            hoverTilt={hoverTilt}
+          />
+        </div>
+        <div className={s.identity}>
+          <p className={s.seatName}>{isViewer ? `${name} (You)` : name}</p>
+          {commanderText && (
+            <p className={s.commanderLine} title={commanderText}>
+              {commanderText}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className={s.progressRow}>
+        <div
+          className={s.barTrack}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct ?? undefined}
+          aria-label={
+            isReady
+              ? `${name} ready`
+              : pct !== null
+                ? `${name} loading ${pct}%`
+                : `${name} connecting`
+          }
+        >
+          {pct !== null ? (
+            <span
+              className={`${s.barFill} ${s.barFillAnimated}`}
+              style={{ width: `${pct}%` }}
+            />
+          ) : (
+            <span className={s.barIndeterminate} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Full-screen obsidian match loading screen shown until every player and the 3D
- * tabletop are ready. Features the Spellwake continuous-curve morph loader above
- * large 96px player portraits + 27-seal frames and per-player load bars arranged
- * proportionally around the physical table.
+ * Full-screen Concept A obsidian match loading screen shown until the 3D
+ * tabletop and initial card art are ready. Features the animated Spellwake
+ * morph loader, nocturnal firefly swarm, serif table header, and a 2-column
+ * grid of smoked-obsidian seat cards with live 3D metallic portrait seals,
+ * live commander names, and animated gold-to-green load bars.
  */
 export function MatchLoadingScreen({
   ready,
@@ -26,6 +122,9 @@ export function MatchLoadingScreen({
   snapshot,
   seatNames,
   seatBadges,
+  title,
+  subtitle,
+  spectating = false,
 }: {
   ready: boolean;
   /** Real 0..1 asset loading progress for the viewer's client (room + playmats). */
@@ -35,128 +134,90 @@ export function MatchLoadingScreen({
   snapshot: PlayerSnapshot;
   seatNames: ReadonlyMap<string, string>;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
+  /** Table or format title shown in the serif lockup (e.g. "Friday Night Commander"). */
+  title?: string | undefined;
+  /** Quiet metadata subtitle beneath the title (e.g. "Preparing table"). */
+  subtitle?: string | undefined;
+  /** When true, no seat is highlighted or suffixed with "(You)". */
+  spectating?: boolean | undefined;
 }): ReactElement {
   const seats = snapshot.players.map((player) => player.seatId);
-  const from = Math.max(0, seats.indexOf(snapshot.viewerSeatId));
-  const around = [...seats.slice(from), ...seats.slice(0, from)];
-  const slots = fixedTableSlots(around);
 
-  const topSlots = slots
-    .filter((slot) => slot.top)
-    .sort((a, b) => a.colOffset - b.colOffset);
-  const bottomSlots = slots
-    .filter((slot) => !slot.top)
-    .sort((a, b) => a.colOffset - b.colOffset);
+  const commandersBySeat = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const obj of snapshot.visibleObjects) {
+      if (obj.zone !== "command" || obj.identity.kind !== "known") continue;
+      const name = obj.identity.characteristics.name.trim();
+      if (!name) continue;
+      const list = map.get(obj.ownerSeatId) ?? [];
+      if (!list.includes(name)) list.push(name);
+      map.set(obj.ownerSeatId, list);
+    }
+    return map;
+  }, [snapshot.visibleObjects]);
 
-  const progressFor = (seatId: string, seatIndex: number): number => {
+  const isCommanderGame = commandersBySeat.size > 0;
+  const heading = title?.trim() || (isCommanderGame ? "Commander" : "Match");
+  const subheading = subtitle?.trim() || "Preparing table";
+
+  const progressFor = (seatId: string): number | null => {
     if (ready) return 1;
     const explicit = seatLoadProgress?.get(seatId);
     if (explicit !== undefined) return Math.max(0, Math.min(1, explicit));
-    if (seatId === snapshot.viewerSeatId) {
-      return Math.max(0.08, Math.min(1, viewerLoadProgress));
+    if (spectating || seatId === snapshot.viewerSeatId) {
+      return Math.max(0, Math.min(1, viewerLoadProgress));
     }
-    // Deterministic slight stagger for peers in local/demo mode until live peer heartbeats arrive.
-    const boost = ((seatIndex * 17) % 23) / 100;
-    return Math.max(0.18, Math.min(1, viewerLoadProgress * 0.92 + boost));
-  };
-
-  const renderSeat = (seatId: string): ReactElement => {
-    const seatIndex = Math.max(0, seats.indexOf(seatId));
-    const name = seatNames.get(seatId) ?? "Player";
-    const isViewer = seatId === snapshot.viewerSeatId;
-    const badge = seatBadges?.get(seatId);
-    const pct = Math.round(progressFor(seatId, seatIndex) * 100);
-    const isReady = pct >= 100;
-    return (
-      <div
-        key={seatId}
-        className={s.loadingSeat}
-        data-viewer={isViewer ? "true" : undefined}
-        data-seat-ready={isReady ? "true" : undefined}
-      >
-        <div className={s.loadingSeatAvatar}>
-          {badge ? (
-            <Portrait
-              portrait={badge.portrait}
-              sealId={badge.sealId}
-              diameter={96}
-            />
-          ) : (
-            <SeatPortrait name={name} index={seatIndex} />
-          )}
-        </div>
-        <span className={s.loadingSeatName}>
-          {isViewer ? `${name} (You)` : name}
-        </span>
-        <div
-          className={s.loadingBarTrack}
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-          aria-label={`${name} loading ${pct}%`}
-        >
-          <span
-            className={s.loadingBarFill}
-            style={{ width: `${pct}%` }}
-            data-complete={isReady ? "true" : undefined}
-          />
-        </div>
-        <span className={s.loadingSeatStatus}>
-          {isReady ? "Ready" : `${pct}%`}
-        </span>
-      </div>
-    );
+    return null;
   };
 
   return (
     <div
-      className={s.matchLoadingOverlay}
+      className={s.overlay}
       data-ready={ready ? "true" : "false"}
       role="status"
       aria-live="polite"
-      aria-label={ready ? undefined : "Preparing match table"}
+      aria-label={ready ? undefined : `${heading} — ${subheading}`}
       aria-hidden={ready}
     >
-      <div className={s.matchLoadingInner}>
-        <div className={s.matchLoadingLogoWrap} aria-hidden="true">
-          <SpellwakeLogo
-            active={!ready}
-            mode="loader"
-            className={s.matchLoadingLogo}
-          />
-        </div>
+      <FireflySwarmCanvas active={!ready} className={s.firefliesCanvas} />
+      <div className={s.inner}>
+        <header className={s.header}>
+          <div className={s.logoWrap} aria-hidden="true">
+            <SpellwakeLogo active={!ready} mode="loader" className={s.logo} />
+          </div>
+          <h1 className={s.title}>{heading}</h1>
+          <p className={s.subtitle}>{subheading}</p>
+        </header>
 
-        <div className={s.loadingTableMap} aria-label="Table seating">
-          {topSlots.length > 0 && (
-            <div className={s.loadingSeatRow}>
-              {topSlots.map((slot, index) => (
-                <div key={slot.seatId} className={s.loadingSeatCell}>
-                  {index > 0 && (
-                    <span className={s.loadingSeatCut} aria-hidden="true" />
-                  )}
-                  {renderSeat(slot.seatId)}
-                </div>
-              ))}
-            </div>
-          )}
+        <div className={s.grid} aria-label="Players">
+          {seats.map((seatId, seatIndex) => {
+            const name = seatNames.get(seatId) ?? `Seat ${seatIndex + 1}`;
+            const isViewer = !spectating && seatId === snapshot.viewerSeatId;
+            const badge = seatBadges?.get(seatId);
+            const commanders = commandersBySeat.get(seatId);
+            const commanderText = commanders?.length
+              ? commanders.join(" & ")
+              : null;
+            const progress = progressFor(seatId);
+            const pct = progress !== null ? Math.round(progress * 100) : null;
+            const isReady = pct !== null && pct >= 100;
+            const isConnecting = pct === null;
 
-          {topSlots.length > 0 && bottomSlots.length > 0 && (
-            <div className={s.loadingRowHairline} aria-hidden="true" />
-          )}
-
-          {bottomSlots.length > 0 && (
-            <div className={s.loadingSeatRow}>
-              {bottomSlots.map((slot, index) => (
-                <div key={slot.seatId} className={s.loadingSeatCell}>
-                  {index > 0 && (
-                    <span className={s.loadingSeatCut} aria-hidden="true" />
-                  )}
-                  {renderSeat(slot.seatId)}
-                </div>
-              ))}
-            </div>
-          )}
+            return (
+              <LoadingSeatCard
+                key={seatId}
+                seatIndex={seatIndex}
+                name={name}
+                isViewer={isViewer}
+                badge={badge}
+                commanderText={commanderText}
+                pct={pct}
+                isReady={isReady}
+                isConnecting={isConnecting}
+                render3D={!ready}
+              />
+            );
+          })}
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/ico
 import { CubeBoxStill } from "@spellwake/deck-box";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
   type SealedProductLine,
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
@@ -1674,7 +1674,7 @@ export function HostTableDialog({
                       undefined,
                       pack.title,
                     );
-                    const modelKind = productLineToModelKind(productLine);
+                    const modelKind = resolveSealedModelKind(productLine, pack.title);
                     const unit = pack.packEquivalent ?? 1;
                     return (
                       <div key={entry.id} className={s.packMiniCard}>
@@ -1823,8 +1823,8 @@ export function HostTableDialog({
                     ? hostAssetById.get(slot.itemId)
                     : undefined;
                   const itemName = isSupply
-                    ? (pack?.title ?? "Booster pack")
-                    : (asset?.label ?? "Collection item");
+                    ? (pack?.title ?? "")
+                    : (asset?.label ?? "");
                   const setCode = isSupply ? pack?.setCode : asset?.setCode;
                   const isCard = !isSupply && asset?.assetKind === "card";
                   const rankLabel = ordinalRank(slot.targetRank);
@@ -1920,14 +1920,14 @@ export function HostTableDialog({
                             <span className={s.packTrayMuted}>CARD</span>
                           )}
                         </div>
-                      ) : (
+                      ) : setCode ? (
                         (() => {
                           const pLine = classifyMtgjsonProductLine(
                             undefined,
                             undefined,
                             itemName,
                           );
-                          const mKind = productLineToModelKind(pLine);
+                          const mKind = resolveSealedModelKind(pLine, itemName);
                           return (
                             <button
                               type="button"
@@ -1935,7 +1935,7 @@ export function HostTableDialog({
                               aria-label={`Inspect ${itemName}`}
                               onClick={(e) => {
                                 setZoomedSealed({
-                                  setCode: setCode ?? "MTG",
+                                  setCode,
                                   setName: pack?.setName ?? itemName,
                                   title: itemName,
                                   productLine: pLine,
@@ -1949,7 +1949,7 @@ export function HostTableDialog({
                             >
                               <SealedProductStill
                                 className={s.packStillBox}
-                                setCode={setCode ?? "MTG"}
+                                setCode={setCode}
                                 setName={pack?.setName ?? itemName}
                                 title={itemName}
                                 productLine={pLine}
@@ -1958,7 +1958,7 @@ export function HostTableDialog({
                             </button>
                           );
                         })()
-                      )}
+                      ) : null}
 
                       <span className={s.packMiniName} title={itemName}>
                         {isSupply ? (pack?.setName ?? itemName) : itemName}

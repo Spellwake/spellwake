@@ -1991,6 +1991,11 @@ pub enum PlayerAction {
         #[serde(deserialize_with = "crate::provider_json::object")]
         response: PlayerChoice,
     },
+    #[cfg(debug_assertions)]
+    Developer {
+        #[serde(deserialize_with = "crate::provider_json::object")]
+        change: DeveloperChange,
+    },
     Concede {},
 }
 fn valid_cast_payment(
@@ -2029,6 +2034,8 @@ fn valid_cast_payment(
 impl PlayerAction {
     pub(super) fn valid(&self) -> bool {
         match self {
+            #[cfg(debug_assertions)]
+            Self::Developer { change } => change.valid(),
             Self::ActivateWithCreatures { creatures, .. } => {
                 list(creatures) && unique(creatures.iter())
             }

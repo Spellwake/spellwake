@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { Check, ImageJelly } from "@spellwake/ui/icons";
-import { EmptyState, SplitStageBackdrop, Tooltip } from "@spellwake/ui";
+import { SplitStageBackdrop, Tooltip } from "@spellwake/ui";
 import { WorkbenchEmptyCard } from "../stage";
 import { CardPreviewStage } from "../../routes/cards/CardPreviewStage";
 import { toArtCropUrl } from "../../data/scryfall-images";
@@ -95,18 +95,15 @@ export function BuilderInspectorPane({
           <WorkbenchEmptyCard />
         ) : (
           <div className={s.inspectorCardMotion}>
-            {preview ? (
-              <CardPreviewStage
-                url={preview.url}
-                name={preview.name}
-                finish={preview.finish || "Nonfoil"}
-                promoTypes={preview.promoTypes ?? null}
-                hideFinishTag={preview.hideFinishTag ?? false}
-                size="builder"
-              />
-            ) : (
-              <EmptyState treatment="quiet" title={fallbackName ?? ""} />
-            )}
+            <CardPreviewStage
+              url={preview?.url ?? null}
+              name={preview?.name ?? fallbackName ?? ""}
+              finish={preview?.finish || "Nonfoil"}
+              promoTypes={preview?.promoTypes ?? null}
+              hideFinishTag={preview ? (preview.hideFinishTag ?? false) : true}
+              pending={!preview || !preview.url}
+              size="builder"
+            />
             {children}
           </div>
         )}

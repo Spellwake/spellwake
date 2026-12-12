@@ -1,12 +1,14 @@
 import type {
+  DeveloperCard,
   PlayerCommand,
+  TableOpening,
+  AppearanceSelection,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
-import type { DevMatchControls } from "./dev-scenarios";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
 
@@ -92,11 +94,19 @@ export type Sideboard = {
 
 export type MatchSource =
   | { status: SourceGap | "idle" }
+  | { status: "opening"; eventId: string }
   | {
       status: "ready";
       matchId: string | null;
       gameId: string;
+      /** Display format name (e.g. "Commander", "Modern") when resolved. */
+      formatName?: string;
+      /** True for single-game matches (BO1 / Commander), false for multi-game series (BO3/BO5). */
+      isSingleGame?: boolean;
       snapshot: PlayerSnapshot;
+      opening?: TableOpening;
+      seatPets?: ReadonlyMap<string, string>;
+      seatAppearances?: ReadonlyMap<string, AppearanceSelection>;
       seatNames: ReadonlyMap<string, string>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
@@ -113,6 +123,8 @@ export type MatchSource =
        */
       castOffers?: readonly CastOffer[];
       connectionState: MatchConnectionState;
+      /** Most recent confirmed stream activity, including idle keepalives. */
+      lastServerSyncAtMs?: number;
       /** Set once the game is over. Absent or null while it is being played. */
       result?: GameResult | null;
       /** Set with `result` where the game was one of a match of several. */
@@ -120,14 +132,13 @@ export type MatchSource =
       commandPending: boolean;
       commandError: string | null;
       dismissCommandError: () => void;
-      sendAction: (action: MatchActionCommand) => Promise<void>;
+      sendAction: (action: MatchActionCommand, onAccepted?: () => void) => Promise<void>;
+      developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {
         messages: readonly MatchChatEntry[];
         send: ((body: string) => Promise<boolean>) | null;
       };
-      /** Non-prod DEV scenario/deck seeder controls (absent in production builds). */
-      devControls?: DevMatchControls | undefined;
       onLeave: () => void;
     };
 

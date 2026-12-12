@@ -1,4 +1,25 @@
 import { describe, expect, test } from "bun:test";
+import { supportAlert } from "./catalog-support-alerts.ts";
+
+test("catalog blockers are actionable and stable across runs", () => {
+  const cards = [
+    { oracleId: "id1", name: "Gwyndala", reason: "unsupported-subtype" },
+    { oracleId: "id2", name: "Example", reason: "unsupported-keyword" },
+  ];
+  const report = (items: typeof cards) => ({
+    honestCardSupport: {
+      requiredBaseFormatCards: 3,
+      stage2EngineBound: 3 - items.length,
+      unsupportedCards: items,
+    },
+  });
+  const first = supportAlert(report(cards));
+  expect(first?.bodyMarkdown).toContain("Gwyndala");
+  expect(first?.fingerprint).toBe(supportAlert(report([...cards].reverse()))?.fingerprint);
+  expect(first?.fingerprint).not.toBe(supportAlert(report(cards.slice(1)))?.fingerprint);
+  expect(supportAlert(report([]))).toBeNull();
+  expect(() => supportAlert({})).toThrow();
+});
 import {
   closeAlertsForPrefix,
   dispatchDeduplicatedAlert,
@@ -11,12 +32,6 @@ import {
   buildCommanderBracketManifest,
   parseSpellbookTwoCardCombos,
 } from "./sync-commander-brackets.ts";
-import {
-  classifyMtgjsonDeck,
-  gateAiDeckCandidate,
-  parseEdhrecAverageDeck,
-  parsePlaintextCompetitiveDeck,
-} from "./sync-ai-system-pool.ts";
 import {
   buildWotcDriftAlerts,
   diffWotcSnapshots,
@@ -306,87 +321,18 @@ describe("Commander Brackets live sync (Scryfall oracle_tags + Commander Spellbo
   });
 });
 
-describe("AI hidden system_pool 3-source sync & fail-closed admission gate", () => {
-  test("classifies playable MTGJSON decks and filters out Secret Lairs & land packs", () => {
-    expect(classifyMtgjsonDeck({ type: "Secret Lair Drop", name: "SLD" })).toBeNull();
-    expect(classifyMtgjsonDeck({ type: "Bundle Land Pack", name: "FDN" })).toBeNull();
-    expect(classifyMtgjsonDeck({ type: "Commander Deck", name: "Veloci-Ramp-Tor" })).toEqual({
-      formatKey: "commander",
-      tier: "starter",
-      commanderBracket: 2,
-    });
-    expect(classifyMtgjsonDeck({ type: "Arena Starter Deck", name: "Starter" })).toEqual({
-      formatKey: "standard",
-      tier: "starter",
-      commanderBracket: null,
-    });
-  });
-
-  test("parses EDHREC bracket JSON & MTGGoldfish plaintext decks and rejects banned/uncompiled cards", () => {
-    const edhDeck = parseEdhrecAverageDeck(
-      "Atraxa, Praetors' Voice",
-      3,
-      "competitive",
-      "edhrec:atraxa:upgraded",
-      {
-        creature: Array.from({ length: 30 }, (_, i) => ({ name: `Creature ${i}`, quantity: 1 })),
-        land: Array.from({ length: 35 }, (_, i) => ({ name: `Land ${i}`, quantity: 1 })),
-      },
-    );
-    expect(edhDeck).not.toBeNull();
-    expect(edhDeck!.commanderBracket).toBe(3);
-
-    const sixty = parsePlaintextCompetitiveDeck(
-      "mtggoldfish",
-      "goldfish:std:boros",
-      "Boros Burn",
-      "standard",
-      ["4 Lightning Strike", "56 Mountain", "", "Sideboard", "4 Abrade"].join("\n"),
-    );
-    expect(sixty).not.toBeNull();
-
-    // Reject banned card
-    const illegalOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: (_fmt, name) => name !== "Abrade",
-      isStage2Compiled: () => true,
-    });
-    expect(illegalOutcome.admitted).toBe(false);
-    if (!illegalOutcome.admitted) {
-      expect(illegalOutcome.reason).toBe("illegal_cards");
-      expect(illegalOutcome.offendingCards).toEqual(["Abrade"]);
-    }
-
-    // Reject uncompiled spoiler mechanic
-    const uncompiledOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: () => true,
-      isStage2Compiled: (name) => name !== "Lightning Strike",
-    });
-    expect(uncompiledOutcome.admitted).toBe(false);
-    if (!uncompiledOutcome.admitted) {
-      expect(uncompiledOutcome.reason).toBe("unsupported_cards");
-    }
-
-    // Admit 100% legal + 100% Stage 2 compiled deck
-    const okOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: () => true,
-      isStage2Compiled: () => true,
-    });
-    expect(okOutcome.admitted).toBe(true);
-  });
-});
-
 describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
   test("separates trivial PR drift from engineering action alerts including unseen foil promoTypes", () => {
     const report = diffWotcSnapshots(
       {
-        creatureTypes: new Set(["Goblin", "Elf"]),
+        creatureTypes: new Set(["Goblin", "Elf", "Vau-N’Akat"]),
         keywords: new Set(["flying", "haste", "cumulative upkeep"]),
         manaSymbols: new Set(["{W}", "{U}"]),
         knownFoilPromoTypes: KNOWN_FOIL_PROMO_TYPES,
         knownLayouts: KNOWN_CARD_LAYOUTS,
       },
       {
-        creatureTypes: ["Goblin", "Elf", "Capybara"],
+        creatureTypes: ["Goblin", "Elf", "Capybara", "Vau-N'Akat"],
         keywordAbilities: ["Flying", "Cumulative Upkeep", "Warp"],
         keywordActions: [],
         manaSymbols: ["{W}", "{U}", "{P}"],
@@ -410,7 +356,8 @@ describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
     expect(extracted.has("start your engines!")).toBe(true);
 
     const alerts = buildWotcDriftAlerts(report);
-    expect(alerts.length).toBe(3);
+    expect(alerts.length).toBe(4);
+    expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:creatures:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:keywords:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:foils:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:layouts:"))).toBe(true);

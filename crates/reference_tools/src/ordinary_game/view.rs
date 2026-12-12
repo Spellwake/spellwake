@@ -647,6 +647,10 @@ pub(super) fn input(
         basis: observed_basis,
         actor: value.actor.0,
         command: match &value.command {
+            #[cfg(debug_assertions)]
+            GameCommand::Developer(_) => {
+                return Err("ordinary predecessor projection excludes developer actions".into());
+            }
             GameCommand::ActivateWithCostObjects { .. }
             | GameCommand::ActivateEmblem { .. }
             | GameCommand::ActivatePermanentTargets { .. }

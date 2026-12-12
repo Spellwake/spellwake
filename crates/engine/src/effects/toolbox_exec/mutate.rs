@@ -2010,6 +2010,51 @@ impl EffectWindow {
                         )?),
                         None => None,
                     };
+                    if selected.is_empty() {
+                        let lki_counters: std::collections::BTreeMap<CounterKind, RulesInteger> =
+                            self.execution_bindings(entry.id())
+                                .and_then(|b| b.trigger.as_ref())
+                                .and_then(|binding| {
+                                    binding
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| match &m.related {
+                                            crate::occurrence::TriggerRelated::ZoneChange {
+                                                before,
+                                                ..
+                                            } => before.battlefield_all_counters.clone(),
+                                            _ => None,
+                                        })
+                                        .or_else(|| binding.source.battlefield_all_counters.clone())
+                                })
+                                .unwrap_or_default();
+                        let mut moved_map = std::collections::BTreeMap::new();
+                        for (k, count) in lki_counters {
+                            if kind.is_some_and(|want| want != k) || !count.is_positive() {
+                                continue;
+                            }
+                            let amt = match &cap {
+                                Some(c) if c < &count => c.clone(),
+                                _ => count,
+                            };
+                            if amt.is_positive() {
+                                total_moved = total_moved.plus(&amt);
+                                last_moved_pair = Some((to_id, k));
+                                moved_map.insert(k, amt);
+                            }
+                        }
+                        if !moved_map.is_empty() {
+                            self.place_moved_counters(
+                                entry.id(),
+                                index,
+                                to_id,
+                                &moved_map,
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                    }
                     for from_id in selected {
                         if from_id == to_id {
                             continue;
@@ -2038,6 +2083,49 @@ impl EffectWindow {
                                 total_moved = total_moved.plus(&removed);
                                 last_moved_pair = Some((to_id, k));
                                 moved_map.insert(k, removed);
+                            }
+                        }
+                        if moved_map.is_empty()
+                            && self
+                                .window
+                                .cards()
+                                .get(from_id)
+                                .is_none_or(|c| c.zone() != ObjectZone::Battlefield)
+                        {
+                            let lki_counters: std::collections::BTreeMap<
+                                CounterKind,
+                                RulesInteger,
+                            > = self
+                                .execution_bindings(entry.id())
+                                .and_then(|b| b.trigger.as_ref())
+                                .and_then(|binding| {
+                                    binding
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| match &m.related {
+                                            crate::occurrence::TriggerRelated::ZoneChange {
+                                                before,
+                                                ..
+                                            } => before.battlefield_all_counters.clone(),
+                                            _ => None,
+                                        })
+                                        .or_else(|| binding.source.battlefield_all_counters.clone())
+                                })
+                                .unwrap_or_default();
+                            for (k, count) in lki_counters {
+                                if kind.is_some_and(|want| want != k) || !count.is_positive() {
+                                    continue;
+                                }
+                                let amt = match &cap {
+                                    Some(c) if c < &count => c.clone(),
+                                    _ => count,
+                                };
+                                if amt.is_positive() {
+                                    total_moved = total_moved.plus(&amt);
+                                    last_moved_pair = Some((to_id, k));
+                                    moved_map.insert(k, amt);
+                                }
                             }
                         }
                         if !moved_map.is_empty() {

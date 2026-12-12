@@ -1,5 +1,6 @@
 import {
-  useEffect,
+  lazy,
+  Suspense,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,12 +14,12 @@ import {
   Activity,
   AudioLines,
   Camera,
+  LogOut,
   Droplet,
   Eye,
+  Globe,
   Monitor,
   Music,
-  Sun,
-  Users,
   Volume2,
   X,
   Zap,
@@ -33,7 +34,8 @@ import {
 import {
   ConfirmationDialog,
   Dialog,
-  RadioGroup,
+  EmptyState,
+  TabBar,
   RangeSlider,
   SelectMenu,
   SettingSwitch,
@@ -45,7 +47,7 @@ import {
 } from "../messages/MessageThread";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import type { MatchChatEntry } from "../../match/match-sources";
+import type { MatchChatEntry, ReadyMatch } from "../../match/match-sources";
 import {
   CHAT_LIMIT,
   devSceneOptionsAtom,
@@ -56,6 +58,8 @@ import {
   type DevSceneOptions,
   type MatchPreferences,
 } from "../../match/table-panels";
+import * as account from "../account/account-modal.css";
+import * as inbox from "../messages/messages.css";
 import * as s from "./match.css";
 
 /** How close to the end of the history counts as reading the newest message. */
@@ -96,16 +100,16 @@ export function TableChat({
 
   useLayoutEffect(() => {
     const node = log.current;
-    if (!open || !node) return;
+    if (!open || !node) {
+      atEnd.current = true;
+      return;
+    }
     if (atEnd.current || newest?.isMine) {
       node.scrollTop = node.scrollHeight;
       atEnd.current = true;
     }
     if (atEnd.current && newest) onSeen(newest.id);
   }, [open, newest, onSeen]);
-  useEffect(() => {
-    if (open) atEnd.current = true;
-  }, [open]);
 
   const submit = async (text: string) => {
     if (!send || sending) return;
@@ -120,7 +124,7 @@ export function TableChat({
     <AnimatePresence>
       {open && (
         <motion.section
-          className={s.chatPanel}
+          className={`${inbox.panel} ${s.chatPanel}`}
           aria-label="Table chat"
           data-table-chat={watching ? "watching" : "open"}
           initial={false}
@@ -135,11 +139,13 @@ export function TableChat({
             onClose();
           }}
         >
-          <header className={s.panelHeader}>
-            Table chat
+          <header className={inbox.head}>
+            <div className={inbox.headText}>
+              <h2 className={inbox.title}>Table chat</h2>
+            </div>
             <button
               type="button"
-              className={s.panelClose}
+              className={inbox.iconButton}
               aria-label="Close table chat"
               onClick={onClose}
             >
@@ -156,17 +162,26 @@ export function TableChat({
                 node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
               if (atEnd.current && newest) onSeen(newest.id);
             }}
-            messages={messages.map(
-              (message): ConversationMessage => ({
-                id: message.id,
-                body: message.body,
-                createdAt: message.sentAt,
-                senderKey: message.senderId,
-                senderName: message.isMine ? "You" : message.senderName,
-                isMine: message.isMine,
-              }),
-            )}
-            empty={<p className={s.chatQuiet}>No messages yet.</p>}
+            messages={messages.map((message): ConversationMessage => ({
+              id: message.id,
+              body: message.body,
+              createdAt: message.sentAt,
+              senderKey: message.senderId,
+              senderName: message.senderName,
+              isMine: message.isMine,
+            }))}
+            empty={
+              <div className={inbox.empty}>
+                <EmptyState
+                  title={
+                    watching || !send
+                      ? "No messages yet"
+                      : "Start a conversation"
+                  }
+                  illustration="conversation"
+                />
+              </div>
+            }
             renderAvatar={(msg) => (
               <TableSeatAvatar
                 accountId={msg.senderKey || null}
@@ -206,21 +221,16 @@ const CHANNELS = [
   { key: "effects", name: "Sound effects", Icon: AudioLines },
 ] as const;
 
-const SEAT_PREVIEW_OPTIONS = [
-  { value: "auto", label: "Auto" },
-  { value: "2", label: "2P" },
-  { value: "4", label: "4P" },
-  { value: "6", label: "6P" },
-] as const;
+const DeveloperGameTools = import.meta.env.DEV
+  ? lazy(() => import("./DeveloperGameTools"))
+  : null;
 
-/**
- * Match settings: audio, gameplay, 3D graphics quality & camera angle, plus
- * non-production developer options (Free-Look camera, perf HUD, lighting diagnostic).
- */
+/** Players control audio and gameplay. Scene overrides belong to developer tools. */
 export function MatchSettings({
   open,
   onClose,
   onConcede,
+  developerSource,
   rooms = [],
 }: {
   open: boolean;
@@ -229,6 +239,7 @@ export function MatchSettings({
   onConcede?: (() => void) | undefined;
   /** Available 3D room scenes from the configured room catalog. */
   rooms?: readonly RoomCatalogEntry[];
+  developerSource?: ReadyMatch | undefined;
 }): ReactElement {
   const [stored, store] = useAtom(matchPreferences);
   const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
@@ -239,111 +250,165 @@ export function MatchSettings({
     setDevOptions((current) => ({ ...current, ...next }));
 
   const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
+  const [section, setSection] = useState("game");
+  const tabs = [
+    { value: "game", label: "Game" },
+    ...(devEnabled ? [{ value: "developer", label: "Developer" }] : []),
+  ];
+  const bakedRoomCount = rooms.filter(
+    (room) => room.manifestPath.length > 0,
+  ).length;
   const roomSelectOptions = [
-    { value: "auto", label: "Default Room" },
+    {
+      value: "auto",
+      label: bakedRoomCount > 1 ? "Random table" : "Default Room",
+    },
     ...rooms.map((room) => ({ value: room.id, label: room.name })),
   ];
 
   return (
-    <Dialog open={open} title="Settings" size="compact" onClose={onClose}>
-      <div className={s.settings}>
-        {CHANNELS.map(({ key, name, Icon }) => (
-          <div key={key} className={s.setting}>
-            <span className={s.settingName}>
-              <Icon aria-hidden="true" />
-              {name}
-            </span>
-            <span className={s.settingControl}>
-              <RangeSlider
-                label={name}
-                value={preferences[key]}
-                min={0}
-                max={100}
-                step={1}
-                valueText={`${preferences[key]}%`}
-                onValueChange={(value) => change({ [key]: value })}
+    <Dialog
+      open={open}
+      title="Settings"
+      size="standard"
+      chrome="bare"
+      className={`${account.modalShell} ${s.settingsShell}`}
+      onClose={onClose}
+    >
+      <div className={`${account.rightPane} ${s.settings}`}>
+        <header className={account.viewHeader}>
+          <h2 className={account.viewTitle}>Settings</h2>
+        </header>
+        {devEnabled && (
+          <TabBar
+            label="Settings"
+            tabs={tabs}
+            value={section}
+            onValueChange={setSection}
+            layout="stretch"
+          />
+        )}
+        {(!devEnabled || section === "game") && (
+          <div className={s.settingGroup} role="tabpanel" aria-label="Game">
+            {CHANNELS.map(({ key, name, Icon }) => (
+              <div key={key} className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Icon aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>{name}</span>
+                </span>
+                <span className={s.settingControl}>
+                  <RangeSlider
+                    label={name}
+                    value={preferences[key]}
+                    min={0}
+                    max={100}
+                    step={1}
+                    valueText={`${preferences[key]}%`}
+                    onValueChange={(value) => change({ [key]: value })}
+                  />
+                </span>
+              </div>
+            ))}
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Droplet aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Auto-tap mana</span>
+              </span>
+              <SettingSwitch
+                label="Auto-tap mana"
+                checked={preferences.autoTap}
+                onCheckedChange={(autoTap) => change({ autoTap })}
               />
-            </span>
-          </div>
-        ))}
-        <div className={`${s.setting} ${s.settingRule}`}>
-          <span className={s.settingName}>
-            <Droplet aria-hidden="true" />
-            Auto-tap mana
-          </span>
-          <SettingSwitch
-            label="Auto-tap mana"
-            checked={preferences.autoTap}
-            onCheckedChange={(autoTap) => change({ autoTap })}
-          />
-        </div>
-        <div className={s.setting}>
-          <span className={s.settingName}>
-            <Zap aria-hidden="true" />
-            Fast animations (Spike Mode)
-          </span>
-          <SettingSwitch
-            label="Fast animations"
-            checked={preferences.spikeFastMode}
-            onCheckedChange={(spikeFastMode) => change({ spikeFastMode })}
-          />
-        </div>
-
-        <p className={s.settingSectionHeading}>Graphics</p>
-        <div className={s.settingStack}>
-          <span className={s.settingName}>
-            <Monitor aria-hidden="true" />
-            Quality
-          </span>
-          <RadioGroup
-            label="Graphics quality"
-            treatment="chips"
-            value={preferences.graphicsQuality}
-            options={GRAPHICS_QUALITY_OPTIONS}
-            onValueChange={(value) =>
-              change({ graphicsQuality: parseGraphicsQuality(value) })
-            }
-          />
-        </div>
-        <div className={s.settingStack}>
-          <span className={s.settingName}>
-            <Camera aria-hidden="true" />
-            Camera angle
-          </span>
-          <RadioGroup
-            label="Camera angle"
-            treatment="chips"
-            value={preferences.cameraAngle}
-            options={CAMERA_ANGLE_OPTIONS}
-            onValueChange={(value) =>
-              change({ cameraAngle: parseCameraAngleMode(value) })
-            }
-          />
-        </div>
-        {rooms.length > 1 && (
-          <div className={s.setting}>
-            <span className={s.settingName}>Room</span>
-            <span className={s.settingControl}>
-              <SelectMenu
-                label="3D room scene"
-                value={preferences.roomId}
-                options={roomSelectOptions}
-                onValueChange={(roomId) => change({ roomId })}
+            </div>
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Zap aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Fast animations</span>
+              </span>
+              <SettingSwitch
+                label="Fast animations"
+                checked={preferences.spikeFastMode}
+                onCheckedChange={(spikeFastMode) => change({ spikeFastMode })}
               />
-            </span>
+            </div>
           </div>
         )}
-
-        {devEnabled && (
-          <>
-            <p className={s.settingSectionHeading}>
-              <span>Developer</span>
-              <span className={s.devOnlyBadge}>DEV ONLY</span>
-            </p>
-            <div className={s.setting}>
-              <span className={s.settingName}>
-                <Eye aria-hidden="true" />
-                Free-Look camera
+        {devEnabled && section === "developer" && (
+          <div
+            className={s.settingGroup}
+            role="tabpanel"
+            aria-label="Developer"
+          >
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Monitor aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Quality</span>
+              </span>
+              <span className={s.settingControl}>
+                <SelectMenu
+                  label="Graphics quality"
+                  value={preferences.graphicsQuality}
+                  options={GRAPHICS_QUALITY_OPTIONS.map((option) =>
+                    option.value === "potato"
+                      ? { ...option, label: "Low power" }
+                      : option,
+                  )}
+                  onValueChange={(value) =>
+                    change({ graphicsQuality: parseGraphicsQuality(value) })
+                  }
+                />
+              </span>
+            </div>
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Camera aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Camera angle</span>
+              </span>
+              <span className={s.settingControl}>
+                <SelectMenu
+                  label="Camera angle"
+                  value={preferences.cameraAngle}
+                  options={CAMERA_ANGLE_OPTIONS}
+                  onValueChange={(value) =>
+                    change({ cameraAngle: parseCameraAngleMode(value) })
+                  }
+                />
+              </span>
+            </div>
+            {rooms.length > 1 && (
+              <div className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Globe aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>Room</span>
+                </span>
+                <span className={s.settingControl}>
+                  <SelectMenu
+                    label="3D room scene"
+                    value={preferences.roomId}
+                    options={roomSelectOptions}
+                    onValueChange={(roomId) => change({ roomId })}
+                  />
+                </span>
+              </div>
+            )}
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Eye aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Free-Look camera</span>
               </span>
               <SettingSwitch
                 label="Free-Look camera"
@@ -351,10 +416,12 @@ export function MatchSettings({
                 onCheckedChange={(freeLook) => changeDev({ freeLook })}
               />
             </div>
-            <div className={s.setting}>
-              <span className={s.settingName}>
-                <Activity aria-hidden="true" />
-                Performance HUD
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Activity aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Performance HUD</span>
               </span>
               <SettingSwitch
                 label="Performance HUD"
@@ -362,49 +429,34 @@ export function MatchSettings({
                 onCheckedChange={(showPerfHud) => changeDev({ showPerfHud })}
               />
             </div>
-            <div className={s.setting}>
-              <span className={s.settingName}>
-                <Sun aria-hidden="true" />
-                Cycles lightmaps
-              </span>
-              <SettingSwitch
-                label="Cycles lightmaps"
-                checked={devOptions.lightingMode === "baked"}
-                onCheckedChange={(baked) =>
-                  changeDev({ lightingMode: baked ? "baked" : "raw" })
-                }
-              />
-            </div>
-            <div className={s.settingStack}>
-              <span className={s.settingName}>
-                <Users aria-hidden="true" />
-                Room chairs
-              </span>
-              <RadioGroup
-                label="Preview room chair layout"
-                treatment="chips"
-                value={
-                  devOptions.previewSeatCount === null
-                    ? "auto"
-                    : String(devOptions.previewSeatCount)
-                }
-                options={SEAT_PREVIEW_OPTIONS}
-                onValueChange={(value) =>
-                  changeDev({
-                    previewSeatCount:
-                      value === "2" || value === "4" || value === "6"
-                        ? (Number(value) as 2 | 4 | 6)
-                        : null,
-                  })
-                }
-              />
-            </div>
-          </>
+            {open && DeveloperGameTools && developerSource?.developerCards && (
+              <Suspense fallback={null}>
+                <DeveloperGameTools
+                  key={developerSource.gameId}
+                  source={developerSource}
+                />
+              </Suspense>
+            )}
+          </div>
         )}
 
         {onConcede && (
-          <button type="button" className={s.concedeEntry} onClick={onConcede}>
-            Concede
+          <button
+            type="button"
+            className={`${account.interactiveRow} ${account.dangerRow}`}
+            onClick={onConcede}
+          >
+            <span className={account.rowLeft}>
+              <span
+                className={`${account.rowIcon} ${account.dangerIcon}`}
+                aria-hidden="true"
+              >
+                <LogOut size={20} strokeWidth={1.7} />
+              </span>
+              <span className={`${account.rowTitle} ${account.dangerRowTitle}`}>
+                Concede
+              </span>
+            </span>
           </button>
         )}
       </div>

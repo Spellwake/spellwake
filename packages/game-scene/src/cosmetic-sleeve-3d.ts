@@ -1,3 +1,4 @@
+import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
 import {
   cleanCardCornerWedges,
@@ -580,20 +581,6 @@ type DynamicFoilUniforms = {
   uViewB: { value: THREE.Vector3 };
 };
 
-/**
- * Exact canonical Spellwake gold logo (`logo.svg`, viewBox 0 0 60 70).
- */
-const CANONICAL_UPPER_RIGHT_PATH =
-  "M35.7 4.3 C32.5 9.3 30.8 12.5 31.6 17 C31.7 22.1 37.8 25.3 44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C41.2 51.9 43.6 46.7 41.3 41.7 C39.7 38.3 35.8 36.3 29.8 33.2 C23.9 29.7 20.2 26.2 20.3 20.8 C20.2 14.5 25.5 10 35.7 4.3 Z";
-const CANONICAL_UPPER_HIGHLIGHT_A =
-  "M35.7 4.3 C25.5 10 20.2 14.5 20.3 20.8 C20.2 26.2 23.9 29.7 29.8 33.2 L33.7 35.1 C26.1 29.6 21.7 26.4 21.5 21.1 C21.2 15.2 26.9 10.2 35.7 4.3 Z";
-const CANONICAL_UPPER_HIGHLIGHT_B =
-  "M44 28.7 C50.4 31.9 52.8 34.3 51.8 40.1 C51.4 46.4 46.2 51.5 37.5 56.7 C45.6 50.7 50.2 45.9 50.7 40.1 C51.1 34.7 48.7 32.1 44 28.7 Z";
-const CANONICAL_LOWER_LEFT_PATH =
-  "M18.1 16.9 C12.9 21.3 5.8 28.2 6.1 34 C6.1 40.6 13.4 43.4 20.5 46.8 C27.1 50.3 29.4 53.5 22.2 65.1 C29.7 61 36.7 55.8 36.2 48.4 C35.8 42.3 30 39.9 23.4 36 C14.7 30.9 12.4 26.8 18.1 16.9 Z";
-const CANONICAL_LOWER_HIGHLIGHT =
-  "M18.1 16.9 C12.7 23.2 8.5 28.4 7.7 33.5 C6.7 37.8 8.8 40.5 12.6 42.7 C7.4 40.2 5.6 37.4 6.1 34 C5.8 28.2 12.9 21.3 18.1 16.9 Z";
-
 function drawCanonicalSpellwakeLogo(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -602,18 +589,18 @@ function drawCanonicalSpellwakeLogo(
   asMask = false,
   maskFill = "#ffffff",
 ): void {
+  const mark = spellwakePaths();
+  if (!mark) return;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
   ctx.translate(-30, -35);
 
-  const upperMain = new Path2D(CANONICAL_UPPER_RIGHT_PATH);
-  const lowerMain = new Path2D(CANONICAL_LOWER_LEFT_PATH);
-
+  const { upper, lower, upperEdge, lowerEdge } = mark;
   if (asMask) {
     ctx.fillStyle = maskFill;
-    ctx.fill(upperMain, "evenodd");
-    ctx.fill(lowerMain, "evenodd");
+    ctx.fill(upper, "evenodd");
+    ctx.fill(lower, "evenodd");
     ctx.restore();
     return;
   }
@@ -624,16 +611,7 @@ function drawCanonicalSpellwakeLogo(
   upperGrad.addColorStop(0.75, "#ef9c3c");
   upperGrad.addColorStop(1, "#dc973b");
   ctx.fillStyle = upperGrad;
-  ctx.fill(upperMain, "evenodd");
-
-  const upperHiGrad = ctx.createLinearGradient(24, 8, 34, 35);
-  upperHiGrad.addColorStop(0, "rgba(255, 241, 188, 0.78)");
-  upperHiGrad.addColorStop(1, "rgba(255, 232, 162, 0.2)");
-  ctx.fillStyle = upperHiGrad;
-  ctx.fill(new Path2D(CANONICAL_UPPER_HIGHLIGHT_A));
-
-  ctx.fillStyle = "rgba(255, 212, 127, 0.5)";
-  ctx.fill(new Path2D(CANONICAL_UPPER_HIGHLIGHT_B));
+  ctx.fill(upper, "evenodd");
 
   const lowerGrad = ctx.createLinearGradient(10, 19, 29, 59);
   lowerGrad.addColorStop(0, "#ffd98e");
@@ -641,10 +619,16 @@ function drawCanonicalSpellwakeLogo(
   lowerGrad.addColorStop(0.66, "#ef9c3e");
   lowerGrad.addColorStop(1, "#d8822a");
   ctx.fillStyle = lowerGrad;
-  ctx.fill(lowerMain, "evenodd");
+  ctx.fill(lower, "evenodd");
 
-  ctx.fillStyle = "rgba(255, 233, 171, 0.55)";
-  ctx.fill(new Path2D(CANONICAL_LOWER_HIGHLIGHT));
+  const highlight = ctx.createLinearGradient(30, 5, 30, 65);
+  highlight.addColorStop(0, "#fffdd2");
+  highlight.addColorStop(0.52, "#ffe59f");
+  highlight.addColorStop(1, "#ffc253");
+  ctx.globalAlpha *= 0.55;
+  ctx.fillStyle = highlight;
+  ctx.fill(upperEdge);
+  ctx.fill(lowerEdge);
 
   ctx.restore();
 }
@@ -1194,7 +1178,12 @@ export function paintCosmeticSleeve2D(
         drawOuterBorder("rgba(180, 140, 96, 0.45)");
         options?.onReady?.();
       };
+      img.onerror = () => {
+        if (!cancelled) options?.onReady?.();
+      };
       img.src = rawUrl.includes("?") ? `${rawUrl}&cors=1` : `${rawUrl}?cors=1`;
+    } else {
+      options?.onReady?.();
     }
     return () => {
       cancelled = true;
@@ -1247,6 +1236,9 @@ export function paintCosmeticSleeve2D(
       ctx.restore();
       drawOuterBorder("rgba(218, 190, 126, 0.42)");
       options?.onReady?.();
+    };
+    img.onerror = () => {
+      if (!cancelled) options?.onReady?.();
     };
     img.src = thumbUrl;
   } else {
@@ -1437,10 +1429,18 @@ export function mountCosmeticSleeve3D(
     targetHoverY = -nx * 0.42;
     targetHoverX = -ny * 0.28;
   };
+  let activeUntilMs = performance.now() + 900;
+  let orbitDragging = false;
+  const bumpActive = (ms = 650): void => {
+    activeUntilMs = Math.max(activeUntilMs, performance.now() + ms);
+    sharedWebGLStudio.wake();
+  };
+
   const onPointerLeave = (): void => {
     targetHoverX = 0;
     targetHoverY = 0;
     isDragging = false;
+    bumpActive(650);
   };
   if (options.hoverTilt) {
     displayCanvas.addEventListener("pointerdown", onPointerDown);
@@ -1450,12 +1450,22 @@ export function mountCosmeticSleeve3D(
   }
 
   const loadingManager = new THREE.LoadingManager();
-  if (options.onTexturesLoaded) {
-    const notifyLoaded = options.onTexturesLoaded;
-    loadingManager.onLoad = () => {
-      if (!disposed) notifyLoaded();
-    };
-  }
+  let texturesLoaded = false;
+  let compiled = false;
+  let notifiedTexturesReady = false;
+  const notifyTexturesIfReady = (): void => {
+    if (disposed || notifiedTexturesReady || !texturesLoaded || !compiled) {
+      return;
+    }
+    notifiedTexturesReady = true;
+    bumpActive(350);
+    options.onTexturesLoaded?.();
+  };
+  loadingManager.onLoad = () => {
+    if (disposed) return;
+    texturesLoaded = true;
+    notifyTexturesIfReady();
+  };
   const loader = new THREE.TextureLoader(loadingManager);
   loader.setCrossOrigin("anonymous");
   const sleeveMaps = loadApprovedSleevePbrMaps(loader, trackTex);
@@ -1529,6 +1539,7 @@ export function mountCosmeticSleeve3D(
     trackTex(tex);
     cardFrontMat.map = tex;
     cardFrontMat.needsUpdate = true;
+    bumpActive(350);
   });
   const cardFrontMesh = new THREE.Mesh(cardFaceGeo, cardFrontMat);
   cardFrontMesh.position.z = 0.0072 * CARD_THICKNESS_SCALE + 0.002;
@@ -1565,6 +1576,7 @@ export function mountCosmeticSleeve3D(
       trackTex(tex);
       cardBackMat.map = tex;
       cardBackMat.needsUpdate = true;
+      bumpActive(350);
     });
   } else if (effectiveBackStyle === "spellwake-gilded-store") {
     applyPremiumPbr(
@@ -1947,9 +1959,65 @@ export function mountCosmeticSleeve3D(
   const worldToViewMat = new THREE.Matrix3();
   const cardWorldMat = new THREE.Matrix3();
 
+  const onControlsStart = (): void => {
+    orbitDragging = true;
+    bumpActive(600);
+  };
+  const onControlsEnd = (): void => {
+    orbitDragging = false;
+    bumpActive(600);
+  };
+  const onControlsChange = (): void => bumpActive(450);
+  controls.addEventListener("start", onControlsStart);
+  controls.addEventListener("end", onControlsEnd);
+  controls.addEventListener("change", onControlsChange);
+  const onCanvasInteract = (): void => bumpActive(650);
+  displayCanvas.addEventListener("pointermove", onCanvasInteract);
+  displayCanvas.addEventListener("pointerdown", onCanvasInteract);
+  displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
+
+  const initRenderer = sharedWebGLStudio.getRenderer();
+  if (initRenderer && typeof initRenderer.compileAsync === "function") {
+    void initRenderer.compileAsync(scene, camera).then(
+      () => {
+        if (disposed) return;
+        compiled = true;
+        bumpActive(450);
+        notifyTexturesIfReady();
+      },
+      () => {
+        if (disposed) return;
+        compiled = true;
+        bumpActive(450);
+        notifyTexturesIfReady();
+      },
+    );
+  } else {
+    compiled = true;
+    notifyTexturesIfReady();
+  }
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed,
+    isActive: () => {
+      if (disposed || !compiled) return false;
+      if (
+        !options.tileFraming &&
+        typeof document !== "undefined" &&
+        document.hidden
+      ) {
+        return false;
+      }
+      if (orbitDragging || autoRotate || cameraGoal !== null) return true;
+      if (
+        options.hoverTilt &&
+        (Math.abs(targetHoverX - root.rotation.x) > 0.001 ||
+          Math.abs(targetHoverY - root.rotation.y) > 0.001)
+      ) {
+        return true;
+      }
+      return performance.now() < activeUntilMs;
+    },
     render: (_renderer, _nowMs, dtSec) => {
       if (disposed) return;
       const dt = Math.min(dtSec, 0.05);
@@ -2005,7 +2073,7 @@ export function mountCosmeticSleeve3D(
         .normalize();
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      sharedWebGLStudio.renderAndBlit(
+      const ok = sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
         displayCanvas,
@@ -2014,6 +2082,9 @@ export function mountCosmeticSleeve3D(
         dpr,
         1.14,
       );
+      if (ok) {
+        displayCanvas.dataset.blitted = "1";
+      }
     },
   });
 
@@ -2029,7 +2100,7 @@ export function mountCosmeticSleeve3D(
       controls.target.copy(nextPose.target);
       controls.update();
     }
-    sharedWebGLStudio.wake();
+    bumpActive(250);
   };
   const ro = options.tileFraming ? null : new ResizeObserver(onResize);
   ro?.observe(container);
@@ -2039,17 +2110,23 @@ export function mountCosmeticSleeve3D(
       if (preset === activePreset && !userInteracted) return;
       activePreset = preset;
       cameraGoal = resolvePresetPose(preset, camera.aspect);
-      sharedWebGLStudio.wake();
+      bumpActive(600);
     },
     setAutoRotate(enabled: boolean) {
       autoRotate = enabled;
-      sharedWebGLStudio.wake();
+      bumpActive(300);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       unregisterLive();
       ro?.disconnect();
+      controls.removeEventListener("start", onControlsStart);
+      controls.removeEventListener("end", onControlsEnd);
+      controls.removeEventListener("change", onControlsChange);
+      displayCanvas.removeEventListener("pointermove", onCanvasInteract);
+      displayCanvas.removeEventListener("pointerdown", onCanvasInteract);
+      displayCanvas.removeEventListener("wheel", onCanvasInteract);
       if (options.hoverTilt) {
         displayCanvas.removeEventListener("pointerdown", onPointerDown);
         window.removeEventListener("pointerup", onPointerUp);
@@ -2067,7 +2144,12 @@ export function mountCosmeticSleeve3D(
 }
 
 const SLEEVE_TILE_3D_CACHE = new Map<string, string>();
-const SLEEVE_TILE_3D_INFLIGHT = new Map<string, Promise<string | null>>();
+type SleeveTileInflightEntry = {
+  promise: Promise<string | null>;
+  activeCallers: number;
+  abortAll: () => void;
+};
+const SLEEVE_TILE_3D_INFLIGHT = new Map<string, SleeveTileInflightEntry>();
 let sleeveTileQueue: Promise<void> = Promise.resolve();
 
 /**
@@ -2083,8 +2165,10 @@ export function renderCosmeticSleeveTile3D(
     cardBackStyle?: CardBack3DStyle;
     width?: number;
     height?: number;
+    signal?: AbortSignal;
   },
 ): Promise<string | null> {
+  if (options.signal?.aborted) return Promise.resolve(null);
   const width = options.width ?? 160;
   const height = options.height ?? 224;
   const cardBackStyle: CardBack3DStyle =
@@ -2092,71 +2176,133 @@ export function renderCosmeticSleeveTile3D(
   const key = `${spec.id}:${cardBackStyle}:${options.magicBackUrl}:${width}x${height}`;
   const cached = SLEEVE_TILE_3D_CACHE.get(key);
   if (cached) return Promise.resolve(cached);
-  const existing = SLEEVE_TILE_3D_INFLIGHT.get(key);
-  if (existing) return existing;
 
-  const task = new Promise<string | null>((resolve) => {
-    sleeveTileQueue = sleeveTileQueue.then(
-      () =>
-        new Promise<void>((done) => {
-          if (typeof document === "undefined" || !sharedWebGLStudio.getRenderer()) {
-            resolve(null);
-            done();
-            return;
-          }
-          const host = document.createElement("div");
-          host.style.width = `${width}px`;
-          host.style.height = `${height}px`;
-          let finished = false;
-          let handle: CosmeticSleeve3DHandle | null = null;
-          let timeoutId: number | null = null;
+  let entry = SLEEVE_TILE_3D_INFLIGHT.get(key);
+  if (!entry) {
+    let abortAllFn = (): void => {};
+    let abortedAll = false;
 
-          const capture = (): void => {
-            if (finished) return;
-            finished = true;
-            if (timeoutId !== null) window.clearTimeout(timeoutId);
-            sharedWebGLStudio.wake();
-            window.requestAnimationFrame(() => {
+    const promise = new Promise<string | null>((resolve) => {
+      sleeveTileQueue = sleeveTileQueue.then(
+        () =>
+          new Promise<void>((done) => {
+            if (
+              abortedAll ||
+              typeof document === "undefined" ||
+              !sharedWebGLStudio.getRenderer()
+            ) {
+              resolve(null);
+              done();
+              return;
+            }
+            const host = document.createElement("div");
+            host.style.width = `${width}px`;
+            host.style.height = `${height}px`;
+            let finished = false;
+            let handle: CosmeticSleeve3DHandle | null = null;
+            let timeoutId: number | null = null;
+
+            const abortEarly = (): void => {
+              abortedAll = true;
+              if (finished) return;
+              finished = true;
+              if (timeoutId !== null) window.clearTimeout(timeoutId);
+              handle?.dispose();
+              resolve(null);
+              done();
+            };
+            abortAllFn = abortEarly;
+
+            const capture = (): void => {
+              if (finished) return;
+              finished = true;
+              if (timeoutId !== null) window.clearTimeout(timeoutId);
+              sharedWebGLStudio.wake();
               window.requestAnimationFrame(() => {
-                let dataUrl: string | null = null;
-                try {
-                  const canvas = host.querySelector("canvas");
-                  if (canvas && canvas.width > 0 && canvas.height > 0) {
-                    dataUrl = canvas.toDataURL("image/png");
-                    SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
+                window.requestAnimationFrame(() => {
+                  let dataUrl: string | null = null;
+                  try {
+                    const canvas = host.querySelector("canvas");
+                    if (
+                      canvas &&
+                      canvas.dataset.blitted === "1" &&
+                      canvas.width > 0 &&
+                      canvas.height > 0
+                    ) {
+                      dataUrl = canvas.toDataURL("image/png");
+                      SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
+                    }
+                  } catch {
+                    dataUrl = null;
                   }
-                } catch {
-                  dataUrl = null;
-                }
-                handle?.dispose();
-                resolve(dataUrl);
-                done();
+                  handle?.dispose();
+                  resolve(dataUrl);
+                  done();
+                });
               });
+            };
+
+            handle = mountCosmeticSleeve3D({
+              container: host,
+              spec,
+              cardFaceUrl: options.cardFaceUrl,
+              cardBackStyle,
+              magicBackUrl: options.magicBackUrl,
+              cameraPreset: "back",
+              autoRotate: false,
+              showPedestal: false,
+              hoverTilt: false,
+              tileFraming: true,
+              width,
+              height,
+              onTexturesLoaded: capture,
             });
-          };
+            timeoutId = window.setTimeout(capture, 4000);
+          }),
+      );
+    }).finally(() => {
+      SLEEVE_TILE_3D_INFLIGHT.delete(key);
+    });
 
-          handle = mountCosmeticSleeve3D({
-            container: host,
-            spec,
-            cardFaceUrl: options.cardFaceUrl,
-            cardBackStyle,
-            magicBackUrl: options.magicBackUrl,
-            cameraPreset: "back",
-            autoRotate: false,
-            showPedestal: false,
-            hoverTilt: false,
-            tileFraming: true,
-            width,
-            height,
-            onTexturesLoaded: capture,
-          });
-          timeoutId = window.setTimeout(capture, 900);
-        }),
-    );
-  }).finally(() => {
-    SLEEVE_TILE_3D_INFLIGHT.delete(key);
+    entry = {
+      promise,
+      activeCallers: 0,
+      abortAll: () => {
+        abortedAll = true;
+        abortAllFn();
+      },
+    };
+    SLEEVE_TILE_3D_INFLIGHT.set(key, entry);
+  }
+
+  const sharedEntry = entry;
+  sharedEntry.activeCallers += 1;
+  const callerSignal = options.signal;
+  if (!callerSignal) {
+    return sharedEntry.promise;
+  }
+
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const onCallerAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      sharedEntry.activeCallers = Math.max(0, sharedEntry.activeCallers - 1);
+      if (sharedEntry.activeCallers === 0) {
+        sharedEntry.abortAll();
+      }
+      resolve(null);
+    };
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return;
+    }
+    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    void sharedEntry.promise.then((result) => {
+      if (settled) return;
+      settled = true;
+      callerSignal.removeEventListener("abort", onCallerAbort);
+      resolve(result);
+    });
   });
-
-  SLEEVE_TILE_3D_INFLIGHT.set(key, task);
-  return task;
 }

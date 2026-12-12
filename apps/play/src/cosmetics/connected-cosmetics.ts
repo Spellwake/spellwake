@@ -61,14 +61,13 @@ import {
 
 /**
  * The signed-in account's cosmetics, through the application API. These hooks
- * only compose the existing reads and journaled commands. What the account's
- * catalogue does not carry is left out, never invented:
+ * combine the catalogue with bundled store listings and journaled commands.
  *
  * - Artwork: built-in backs and wear effects have known visuals. Other picker
  *   choices use the catalogue name and kind.
  * - Prices: read from the rich catalogue when available; hosted checkout shows
  *   the authoritative price before payment.
- * - Pets: shown when present in the catalogue.
+ * - Pets follow the same paid listing and hosted checkout flow as other store items.
  */
 const CATEGORIES: readonly CosmeticKind[] = [
   "sleeve",
@@ -264,7 +263,7 @@ function useCatalogue(): {
  * Resolves a complete `DefaultSelection` so every non-optional category always
  * has a concrete owned default (preferring the account's saved server default,
  * falling back to the first owned item of that kind) and optional categories
- * (`sleeve`, `playmat`) cleanly resolve to either an owned ID or `null` (None).
+ * (`sleeve`, `playmat`, `pet`) cleanly resolve to either an owned ID or `null` (None).
  */
 export function resolveDefaultSelection(
   appearance: AppearanceSelection,
@@ -308,7 +307,9 @@ export function resolveDefaultSelection(
       "playmat_effect",
       PLAYMAT_EFFECT_CANONICAL_IDS.clean,
     ),
-    pet: null,
+    pet: ownedItems.some((item) => item.kind === "pet" && item.id === appearance.petId)
+      ? (appearance.petId ?? null)
+      : null,
   };
 }
 
@@ -366,7 +367,7 @@ export const selectionOf = (
   card_effect: wearDefaults?.cardEffectId ?? CARD_EFFECT_CANONICAL_IDS.nm,
   sleeve_effect: wearDefaults?.sleeveEffectId ?? SLEEVE_EFFECT_CANONICAL_IDS.nm,
   playmat_effect: playmatEffectId ?? PLAYMAT_EFFECT_CANONICAL_IDS.clean,
-  pet: null,
+  pet: appearance.petId ?? null,
 });
 /** The picker's choices as the account stores them, or null when a required one is missing. */
 export function appearanceOf(
@@ -374,7 +375,13 @@ export function appearanceOf(
 ): AppearanceSelection | null {
   const { sleeve, back, dice, playmat } = selection;
   return back && dice
-    ? { sleeveId: sleeve, backId: back, diceId: dice, playmatId: playmat }
+    ? {
+        sleeveId: sleeve,
+        backId: back,
+        diceId: dice,
+        playmatId: playmat,
+        petId: selection.pet,
+      }
     : null;
 }
 
@@ -386,7 +393,8 @@ export const sameAppearance = (
   a.sleeveId === b.sleeveId &&
   a.backId === b.backId &&
   a.diceId === b.diceId &&
-  a.playmatId === b.playmatId;
+  a.playmatId === b.playmatId &&
+  (a.petId ?? null) === (b.petId ?? null);
 /** What an account deck's appearance may be chosen from: the cosmetics it owns. */
 export function useConnectedAppearanceOptions(): AppearanceOptions {
   const catalogue = useCatalogue();
@@ -399,8 +407,11 @@ export function useConnectedAppearanceOptions(): AppearanceOptions {
         item.kind === "playmat_effect",
     );
     return {
-      categories: hasEffects ? CATEGORIES_WITH_EFFECTS : CATEGORIES,
-      optional: ["sleeve", "playmat"],
+      categories: [
+        ...(hasEffects ? CATEGORIES_WITH_EFFECTS : CATEGORIES),
+        ...(owned.some((item) => item.kind === "pet") ? (["pet"] as const) : []),
+      ],
+      optional: ["sleeve", "playmat", "pet"],
       items: {
         state: catalogue.state,
         items: owned,
@@ -697,7 +708,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
               ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
               : {}),
           look:
-            back?.look ??
+            kind === "pet" ? null : back?.look ??
             (sleeveSpec
               ? { sleeve3d: { id: sleeveSpec.id } }
               : diceSpec
@@ -717,7 +728,11 @@ export function useConnectedCosmetics(): CosmeticsSource {
             : rich
               ? rich.priceCents !== null && rich.priceCents > 0
               : !isFree,
-          price: patreonInfo ? null : rich ? formatUsdCents(rich.priceCents) : null,
+          price: patreonInfo
+            ? null
+            : rich
+              ? formatUsdCents(rich.priceCents)
+              : null,
         };
       },
     );
@@ -771,7 +786,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
           : diceSpec
             ? { subtitle: diceSpec.subtitle, badge: diceSpec.badge }
             : {}),
-        look: sleeveSpec
+        look: rich.kind === "pet" ? null : sleeveSpec
           ? { sleeve3d: { id: sleeveSpec.id } }
           : diceSpec
             ? { dice3d: { id: diceSpec.id } }
@@ -956,8 +971,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
     : null;
   const defaults = effectiveDefaults && currentDefaults
     ? {
-        // Both sleeves and playmats are optional (None selectable).
-        optional: ["sleeve", "playmat"] as readonly CosmeticKind[],
+        // Sleeves, pets and playmats are optional (None selectable).
+        optional: ["sleeve", "playmat", "pet"] as readonly CosmeticKind[],
         saved: resolveDefaultSelection(
           effectiveDefaults,
           ownedItems,
@@ -975,6 +990,9 @@ export function useConnectedCosmetics(): CosmeticsSource {
           const nextPlaymatEffect =
             selection.playmat_effect ?? PLAYMAT_EFFECT_CANONICAL_IDS.clean;
           const wantsSleeveNone = appearance.sleeveId === null;
+          const onlySleeveChanged = wantsSleeveNone && sameAppearance(
+            { ...currentDefaults, sleeveId: null }, appearance,
+          );
           if (
             sameAppearance(currentDefaults, appearance) &&
             wantsSleeveNone === localSleeveNone
@@ -1045,7 +1063,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
               }
               return succeeded(undefined);
             }
-            if (wantsSleeveNone) {
+            if (onlySleeveChanged) {
               await defaultsCommand.clearStale();
               setLocalSleeveNone(true);
               setWearDefaults(nextWear);
@@ -1056,7 +1074,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
               journal.state === "rejected" ? SAVE_FAILED : SAVE_UNCONFIRMED,
             );
           } catch {
-            if (wantsSleeveNone) {
+            if (onlySleeveChanged) {
               await defaultsCommand.clearStale();
               setLocalSleeveNone(true);
               setWearDefaults(nextWear);

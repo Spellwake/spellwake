@@ -833,6 +833,16 @@ impl StackWindow {
         self.cards = change.next;
         Ok(change.after)
     }
+    #[cfg(debug_assertions)]
+    pub(crate) fn mark_developer_card(
+        &mut self,
+        object: ObjectId,
+        printing: crate::object_identity::DeveloperPrinting,
+    ) -> Result<(), StackWindowError> {
+        self.cards.mark_developer_card(object, printing)?;
+        Ok(())
+    }
+
     /// Canonical internal entries, bottom-to-top. Not a seat-safe projection.
     pub fn entries(&self) -> &[StackEntry] {
         &self.stack

@@ -1,29 +1,39 @@
-// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens (no hard-coded chrome).
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
+import { compactContentTop } from "../../components/shell/frames.css";
+import {
+  glassEdge,
+  navigationGlass,
+  TOUCH_TARGET,
+  touch,
+} from "../../components/shell/glass.css";
 
 const landscapePhone =
   ':root[data-shell="compact"][data-orientation="landscape"] &';
 
 /** A replay's controls, where the turn's actions sit during a game. */
 export const panel = style({
-  alignSelf: "stretch",
+  alignSelf: "flex-end",
+  width: "100%",
+  // Reserve five fingertip targets, the inter-button gaps and the panel padding.
+  "@media": {
+    [touch]: { minWidth: `calc(5 * ${TOUCH_TARGET} + 64px)` },
+  },
   boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",
   gap: "12px",
   padding: "14px 16px",
   borderRadius: t.size.radius,
-  border: `1px solid ${t.color.goldEdge}`,
-  background: `color-mix(in srgb, ${t.color.menu} 94%, transparent)`,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
   color: t.color.ink,
   selectors: {
     // A sideways phone is short: the panel scrolls rather than running off it.
     [landscapePhone]: {
       gap: "8px",
       padding: "10px 12px",
-      maxHeight: "calc(100dvh - 28px - env(safe-area-inset-top, 0px))",
+      maxHeight: `calc(100dvh - ${compactContentTop} - max(12px, env(safe-area-inset-bottom, 0px)))`,
       overflowY: "auto",
       scrollbarWidth: "thin",
     },
@@ -152,25 +162,25 @@ export const verifyCard = style({
   padding: "10px 12px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.fieldEdge}`,
-  background: "rgba(12, 11, 10, 0.55)",
+  background: t.glass.recessed,
   fontSize: t.font.hint,
   lineHeight: 1.35,
   color: t.color.muted,
 });
 export const verifyOk = style({
-  color: "#9fd6a2",
+  color: t.status.successInk,
   margin: 0,
   fontWeight: 600,
 });
 export const verifyFail = style({
-  color: "#f29a9a",
+  color: t.status.dangerInk,
   margin: 0,
   fontWeight: 600,
 });
 export const verifyHash = style({
   margin: 0,
   fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-  fontSize: "11px",
+  fontSize: t.type.xs,
   wordBreak: "break-all",
   color: t.color.ink,
 });
@@ -188,7 +198,19 @@ export const reading = style({
 });
 export const empty = style({
   flex: 1,
-  display: "grid",
-  placeItems: "center",
+  minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding: 24,
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });

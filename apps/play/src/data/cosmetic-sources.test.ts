@@ -1,4 +1,12 @@
 import { expect, test } from "bun:test";
+import { petForId } from "@spellwake/game-scene";
+import { appearanceSchema } from "@spellwake/application-contracts";
+import {
+  appearanceOf,
+  resolveDefaultSelection,
+  sameAppearance,
+  selectionOf,
+} from "../cosmetics/connected-cosmetics";
 import {
   firstChoice,
   matching,
@@ -49,4 +57,72 @@ test("selections are compared only in the categories a source has", () => {
   expect(
     sameSelection(selection, { ...selection, playmat: "m1" }, ["playmat"]),
   ).toBe(false);
+});
+
+const wick: CosmeticItem = {
+  id: "e0000007-0001-4000-8000-000000000001",
+  name: "Wick",
+  kind: "pet",
+  look: null,
+};
+const legacy = {
+  sleeveId: null,
+  backId: "e0000001-0001-4000-8000-000000000001",
+  diceId: "e0000002-0001-4000-8000-000000000001",
+  playmatId: null,
+};
+
+test("Wick round-trips through the appearance contract and can be removed", () => {
+  const equipped = appearanceSchema.parse({ ...legacy, petId: wick.id });
+  expect(appearanceOf(selectionOf(equipped))).toEqual(equipped);
+  const cleared = appearanceOf({ ...selectionOf(equipped), pet: null })!;
+  expect(appearanceSchema.parse(cleared).petId).toBeNull();
+  expect(sameAppearance(appearanceSchema.parse(legacy), cleared)).toBe(true);
+  expect(sameAppearance(cleared, equipped)).toBe(false);
+  expect(appearanceSchema.safeParse({ ...legacy, petId: "Wick" }).success).toBe(
+    false,
+  );
+});
+
+test("only owned pets resolve and ownership alone never auto-equips Wick", () => {
+  const equipped = { ...legacy, petId: wick.id };
+  const owned = [...items, wick];
+  expect(matching(owned, "pet", " wi ")).toEqual([wick]);
+  expect(resolveDefaultSelection(equipped, owned).pet).toBe(wick.id);
+  expect(resolveDefaultSelection(legacy, owned).pet).toBeNull();
+  expect(resolveDefaultSelection(equipped, items).pet).toBeNull();
+  expect(
+    resolveDefaultSelection({ ...legacy, petId: "d1" }, owned).pet,
+  ).toBeNull();
+});
+
+test("Pets equip independently and never substitute for a revoked pet", () => {
+  const cinder: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0002-4000-8000-000000000001",
+    name: "Cinder",
+  };
+  const rattle: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0003-4000-8000-000000000001",
+    name: "Rattle",
+  };
+  const gilt: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0004-4000-8000-000000000001",
+    name: "Gilt",
+  };
+  expect(petForId(gilt.id)?.action).toBe("Make Gilt flip a coin");
+  expect(petForId(rattle.id)?.action).toBe("Make Rattle fall apart");
+  expect(petForId(wick.id)?.action).toBe("Stoke Wick");
+  expect(petForId(cinder.id)?.action).toBe("Make Cinder breathe fire");
+  expect(petForId("unrecognized")).toBeUndefined();
+  const owned = [...items, wick, cinder, rattle, gilt];
+  expect(matching(owned, "pet", " cIN ")).toEqual([cinder]);
+  for (const pet of [wick, cinder, rattle, gilt]) {
+    const appearance = appearanceSchema.parse({ ...legacy, petId: pet.id });
+    expect(resolveDefaultSelection(appearance, owned).pet).toBe(pet.id);
+    const revoked = owned.filter((item) => item !== pet);
+    expect(resolveDefaultSelection(appearance, revoked).pet).toBeNull();
+  }
 });

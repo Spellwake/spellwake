@@ -713,6 +713,7 @@ impl EffectWindow {
         } else {
             printed
         };
+        let mut prepare_preview_id: Option<ObjectId> = None;
         let proposed_cards =
             if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
                 let mut cards = self.window.cards().clone();
@@ -729,9 +730,10 @@ impl EffectWindow {
             } else if payment.prepare {
                 let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
                 let mut cards = self.window.cards().clone();
-                cards
-                    .preview_spell_copy(spell, spell_def.clone())
+                let copy_id = cards
+                    .insert_spell_copy(actor, spell_def.clone())
                     .map_err(StackWindowError::from)?;
+                prepare_preview_id = Some(copy_id);
                 Some(cards)
             } else if let Some((_, half)) = selected {
                 let mut cards = self.window.cards().clone();
@@ -1818,7 +1820,9 @@ impl EffectWindow {
         {
             return Err(EffectError::OpponentActionProhibited);
         }
-        let current_spell = current.get(spell).ok_or(EffectError::InconsistentProgram)?;
+        let current_spell = current
+            .get(prepare_preview_id.unwrap_or(spell))
+            .ok_or(EffectError::InconsistentProgram)?;
         let aura_or_equipment = ((cast_bestowed
             || matches!(
                 program.permanent().and_then(|p| p.attachment),

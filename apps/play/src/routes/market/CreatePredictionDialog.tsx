@@ -352,6 +352,8 @@ export function CreatePredictionDialog({
     checkPrice(open && stage === "terms" ? (card?.printingId ?? null) : null);
   }, [open, stage, card?.printingId, checkPrice]);
 
+  useEffect(() => () => checkPrice(null), [checkPrice]);
+
   const schedule = useMemo(() => scheduleFrom(openedAt), [openedAt]);
   const price =
     card && source.price?.printingId === card.printingId ? source.price : null;
@@ -418,6 +420,14 @@ export function CreatePredictionDialog({
     }
     return cards.items[0] ?? pick;
   }, [pick, cards.items]);
+  const activePickShowcase = useMemo(
+    () => (activePick ? toShowcaseCard(activePick) : null),
+    [activePick],
+  );
+  const selectedCardShowcase = useMemo(
+    () => (card ? toShowcaseCard(card) : null),
+    [card],
+  );
 
   return (
     <Dialog
@@ -433,7 +443,7 @@ export function CreatePredictionDialog({
     >
       {stage === "pick" ? (
         <div className={m.splitStageGrid}>
-          <SplitShowcase item={activePick ? toShowcaseCard(activePick) : null} />
+          <SplitShowcase item={activePickShowcase} />
 
           <div className={m.splitControls}>
             <div className={m.splitHeader}>
@@ -558,7 +568,7 @@ export function CreatePredictionDialog({
         </div>
       ) : card ? (
         <div className={m.splitStageGrid}>
-          <SplitShowcase item={toShowcaseCard(card)} />
+          <SplitShowcase item={selectedCardShowcase} />
 
           <div className={m.splitControls}>
             <div className={m.splitTopNav}>

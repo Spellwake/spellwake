@@ -91,6 +91,8 @@ mod power_up;
 mod source_boost;
 pub use counter_order::CounterReplacementChoice;
 mod amass;
+#[cfg(debug_assertions)]
+pub mod developer;
 mod proliferate;
 pub use proliferate::{CounterKind, CustomCounterKey, ProliferateChoice};
 mod activation_cost;
@@ -7038,7 +7040,10 @@ impl EffectWindow {
                 CardPlayDuration::DuringNextTurnWaiting(_) => {
                     updated_permissions.push(grant);
                 }
-                CardPlayDuration::DuringNextTurnActive(owner) if active_player != owner => {
+                // `record_turn_start` runs after `enter_calendar` promotes `DuringNextTurnWaiting(owner)`
+                // to `DuringNextTurnActive(owner)` on `owner`'s turn start, so keep it while `owner`
+                // is the newly active player and expire it once the following turn starts.
+                CardPlayDuration::DuringNextTurnActive(owner) if active_player == owner => {
                     updated_permissions.push(grant);
                 }
                 CardPlayDuration::WhileSourceControlled { source, .. }

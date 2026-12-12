@@ -5,6 +5,7 @@ import {
   AI_WORKER_PROBE_PATH,
   AI_WORKER_PROTOCOL_HEADER,
   AI_WORKER_PROTOCOL_VERSION,
+  AI_WORKER_SCREENSHOT_PATH,
   aiWorkerDecisionResponseSchema,
   type AiWorkerDecisionRequest,
   type AiWorkerProbeRequest,
@@ -27,6 +28,7 @@ import {
   parseResponsesSsePayload,
 } from "./llm-client.ts";
 import { probeCandidateActions, ProbeClientError } from "./probe-client.ts";
+import { capturePlayerScreenshot } from "./screenshot-client.ts";
 import { SeatSessionDO } from "./session-do.ts";
 
 const GAME_ID = "11111111-1111-4111-8111-111111111111";
@@ -1124,5 +1126,447 @@ describe("ChatGPT OAuth mode (SPELLWAKE_AI_CHATGPT_AUTH_JSON)", () => {
       response: { error: { message: "upstream boom" } },
     })}\n\n`;
     expect(() => parseResponsesSsePayload(failedSse)).toThrow(LlmClientError);
+  });
+
+  test("Dynamic Worker Code Mode runs sandboxed JS calling spellwake.probe + spellwake.screenshot and feeds PNG input_image to next LLM turn", async () => {
+    const TARGET_OPP_SEAT = "55555555-5555-4555-8555-555555555555";
+    const FAKE_PNG_B64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    const capturedLlmBodies: Array<Record<string, unknown>> = [];
+    const seenBridgeUrls: string[] = [];
+    let llmCallCount = 0;
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      seenBridgeUrls.push(url);
+
+      if (url.endsWith(AI_WORKER_PROBE_PATH)) {
+        return new Response(
+          JSON.stringify({
+            results: [{ index: 0, legal: true }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith(AI_WORKER_SCREENSHOT_PATH)) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        expect(body.view).toBe("seat");
+        expect(body.targetSeatId).toBe(TARGET_OPP_SEAT);
+        return new Response(
+          JSON.stringify({
+            protocolVersion: AI_WORKER_PROTOCOL_VERSION,
+            mimeType: "image/png",
+            width: 960,
+            height: 600,
+            view: "seat",
+            viewerSeatId: SEAT_ID,
+            targetSeatId: TARGET_OPP_SEAT,
+            imageBase64: FAKE_PNG_B64,
+            caption: "OPPONENT BOARD: TURN 4 | MAIN 1",
+          }),
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              [AI_WORKER_PROTOCOL_HEADER]: AI_WORKER_PROTOCOL_VERSION,
+            },
+          },
+        );
+      }
+
+      // Upstream OpenAI Responses API calls
+      llmCallCount += 1;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      capturedLlmBodies.push(body);
+
+      if (llmCallCount === 1) {
+        return new Response(
+          JSON.stringify({
+            model: "gpt-6.2-astra",
+            usage: { input_tokens: 120, output_tokens: 45 },
+            output_text: JSON.stringify({
+              mode: "code",
+              code: `
+                const state = spellwake.getState();
+                const probe = await spellwake.probe([{ kind: "pass" }]);
+                const shot = await spellwake.screenshot({
+                  view: "seat",
+                  targetSeatId: "${TARGET_OPP_SEAT}",
+                });
+                console.log("captured", shot.imageId);
+                return { boundary: state.boundary, legal0: probe.results[0].legal, shotCaption: shot.caption };
+              `,
+              decisionJson: null,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          model: "gpt-6.2-astra",
+          usage: { input_tokens: 260, output_tokens: 30 },
+          output_text: JSON.stringify({
+            mode: "decision",
+            code: null,
+            decisionJson: JSON.stringify({
+              action: { kind: "pass" },
+              delegate_pass: false,
+              wake: [],
+              max_skips: 0,
+            }),
+          }),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const loaderConfigs: WorkerLoaderCode[] = [];
+    const executingLoader: WorkerLoader = {
+      get(_id, getCode) {
+        const code = getCode() as WorkerLoaderCode;
+        loaderConfigs.push(code);
+        return {
+          getEntrypoint() {
+            return {
+              async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+                const req = input instanceof Request ? input : new Request(input, init);
+                const sdkSrc = (code.modules["spellwake-sdk.js"] ?? "").replace(
+                  /^export\s+/m,
+                  "",
+                );
+                const entrySrc = (code.modules["entry.js"] ?? "")
+                  .replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/spellwake-sdk\.js["'];\s*/m, "")
+                  .replace(/export\s+default\s+/m, "return ");
+                const modFactory = new Function(`${sdkSrc}\n${entrySrc}`);
+                const mod = modFactory() as {
+                  fetch: (r: Request, e: Record<string, unknown>) => Promise<Response>;
+                };
+                return mod.fetch(req, code.env ?? {});
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const env: Env = {
+      LOADER: executingLoader,
+      OPENAI_API_KEY: "sk-test-code-mode",
+      SPELLWAKE_API_URL: "https://api.spellwake.test",
+      SPELLWAKE_AI_PROBE_TOKEN: "probe-secret-token",
+    };
+
+    const res = await worker.fetch(
+      makeDecideHttpRequest(makeDecisionRequest({ tier: "advanced" })),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = aiWorkerDecisionResponseSchema.parse(await res.json());
+
+    // Verify sandboxed Dynamic Worker isolation (zero outbound internet, scoped bridge only)
+    expect(loaderConfigs).toHaveLength(1);
+    expect(loaderConfigs[0]?.globalOutbound).toBeNull();
+    expect(Object.keys(loaderConfigs[0]?.env ?? {})).toEqual(["SPELLWAKE_BRIDGE"]);
+
+    // Verify both probe and screenshot endpoints were hit via SPELLWAKE_BRIDGE
+    expect(seenBridgeUrls.some((u) => u.endsWith(AI_WORKER_PROBE_PATH))).toBe(true);
+    expect(seenBridgeUrls.some((u) => u.endsWith(AI_WORKER_SCREENSHOT_PATH))).toBe(true);
+
+    // Verify turn 2 LLM input included the PNG as a multimodal input_image block
+    expect(capturedLlmBodies).toHaveLength(2);
+    const turn2Input = capturedLlmBodies[1]?.input as Array<{
+      role: string;
+      content: Array<{ type: string; image_url?: string }>;
+    }>;
+    const imagePart = turn2Input
+      .flatMap((m) => m.content)
+      .find((p) => p.type === "input_image");
+    expect(imagePart?.image_url).toBe(`data:image/png;base64,${FAKE_PNG_B64}`);
+
+    // Verify Code Mode telemetry counters
+    expect(body.telemetry?.codeModeUsed).toBe(true);
+    expect(body.telemetry?.codeExecutions).toBe(1);
+    expect(body.telemetry?.screenshotsTaken).toBe(1);
+    expect(body.telemetry?.probeCalls).toBe(1);
+  });
+
+  test("Dynamic Worker Code Mode supports draft-pick, limited-deckbuild, and sideboard boundaries", async () => {
+    const executingLoader: WorkerLoader = {
+      get(_id, getCode) {
+        const code = getCode() as WorkerLoaderCode;
+        return {
+          getEntrypoint() {
+            return {
+              async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+                const req = input instanceof Request ? input : new Request(input, init);
+                const sdkSrc = (code.modules["spellwake-sdk.js"] ?? "").replace(
+                  /^export\s+/m,
+                  "",
+                );
+                const entrySrc = (code.modules["entry.js"] ?? "")
+                  .replace(/^import\s+\{[^}]+\}\s+from\s+["']\.\/spellwake-sdk\.js["'];\s*/m, "")
+                  .replace(/export\s+default\s+/m, "return ");
+                const mod = new Function(`${sdkSrc}\n${entrySrc}`)() as {
+                  fetch: (r: Request, e: Record<string, unknown>) => Promise<Response>;
+                };
+                return mod.fetch(req, code.env ?? {});
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          model: "gpt-6.2-astra",
+          output_text: JSON.stringify({
+            mode: "code",
+            code: `
+              const st = spellwake.getState();
+              if (st.boundary === "draft-pick") {
+                const bolts = spellwake.inspectCard("lightning");
+                return { finalDecision: { pickItemIds: [bolts[0].id] } };
+              }
+              if (st.boundary === "limited-deckbuild") {
+                const check = spellwake.validateDeck({
+                  mainboard: Array.from({ length: 23 }, (_, i) => ({ cardName: "Card " + i, quantity: 1 })),
+                  basics: { Mountain: 9, Forest: 8 },
+                  minDeckSize: 40,
+                });
+                if (!check.valid) throw new Error(check.errors.join("; "));
+                return {
+                  finalDecision: {
+                    mainboard: [{ cardName: "Lightning Bolt", quantity: 23 }],
+                    sideboard: [],
+                    basics: { Mountain: 9, Forest: 8 },
+                  },
+                };
+              }
+              return { finalDecision: { keepDeck: true, mainboard: [], sideboard: [] } };
+            `,
+            decisionJson: null,
+          }),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const env: Env = {
+      LOADER: executingLoader,
+      OPENAI_API_KEY: "sk-test-limited",
+    };
+
+    // 1. Draft pick boundary
+    const draftRes = await worker.fetch(
+      makeDecideHttpRequest(
+        makeDecisionRequest({
+          boundary: "draft-pick",
+          prompt: {
+            system: "Draft AI",
+            user: "Pick 1 card",
+            compactState: {
+              boundary: "draft-pick",
+              pack: [{ id: "item-bolt-1", name: "Lightning Bolt", manaCost: "{R}" }],
+              pool: [],
+            },
+          },
+          responseSchema: { type: "object", properties: { pickItemIds: { type: "array" } } },
+        }),
+      ),
+      env,
+    );
+    expect(draftRes.status).toBe(200);
+    const draftParsed = aiWorkerDecisionResponseSchema.parse(await draftRes.json());
+    expect(draftParsed.plan.pickItemIds).toEqual(["item-bolt-1"]);
+
+    // 2. Limited deckbuild boundary
+    const deckRes = await worker.fetch(
+      makeDecideHttpRequest(
+        makeDecisionRequest({
+          boundary: "limited-deckbuild",
+          prompt: {
+            system: "Deckbuild AI",
+            user: "Build 40-card deck",
+            compactState: { boundary: "limited-deckbuild", pool: [] },
+          },
+          responseSchema: { type: "object", properties: { mainboard: { type: "array" } } },
+        }),
+      ),
+      env,
+    );
+    expect(deckRes.status).toBe(200);
+    const deckParsed = aiWorkerDecisionResponseSchema.parse(await deckRes.json());
+    expect(Array.isArray(deckParsed.plan.mainboard)).toBe(true);
+
+    // 3. Sideboard boundary
+    const sbRes = await worker.fetch(
+      makeDecideHttpRequest(
+        makeDecisionRequest({
+          boundary: "sideboard",
+          prompt: {
+            system: "Sideboard AI",
+            user: "Sideboard for game 2",
+            compactState: { boundary: "sideboard", mainboard: [], sideboard: [] },
+          },
+          responseSchema: { type: "object", properties: { keepDeck: { type: "boolean" } } },
+        }),
+      ),
+      env,
+    );
+    expect(sbRes.status).toBe(200);
+    const sbParsed = aiWorkerDecisionResponseSchema.parse(await sbRes.json());
+    expect(sbParsed.plan.keepDeck).toBe(true);
+  });
+
+  test("capturePlayerScreenshot validates schema and sends Bearer + protocol headers", async () => {
+    const FAKE_PNG_B64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let seenHeaders: Headers | null = null;
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seenHeaders = new Headers(init?.headers);
+      return new Response(
+        JSON.stringify({
+          protocolVersion: AI_WORKER_PROTOCOL_VERSION,
+          mimeType: "image/png",
+          width: 720,
+          height: 480,
+          view: "draft",
+          viewerSeatId: SEAT_ID,
+          imageBase64: FAKE_PNG_B64,
+          caption: "SPELLWAKE DRAFT | PACK 1 PICK 1",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const shot = await capturePlayerScreenshot(
+      { seatId: SEAT_ID, view: "draft", width: 720, height: 480 },
+      {
+        SPELLWAKE_API_URL: "https://api.spellwake.test",
+        SPELLWAKE_AI_PROBE_TOKEN: "secret-shot-token",
+      },
+      { fetchImpl: mockFetch },
+    );
+
+    expect(shot.mimeType).toBe("image/png");
+    expect(shot.width).toBe(720);
+    expect(seenHeaders!.get("Authorization")).toBe("Bearer secret-shot-token");
+    expect(seenHeaders!.get(AI_WORKER_PROTOCOL_HEADER)).toBe(AI_WORKER_PROTOCOL_VERSION);
+  });
+
+  test("Code Mode uses output_text for assistant history and unique isolate keys across revision=0 drafts", async () => {
+    const seenIsolateKeys: string[] = [];
+    const seenLlmBodies: Array<Record<string, unknown>> = [];
+    let callIdx = 0;
+
+    const trackingLoader: WorkerLoader = {
+      get(key, factory) {
+        seenIsolateKeys.push(key);
+        return {
+          getEntrypoint() {
+            return {
+              async fetch() {
+                const def = await factory();
+                return new Response(
+                  JSON.stringify({ ok: true, result: { keyLen: def.mainModule.length }, logs: [] }),
+                  { status: 200, headers: { "Content-Type": "application/json" } },
+                );
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      seenLlmBodies.push(body);
+      callIdx += 1;
+      if (callIdx === 1) {
+        return new Response(
+          JSON.stringify({
+            output_text: JSON.stringify({
+              mode: "code",
+              code: "return { pick: 1 };",
+              decisionJson: null,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (callIdx === 2) {
+        return new Response(
+          JSON.stringify({
+            output_text: JSON.stringify({
+              mode: "decision",
+              code: null,
+              decisionJson: JSON.stringify({ pickItemIds: ["item-1"], burnItemId: null }),
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (callIdx === 3) {
+        return new Response(
+          JSON.stringify({
+            output_text: JSON.stringify({
+              mode: "code",
+              code: "return { pick: 2 };",
+              decisionJson: null,
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          output_text: JSON.stringify({
+            mode: "decision",
+            code: null,
+            decisionJson: JSON.stringify({ pickItemIds: ["item-2"], burnItemId: null }),
+          }),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const env: Env = {
+      LOADER: trackingLoader,
+      OPENAI_API_KEY: "sk-test-coderegress",
+    };
+
+    const makeZeroRevDraft = () =>
+      makeDecideHttpRequest(
+        makeDecisionRequest({
+          boundary: "draft-pick",
+          basis: { gameId: GAME_ID, contextId: GAME_ID, epoch: "0", revision: "0" },
+          responseSchema: { type: "object", properties: { pickItemIds: { type: "array" } } },
+        }),
+      );
+
+    const r1 = await worker.fetch(makeZeroRevDraft(), env);
+    expect(r1.status).toBe(200);
+    const r2 = await worker.fetch(makeZeroRevDraft(), env);
+    expect(r2.status).toBe(200);
+
+    // Assistant turn in second LLM call MUST use output_text (OpenAI Responses API requirement)
+    const secondInput = seenLlmBodies[1]?.input as Array<{
+      role: string;
+      content: Array<{ type: string }>;
+    }>;
+    const assistantMsg = secondInput.find((m) => m.role === "assistant");
+    expect(assistantMsg?.content[0]?.type).toBe("output_text");
+
+    // Distinct code snippets at basis.revision=0 MUST produce distinct isolate keys
+    expect(seenIsolateKeys.length).toBe(2);
+    expect(seenIsolateKeys[0]).not.toBe(seenIsolateKeys[1]);
   });
 });

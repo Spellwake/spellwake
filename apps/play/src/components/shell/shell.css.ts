@@ -107,43 +107,54 @@ globalStyle(`${railSlot} a`, {
 const HEADER_DIP_MASK =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 136 16' preserveAspectRatio='none'%3E%3Cpath fill='%23000' d='M0,0 L136,0 L136,2 C104,2 96,15.5 68,15.5 C40,15.5 32,2 0,2 Z'/%3E%3C/svg%3E\")";
 
-export const header = style({
-  position: "relative",
-  zIndex: 2,
-  isolation: "isolate",
-  flexShrink: 0,
+/** Both frames align the same controls to the viewport, including device insets. */
+export const headerBox = style({
   minHeight: shellTokens.headerHeight,
   paddingBlock: 0,
   paddingInline:
     "max(32px, env(safe-area-inset-left, 0px)) max(32px, env(safe-area-inset-right, 0px))",
   display: "flex",
   alignItems: "stretch",
-  gap: "24px",
-  font: `500 24px/1 ${shellTokens.serif}`,
   selectors: {
-    // Full-width bottom hairline starting cleanly where the 136px sweeping curve ends.
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: "1px",
-      background: `linear-gradient(90deg, transparent 0 136px, ${shellTokens.headerEdge} 136px)`,
-      pointerEvents: "none",
-    },
-    [`${compact}::after`]: {
-      background: shellTokens.headerEdge,
-    },
     [compact]: {
       minHeight: shellTokens.compactBar,
       paddingInline:
         "max(22px, env(safe-area-inset-left, 0px)) max(22px, env(safe-area-inset-right, 0px))",
       paddingTop: "env(safe-area-inset-top, 0px)",
-      gap: "18px",
     },
   },
 });
+
+export const header = style([
+  headerBox,
+  {
+    position: "relative",
+    zIndex: 2,
+    isolation: "isolate",
+    flexShrink: 0,
+    gap: "24px",
+    font: `500 24px/1 ${shellTokens.serif}`,
+    selectors: {
+      // Full-width bottom hairline starting cleanly where the 136px sweeping curve ends.
+      "&::after": {
+        content: '""',
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        height: "1px",
+        background: `linear-gradient(90deg, transparent 0 136px, ${shellTokens.headerEdge} 136px)`,
+        pointerEvents: "none",
+      },
+      [`${compact}::after`]: {
+        background: shellTokens.headerEdge,
+      },
+      [compact]: {
+        gap: "18px",
+      },
+    },
+  },
+]);
 
 /** Single unified frosted-glass layer spanning the header and its sweeping logo curve. */
 export const headerBackdrop = style({
@@ -330,6 +341,8 @@ export const marker = style({
 });
 
 export const headerActions = style({
+  pointerEvents: "auto",
+  flexShrink: 0,
   display: "flex",
   alignItems: "center",
   gap: "26px",

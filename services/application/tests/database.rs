@@ -7,7 +7,7 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 175;
+const APPLICATION_TABLE_COUNT: i64 = 176;
 const APPLICATION_VIEW_COUNT: i64 = 12;
 
 #[path = "database/game_scope.rs"]

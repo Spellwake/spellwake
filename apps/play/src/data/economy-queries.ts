@@ -55,11 +55,13 @@ function pageOptions<T extends { nextCursor: string | null }>(
     after: string | null,
     signal: AbortSignal,
   ) => Promise<ApiResponse<T>>,
+  staleTime = 0,
 ) {
   return infiniteQueryOptions({
     queryKey: [...key(scope, family), filter],
     enabled: enabled && scope !== null,
     initialPageParam: null as string | null,
+    staleTime,
     queryFn: ({ signal, pageParam }) =>
       projection(scope, signal, (source, bearer) =>
         read(source, bearer, pageParam, signal),
@@ -81,6 +83,7 @@ export function inventoryQueryOptions(
     enabled,
     (source, bearer, after, signal) =>
       source.services.api.inventory(bearer, after, signal),
+    30_000,
   );
 }
 /** Filter and page size participate in cache identity; cursors belong to each infinite query. */
@@ -127,6 +130,7 @@ export function marketQueryOptions(
         signal,
       );
     },
+    15_000,
   );
 }
 function detailOptions<T>(
@@ -266,6 +270,7 @@ export function packProductsQueryOptions(
         after,
         signal,
       ),
+    5 * 60_000,
   );
 }
 let activeQuoteReads = 0;

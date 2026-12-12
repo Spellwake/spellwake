@@ -14,6 +14,23 @@ export type {
   BuilderListSection,
   BuilderStepperModifiers,
 } from "./BuilderListPane";
+export { BuilderManaCurveDock } from "./BuilderManaCurveDock";
+export type { BuilderManaCurveDockProps } from "./BuilderManaCurveDock";
+export {
+  computeManaCurve,
+  entryCurveBucketIndex,
+  formatPipCount,
+  MANA_CURVE_BUCKET_LABELS,
+  MANA_PIP_COLORS,
+} from "./mana-curve";
+export type {
+  ManaCurveBucket,
+  ManaCurveBucketIndex,
+  ManaCurveEntryInput,
+  ManaCurveSummary,
+  ManaPipColor,
+  ManaPipStat,
+} from "./mana-curve";
 export { BuilderShell, EMPTY_BUILDER_APPEARANCE } from "./BuilderShell";
 export type { BuilderPane, BuilderShellProps } from "./BuilderShell";
 export {

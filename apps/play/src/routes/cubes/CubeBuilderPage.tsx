@@ -400,13 +400,16 @@ function ReadyCubeBuilder({
     }));
   }, [cube.entries]);
 
-  const isDirty =
-    draft.name !== saved.name ||
-    draft.faceDefinitionId !== saved.faceDefinitionId ||
-    draft.facePrintingId !== saved.facePrintingId ||
-    JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
-    JSON.stringify(draft.rules) !== JSON.stringify(saved.rules) ||
-    serializeCubeEntries(draft.entries) !== serializeCubeEntries(saved.entries);
+  const isDirty = useMemo(
+    () =>
+      draft.name !== saved.name ||
+      draft.faceDefinitionId !== saved.faceDefinitionId ||
+      draft.facePrintingId !== saved.facePrintingId ||
+      JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
+      JSON.stringify(draft.rules) !== JSON.stringify(saved.rules) ||
+      serializeCubeEntries(draft.entries) !== serializeCubeEntries(saved.entries),
+    [draft, saved],
+  );
 
   const collectionInventory = useWholeInventory(cube.mode === "collection");
   const { ownedByPrinting, heldByPrinting } = useMemo(() => {
@@ -518,9 +521,54 @@ function ReadyCubeBuilder({
   const [selectedId, setSelectedId] = useState<string | null>(
     cube.entries[0]?.id ?? null,
   );
+  const [previewSelectedId, setPreviewSelectedId] = useState<string | null>(
+    cube.entries[0]?.id ?? null,
+  );
   const [previewSearchCard, setPreviewSearchCard] = useState<CubeCard | null>(
     null,
   );
+  const [debouncedSearchCard, setDebouncedSearchCard] =
+    useState<CubeCard | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+  const lastArrowAtRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitCubeSelection = (
+    nextEntryId: string | null,
+    nextSearchCard: CubeCard | null,
+    fromArrow: boolean,
+  ): void => {
+    setSelectedId(nextEntryId);
+    setPreviewSearchCard(nextSearchCard);
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (!fromArrow) {
+      setPreviewSelectedId(nextEntryId);
+      setDebouncedSearchCard(nextSearchCard);
+      return;
+    }
+    const now = performance.now();
+    const rapid = now - lastArrowAtRef.current < 220;
+    lastArrowAtRef.current = now;
+    if (!rapid) {
+      setPreviewSelectedId(nextEntryId);
+      setDebouncedSearchCard(nextSearchCard);
+      return;
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewSelectedId(nextEntryId);
+      setDebouncedSearchCard(nextSearchCard);
+    }, 140);
+  };
   const [tagInput, setTagInput] = useState("");
   const [tagPopoverOpen, setTagPopoverOpen] = useState(false);
   const tagDockRef = useRef<HTMLDivElement | null>(null);
@@ -623,14 +671,27 @@ function ReadyCubeBuilder({
     [filteredEntries, groupBy, sortBy],
   );
 
+  const mappedSearchResults = useMemo(
+    () =>
+      search.results.map((card) => ({
+        ...card,
+        id: card.definitionId,
+      })),
+    [search.results],
+  );
+
   const selectedEntry = useMemo(
     () => draft.entries.find((entry) => entry.id === selectedId) ?? null,
     [draft.entries, selectedId],
   );
-  const activeSelectionKey = previewSearchCard
-    ? `search:${previewSearchCard.definitionId}`
-    : selectedEntry
-      ? `entry:${selectedEntry.id}`
+  const previewEntry = useMemo(
+    () => draft.entries.find((entry) => entry.id === previewSelectedId) ?? null,
+    [draft.entries, previewSelectedId],
+  );
+  const activeSelectionKey = debouncedSearchCard
+    ? `search:${debouncedSearchCard.definitionId}`
+    : previewEntry
+      ? `entry:${previewEntry.id}`
       : null;
   const resolvedPrinting =
     activeSelectionKey && activePrinting?.key === activeSelectionKey
@@ -638,11 +699,10 @@ function ReadyCubeBuilder({
       : null;
 
   const inspectedCard: CubeCard | null =
-    previewSearchCard ?? selectedEntry?.card ?? null;
+    debouncedSearchCard ?? previewEntry?.card ?? null;
 
   const selectEntry = (entryId: string | null): void => {
-    setPreviewSearchCard(null);
-    setSelectedId(entryId);
+    commitCubeSelection(entryId, null, false);
     setQuantityDraft(null);
     setQuantityError(null);
     if (entryId) setPane("inspector");
@@ -651,7 +711,7 @@ function ReadyCubeBuilder({
   const selectAfterRemoving = (removedId: string, focusRow = false): void => {
     const nextTarget = findNextVisualSelection(groups, removedId);
     if (!nextTarget) {
-      setSelectedId(null);
+      commitCubeSelection(null, null, false);
       return;
     }
     setCollapsed((current) =>
@@ -659,7 +719,7 @@ function ReadyCubeBuilder({
         ? current.filter((l) => l !== nextTarget.groupLabel)
         : current,
     );
-    setSelectedId(nextTarget.entryId);
+    commitCubeSelection(nextTarget.entryId, null, false);
     if (focusRow) {
       focusBuilderEntry(deckScrollRef, nextTarget.entryId);
     }
@@ -760,27 +820,33 @@ function ReadyCubeBuilder({
     }
 
     const wantConsidering = targetSection === "considering";
-    setPreviewSearchCard(null);
+    const existing = draft.entries.find(
+      (entry) =>
+        entry.definitionId === picked.card.definitionId &&
+        entry.printingId === picked.printingId &&
+        isConsideringEntry(entry) === wantConsidering,
+    );
+    const nextId = existing ? existing.id : crypto.randomUUID();
+    commitCubeSelection(nextId, null, false);
     setDraft((prev) => {
-      const existing = prev.entries.find(
+      const prevExisting = prev.entries.find(
         (entry) =>
           entry.definitionId === picked.card.definitionId &&
           entry.printingId === picked.printingId &&
           isConsideringEntry(entry) === wantConsidering,
       );
-      if (existing) {
-        setSelectedId(existing.id);
+      if (prevExisting) {
         return {
           ...prev,
           entries: prev.entries.map((entry) =>
-            entry.id === existing.id
+            entry.id === prevExisting.id
               ? { ...entry, quantity: Math.min(99, entry.quantity + 1) }
               : entry,
           ),
         };
       }
       const created: CubeEntry = {
-        id: crypto.randomUUID(),
+        id: nextId,
         definitionId: picked.card.definitionId,
         printingId: picked.printingId,
         name: picked.card.name,
@@ -788,7 +854,6 @@ function ReadyCubeBuilder({
         tags: wantConsidering ? [CONSIDERING_TAG] : [],
         card: picked.card,
       };
-      setSelectedId(created.id);
       return { ...prev, entries: [...prev.entries, created] };
     });
   };
@@ -988,8 +1053,7 @@ function ReadyCubeBuilder({
         current.includes(label) ? current.filter((l) => l !== label) : current,
       ),
     onSelectEntry: (entryId) => {
-      setPreviewSearchCard(null);
-      setSelectedId(entryId);
+      commitCubeSelection(entryId, null, true);
       setQuantityDraft(null);
       setQuantityError(null);
     },
@@ -1099,6 +1163,7 @@ function ReadyCubeBuilder({
               faceUrl: entry.card?.faceUrl ?? null,
               subLabel: entry.card?.type ?? "",
               ...(entry.card?.cost ? { cost: entry.card.cost } : {}),
+              manaValue: entry.card?.manaValue ?? null,
               invalidMark: tagBadge,
               ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${section === "main" ? "Main" : "Considering"}`,
               raw: entry,
@@ -1402,7 +1467,13 @@ function ReadyCubeBuilder({
               }
             : null
         }
-        fallbackName={selectedEntry?.name ?? previewSearchCard?.name ?? null}
+        fallbackName={
+          debouncedSearchCard?.name ??
+          previewSearchCard?.name ??
+          previewEntry?.name ??
+          selectedEntry?.name ??
+          null
+        }
       >
         {selectedEntry && !previewSearchCard ? (
           <>
@@ -1459,119 +1530,142 @@ function ReadyCubeBuilder({
                 {isConsideringEntry(selectedEntry) ? "Main" : "Considering"}
               </ActionButton>
             </div>
-            <PrintingPicker
-              definitionId={selectedEntry.definitionId}
-              selectedPrintingId={selectedEntry.printingId}
-              currentFaceUrl={inspectedCard?.faceUrl ?? null}
-              mode={cube.mode === "open" ? "open" : "collection"}
-              onResolveActive={(choice, choices) => {
-                setChoicesByDefId((prev) =>
-                  prev[selectedEntry.definitionId] === choices
-                    ? prev
-                    : { ...prev, [selectedEntry.definitionId]: choices },
-                );
-                setActivePrinting(
-                  choice
-                    ? { key: `entry:${selectedEntry.id}`, choice, choices }
-                    : null,
-                );
-              }}
-              onSelect={(choice, choices) => {
-                setChoicesByDefId((prev) =>
-                  prev[selectedEntry.definitionId] === choices
-                    ? prev
-                    : { ...prev, [selectedEntry.definitionId]: choices },
-                );
-                if (
-                  cube.mode === "collection" &&
-                  !isConsideringEntry(selectedEntry) &&
-                  !isUnlimitedBasicEntry(selectedEntry)
-                ) {
-                  const owned =
-                    choice.ownedCopies ??
-                    ownedByPrinting.get(choice.printingId) ??
-                    0;
-                  const alreadyUsed = usedCopiesOfPrinting(
-                    draft.entries.filter((e) => e.id !== selectedEntry.id),
-                    choice.printingId,
-                  );
-                  if (alreadyUsed >= owned) {
-                    toast(
-                      "All owned copies of that printing are already in this cube.",
+            {(() => {
+              const printingEntry = previewEntry ?? selectedEntry;
+              return (
+                <PrintingPicker
+                  definitionId={printingEntry.definitionId}
+                  selectedPrintingId={printingEntry.printingId}
+                  currentFaceUrl={inspectedCard?.faceUrl ?? null}
+                  mode={cube.mode === "open" ? "open" : "collection"}
+                  ownedByPrinting={
+                    cube.mode === "collection" ? ownedByPrinting : undefined
+                  }
+                  onResolveActive={(choice, choices) => {
+                    setChoicesByDefId((prev) =>
+                      prev[printingEntry.definitionId] === choices
+                        ? prev
+                        : { ...prev, [printingEntry.definitionId]: choices },
                     );
-                    return;
-                  }
-                }
-                setActivePrinting({
-                  key: `entry:${selectedEntry.id}`,
-                  choice,
-                  choices,
-                });
-                setDraft((prev) => {
-                  const existingTarget = prev.entries.find(
-                    (e) =>
-                      e.id !== selectedEntry.id &&
-                      e.definitionId === selectedEntry.definitionId &&
-                      e.printingId === choice.printingId &&
-                      isConsideringEntry(e) ===
-                        isConsideringEntry(selectedEntry),
-                  );
-                  if (existingTarget) {
-                    setSelectedId(existingTarget.id);
-                    return {
-                      ...prev,
-                      entries: prev.entries
-                        .filter((e) => e.id !== selectedEntry.id)
-                        .map((e) =>
-                          e.id === existingTarget.id
+                    setActivePrinting(
+                      choice
+                        ? { key: `entry:${printingEntry.id}`, choice, choices }
+                        : null,
+                    );
+                  }}
+                  onSelect={(choice, choices) => {
+                    setChoicesByDefId((prev) =>
+                      prev[printingEntry.definitionId] === choices
+                        ? prev
+                        : { ...prev, [printingEntry.definitionId]: choices },
+                    );
+                    if (
+                      cube.mode === "collection" &&
+                      !isConsideringEntry(printingEntry) &&
+                      !isUnlimitedBasicEntry(printingEntry)
+                    ) {
+                      const owned =
+                        choice.ownedCopies ??
+                        ownedByPrinting.get(choice.printingId) ??
+                        0;
+                      const alreadyUsed = usedCopiesOfPrinting(
+                        draft.entries.filter((e) => e.id !== printingEntry.id),
+                        choice.printingId,
+                      );
+                      if (alreadyUsed >= owned) {
+                        toast(
+                          "All owned copies of that printing are already in this cube.",
+                        );
+                        return;
+                      }
+                    }
+                    const existingTarget = draft.entries.find(
+                      (e) =>
+                        e.id !== printingEntry.id &&
+                        e.definitionId === printingEntry.definitionId &&
+                        e.printingId === choice.printingId &&
+                        isConsideringEntry(e) ===
+                          isConsideringEntry(printingEntry),
+                    );
+                    const nextSelectedId = existingTarget
+                      ? existingTarget.id
+                      : printingEntry.id;
+                    setActivePrinting({
+                      key: `entry:${nextSelectedId}`,
+                      choice,
+                      choices,
+                    });
+                    if (existingTarget) {
+                      commitCubeSelection(existingTarget.id, null, false);
+                    }
+                    setDraft((prev) => {
+                      const prevTarget = prev.entries.find(
+                        (e) =>
+                          e.id !== printingEntry.id &&
+                          e.definitionId === printingEntry.definitionId &&
+                          e.printingId === choice.printingId &&
+                          isConsideringEntry(e) ===
+                            isConsideringEntry(printingEntry),
+                      );
+                      if (prevTarget) {
+                        return {
+                          ...prev,
+                          entries: prev.entries
+                            .filter((e) => e.id !== printingEntry.id)
+                            .map((e) =>
+                              e.id === prevTarget.id
+                                ? {
+                                    ...e,
+                                    quantity: Math.min(
+                                      99,
+                                      e.quantity + printingEntry.quantity,
+                                    ),
+                                  }
+                                : e,
+                            ),
+                        };
+                      }
+                      const isActiveFace =
+                        prev.faceDefinitionId === printingEntry.definitionId &&
+                        (prev.facePrintingId === null ||
+                          prev.facePrintingId === printingEntry.printingId);
+                      return {
+                        ...prev,
+                        ...(isActiveFace
+                          ? { facePrintingId: choice.printingId }
+                          : {}),
+                        entries: prev.entries.map((entry) =>
+                          entry.id === printingEntry.id
                             ? {
-                                ...e,
-                                quantity: Math.min(
-                                  99,
-                                  e.quantity + selectedEntry.quantity,
-                                ),
+                                ...entry,
+                                printingId: choice.printingId,
+                                ...(entry.card
+                                  ? {
+                                      card: {
+                                        ...entry.card,
+                                        printingId: choice.printingId,
+                                        faceUrl:
+                                          choice.faceUrl ?? entry.card.faceUrl,
+                                        finish:
+                                          choice.finish ??
+                                          entry.card.finish ??
+                                          null,
+                                        promoTypes:
+                                          choice.promoTypes ??
+                                          entry.card.promoTypes ??
+                                          null,
+                                      },
+                                    }
+                                  : {}),
                               }
-                            : e,
+                            : entry,
                         ),
-                    };
-                  }
-                  const isActiveFace =
-                    prev.faceDefinitionId === selectedEntry.definitionId &&
-                    (prev.facePrintingId === null ||
-                      prev.facePrintingId === selectedEntry.printingId);
-                  return {
-                    ...prev,
-                    ...(isActiveFace ? { facePrintingId: choice.printingId } : {}),
-                    entries: prev.entries.map((entry) =>
-                      entry.id === selectedEntry.id
-                        ? {
-                            ...entry,
-                            printingId: choice.printingId,
-                            ...(entry.card
-                              ? {
-                                  card: {
-                                    ...entry.card,
-                                    printingId: choice.printingId,
-                                    faceUrl:
-                                      choice.faceUrl ?? entry.card.faceUrl,
-                                    finish:
-                                      choice.finish ??
-                                      entry.card.finish ??
-                                      null,
-                                    promoTypes:
-                                      choice.promoTypes ??
-                                      entry.card.promoTypes ??
-                                      null,
-                                  },
-                                }
-                              : {}),
-                          }
-                        : entry,
-                    ),
-                  };
-                });
-              }}
-            />
+                      };
+                    });
+                  }}
+                />
+              );
+            })()}
           </>
         ) : (
           previewSearchCard && (
@@ -1594,42 +1688,58 @@ function ReadyCubeBuilder({
                   </ActionButton>
                 </div>
               </div>
-              <PrintingPicker
-                definitionId={previewSearchCard.definitionId}
-                selectedPrintingId={
-                  resolvedPrinting?.printingId ?? previewSearchCard.printingId
-                }
-                currentFaceUrl={previewSearchCard.faceUrl}
-                mode={cube.mode === "open" ? "open" : "collection"}
-                onResolveActive={(choice, choices) => {
-                  setChoicesByDefId((prev) =>
-                    prev[previewSearchCard.definitionId] === choices
-                      ? prev
-                      : { ...prev, [previewSearchCard.definitionId]: choices },
-                  );
-                  setActivePrinting(
-                    choice
-                      ? {
-                          key: `search:${previewSearchCard.definitionId}`,
-                          choice,
-                          choices,
-                        }
-                      : null,
-                  );
-                }}
-                onSelect={(choice, choices) => {
-                  setChoicesByDefId((prev) =>
-                    prev[previewSearchCard.definitionId] === choices
-                      ? prev
-                      : { ...prev, [previewSearchCard.definitionId]: choices },
-                  );
-                  setActivePrinting({
-                    key: `search:${previewSearchCard.definitionId}`,
-                    choice,
-                    choices,
-                  });
-                }}
-              />
+              {(() => {
+                const printingSearchCard =
+                  debouncedSearchCard ?? previewSearchCard;
+                return (
+                  <PrintingPicker
+                    definitionId={printingSearchCard.definitionId}
+                    selectedPrintingId={
+                      resolvedPrinting?.printingId ??
+                      printingSearchCard.printingId
+                    }
+                    currentFaceUrl={printingSearchCard.faceUrl}
+                    mode={cube.mode === "open" ? "open" : "collection"}
+                    ownedByPrinting={
+                      cube.mode === "collection" ? ownedByPrinting : undefined
+                    }
+                    onResolveActive={(choice, choices) => {
+                      setChoicesByDefId((prev) =>
+                        prev[printingSearchCard.definitionId] === choices
+                          ? prev
+                          : {
+                              ...prev,
+                              [printingSearchCard.definitionId]: choices,
+                            },
+                      );
+                      setActivePrinting(
+                        choice
+                          ? {
+                              key: `search:${printingSearchCard.definitionId}`,
+                              choice,
+                              choices,
+                            }
+                          : null,
+                      );
+                    }}
+                    onSelect={(choice, choices) => {
+                      setChoicesByDefId((prev) =>
+                        prev[printingSearchCard.definitionId] === choices
+                          ? prev
+                          : {
+                              ...prev,
+                              [printingSearchCard.definitionId]: choices,
+                            },
+                      );
+                      setActivePrinting({
+                        key: `search:${printingSearchCard.definitionId}`,
+                        choice,
+                        choices,
+                      });
+                    }}
+                  />
+                );
+              })()}
             </>
           )
         )}
@@ -1734,17 +1844,14 @@ function ReadyCubeBuilder({
           onTypeChange: search.setType,
         }}
         state={search.state}
-        results={search.results.map((card) => ({
-          ...card,
-          id: card.definitionId,
-        }))}
+        results={mappedSearchResults}
         selectedId={previewSearchCard?.definitionId ?? null}
         searchWrapRef={searchWrapRef}
         searchListRef={searchListRef}
         addLabel={(card) => `Add ${card.name} to cube`}
-        onSelect={(card) => {
-          setPreviewSearchCard(card);
-          setPane("inspector");
+        onSelect={(card, fromArrow) => {
+          commitCubeSelection(selectedId, card, Boolean(fromArrow));
+          if (!fromArrow) setPane("inspector");
         }}
         onAdd={(card) => addCardToCube(card)}
       />

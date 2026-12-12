@@ -5,11 +5,18 @@
 //! holding controller secrets, mutating game state, or writing to any journal.
 use super::*;
 use crate::{
-    ai_runtime::worker_provider::{
-        AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AiWorkerProbeRequest,
-        AiWorkerProbeResponse,
+    ai_runtime::{
+        screenshot::{
+            render_board_screenshot, render_deckbuild_screenshot, render_draft_screenshot,
+            render_sideboard_screenshot,
+        },
+        worker_provider::{
+            AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AiWorkerProbeRequest,
+            AiWorkerProbeResponse, AiWorkerScreenshotRequest, AiWorkerScreenshotResponse,
+            AiWorkerScreenshotView,
+        },
     },
-    native_game::{NativeProbeOutcome, NativeSourceRepository},
+    native_game::{NativeProbeOutcome, NativeScreenshotViewOutcome, NativeSourceRepository},
     player_wire::MAX_PLAYER_WIRE_BYTES,
 };
 use axum::http::HeaderName;
@@ -116,6 +123,193 @@ pub(super) async fn probe(State(state): State<ApiState>, request: Request) -> Re
                     fail(StatusCode::NOT_FOUND, "game", "unavailable")
                 }
                 Ok(NativeProbeOutcome::StaleBasis) => fail(StatusCode::CONFLICT, "basis", "stale"),
+                Err(_) => unavailable(),
+            }
+        })
+        .await
+}
+
+fn render_context_screenshot(
+    view: AiWorkerScreenshotView,
+    ctx: &serde_json::Map<String, Value>,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Option<(
+    AiWorkerScreenshotView,
+    crate::ai_runtime::screenshot::RenderedScreenshot,
+)> {
+    let val = Value::Object(ctx.clone());
+    match view {
+        AiWorkerScreenshotView::Draft => Some((view, render_draft_screenshot(&val, width, height))),
+        AiWorkerScreenshotView::Deckbuild => {
+            Some((view, render_deckbuild_screenshot(&val, width, height)))
+        }
+        AiWorkerScreenshotView::Sideboard => {
+            Some((view, render_sideboard_screenshot(&val, width, height)))
+        }
+        AiWorkerScreenshotView::Current => match ctx.get("boundary").and_then(Value::as_str) {
+            Some("draft-pick" | "draft_pick") => Some((
+                AiWorkerScreenshotView::Draft,
+                render_draft_screenshot(&val, width, height),
+            )),
+            Some("limited-deckbuild" | "limited_deckbuild") => Some((
+                AiWorkerScreenshotView::Deckbuild,
+                render_deckbuild_screenshot(&val, width, height),
+            )),
+            Some("sideboard") => Some((
+                AiWorkerScreenshotView::Sideboard,
+                render_sideboard_screenshot(&val, width, height),
+            )),
+            _ => None,
+        },
+        AiWorkerScreenshotView::Board
+        | AiWorkerScreenshotView::Seat
+        | AiWorkerScreenshotView::Overview => None,
+    }
+}
+
+fn screenshot_json_response(
+    view: AiWorkerScreenshotView,
+    viewer_seat_id: Uuid,
+    target_seat_id: Option<Uuid>,
+    rendered: crate::ai_runtime::screenshot::RenderedScreenshot,
+) -> Response {
+    let body = AiWorkerScreenshotResponse {
+        protocol_version: AI_WORKER_PROTOCOL_VERSION.to_owned(),
+        mime_type: "image/png".to_owned(),
+        width: rendered.width,
+        height: rendered.height,
+        view,
+        viewer_seat_id,
+        target_seat_id,
+        image_base64: rendered.to_base64(),
+        caption: rendered.caption,
+    };
+    if body.validate().is_err() {
+        return unavailable();
+    }
+    let mut response = (StatusCode::OK, Json(body)).into_response();
+    response.headers_mut().insert(
+        PROTOCOL_HEADER_NAME,
+        HeaderValue::from_static(AI_WORKER_PROTOCOL_VERSION),
+    );
+    response
+}
+
+/// Strictly read-only player-perspective screenshot renderer (`POST /v1/internal/ai/screenshot`).
+///
+/// Renders strictly what the requesting AI seat is allowed to see (own hand, public
+/// zones, stack, and only revealed opponent hand cards in `SeatKnowledgeView`; never
+/// hidden opponent hand or hidden library cards). Supports live boards, target-seat
+/// inspection, overview, draft packs, sealed/limited deckbuilding, and sideboarding.
+pub(super) async fn screenshot(State(state): State<ApiState>, request: Request) -> Response {
+    let Some(expected_token) = state
+        .config
+        .ai_worker_token
+        .as_deref()
+        .filter(|token| !token.is_empty())
+    else {
+        return unavailable();
+    };
+
+    let provided_token = match bearer(request.headers()) {
+        Ok(token) => token,
+        Err(_) => return fail(StatusCode::UNAUTHORIZED, "authorization", "unauthorized"),
+    };
+    if !constant_time_token_eq(expected_token, &provided_token) {
+        return fail(StatusCode::UNAUTHORIZED, "authorization", "unauthorized");
+    }
+
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    if !validate_protocol_header(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "protocol", "invalid");
+    }
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let bytes = match to_bytes(request.into_body(), MAX_PLAYER_WIRE_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
+    };
+    let req: AiWorkerScreenshotRequest = match parse_object(&bytes) {
+        Ok(parsed) => parsed,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+    if req.validate().is_err() {
+        return fail(StatusCode::BAD_REQUEST, "request", "invalid");
+    }
+
+    // Pure-context screenshots (draft, deckbuild, sideboard, or current with limited context)
+    // require zero database round-trip and are rendered directly in memory.
+    if let Some(ctx) = req.snapshot_context.as_ref()
+        && let Some((resolved_view, rendered)) =
+            render_context_screenshot(req.view, ctx, req.width, req.height)
+    {
+        return screenshot_json_response(resolved_view, req.seat_id, req.target_seat_id, rendered);
+    }
+
+    if matches!(
+        req.view,
+        AiWorkerScreenshotView::Draft
+            | AiWorkerScreenshotView::Deckbuild
+            | AiWorkerScreenshotView::Sideboard
+    ) {
+        let empty = serde_json::Map::new();
+        if let Some((resolved_view, rendered)) =
+            render_context_screenshot(req.view, &empty, req.width, req.height)
+        {
+            return screenshot_json_response(
+                resolved_view,
+                req.seat_id,
+                req.target_seat_id,
+                rendered,
+            );
+        }
+    }
+
+    let Some(game_id) = req.game_id else {
+        return fail(StatusCode::BAD_REQUEST, "gameId", "required_for_board_view");
+    };
+
+    state
+        .blocking(move |config| {
+            let Some(runtime) = &config.native_views else {
+                return unavailable();
+            };
+            let backend = match config.backend("spellwake-native-ai-screenshot") {
+                Ok(backend) => backend,
+                Err(_) => return unavailable(),
+            };
+            let repository = NativeSourceRepository::new(backend);
+            match runtime.screenshot_view_for_seat(
+                &repository,
+                game_id,
+                req.seat_id,
+                req.basis.as_ref(),
+            ) {
+                Ok(NativeScreenshotViewOutcome::View {
+                    snapshot,
+                    knowledge,
+                }) => {
+                    let overview = req.view == AiWorkerScreenshotView::Overview;
+                    let rendered = render_board_screenshot(
+                        &snapshot,
+                        &knowledge,
+                        req.target_seat_id,
+                        overview,
+                        req.width,
+                        req.height,
+                    );
+                    screenshot_json_response(req.view, req.seat_id, req.target_seat_id, rendered)
+                }
+                Ok(NativeScreenshotViewOutcome::NotFound) => {
+                    fail(StatusCode::NOT_FOUND, "game", "unavailable")
+                }
+                Ok(NativeScreenshotViewOutcome::StaleBasis) => {
+                    fail(StatusCode::CONFLICT, "basis", "stale")
+                }
                 Err(_) => unavailable(),
             }
         })
@@ -446,6 +640,92 @@ mod tests {
                 epoch: basis_before.epoch.into(),
                 revision: basis_before.revision.into(),
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn native_ai_screenshot_renders_draft_deckbuild_and_sideboard_pngs_with_auth() {
+        use crate::ai_runtime::worker_provider::AI_WORKER_SCREENSHOT_PATH;
+        use base64::Engine as _;
+
+        let app = router(test_config().with_ai_worker_token(TEST_TOKEN));
+        let seat_id = Uuid::from_u128(0x3333_3333_3333_4333_8333_3333_3333_3333);
+
+        // Unauthorized rejected -> 401
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(AI_WORKER_SCREENSHOT_PATH)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "seatId": seat_id,
+                            "view": "draft",
+                            "snapshotContext": { "packNumber": 1, "pickNumber": 1, "pack": [], "pool": [] }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // Authorized draft screenshot -> 200 OK with valid PNG magic bytes
+        let draft_req = json!({
+            "seatId": seat_id,
+            "view": "current",
+            "width": 720,
+            "height": 420,
+            "snapshotContext": {
+                "boundary": "draft-pick",
+                "packNumber": 2,
+                "pickNumber": 3,
+                "passDirection": "right",
+                "pack": [
+                    { "name": "Lightning Bolt", "manaCost": "{R}", "rarity": "uncommon", "typeLine": "Instant" },
+                    { "name": "Llanowar Elves", "manaCost": "{G}", "rarity": "common", "typeLine": "Creature - Elf Druid" }
+                ],
+                "pool": [
+                    { "name": "Shivan Dragon", "manaCost": "{4}{R}{R}", "cmc": 6 }
+                ]
+            }
+        });
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(AI_WORKER_SCREENSHOT_PATH)
+                    .header(header::AUTHORIZATION, format!("Bearer {TEST_TOKEN}"))
+                    .header(AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(draft_req.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get(AI_WORKER_PROTOCOL_HEADER)
+                .and_then(|v| v.to_str().ok()),
+            Some(AI_WORKER_PROTOCOL_VERSION)
+        );
+        let body_bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+        let parsed: AiWorkerScreenshotResponse = serde_json::from_slice(&body_bytes).unwrap();
+        parsed.validate().expect("valid screenshot response");
+        assert_eq!(parsed.view, AiWorkerScreenshotView::Draft);
+        assert_eq!(parsed.width, 720);
+        assert_eq!(parsed.height, 420);
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&parsed.image_base64)
+            .expect("valid base64");
+        assert_eq!(
+            &decoded[..8],
+            &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]
         );
     }
 }

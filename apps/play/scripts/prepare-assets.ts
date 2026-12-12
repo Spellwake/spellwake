@@ -1,13 +1,9 @@
 import { statSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { appAssets } from "./app-assets";
+import { appAssets, siteBrandAssets } from "./app-assets";
 import { runtimeAssets } from "./runtime-assets";
-import {
-  appAssetSource,
-  logoAssetSource,
-  tableAssetSource,
-} from "./release-asset-source";
+import { appAssetSource, tableAssetSource } from "./release-asset-source";
 
 // Release builds take only the pinned runtime asset package (logo, card back,
 // and accepted application UI artwork) and omit local deck-builder fixtures.
@@ -65,6 +61,28 @@ async function prepareCardFrameAndFontAssets(
   }
 }
 
+async function prepareSealedModelAssets(
+  candidateSealedSources: readonly string[],
+): Promise<void> {
+  for (const sealedSource of candidateSealedSources) {
+    try {
+      await cp(sealedSource, resolve(output, "models/sealed"), {
+        recursive: true,
+        filter: (p) =>
+          p === sealedSource ||
+          p.endsWith(".glb") ||
+          p.endsWith(".png") ||
+          statSync(p).isDirectory(),
+      });
+      console.info(`Prepared baked 3D sealed models from ${sealedSource}.`);
+      return;
+    } catch {
+      // Try next fallback path if primary source is absent.
+    }
+  }
+  console.info("Baked 3D sealed models absent locally; procedural fallback active.");
+}
+
 const localCacheRoot = resolve(
   process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
   ".cache/sw-app-runtime",
@@ -89,14 +107,13 @@ await Promise.all(
 );
 if (release) {
   const packagedApp = appAssetSource();
-  await Promise.all([
-    copyFile(logoAssetSource(), resolve(output, "logo.svg")),
-    ...appAssets.map(async (asset) => {
+  await Promise.all(
+    appAssets.map(async (asset) => {
       const destination = resolve(output, asset);
       await mkdir(dirname(destination), { recursive: true });
       await copyFile(resolve(packagedApp, asset), destination);
     }),
-  ]);
+  );
   // Also copy canonical card-frame masters and private card fonts when packaged in the
   // release asset snapshot (or local runtime cache) so release builds never drop to SVG fallback.
   const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
@@ -110,8 +127,12 @@ if (release) {
       resolve(homeDir, ".cache/sw-app-runtime/fonts/cards"),
     ],
   );
+  await prepareSealedModelAssets([
+    resolve(packagedApp, "models/sealed"),
+    resolve(homeDir, ".cache/sw-app-runtime/models/sealed"),
+  ]);
   console.info(
-    `Prepared ${runtimeAssets.length + appAssets.length + 1} release application assets.`,
+    `Prepared ${runtimeAssets.length + appAssets.length} release application assets.`,
   );
   process.exit(0);
 }
@@ -125,8 +146,8 @@ const named = process.env.SPELLWAKE_PREVIEW_WORKSPACE;
 const workspace = resolve(named ?? resolve(import.meta.dir, "../../.."));
 const assetRoot = resolve(workspace, "assets");
 const applicationAssets = [
-  { from: logoAssetSource(), to: "logo.svg" },
-  { from: resolve(assetRoot, "ui-study/coin.svg"), to: "coin.svg" },
+  ...siteBrandAssets.map((to) => ({ from: resolve(localCacheRoot, to), to })),
+  { from: resolve(localCacheRoot, "coin.svg"), to: "coin.svg" },
   {
     from: resolve(assetRoot, "deck-box/models/deck-box-leather.glb"),
     to: "models/deck-box-leather.glb",
@@ -216,25 +237,14 @@ try {
   // Optional in code-only checkouts without local work/portrait-seals-* exports.
 }
 
-// Baked 3D sealed product base models (booster_openable.glb, booster_box.glb + shared 2K PBR maps).
-const cachedSealedModels = resolve(
-  process.env["USERPROFILE"] ?? process.env["HOME"] ?? "",
-  ".cache/sw-app-runtime/models/sealed",
-);
-try {
-  await cp(cachedSealedModels, resolve(output, "models/sealed"), {
-    recursive: true,
-    filter: (p) =>
-      p === cachedSealedModels || p.endsWith(".glb") || p.endsWith(".png"),
-  });
-  console.info("Prepared baked 3D sealed models (booster_pack + booster_box).");
-} catch {
-  // Optional in code-only checkouts without local ~/.cache/sw-app-runtime/models/sealed.
-}
+// Baked 3D sealed product models (all 16 sealed GLBs + shared 2K PBR maps).
+const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
+await prepareSealedModelAssets([
+  resolve(homeDir, ".cache/sw-app-runtime/models/sealed"),
+]);
 
 // Normalized canonical MTG card-frame masters (1062x1482 WebP + PNG alpha blend masks)
 // and private card typography fonts synced from local runtime cache (~/.cache/sw-app-runtime/).
-const homeDir = process.env["USERPROFILE"] ?? process.env["HOME"] ?? "";
 await prepareCardFrameAndFontAssets(
   [
     resolve(homeDir, ".cache/sw-app-runtime/card-frames"),

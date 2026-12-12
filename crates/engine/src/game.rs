@@ -371,6 +371,9 @@ impl DecisionState {
 /// Only commands supported by the current closed-world executor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameCommand {
+    /// Local debug adjustments go through the same priority and state-based checks as play.
+    #[cfg(debug_assertions)]
+    Developer(crate::effects::developer::DeveloperAction),
     /// Cast a face-down creature using morph/megamorph or disguise for {3}.
     CastFaceDown {
         spell: ObjectId,
@@ -716,6 +719,8 @@ pub struct GameState {
     )>,
     cascade_reveals: Vec<crate::object_identity::GameObject>,
     conclusion: Option<GameConclusion>,
+    #[cfg(debug_assertions)]
+    developer_adjusted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -765,6 +770,13 @@ impl From<EffectError> for GameError {
 }
 
 impl GameState {
+    /// Whether a local developer command has changed this game, including on replay.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn developer_adjusted(&self) -> bool {
+        self.developer_adjusted
+    }
+
     /// Root counter fault injection, absent from production builds.
     #[cfg(test)]
     pub(crate) fn set_test_input_revision(&mut self, revision: u64) {
@@ -1358,6 +1370,8 @@ impl GameState {
             random,
             attack_mana: None,
             conclusion: None,
+            #[cfg(debug_assertions)]
+            developer_adjusted: false,
         };
         if next.opening.is_some() {
             let order = next.opening_order()?;
@@ -2278,6 +2292,12 @@ impl GameState {
             }
             (Some(_), _) => return Err(GameError::DecisionRequired),
             (None, GameCommand::Reply { .. }) => return Err(GameError::NoDecision),
+            #[cfg(debug_assertions)]
+            (None, GameCommand::Developer(change)) => {
+                next.execution.apply_developer(input.actor, change)?;
+                next.developer_adjusted = true;
+                None
+            }
             (None, GameCommand::Pass) => {
                 next.execution = Box::new(
                     self.execution
@@ -3932,6 +3952,8 @@ mod tests {
             random: None,
             attack_mana: None,
             conclusion: None,
+            #[cfg(debug_assertions)]
+            developer_adjusted: false,
             turn: if cleanup {
                 Some(
                     TurnScheduler::new(

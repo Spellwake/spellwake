@@ -32,6 +32,31 @@ fn config(base: &str, cosmetic: Uuid) -> StripeConfig {
     )
     .unwrap()
 }
+#[test]
+fn restricted_keys_preserve_live_mode_and_fixture_isolation() {
+    let build = |key: &str, base: &str| {
+        StripeConfig::new(
+            key.into(),
+            "whsec_spellwake_synthetic_only".into(),
+            "acct_synthetic".into(),
+            BTreeMap::new(),
+            "https://app.example/return".into(),
+            "https://app.example/cancel".into(),
+            base,
+        )
+    };
+    let live = "rk_live_spellwake_synthetic_only";
+    let fixture = "http://127.0.0.1:8080/";
+    assert!(build(live, "https://api.stripe.com/").unwrap().live);
+    assert!(build(live, fixture).is_err());
+    assert!(
+        !build("rk_test_spellwake_synthetic_only", fixture)
+            .unwrap()
+            .live
+    );
+    assert!(build("pk_test_spellwake_synthetic_only", fixture).is_err());
+}
+
 fn ticket(id: Uuid, cosmetic: Uuid, terms: CheckoutTerms) -> Purchase {
     serde_json::from_value(json!({
  "id":id,"accountId":Uuid::new_v4(),"accountState":"active","cosmeticId":cosmetic,"state":"creating","revision":"1","terms":terms,"termsHash":"a".repeat(64),"requestKey":format!("spellwake-purchase-{id}"),"checkoutRef":null,"paymentRef":null,"deadline":Utc::now()+chrono::Duration::hours(23),"reversalEventId":null,"reversalKey":null
@@ -219,7 +244,7 @@ fn terms_for_dynamic_price_creates_idempotent_usd_price_without_static_map() {
     let (_, headers, body) = &seen[1];
     assert_eq!(
         headers.get("idempotency-key").map(String::as_str),
-        Some(format!("spellwake-price-{cosmetic}-usd-49").as_str())
+        Some(format!("spellwake-price-{cosmetic}-usd-49-v3").as_str())
     );
     let parsed = reqwest::Url::parse(&format!(
         "https://fixture.invalid/?{}",
@@ -228,7 +253,15 @@ fn terms_for_dynamic_price_creates_idempotent_usd_price_without_static_map() {
     .unwrap();
     let form: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
     assert_eq!(form.get("currency").map(String::as_str), Some("usd"));
+    assert_eq!(
+        form.get("tax_behavior").map(String::as_str),
+        Some("inclusive")
+    );
     assert_eq!(form.get("unit_amount").map(String::as_str), Some("49"));
+    assert_eq!(
+        form.get("product_data[tax_code]").map(String::as_str),
+        Some("txcd_10201000")
+    );
     assert_eq!(
         form.get("product_data[name]").map(String::as_str),
         Some("Blood Red Matte")

@@ -447,6 +447,8 @@ export const listRow = style({
   gap: "12px",
   minHeight: "48px",
   padding: "5px 12px 5px 8px",
+  contentVisibility: "auto",
+  containIntrinsicBlockSize: "auto 48px",
   background: "rgba(255, 255, 255, 0.02)",
   boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
   font: `500 18px/1.18 ${shellTokens.serif}`,
@@ -592,7 +594,8 @@ export const cost = style({
 globalStyle(`${cost} img`, {
   width: "17px",
   height: "17px",
-  filter: "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55))",
+  borderRadius: "50%",
+  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.55)",
 });
 /** Known format violation. The reason is in its tooltip, on hover and on focus. */
 export const invalid = style({
@@ -1123,36 +1126,28 @@ export const inspector = style([
     "@container": { [ONE_PANE]: { padding: "20px 18px 18px" } },
   },
 ]);
-export const inspectorEmpty = style({
-  flex: 1,
+export const inspectorEmptyStage = style({
+  position: "relative",
   width: "100%",
-  display: "grid",
-  gridTemplateRows: "2fr auto 3fr",
-  justifyItems: "center",
-  alignItems: "center",
-  selectors: {
-    "&::before": { content: '""', gridRow: 1 },
-    "&::after": { content: '""', gridRow: 3 },
-  },
-});
-export const inspectorEmptyContent = style({
-  gridRow: 2,
   display: "flex",
-  flexDirection: "column",
   alignItems: "center",
-  gap: "20px",
-  width: "100%",
-  maxWidth: "236px",
+  justifyContent: "center",
+  padding: "8px 10px 26px",
+  marginTop: "-14px",
+  boxSizing: "border-box",
 });
 export const inspectorCardGhost = style({
   position: "relative",
-  width: "100%",
+  width: "min(100%, 348px)",
   aspectRatio: "488 / 680",
-  borderRadius: "14px",
-  padding: "12px",
+  flexShrink: 0,
+  marginInline: "auto",
+  borderRadius: "4.6% / 3.3%",
+  padding: "5%",
+  boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",
-  gap: "9px",
+  gap: "3%",
   background:
     "linear-gradient(155deg, rgba(255, 255, 255, 0.055) 0%, rgba(16, 20, 29, 0.52) 52%, rgba(9, 12, 18, 0.72) 100%)",
   border: "1px solid rgba(255, 255, 255, 0.11)",
@@ -1160,7 +1155,8 @@ export const inspectorCardGhost = style({
     "inset 0 1px 0 rgba(255, 248, 228, 0.08), 0 16px 36px rgba(0, 0, 0, 0.36)",
 });
 export const inspectorGhostTitleBar = style({
-  height: "14px",
+  height: "5.2%",
+  minHeight: "8px",
   borderRadius: "5px",
   background: "rgba(255, 255, 255, 0.06)",
   border: "1px solid rgba(255, 255, 255, 0.05)",
@@ -1173,7 +1169,8 @@ export const inspectorGhostArt = style({
   border: "1px solid rgba(255, 255, 255, 0.07)",
 });
 export const inspectorGhostTypeBar = style({
-  height: "11px",
+  height: "4%",
+  minHeight: "6px",
   width: "68%",
   borderRadius: "4px",
   background: "rgba(255, 255, 255, 0.05)",
@@ -1181,15 +1178,17 @@ export const inspectorGhostTypeBar = style({
 export const inspectorGhostRules = style({
   flex: 1,
   borderRadius: "7px",
-  padding: "10px",
+  padding: "5%",
   display: "flex",
   flexDirection: "column",
-  gap: "7px",
+  gap: "9%",
   background: "rgba(255, 255, 255, 0.025)",
   border: "1px solid rgba(255, 255, 255, 0.05)",
 });
 export const inspectorGhostLine = style({
-  height: "6px",
+  height: "14%",
+  minHeight: "4px",
+  maxHeight: "7px",
   borderRadius: "999px",
   background: "rgba(255, 255, 255, 0.055)",
 });

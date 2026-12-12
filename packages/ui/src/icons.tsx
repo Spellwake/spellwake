@@ -1,4 +1,4 @@
-import type { ComponentType, ReactElement, SVGProps } from "react";
+import { useId, type ComponentType, type ReactElement, type SVGProps } from "react";
 
 /**
  * Spellwake icon library backed by Font Awesome 7.3.1 Classic Solid.
@@ -287,3 +287,68 @@ export const Star: IconComponent = createSolidIcon(
   "Star",
 );
 export const Patreon: IconComponent = createSolidIcon("0 0 512 512", "M490 153.8c-.1-65.4-51-119-110.7-138.3-74.2-24-172-20.5-242.9 12.9-85.8 40.5-112.8 129.3-113.8 217.8-.8 72.8 6.4 264.4 114.6 265.8 80.3 1 92.3-102.5 129.5-152.3 26.4-35.5 60.5-45.5 102.4-55.9 72-17.8 121.1-74.7 121-150l-.1 0z", "Patreon");
+export const Flag: IconComponent = createSolidIcon("0 0 640 640", "M160 96C160 78.3 145.7 64 128 64C110.3 64 96 78.3 96 96L96 544C96 561.7 110.3 576 128 576C145.7 576 160 561.7 160 544L160 422.4L222.7 403.6C264.6 391 309.8 394.9 348.9 414.5C391.6 435.9 441.4 438.5 486.1 421.7L523.2 407.8C535.7 403.1 544 391.2 544 377.8L544 130.1C544 107.1 519.8 92.1 499.2 102.4L487.4 108.3C442.5 130.8 389.6 130.8 344.6 108.3C308.2 90.1 266.3 86.5 227.4 98.2L160 118.4L160 96z", "Flag");
+export const MoonStars: IconComponent = createSolidIcon("0 0 640 640", "M503.8 153.8C504.8 157.4 508.2 160 512 160C515.8 160 519.1 157.5 520.2 153.8L531.2 115.2L569.8 104.2C573.4 103.2 576 99.8 576 96C576 92.2 573.5 88.9 569.8 87.8L531.2 76.8L520.2 38.2C519.2 34.6 515.8 32 512 32C508.2 32 504.9 34.5 503.8 38.2L492.8 76.8L454.2 87.8C450.6 88.8 448 92.2 448 96C448 99.8 450.5 103.1 454.2 104.2L492.8 115.2L503.8 153.8zM288 128C164.3 128 64 228.3 64 352C64 475.7 164.3 576 288 576C348.2 576 402.9 552.2 443.1 513.6C449.5 507.5 451.3 497.9 447.7 489.8C444.1 481.7 435.7 476.8 426.9 477.5C422.6 477.8 418.3 478 414 478C325.1 478 253 405.9 253 317C253 253.9 289.3 199.2 342.3 172.8C350.2 168.8 354.9 160.3 353.8 151.5C352.7 142.7 346.2 135.5 337.6 133.5C321.6 129.9 305 128 288 128zM419.2 332.8L435.8 390.8C437.4 396.3 442.4 400 448 400C453.6 400 458.7 396.2 460.2 390.8L476.8 332.8L534.8 316.2C540.3 314.6 544 309.6 544 304C544 298.4 540.2 293.3 534.8 291.8L476.8 275.2L460.2 217.2C458.6 211.7 453.6 208 448 208C442.4 208 437.3 211.8 435.8 217.2L419.2 275.2L361.2 291.8C355.7 293.4 352 298.4 352 304C352 309.6 355.8 314.7 361.2 316.2L419.2 332.8z", "MoonStars");
+
+const CARDS_BLANK_PATH =
+  "M512.2 128C547.5 128 576.2 156.7 576.2 192L576.2 512C576.2 547.3 547.5 576 512.2 576L320.2 576C305.6 576 292.2 571 281.4 562.8L419.3 525.9C479 509.9 514.5 448.5 498.5 388.7L428.6 128L512.2 128zM290.9 46.8C325 37.6 360.1 57.9 369.3 92L452.1 401.1C461.2 435.2 441 470.3 406.9 479.5L221.4 529.2C187.3 538.4 152.2 518.1 143 484L60.2 174.9C51 140.7 71.3 105.6 105.4 96.5L290.9 46.8z";
+
+const NUMERAL_CUTOUT_PATH: Record<"1" | "2", string> = {
+  // Crisp geometric sans-serif "1" and "2" vector paths centered inside the front card face.
+  "1": "M232 222L284 222L284 374L236 374L236 264L202 280L202 240L232 222Z",
+  "2": "M196 270C196 236 221 214 258 214C295 214 318 235 318 265C318 287 306 303 282 320L250 342L318 342L318 378L194 378L194 348L254 304C269 293 276 283 276 269C276 256 267 248 254 248C241 248 232 257 232 272L196 270Z",
+};
+
+function createCardsBlankNumberedIcon(
+  numeral: "1" | "2",
+  displayName: string,
+): IconComponent {
+  function CardsBlankNumbered({
+    size,
+    width,
+    height,
+    color,
+    strokeWidth: _strokeWidth,
+    absoluteStrokeWidth: _absoluteStrokeWidth,
+    fill = "currentColor",
+    ...rest
+  }: IconProps): ReactElement {
+    const maskId = useId();
+    const resolvedWidth = width ?? size ?? "1em";
+    const resolvedHeight = height ?? size ?? "1em";
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 640 640"
+        width={resolvedWidth}
+        height={resolvedHeight}
+        fill={color ?? fill}
+        aria-hidden={rest["aria-label"] ? undefined : true}
+        {...rest}
+      >
+        <defs>
+          <mask id={maskId}>
+            <rect width="640" height="640" fill="white" />
+            <path
+              d={NUMERAL_CUTOUT_PATH[numeral]}
+              transform="rotate(-15 256 290)"
+              fill="black"
+            />
+          </mask>
+        </defs>
+        <path mask={`url(#${maskId})`} d={CARDS_BLANK_PATH} />
+      </svg>
+    );
+  }
+  CardsBlankNumbered.displayName = displayName;
+  return CardsBlankNumbered;
+}
+
+export const CardsBlankOne: IconComponent = createCardsBlankNumberedIcon(
+  "1",
+  "CardsBlankOne",
+);
+export const CardsBlankTwo: IconComponent = createCardsBlankNumberedIcon(
+  "2",
+  "CardsBlankTwo",
+);

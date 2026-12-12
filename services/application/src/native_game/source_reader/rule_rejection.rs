@@ -133,6 +133,7 @@ fn effect(error: &EffectError) -> Option<(&'static str, &'static str)> {
             StackWindowError::NotOwnHand
             | StackWindowError::WrongController
             | StackWindowError::SourceTapped
+            | StackWindowError::Priority(spellwake_engine::priority::PriorityError::WrongPlayer)
             | StackWindowError::NotInPriority,
         ) => Some(("action", "not permitted")),
         // Not a generic fallback rule rejection: invariants, observer failures,

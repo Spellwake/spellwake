@@ -92,7 +92,7 @@ function describeTarget(
   stackLabelByHandle: ReadonlyMap<string, string>,
   graveyardHandles: ReadonlySet<string>,
 ): string {
-  if (target.kind === "seat") return seatNames.get(target.seatId) ?? "Player";
+  if (target.kind === "seat") return seatNames.get(target.seatId) ?? "";
   if (target.kind === "stack") {
     return stackLabelByHandle.get(target.handle) ?? "Stack spell";
   }

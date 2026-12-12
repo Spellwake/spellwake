@@ -5,6 +5,10 @@ pub use spellwake_contracts::RulesInteger;
 use std::fmt;
 use uuid::Uuid;
 mod actions;
+#[cfg(debug_assertions)]
+mod developer;
+#[cfg(debug_assertions)]
+pub use developer::*;
 mod decisions;
 mod history;
 mod history_page;

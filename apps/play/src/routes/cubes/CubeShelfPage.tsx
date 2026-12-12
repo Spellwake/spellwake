@@ -12,6 +12,7 @@ import {
 import { StageEmpty } from "../../components/StageEmpty";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { caseStatus, openCube } from "./cube-case.css";
 import { ImportCubeDialog } from "./ImportCubeDialog";
 
 const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
@@ -201,6 +202,7 @@ export function CubeShelfPage({
           index={index}
           title={cube.name}
           subtitle={cubeSubtitle(cube)}
+          subtitleClassName={shelfStyles.cubeSubtitleLine}
           issues={cubeShelfIssues(cube)}
           onOpenIssues={() => void navigate(`/cubes/${cube.id}`)}
           actionLabel="Host"
@@ -225,9 +227,9 @@ export function CubeShelfPage({
                     null
               }
               modelUrl={CUBE_MODEL_URL}
-              className={shelfStyles.open}
+              className={openCube}
               stageClassName={shelfStyles.boxStage}
-              statusClassName={shelfStyles.boxStatus}
+              statusClassName={caseStatus}
               onInspect={() => void navigate(`/cubes/${cube.id}`)}
             />
           }

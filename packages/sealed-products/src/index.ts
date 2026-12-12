@@ -201,6 +201,7 @@ export {
 export {
   configureProductStudioLights,
   renderSealedProductStill,
+  type RenderSealedProductStillOptions,
 } from "./product-studio";
 export {
   SealedProduct3D,

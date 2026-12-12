@@ -598,6 +598,20 @@ pub(super) fn parse_subject_trigger_verb(
             ));
         }
         if let Ok(z) = try_parse(ts, parse_zone_ref) {
+            let mut subject = subject;
+            if z.owner != ZoneOwner::Default {
+                match &mut subject {
+                    SubjectRef::All(f)
+                    | SubjectRef::Each(f)
+                    | SubjectRef::Group(f)
+                    | SubjectRef::Counted { filter: f, .. }
+                        if f.zones.is_empty() =>
+                    {
+                        f.zones.push(z);
+                    }
+                    _ => {}
+                }
+            }
             return Ok((
                 vec![TriggerEvent::ZoneChange {
                     from: Some(z.zone),

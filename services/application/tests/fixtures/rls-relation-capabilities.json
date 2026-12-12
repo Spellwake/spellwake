@@ -680,7 +680,8 @@
         "pet_id",
         "face_definition_id",
         "face_custom_card_revision_id",
-        "face_printing_id"
+        "face_printing_id",
+        "pet_disabled"
       ],
       "service_role": [
         "id",
@@ -699,7 +700,8 @@
         "pet_id",
         "face_definition_id",
         "face_custom_card_revision_id",
-        "face_printing_id"
+        "face_printing_id",
+        "pet_disabled"
       ],
       "supabase_auth_admin": []
     }
@@ -1705,6 +1707,16 @@
         "restoration_receipt_id",
         "terminal_receipt_id"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "dynamic_commander_input",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },
@@ -3582,6 +3594,16 @@
     }
   },
   {
+    "relation": "sealed_product_still",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "automated_release_schedule",
     "kind": "table",
     "reads": {
@@ -4522,6 +4544,16 @@
         "body",
         "created_at"
       ],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_friend_invite",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
       "service_role": [],
       "supabase_auth_admin": []
     }

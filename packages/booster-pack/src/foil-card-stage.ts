@@ -420,38 +420,39 @@ const FOIL_FRAGMENT_SHADER = /* glsl */ `
     }
 
     // =========================================================================
-    // 2: ETCHED FOIL (REWORKED v3!) - True Fine Metallic Sandblast Glitter + Preserved Frame Hues!
+    // 2: ETCHED FOIL - Burnished Satin Metal + Ink-Preserving Micro-Glitter
     // =========================================================================
     else if (uFinish == 2) {
-      // Real MTG Foil-Etched keeps the card's actual colors rich & dark while infusing dense
-      // micro-sandblasted metallic glitter across the frame & shadowed contours (NO muddy brown wash!)
-      float grit = (vnoise(aspUv * 380.0) - 0.5) * 0.14 + paperGrain * 0.08;
-      vec3 N = normalize(N0 + T * (sobelXY.x * 0.45 + grit) + B * (sobelXY.y * 0.45 - grit));
-      float frameEtch = clamp(frameMask * 1.20 + edgeMag * 0.55 * innerPlayfield, 0.0, 1.0) * innerPlayfield;
-      frameEtch *= (1.0 - textProtect * 0.92) * (1.0 - inkProtect * 0.98);
-      float artEtch = artMask * (1.0 - textProtect * 0.92);
-      float sweep = exp(-pow(sin((uv.x * 1.15 + uv.y * 0.65 + tiltAngle * 1.10) * PI), 2.0) * 2.2);
+      // Real MTG Foil-Etched keeps the card's pigments deep, saturated, and legible
+      // while adding a dark satin-metallic sheen and fine, crisp metallic micro-flecks
+      // concentrated along the frame and light sweep (no chalky wash or static noise).
+      float grit = (vnoise(aspUv * 210.0) - 0.5) * 0.08 + paperGrain * 0.04;
+      vec3 N = normalize(N0 + T * (sobelXY.x * 0.28 + grit) + B * (sobelXY.y * 0.28 - grit));
+      float etchZone = foilRegion * mix(inkTrans, 0.78, frameMask * 0.55);
+      float sweep = exp(-pow(sin((uv.x * 1.05 + uv.y * 0.62 + tiltAngle * 1.05) * PI), 2.0) * 2.4);
 
-      // Rich satin-metallic darkening on frame that PRESERVES the card's true pigment hue!
-      vec3 frameTint = mix(albedo * vec3(1.12, 1.04, 0.92), vec3(luma) * vec3(0.92, 0.80, 0.58), 0.32);
-      col = mix(col, frameTint * (0.68 + 0.58 * sweep), clamp(frameMask * 0.72, 0.0, 0.72) * innerPlayfield * (1.0 - textProtect * 0.92));
+      // Deepen the etched metallic base slightly (burnished satin, preserving true hues)
+      col *= mix(1.0, 0.88, etchZone * 0.55);
 
-      // Ultra-dense 3-layer micro-sandblast metallic sparkle (the signature physical Foil-Etched shimmer!)
-      vec3 sp1 = microFlakeSparkle(aspUv, N0, T, B, H1, H2, 190.0, 0.42, 65.0);
-      vec3 sp2 = microFlakeSparkle(aspUv + vec2(0.17, 0.29), N0, T, B, H1, H3, 340.0, 0.48, 85.0);
-      vec3 sp3 = microFlakeSparkle(aspUv + vec2(0.41, 0.11), N0, T, B, H2, H3, 520.0, 0.52, 95.0);
+      // Smooth bronze-gold / cool-silver satin sheen tinted by the card's own pigment
+      vec3 champSpark = vec3(1.00, 0.90, 0.68);
+      vec3 silverSpark = vec3(0.86, 0.91, 0.98);
+      vec3 etchTint = mix(champSpark, silverSpark, 0.38 + 0.28 * sin(uv.x * 3.2 + tiltAngle));
+      vec3 pigmentSheen = mix(albedo * 1.18 + 0.10, etchTint, 0.48);
 
-      vec3 champSpark = vec3(1.00, 0.92, 0.72);
-      vec3 silverSpark = vec3(0.88, 0.93, 1.00);
-      vec3 etchTint = mix(champSpark, silverSpark, 0.35 + 0.30 * sin(uv.x * 4.0 + tiltAngle));
+      float aniso = anisoSpec(N, T, B, V, L1, 0.18, 0.34) * 0.15 + ggxSpec(N, V, L2, 0.24) * 0.10;
+      float specCoat = clearcoatReflect(N, V, L1, L2, 0.22);
 
-      float aniso = anisoSpec(N, T, B, V, L1, 0.20, 0.38) * 0.16 + ggxSpec(N, V, L2, 0.26) * 0.14;
-      float spZone = clamp(frameEtch * 1.25 + artEtch * 0.48, 0.0, 1.0);
+      // Two aliasing-safe, high-threshold micro-glitter layers along the specular sweep
+      vec3 sp1 = microFlakeSparkle(aspUv, N0, T, B, H1, H2, 115.0, 0.76, 110.0);
+      vec3 sp2 = microFlakeSparkle(aspUv + vec2(0.19, 0.31), N0, T, B, H1, H3, 185.0, 0.82, 135.0);
 
-      col += etchTint * aniso * spZone * fx;
-      col += champSpark * edgeMag * (frameEtch * 0.52 + artEtch * 0.28) * (0.48 + 0.68 * sweep) * fx;
-      col += mix(champSpark, silverSpark, 0.4) * (sp1 * 0.65 + sp2 * 0.85 + sp3 * 0.95) * spZone * (0.58 + 0.62 * sweep) * fx;
-      col += champSpark * rimBevel * (0.62 + 0.42 * sweep) * fx;
+      col += pigmentSheen * etchZone * (0.06 + 0.24 * sweep) * fx;
+      col += etchTint * aniso * etchZone * (0.65 + 0.55 * sweep) * fx;
+      col += etchTint * edgeMag * etchZone * (0.10 + 0.16 * sweep) * fx;
+      col += mix(champSpark, silverSpark, 0.45) * (sp1 * 0.34 + sp2 * 0.28) * etchZone * (0.28 + 0.72 * sweep) * fx;
+      col += vec3(0.98, 0.96, 0.90) * specCoat * 0.18 * innerCard;
+      col += champSpark * rimBevel * (0.34 + 0.30 * sweep) * fx;
     }
 
     // =========================================================================
@@ -1341,12 +1342,67 @@ function createPatternFoilTexture(kind: PatternFoilKind): THREE.CanvasTexture {
   return tex;
 }
 
+const sharedPatternTextures = new Map<PatternFoilKind, THREE.Texture>();
+
+function getSharedPatternFoilTexture(kind: PatternFoilKind): THREE.Texture {
+  const existing = sharedPatternTextures.get(kind);
+  if (existing) return existing;
+  const created = createPatternFoilTexture(kind);
+  sharedPatternTextures.set(kind, created);
+  return created;
+}
+
+interface BakedCpuMaps {
+  albedoCanvas: HTMLCanvasElement;
+  maskBytes: Uint8Array;
+  normalBytes: Uint8Array;
+  w: number;
+  h: number;
+}
+
+const MAX_BAKED_CPU_CACHE = 32;
+const bakedCpuCache = new Map<string, BakedCpuMaps>();
+
+function buildTexturesFromCpuMaps(
+  cpu: BakedCpuMaps,
+  maxAnisotropy: number,
+): BakedCardMaps {
+  const cardTex = new THREE.CanvasTexture(cpu.albedoCanvas);
+  // Keep raw sRGB bytes and linearize explicitly in FOIL_FRAGMENT_SHADER.
+  cardTex.colorSpace = THREE.NoColorSpace;
+  cardTex.anisotropy = Math.min(8, maxAnisotropy);
+  cardTex.minFilter = THREE.LinearMipmapLinearFilter;
+  cardTex.magFilter = THREE.LinearFilter;
+  cardTex.needsUpdate = true;
+
+  const maskTex = new THREE.DataTexture(cpu.maskBytes, cpu.w, cpu.h, THREE.RGBAFormat);
+  maskTex.minFilter = THREE.LinearFilter;
+  maskTex.magFilter = THREE.LinearFilter;
+  maskTex.needsUpdate = true;
+
+  const normalTex = new THREE.DataTexture(cpu.normalBytes, cpu.w, cpu.h, THREE.RGBAFormat);
+  normalTex.minFilter = THREE.LinearFilter;
+  normalTex.magFilter = THREE.LinearFilter;
+  normalTex.needsUpdate = true;
+
+  return { cardTex, maskTex, normalTex };
+}
+
 function buildCardTextures(
   img: HTMLImageElement,
   maxAnisotropy: number,
   borderColor: CardBorderColor,
   serialNumber: string | null | undefined,
+  cacheKey?: string,
 ): BakedCardMaps {
+  if (cacheKey) {
+    const cached = bakedCpuCache.get(cacheKey);
+    if (cached) {
+      bakedCpuCache.delete(cacheKey);
+      bakedCpuCache.set(cacheKey, cached);
+      return buildTexturesFromCpuMaps(cached, maxAnisotropy);
+    }
+  }
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
   const scale = Math.min(1, 520 / Math.max(1, srcH));
@@ -1390,10 +1446,8 @@ function buildCardTextures(
   work.height = h;
   const wCtx = work.getContext("2d", { willReadFrequently: true });
   if (!wCtx) throw new Error("2d context unavailable");
-  wCtx.fillStyle = borderFill;
-  wCtx.fillRect(0, 0, w, h);
-  wCtx.drawImage(img, 0, 0, w, h);
-  cleanCardCornerWedges(wCtx, w, h);
+  // Downscale from already corner-cleaned albedoCanvas to avoid a redundant second corner pass.
+  wCtx.drawImage(albedoCanvas, 0, 0, w, h);
   const src = wCtx.getImageData(0, 0, w, h).data;
 
   const lumaArr = new Float32Array(w * h);
@@ -1501,6 +1555,22 @@ function buildCardTextures(
     }
   }
 
+  const cpu: BakedCpuMaps = { albedoCanvas, maskBytes, normalBytes, w, h };
+  if (cacheKey) {
+    if (bakedCpuCache.size >= MAX_BAKED_CPU_CACHE) {
+      const oldestKey = bakedCpuCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const evicted = bakedCpuCache.get(oldestKey);
+        bakedCpuCache.delete(oldestKey);
+        if (evicted) {
+          evicted.albedoCanvas.width = 0;
+          evicted.albedoCanvas.height = 0;
+        }
+      }
+    }
+    bakedCpuCache.set(cacheKey, cpu);
+  }
+
   const maskTex = new THREE.DataTexture(maskBytes, w, h, THREE.RGBAFormat);
   maskTex.minFilter = THREE.LinearFilter;
   maskTex.magFilter = THREE.LinearFilter;
@@ -1606,7 +1676,7 @@ export function mountFoilCardStage(
   const geometry = createCardGeometry(Boolean(options.squareCorners));
   const neonRgb = NEON_RGB[currentNeon];
   const borderRgb = BORDER_TINT_VEC[borderColor];
-  let patternTex = createPatternFoilTexture(currentPattern);
+  let patternTex = getSharedPatternFoilTexture(currentPattern);
   const uniforms = {
     uCardTex: { value: null as THREE.Texture | null },
     uMaskTex: { value: null as THREE.Texture | null },
@@ -1655,35 +1725,56 @@ export function mountFoilCardStage(
   let curX = 0;
   let curY = 0;
   let curHover = 0;
+  let settling = false;
+  let lastRenderMs = start;
+  const IDLE_FOIL_FRAME_INTERVAL_MS = 30;
 
   const renderFrame = (now: number, _allowSchedule = true): void => {
     if (disposed) return;
+    const dtSec = Math.min(Math.max((now - lastRenderMs) * 0.001, 0.001), 0.1);
+    lastRenderMs = now;
     const t = (now - start) * 0.001;
+    const isNonfoil = currentFinish === "nonfoil";
     uniforms.uFinish.value = SHADER_INDEX[currentFinish];
-    uniforms.uHasGlints.value = currentFinish === "nonfoil" ? 0.0 : 1.0;
+    uniforms.uHasGlints.value = isNonfoil ? 0.0 : 1.0;
     const activeNeon = NEON_RGB[currentNeon];
     uniforms.uNeonColor.value.set(activeNeon[0], activeNeon[1], activeNeon[2]);
     uniforms.uNeonRainbow.value =
       currentNeon === "rainbow" || currentNeon === "multicolor" ? 1.0 : 0.0;
     uniforms.uPatternKind.value = PATTERN_INDEX[currentPattern];
 
-    const idleX = reducedMotion ? 0 : Math.sin(t * 0.85) * 0.14;
-    const idleY = reducedMotion ? 0 : Math.cos(t * 0.65) * 0.22;
+    const idleX = reducedMotion || isNonfoil ? 0 : Math.sin(t * 0.85) * 0.14;
+    const idleY = reducedMotion || isNonfoil ? 0 : Math.cos(t * 0.65) * 0.22;
     const desiredX = hovering ? targetX : idleX;
     const desiredY = hovering ? targetY : idleY;
-    curX += (desiredX - curX) * (reducedMotion ? 0.5 : 0.12);
-    curY += (desiredY - curY) * (reducedMotion ? 0.5 : 0.12);
-    curHover += ((hovering ? 1 : 0) - curHover) * (reducedMotion ? 0.5 : 0.14);
+    const desiredHover = hovering ? 1 : 0;
+    const damp = reducedMotion ? 0.5 : 1 - Math.exp(-7.5 * dtSec);
+    const hoverDamp = reducedMotion ? 0.5 : 1 - Math.exp(-9 * dtSec);
+    curX += (desiredX - curX) * damp;
+    curY += (desiredY - curY) * damp;
+    curHover += (desiredHover - curHover) * hoverDamp;
+    if (
+      isNonfoil &&
+      Math.abs(desiredX - curX) < 0.0015 &&
+      Math.abs(desiredY - curY) < 0.0015 &&
+      Math.abs(desiredHover - curHover) < 0.0015
+    ) {
+      curX = desiredX;
+      curY = desiredY;
+      curHover = desiredHover;
+      settling = false;
+    }
     uniforms.uHover.value = curHover;
 
     mesh.rotation.x = curX * 0.22;
     mesh.rotation.y = curY * 0.28;
-    uniforms.uTime.value = reducedMotion ? 0.8 : t * 1.45;
+    uniforms.uTime.value = reducedMotion || isNonfoil ? 0.8 : t * 1.45;
     uniforms.uTiltX.value = curX;
     uniforms.uTiltY.value = curY;
-    uniforms.uLightSweep.value = reducedMotion
-      ? curY * 1.2 + 0.2
-      : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
+    uniforms.uLightSweep.value =
+      reducedMotion || isNonfoil
+        ? curY * 1.2 + 0.2
+        : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
 
     const sweep = uniforms.uLightSweep.value;
     uniforms.uLight1.value.set(
@@ -1703,10 +1794,40 @@ export function mountFoilCardStage(
   };
 
   let hasNotifiedReady = false;
+  let compiled = false;
+  let compilePromise: Promise<void>;
+  if (typeof sharedRenderer.compileAsync === "function") {
+    compilePromise = sharedRenderer
+      .compileAsync(scene, camera)
+      .then(
+        () => {
+          compiled = true;
+        },
+        () => {
+          compiled = true;
+        },
+      );
+  } else {
+    compiled = true;
+    compilePromise = Promise.resolve();
+  }
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `foil-card:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed && hasNotifiedReady && !reducedMotion,
+    isActive: () => {
+      if (disposed || !compiled || !hasNotifiedReady || reducedMotion) return false;
+      if (currentFinish === "nonfoil") return settling;
+      return true;
+    },
     render: (_renderer, now) => {
+      if (
+        currentFinish !== "nonfoil" &&
+        !hovering &&
+        curHover < 0.002 &&
+        now - lastRenderMs < IDLE_FOIL_FRAME_INTERVAL_MS
+      ) {
+        return;
+      }
       renderFrame(now, false);
     },
   });
@@ -1721,21 +1842,66 @@ export function mountFoilCardStage(
       curHeight = Math.round(rect.height);
       camera.aspect = curWidth / curHeight;
       camera.updateProjectionMatrix();
-      if (reducedMotion && baked) renderFrame(performance.now(), false);
-      else sharedWebGLStudio.wake();
+      if (baked && compiled) renderFrame(performance.now(), false);
+      if (!reducedMotion) sharedWebGLStudio.wake();
     });
     resizeObserver.observe(host);
   }
 
   let loadGen = 0;
   let activeImg: HTMLImageElement | null = null;
+  let loadedUrl = "";
+
+  let pendingApplyAfterCompile = false;
+  const applyBakedMaps = (nextBaked: BakedCardMaps): void => {
+    const prevBaked = baked;
+    baked = nextBaked;
+    uniforms.uCardTex.value = baked.cardTex;
+    uniforms.uMaskTex.value = baked.maskTex;
+    uniforms.uNormalTex.value = baked.normalTex;
+    prevBaked?.cardTex.dispose();
+    prevBaked?.maskTex.dispose();
+    prevBaked?.normalTex.dispose();
+    const finishApply = (): void => {
+      pendingApplyAfterCompile = false;
+      if (disposed) return;
+      renderFrame(performance.now(), false);
+      if (!hasNotifiedReady) {
+        hasNotifiedReady = true;
+        options.onReady?.();
+        if (!reducedMotion) {
+          sharedWebGLStudio.wake();
+        }
+      }
+    };
+    if (compiled) {
+      finishApply();
+    } else if (!pendingApplyAfterCompile) {
+      pendingApplyAfterCompile = true;
+      void compilePromise.then(finishApply);
+    }
+  };
 
   const loadTextureUrl = (nextUrl: string): void => {
-    if (disposed || !nextUrl) return;
+    if (disposed || !nextUrl || nextUrl === loadedUrl) return;
+    loadedUrl = nextUrl;
     const gen = ++loadGen;
     if (activeImg) {
       activeImg.onload = null;
       activeImg.onerror = null;
+    }
+    const cacheKey = `${nextUrl}|${borderColor}|${options.serialNumber ?? ""}`;
+    const cached = bakedCpuCache.get(cacheKey);
+    if (cached) {
+      bakedCpuCache.delete(cacheKey);
+      bakedCpuCache.set(cacheKey, cached);
+      applyBakedMaps(
+        buildTexturesFromCpuMaps(
+          cached,
+          sharedRenderer.capabilities.getMaxAnisotropy(),
+        ),
+      );
+      return;
     }
     const img = new Image();
     activeImg = img;
@@ -1749,23 +1915,9 @@ export function mountFoilCardStage(
           sharedRenderer.capabilities.getMaxAnisotropy(),
           borderColor,
           options.serialNumber,
+          cacheKey,
         );
-        const prevBaked = baked;
-        baked = nextBaked;
-        uniforms.uCardTex.value = baked.cardTex;
-        uniforms.uMaskTex.value = baked.maskTex;
-        uniforms.uNormalTex.value = baked.normalTex;
-        prevBaked?.cardTex.dispose();
-        prevBaked?.maskTex.dispose();
-        prevBaked?.normalTex.dispose();
-        renderFrame(performance.now(), false);
-        if (!hasNotifiedReady) {
-          hasNotifiedReady = true;
-          options.onReady?.();
-          if (!reducedMotion) {
-            sharedWebGLStudio.wake();
-          }
-        }
+        applyBakedMaps(nextBaked);
       } catch {
         // Cross-origin canvas read blocked; caller keeps CSS fallback visible.
       }
@@ -1786,14 +1938,14 @@ export function mountFoilCardStage(
       if (extra?.neonColor) currentNeon = extra.neonColor;
       if (extra?.patternKind && extra.patternKind !== currentPattern) {
         currentPattern = extra.patternKind;
-        const nextTex = createPatternFoilTexture(currentPattern);
-        patternTex.dispose();
-        patternTex = nextTex;
+        patternTex = getSharedPatternFoilTexture(currentPattern);
         uniforms.uPatternTex.value = patternTex;
       }
-      if (reducedMotion && baked && !disposed) {
+      settling = true;
+      if (baked && compiled && !disposed) {
         renderFrame(performance.now(), false);
-      } else {
+      }
+      if (!reducedMotion) {
         sharedWebGLStudio.wake();
       }
     },
@@ -1801,7 +1953,8 @@ export function mountFoilCardStage(
       targetX = x;
       targetY = y;
       hovering = isHovering;
-      if (reducedMotion && baked && !disposed) {
+      settling = true;
+      if (reducedMotion && baked && compiled && !disposed) {
         renderFrame(performance.now(), false);
       } else {
         sharedWebGLStudio.wake();
@@ -1822,7 +1975,6 @@ export function mountFoilCardStage(
       baked?.cardTex.dispose();
       baked?.maskTex.dispose();
       baked?.normalTex.dispose();
-      patternTex.dispose();
       geometry.dispose();
       material.dispose();
       displayCanvas.remove();
@@ -1873,6 +2025,8 @@ type SharedStillRenderer = {
     uHasSerial: { value: number };
   };
   patternCache: Map<PatternFoilKind, THREE.Texture>;
+  compilePromise: Promise<void>;
+  compiled: boolean;
 };
 
 const STILL_W = 315;
@@ -1884,13 +2038,18 @@ let sharedStillFailed = false;
 const stillCache = new Map<string, string>();
 const stillInFlight = new Map<string, Promise<string | null>>();
 
+sharedWebGLStudio.onContextRestored(() => {
+  sharedStill = null;
+  sharedStillFailed = false;
+});
+
 function getSharedStillRenderer(): SharedStillRenderer | null {
   if (sharedStill) return sharedStill;
   if (sharedStillFailed) return null;
   try {
     const renderer = sharedWebGLStudio.getRenderer();
     if (!renderer) {
-      sharedStillFailed = true;
+      // Renderer may be transiently unavailable during context loss; do not permanently latch failure.
       return null;
     }
 
@@ -1905,9 +2064,7 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
     const cameraZ = CARD_H / (2 * Math.tan((fovDeg * Math.PI) / 360));
     camera.position.set(0, 0, cameraZ);
 
-    const patternCache = new Map<PatternFoilKind, THREE.Texture>();
-    const defaultPattern = createPatternFoilTexture("mana_foil");
-    patternCache.set("mana_foil", defaultPattern);
+    const defaultPattern = getSharedPatternFoilTexture("mana_foil");
 
     const defaultNeon = NEON_RGB.pink;
     const defaultBorder = BORDER_TINT_VEC.black;
@@ -1957,15 +2114,29 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
     scene.add(roundMesh);
     scene.add(squareMesh);
 
-    sharedStill = {
+    const state: SharedStillRenderer = {
       renderer,
       scene,
       camera,
       roundMesh,
       squareMesh,
       uniforms,
-      patternCache,
+      patternCache: sharedPatternTextures,
+      compilePromise: Promise.resolve(),
+      compiled: typeof renderer.compileAsync !== "function",
     };
+    if (!state.compiled) {
+      state.compilePromise = renderer.compileAsync(scene, camera).then(
+        () => {
+          state.compiled = true;
+        },
+        () => {
+          state.compiled = true;
+        },
+      );
+    }
+
+    sharedStill = state;
     return sharedStill;
   } catch {
     sharedStillFailed = true;
@@ -2012,71 +2183,102 @@ export function renderFoilCardStill(
   if (pending) return pending;
 
   const task = (async (): Promise<string | null> => {
-    const img = await loadImageCors(options.url);
+    // Kick off off-thread shader compilation in parallel with card image download.
+    const prewarmCtx = getSharedStillRenderer();
+    const [img] = await Promise.all([
+      loadImageCors(options.url),
+      prewarmCtx?.compilePromise ?? Promise.resolve(),
+    ]);
     if (!img) return null;
-    const ctx = getSharedStillRenderer();
-    if (!ctx) return null;
 
     const neon = options.neonColor ?? "pink";
     const pattern = options.patternKind ?? "mana_foil";
     const border = options.borderColor ?? "black";
-    let patternTex = ctx.patternCache.get(pattern);
-    if (!patternTex) {
-      patternTex = createPatternFoilTexture(pattern);
-      ctx.patternCache.set(pattern, patternTex);
-    }
+    const cpuCacheKey = `${options.url}|${border}|${options.serialNumber ?? ""}`;
 
-    let baked: BakedCardMaps | null = null;
-    try {
-      baked = buildCardTextures(
-        img,
-        ctx.renderer.capabilities.getMaxAnisotropy(),
-        border,
-        options.serialNumber,
-      );
-      const neonRgb = NEON_RGB[neon];
-      const borderRgb = BORDER_TINT_VEC[border];
-      ctx.uniforms.uCardTex.value = baked.cardTex;
-      ctx.uniforms.uMaskTex.value = baked.maskTex;
-      ctx.uniforms.uNormalTex.value = baked.normalTex;
-      ctx.uniforms.uPatternTex.value = patternTex;
-      ctx.uniforms.uFinish.value = SHADER_INDEX[options.finish];
-      ctx.uniforms.uHasGlints.value = options.finish === "nonfoil" ? 0.0 : 1.0;
-      ctx.uniforms.uNeonColor.value.set(neonRgb[0], neonRgb[1], neonRgb[2]);
-      ctx.uniforms.uNeonRainbow.value =
-        neon === "rainbow" || neon === "multicolor" ? 1.0 : 0.0;
-      ctx.uniforms.uPatternKind.value = PATTERN_INDEX[pattern];
-      ctx.uniforms.uBorderTint.value.set(
-        borderRgb[0],
-        borderRgb[1],
-        borderRgb[2],
-      );
-      ctx.uniforms.uHasSerial.value = options.serialNumber ? 1.0 : 0.0;
+    return new Promise<string | null>((resolve) => {
+      const enqueueDraw = (): void => {
+        sharedWebGLStudio.enqueueStill(() => {
+          const ctx = getSharedStillRenderer();
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          if (!ctx.compiled) {
+            void ctx.compilePromise.then(enqueueDraw);
+            return;
+          }
+        const patternTex = getSharedPatternFoilTexture(pattern);
 
-      ctx.roundMesh.visible = !options.squareCorners;
-      ctx.squareMesh.visible = Boolean(options.squareCorners);
-      ctx.renderer.setPixelRatio(1);
-      ctx.renderer.setSize(STILL_W, STILL_H, false);
-      ctx.renderer.toneMappingExposure = 1.0;
-      ctx.renderer.render(ctx.scene, ctx.camera);
+        let baked: BakedCardMaps | null = null;
+        try {
+          baked = buildCardTextures(
+            img,
+            ctx.renderer.capabilities.getMaxAnisotropy(),
+            border,
+            options.serialNumber,
+            cpuCacheKey,
+          );
+          const neonRgb = NEON_RGB[neon];
+          const borderRgb = BORDER_TINT_VEC[border];
+          ctx.uniforms.uCardTex.value = baked.cardTex;
+          ctx.uniforms.uMaskTex.value = baked.maskTex;
+          ctx.uniforms.uNormalTex.value = baked.normalTex;
+          ctx.uniforms.uPatternTex.value = patternTex;
+          ctx.uniforms.uFinish.value = SHADER_INDEX[options.finish];
+          ctx.uniforms.uHasGlints.value =
+            options.finish === "nonfoil" ? 0.0 : 1.0;
+          ctx.uniforms.uNeonColor.value.set(neonRgb[0], neonRgb[1], neonRgb[2]);
+          ctx.uniforms.uNeonRainbow.value =
+            neon === "rainbow" || neon === "multicolor" ? 1.0 : 0.0;
+          ctx.uniforms.uPatternKind.value = PATTERN_INDEX[pattern];
+          ctx.uniforms.uBorderTint.value.set(
+            borderRgb[0],
+            borderRgb[1],
+            borderRgb[2],
+          );
+          ctx.uniforms.uHasSerial.value = options.serialNumber ? 1.0 : 0.0;
 
-      const dataUrl = ctx.renderer.domElement.toDataURL("image/webp", 0.92);
-      if (stillCache.size >= STILL_CACHE_MAX) {
-        const oldestKey = stillCache.keys().next().value;
-        if (oldestKey !== undefined) stillCache.delete(oldestKey);
-      }
-      stillCache.set(key, dataUrl);
-      return dataUrl;
-    } catch {
-      return null;
-    } finally {
-      baked?.cardTex.dispose();
-      baked?.maskTex.dispose();
-      baked?.normalTex.dispose();
-      ctx.uniforms.uCardTex.value = null;
-      ctx.uniforms.uMaskTex.value = null;
-      ctx.uniforms.uNormalTex.value = null;
-    }
+          ctx.roundMesh.visible = !options.squareCorners;
+          ctx.squareMesh.visible = Boolean(options.squareCorners);
+          const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
+          if (!vp) {
+            resolve(null);
+            return;
+          }
+          vp.renderer.toneMappingExposure = 1.0;
+          vp.renderer.render(ctx.scene, ctx.camera);
+
+          const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
+            vp.pixelW,
+            vp.pixelH,
+            vp.srcY,
+            "image/png",
+          );
+          if (!dataUrl) {
+            resolve(null);
+            return;
+          }
+          if (stillCache.size >= STILL_CACHE_MAX) {
+            const oldestKey = stillCache.keys().next().value;
+            if (oldestKey !== undefined) stillCache.delete(oldestKey);
+          }
+          stillCache.set(key, dataUrl);
+          resolve(dataUrl);
+        } catch {
+          resolve(null);
+        } finally {
+          baked?.cardTex.dispose();
+          baked?.maskTex.dispose();
+          baked?.normalTex.dispose();
+          ctx.uniforms.uCardTex.value = null;
+          ctx.uniforms.uMaskTex.value = null;
+          ctx.uniforms.uNormalTex.value = null;
+        }
+        });
+      };
+      enqueueDraw();
+    });
   })().finally(() => {
     stillInFlight.delete(key);
   });

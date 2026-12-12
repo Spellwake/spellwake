@@ -449,6 +449,8 @@ pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
             out.insert(decision);
             choice(response, &mut out);
         }
+        #[cfg(debug_assertions)]
+        PlayerAction::Developer { .. } => {}
         PlayerAction::Pass {} | PlayerAction::Concede {} => {}
     }
     out

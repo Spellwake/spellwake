@@ -267,7 +267,7 @@ export async function buildBakedPackMaps(
   print: PackPrint,
   options: {
     anisotropy?: number;
-    resolution?: 1024 | 2048;
+    resolution?: 512 | 1024 | 2048;
     signal?: AbortSignal;
   } = {},
 ): Promise<BakedPackAtlasMaps> {
@@ -780,7 +780,7 @@ export async function createBakedPackInstance(
   options: {
     thickness?: PackThickness;
     anisotropy?: number;
-    resolution?: 1024 | 2048;
+    resolution?: 512 | 1024 | 2048;
     signal?: AbortSignal;
   } = {},
 ): Promise<BakedPackInstance> {

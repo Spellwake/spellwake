@@ -212,7 +212,18 @@ describe("spellwake list export/import format", () => {
       sleeveId: "sleeve-obsidian", // unowned -> falls back to player's account default
       diceId: "dice-gold", // owned -> preserved!
       playmatId: null, // explicit null -> preserved as None
+      petId: null,
     });
+  });
+
+  test("pet imports preserve an owned override, explicit None and the account fallback", () => {
+    const wick: CosmeticItem = { id: "wick", kind: "pet", name: "Wick", look: null };
+    const owned = [...ownedCosmetics, wick];
+    const defaults = { ...accountDefaults, pet: wick.id };
+    expect(resolveImportedAppearance({ petId: wick.id }, owned, accountDefaults)?.petId).toBe(wick.id);
+    expect(resolveImportedAppearance({ petId: null }, owned, defaults)?.petId).toBeNull();
+    expect(resolveImportedAppearance({}, owned, defaults)?.petId).toBe(wick.id);
+    expect(resolveImportedAppearance({ petId: wick.id }, ownedCosmetics, defaults)?.petId).toBeNull();
   });
 
   test("malformed or absent headers safely return null", () => {

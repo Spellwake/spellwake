@@ -12,6 +12,7 @@ fn free() -> AppearanceSelection {
         sleeve_id: Some(id(11)),
         dice_id: id(12),
         playmat_id: None,
+        pet_id: None,
     }
 }
 fn fixture() -> Value {

@@ -11,9 +11,11 @@ pub mod driver;
 pub mod knowledge;
 pub mod langfuse;
 pub mod lifecycle;
+pub mod limited_driver;
 pub mod provider;
 pub mod quota;
 pub mod scheduler;
+pub mod screenshot;
 pub mod worker_provider;
 
 pub use affordances::{
@@ -35,6 +37,12 @@ pub use langfuse::{
     AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
 };
 pub use lifecycle::AiControllerRegistry;
+pub use limited_driver::{
+    AiBetweenGameWorkItem, AiDeckbuildWorkItem, AiDraftPackCard, AiDraftWorkItem, AiPoolCard,
+    DeckAllocationEntry, ValidatedDraftPick, ValidatedLimitedDeck, ValidatedSideboardPlan,
+    build_draft_pick_request, build_limited_deckbuild_request, build_sideboard_request,
+    decide_draft_pick, decide_limited_deckbuild, decide_sideboarding,
+};
 pub use provider::{
     AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiProviderKind,
     AiTierCatalog, AiTierModelConfig, AiUsage, CodexCliProvider, OpenAiResponsesProvider,
@@ -44,10 +52,11 @@ pub use quota::{AiQuotaStatus, AiTier, SetAiTierRequest};
 pub use scheduler::{AiScheduler, PassGrant, ScheduleDecision, WakeCondition, WakeReason};
 pub use worker_provider::{
     AI_WORKER_DECIDE_PATH, AI_WORKER_GAME_SEAT_HEADER, AI_WORKER_PROBE_PATH,
-    AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AiWorkerBoundary,
-    AiWorkerDecisionContext, AiWorkerDecisionRequest, AiWorkerDecisionResponse,
+    AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AI_WORKER_SCREENSHOT_PATH,
+    AiWorkerBoundary, AiWorkerDecisionContext, AiWorkerDecisionRequest, AiWorkerDecisionResponse,
     AiWorkerProbeRequest, AiWorkerProbeResponse, AiWorkerProbeResult, AiWorkerPrompt,
-    AiWorkerScheduling, AiWorkerTelemetry, WorkerDecisionProvider, WorkerProviderConfig,
+    AiWorkerScheduling, AiWorkerScreenshotRequest, AiWorkerScreenshotResponse,
+    AiWorkerScreenshotView, AiWorkerTelemetry, WorkerDecisionProvider, WorkerProviderConfig,
 };
 
 #[cfg(test)]

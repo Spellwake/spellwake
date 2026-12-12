@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
@@ -11,6 +11,31 @@ import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 const mainEntry = fileURLToPath(new URL("./index.html", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
+
+const devAppRuntimeDir =
+  process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
+  join(homedir(), ".cache", "sw-app-runtime");
+
+// Texture painters run synchronously. Feed them the two ribbons and their
+// highlights from the same private SVG that ships with this build.
+function emblemPaths(): string[] | null {
+  const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
+  const dir = release ? resolve(repoRoot, ".release-assets/app") : devAppRuntimeDir;
+  const file = join(dir, "logo.svg");
+  // Source-only development and browser tests run without private artwork.
+  if (!release && !existsSync(file)) return null;
+  const svg = readFileSync(file, "utf8");
+  const paths = Array.from(
+    svg.matchAll(/<path\s[^>]*?fill-opacity="([^"]+)"[^>]*?\sd="([^"]+)"/g),
+  );
+  if (
+    !svg.includes('viewBox="0 0 60 70"') ||
+    paths.map((p) => p[1]).join() !== "1,0.55,1,0.55"
+  ) {
+    throw new Error("Expected two Spellwake ribbons with highlights in logo.svg");
+  }
+  return paths.map((p) => p[2]!.trim());
+}
 
 function resolveThreeDracoDir(): string {
   const candidates = [
@@ -58,18 +83,46 @@ function localSceneRoomsDevPlugin(): Plugin {
       const devRefsDir =
         process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
         join(homedir(), ".cache", "sw-ui-refs");
-      const devAppRuntimeDir =
-        process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
-        join(homedir(), ".cache", "sw-app-runtime");
 
       const roomDirs = new Map<string, { name: string; dir: string }>();
+      let externalCatalogFile: string | null = null;
       if (envRoomsDir && existsSync(envRoomsDir)) {
+        const rootCatalog = join(envRoomsDir, "catalog.json");
+        if (existsSync(rootCatalog) && statSync(rootCatalog).isFile()) {
+          externalCatalogFile = rootCatalog;
+        }
         const manifestFile = join(envRoomsDir, "manifest.json");
         if (existsSync(manifestFile)) {
           roomDirs.set("local-room", { name: "Local Room", dir: envRoomsDir });
+        } else {
+          for (const entry of readdirSync(envRoomsDir, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const subDir = join(envRoomsDir, entry.name);
+            const subManifest = join(subDir, "manifest.json");
+            if (!existsSync(subManifest)) continue;
+            let roomName = entry.name
+              .split(/[-_]+/)
+              .filter(Boolean)
+              .map((part) => part[0]!.toUpperCase() + part.slice(1))
+              .join(" ");
+            try {
+              const parsed = JSON.parse(readFileSync(subManifest, "utf8")) as {
+                name?: unknown;
+              };
+              if (typeof parsed.name === "string" && parsed.name.trim()) {
+                roomName = parsed.name.trim();
+              }
+            } catch {
+              // Keep derived folder name.
+            }
+            roomDirs.set(entry.name, { name: roomName, dir: subDir });
+          }
         }
       }
-      if (existsSync(join(cozyCacheDir, "manifest.json"))) {
+      if (
+        !roomDirs.has("cozy-attic") &&
+        existsSync(join(cozyCacheDir, "manifest.json"))
+      ) {
         roomDirs.set("cozy-attic", {
           name: "Cozy Attic Lounge",
           dir: cozyCacheDir,
@@ -81,6 +134,12 @@ function localSceneRoomsDevPlugin(): Plugin {
         const cleanPath = rawUrl.replace(/^\/+/, "");
 
         if (cleanPath === "catalog.json") {
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          if (externalCatalogFile && existsSync(externalCatalogFile)) {
+            res.end(readFileSync(externalCatalogFile));
+            return;
+          }
           const rooms = Array.from(roomDirs.entries()).map(([id, info]) => ({
             id,
             name: info.name,
@@ -88,8 +147,6 @@ function localSceneRoomsDevPlugin(): Plugin {
             tableMode: "native",
             manifestPath: `${id}/manifest.json`,
           }));
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.setHeader("Cache-Control", "no-store");
           res.end(
             JSON.stringify({
               version: 1,
@@ -288,7 +345,8 @@ function webSeoStaticPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode, isPreview }) => ({
+  define: isPreview ? {} : { __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()) },
   plugins: [
     react(),
     vanillaExtractPlugin(),

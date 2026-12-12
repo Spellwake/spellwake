@@ -18,7 +18,7 @@ export const BAKED_PLANESWALKER_BOX_MODEL_URL =
   "/models/sealed/planeswalker_window_box.glb";
 
 const NATIVE_W = 0.098;
-const NATIVE_H = 0.168;
+const NATIVE_H = 0.194;
 const TARGET_W = 1.18;
 
 export interface BakedPlaneswalkerBoxInstance {

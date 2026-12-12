@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   isUnlimitedBasicLandPrinting,
@@ -139,6 +139,7 @@ export function useConnectedListings(): ListingsSource {
       return res.status === "success" ? res.data.items : [];
     },
     staleTime: 15_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
   const inventory = useWholeInventory();
@@ -178,41 +179,60 @@ export function useConnectedListings(): ListingsSource {
     return [...byId.values()];
   }, [ownRead.data]);
 
-  // Names for every card printing listed, bid on, or owned, read a hundred at a time.
-  const printingPages = useMemo(() => {
+  // Split primary listing labels from background buy-order & whole-inventory labels
+  // so browsing Market Listings never blocks on owned-card labels and late buy-order
+  // arrivals can never bounce the mounted grid back to a loading skeleton.
+  const listingPrintingIds = useMemo(() => {
     const ids = new Set<string>();
     for (const record of records)
       if (record.asset.kind === "card") ids.add(record.asset.printingId);
     for (const record of ownHistoryRecords)
       if (record.asset.kind === "card") ids.add(record.asset.printingId);
+    return ids;
+  }, [records, ownHistoryRecords]);
+
+  const listingPrintingPages = useMemo(() => {
+    const all = [...listingPrintingIds].sort();
+    const pages: string[][] = [];
+    for (let at = 0; at < all.length; at += 100)
+      pages.push(all.slice(at, at + 100));
+    return pages;
+  }, [listingPrintingIds]);
+
+  const secondaryPrintingPages = useMemo(() => {
+    const ids = new Set<string>();
     for (const order of buyOrdersRead.data ?? [])
-      if (order.asset.kind === "card") ids.add(order.asset.printingId);
+      if (order.asset.kind === "card" && !listingPrintingIds.has(order.asset.printingId))
+        ids.add(order.asset.printingId);
     for (const items of inventory.pages)
       for (const item of items)
-        if (item.asset.kind === "card") ids.add(item.asset.printingId);
+        if (item.asset.kind === "card" && !listingPrintingIds.has(item.asset.printingId))
+          ids.add(item.asset.printingId);
     const all = [...ids].sort();
     const pages: string[][] = [];
     for (let at = 0; at < all.length; at += 100)
       pages.push(all.slice(at, at + 100));
     return pages;
-  }, [records, ownHistoryRecords, buyOrdersRead.data, inventory.pages]);
-  const labels = usePageLabels(printingPages);
+  }, [buyOrdersRead.data, inventory.pages, listingPrintingIds]);
+
+  const listingLabels = usePageLabels(listingPrintingPages);
+  const secondaryLabels = usePageLabels(secondaryPrintingPages);
   const named = useMemo(() => {
     const cards = new Map<
       string,
-      NonNullable<(typeof labels.pages)[number]>["cards"][number]
+      NonNullable<(typeof listingLabels.pages)[number]>["cards"][number]
     >();
     const printings = new Map<
       string,
-      NonNullable<(typeof labels.pages)[number]>["printings"][number]
+      NonNullable<(typeof listingLabels.pages)[number]>["printings"][number]
     >();
-    for (const page of labels.pages) {
+    for (const page of [...listingLabels.pages, ...secondaryLabels.pages]) {
       for (const card of page?.cards ?? []) cards.set(card.id, card);
       for (const printing of page?.printings ?? [])
         printings.set(printing.id, printing);
     }
     return { cards, printings };
-  }, [labels.pages]);
+  }, [listingLabels.pages, secondaryLabels.pages]);
   const setLookup = useMemo(() => {
     const byId = new Map<
       string,
@@ -270,28 +290,29 @@ export function useConnectedListings(): ListingsSource {
     ): ListingItem | null => {
       if (asset.kind === "coin") return null;
       if (asset.kind === "sealed_product") {
+        if (!asset.title) return null;
         const code = asset.setCode?.toUpperCase() ?? null;
         const setMeta = code ? setLookup.byCode.get(code) : undefined;
         return {
           kind: "pack",
-          product: asset.title ?? "Sealed product",
-          setName: setMeta?.name ?? code ?? "Sealed product",
+          product: asset.title,
+          setName: setMeta?.name ?? code ?? "",
           setCode: code ?? setMeta?.code ?? null,
           keyArtUrl: setMeta?.keyArtUrl ?? null,
         };
       }
       if (asset.kind === "pack") {
         const product = packNames.get(asset.recipeId);
-        const setMeta = product
-          ? (setLookup.byId.get(product.setId) ??
-            setLookup.byName.get(product.setName.toLowerCase()))
-          : undefined;
+        if (!product) return null;
+        const setMeta =
+          setLookup.byId.get(product.setId) ??
+          setLookup.byName.get(product.setName.toLowerCase());
         return {
           kind: "pack",
-          product: product?.name ?? "Sealed pack",
-          setName: product?.setName ?? "Sealed pack",
-          setCode: product?.setCode ?? setMeta?.code ?? null,
-          keyArtUrl: product?.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
+          product: product.name,
+          setName: product.setName,
+          setCode: product.setCode ?? setMeta?.code ?? null,
+          keyArtUrl: product.keyArtUrl ?? setMeta?.keyArtUrl ?? null,
         };
       }
       const printing = named.printings.get(asset.printingId);
@@ -467,8 +488,30 @@ export function useConnectedListings(): ListingsSource {
       ),
     [products.data, itemOf],
   );
+  const productsLoading =
+    products.isPending ||
+    (products.hasNextPage && !products.isFetchNextPageError);
+  const setsLoading =
+    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  const hasOwnedPacks = useMemo(
+    () =>
+      inventory.pages.some((items) =>
+        items.some(
+          (entry) =>
+            entry.asset.kind === "pack" ||
+            entry.asset.kind === "sealed_product",
+        ),
+      ),
+    [inventory.pages],
+  );
   const assets = useMemo((): ListableAsset[] | null => {
-    if (inventory.isPending) return null;
+    if (
+      inventory.isPending ||
+      secondaryLabels.isPending ||
+      (hasOwnedPacks && (productsLoading || setsLoading))
+    ) {
+      return null;
+    }
     return inventory.pages.flatMap((items) =>
       items.flatMap((entry): ListableAsset[] => {
         const item = itemOf(entry.asset);
@@ -493,7 +536,16 @@ export function useConnectedListings(): ListingsSource {
         return [{ id: entry.assetId, item, available }];
       }),
     );
-  }, [inventory.pages, inventory.isPending, itemOf]);
+  }, [
+    inventory.pages,
+    inventory.isPending,
+    secondaryLabels.isPending,
+    hasOwnedPacks,
+    productsLoading,
+    setsLoading,
+    itemOf,
+    named.printings,
+  ]);
 
   // One command at a time, held open until its outcome is known.
   const [pending, setPending] = useState<Pending | null>(null);
@@ -607,27 +659,46 @@ export function useConnectedListings(): ListingsSource {
     setWantsSubmit(draft);
   };
 
-  if (gap) return { status: gap };
+  const hasPackListings = useMemo(
+    () =>
+      records.some(
+        (record) =>
+          record.asset.kind === "pack" ||
+          record.asset.kind === "sealed_product",
+      ) ||
+      ownHistoryRecords.some(
+        (record) =>
+          record.asset.kind === "pack" ||
+          record.asset.kind === "sealed_product",
+      ),
+    [records, ownHistoryRecords],
+  );
+  const hydratedAccountRef = useRef<string | null>(null);
+  const currentOwnerKey = session?.accountId ?? "__anon__";
+  if (gap) {
+    hydratedAccountRef.current = null;
+    return { status: gap };
+  }
+  const hasHydrated = hydratedAccountRef.current === currentOwnerKey;
   const publicLoading =
     publicRead.isPending ||
     (publicRead.hasNextPage && !publicRead.isFetchNextPageError);
   const ownLoading =
     ownRead.isPending ||
     (ownRead.hasNextPage && !ownRead.isFetchNextPageError);
-  const productsLoading =
-    products.isPending ||
-    (products.hasNextPage && !products.isFetchNextPageError);
-  const setsLoading =
-    sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError);
+  // Hold the loading skeleton during initial hydration, but never bounce back
+  // to loading during background refetches or while an active dialog/command is open.
   if (
-    publicLoading ||
-    ownLoading ||
-    labels.isPending ||
-    productsLoading ||
-    setsLoading
+    !hasHydrated &&
+    pending === null &&
+    (publicLoading ||
+      ownLoading ||
+      listingLabels.isPending ||
+      (hasPackListings && (productsLoading || setsLoading)))
   ) {
     return { status: "loading" };
   }
+  hydratedAccountRef.current = currentOwnerKey;
   const readFailed =
     (publicRead.isError && !publicRead.data) ||
     (ownRead.isError && !ownRead.data);
@@ -647,11 +718,10 @@ export function useConnectedListings(): ListingsSource {
     isAppending:
       publicRead.hasNextPage ||
       ownRead.hasNextPage ||
-      labels.isPending ||
       publicRead.isFetchingNextPage,
     isUnread,
     failure:
-      (readFailed || labels.isError) && !isFailureDismissed
+      (readFailed || listingLabels.isError) && !isFailureDismissed
         ? LOAD_FAILED
         : null,
     dismissFailure: () => setIsFailureDismissed(true),
@@ -693,7 +763,7 @@ export function useConnectedListings(): ListingsSource {
           await Promise.all([
             queries.invalidateQueries({ queryKey: ["market-buy-orders"] }),
             queries.invalidateQueries({ queryKey: ["market-listings"] }),
-            queries.invalidateQueries({ queryKey: ["inventory"] }),
+            queries.invalidateQueries({ queryKey: ["economy-inventory"] }),
             queries.invalidateQueries({ queryKey: ["account-summary"] }),
           ]);
           return { ok: true, orderId: res.data.resourceId };
@@ -755,7 +825,7 @@ export function useConnectedListings(): ListingsSource {
           await Promise.all([
             queries.invalidateQueries({ queryKey: ["market-buy-orders"] }),
             queries.invalidateQueries({ queryKey: ["market-listings"] }),
-            queries.invalidateQueries({ queryKey: ["inventory"] }),
+            queries.invalidateQueries({ queryKey: ["economy-inventory"] }),
             queries.invalidateQueries({ queryKey: ["account-summary"] }),
           ]);
           return { ok: true };
@@ -853,7 +923,7 @@ export function useConnectedListings(): ListingsSource {
             setCompleted({ kind: "bought", listing, quantity: qty });
             await Promise.all([
               queries.invalidateQueries({ queryKey: ["market-listings"] }),
-              queries.invalidateQueries({ queryKey: ["inventory"] }),
+              queries.invalidateQueries({ queryKey: ["economy-inventory"] }),
               queries.invalidateQueries({ queryKey: ["account-summary"] }),
             ]);
             return;

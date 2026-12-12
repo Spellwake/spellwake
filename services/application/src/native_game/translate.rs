@@ -1699,6 +1699,8 @@ impl NativeScope<'_> {
                     choice,
                 }
             }
+            #[cfg(debug_assertions)]
+            PlayerAction::Developer { change } => GameCommand::Developer(change.into()),
             PlayerAction::Concede {} => GameCommand::Concede,
         })
     }

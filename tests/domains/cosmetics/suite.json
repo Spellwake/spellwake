@@ -13,7 +13,7 @@
     "SPELLWAKE_SUPABASE_SECRET_KEY",
     "Approved runtime cosmetic assets (Spellwake/spellwake-assets)"
   ],
-  "notes": "Card backs, sleeves, dice, and playmats have Rust validation, Postgres entitlement/reversal tests, and frontend selector contracts. The pets subdomain remains visibly unqualified until AppearanceSelection, equip/entitlement DB tests, and approved pet assets are wired.",
+  "notes": "Account and deck appearance, entitlement and reversal checks include Wick, Cinder, Rattle and Gilt. All four approved pet bakes are pinned in apps/play/release-assets.json.",
   "subdomains": [
     {
       "slug": "card-backs",
@@ -64,10 +64,27 @@
       "slug": "pets",
       "label": "Pets",
       "description": "Companion pet appearance slots, entitlements, equip endpoints, and approved pet assets.",
-      "unqualifiedReason": "Unqualified: migration 20261121028300 adds cosmetic kind='pet', profile.default_pet_id, deck.pet_id, and GET /v1/cosmetics/catalogue?kind=pet, but AppearanceSelection (services/application/src/cosmetics.rs) and connected-cosmetics.ts have no pet slot, no pet equip/entitlement DB tests exist, and no approved pet assets are published.",
+      "unqualifiedReason": null,
       "relatedPaths": [
         "services/application/src/cosmetics.rs",
-        "apps/play/src/data/cosmetic-sources.test.ts"
+        "services/application/supabase/migrations/20261211000550_wick_store_listing.sql",
+        "services/application/supabase/migrations/20261211000600_wick_companion.sql",
+        "services/application/tests/database/cosmetics.rs",
+        "apps/play/src/data/cosmetic-sources.test.ts",
+        "services/application/tests/database/native_foundation/presentation.rs",
+        "apps/play/src/cosmetics/connected-cosmetics.ts",
+        "apps/play/src/routes/cosmetics/CosmeticPicker.tsx",
+        "apps/play/release-assets.json",
+        "packages/game-scene/src/seat-pets.ts",
+        "services/application/supabase/migrations/20261211000700_cinder_store_listing.sql",
+        "packages/game-scene/src/pets.ts",
+        "packages/game-scene/src/cinder.ts",
+        "packages/game-scene/src/rattle.ts",
+        "packages/game-scene/src/gilt.ts",
+        "services/application/supabase/migrations/20261211000900_gilt_store_listing.sql",
+        "packages/game-scene/src/pet-bakes.ts",
+        "services/application/supabase/migrations/20261211000800_rattle_and_pet_prices.sql",
+        "packages/game-scene/src/wick.ts"
       ]
     }
   ],

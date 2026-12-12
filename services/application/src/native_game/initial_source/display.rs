@@ -82,6 +82,15 @@ impl NativeDisplaySource for NativeImmutableDisplay<'_> {
         object: &GameObject,
         definition: &Program,
     ) -> Result<NativeObjectDisplay, NativeProjectionError> {
+        #[cfg(debug_assertions)]
+        if let Some(origin) = object.developer_printing() {
+            return Ok(NativeObjectDisplay {
+                definition_id: Some(Uuid::from_bytes(origin.definition)),
+                printing_id: Some(Uuid::from_bytes(origin.printing)),
+                custom_card_revision_id: None,
+                characteristics: self.description(definition)?,
+            });
+        }
         let physical = self.provenance.physical_card(object);
         // A physical card lacking its retained source is corruption, not a token.
         if object.card_id().is_some() && physical.is_none() {

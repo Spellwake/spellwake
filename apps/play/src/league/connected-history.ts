@@ -177,7 +177,7 @@ export function useConnectedHistory(): HistorySource {
                 row.data.detail,
                 row.data.seats,
                 row.data.games,
-                formatNames.get(match.formatId) ?? "Match",
+                formatNames.get(match.formatId) ?? "",
               )
             : null,
         },

@@ -504,6 +504,24 @@ impl ApplyContinuousSpec {
         free: bool,
         any_color: bool,
     ) -> Self {
+        use crate::program::ImpulsePlayDuration;
+        let resolved_duration = match &duration {
+            ImpulsePlayDuration::ThisTurn => ResolvedDuration::UntilEndOfTurn,
+            ImpulsePlayDuration::DuringNextTurn
+            | ImpulsePlayDuration::UntilEndOfNextTurn
+            | ImpulsePlayDuration::UntilControllerNextTurn => {
+                ResolvedDuration::ThroughControllerNextTurn
+            }
+            ImpulsePlayDuration::UntilNextEndStep | ImpulsePlayDuration::UntilEndOfNextEndStep => {
+                ResolvedDuration::UntilControllerNextEndStep
+            }
+            ImpulsePlayDuration::UntilNextUpkeep => ResolvedDuration::UntilControllerNextUpkeep,
+            ImpulsePlayDuration::WhileExiled
+            | ImpulsePlayDuration::WhileSourceOnBattlefield
+            | ImpulsePlayDuration::WhileSourceControlled
+            | ImpulsePlayDuration::WhileCondition(_)
+            | ImpulsePlayDuration::UntilNextFromSource => ResolvedDuration::NoStatedDuration,
+        };
         Self {
             selector: Some(selector),
             payload: ContinuousPayload::PlayPermission {
@@ -513,7 +531,7 @@ impl ApplyContinuousSpec {
                 any_color,
                 impulse_duration: Some(duration),
             },
-            duration: ResolvedDuration::UntilEndOfTurn,
+            duration: resolved_duration,
             condition: None,
             one_shot: false,
             as_emblem: None,

@@ -234,7 +234,13 @@ export function AccountProvider({
   const [queries] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { retry: false, gcTime: 0 } },
+        defaultOptions: {
+          queries: {
+            retry: false,
+            gcTime: 10 * 60_000,
+            refetchOnWindowFocus: false,
+          },
+        },
       }),
   );
   const services = useMemo(

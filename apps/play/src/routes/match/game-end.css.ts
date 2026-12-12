@@ -1,6 +1,6 @@
-// TODO(legacy-ui): Legacy UI styles — rework onto shared obsidian-glass tokens and dividerTokens.cutX/cutY (no hard-coded hexes or solid dividers).
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 
 const portraitPhone =
   ':root[data-shell="compact"][data-orientation="portrait"] &';
@@ -16,7 +16,7 @@ export const panel = style({
   padding: "16px 18px",
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.goldEdge}`,
-  background: `color-mix(in srgb, ${t.color.menu} 94%, transparent)`,
+  ...navigationGlass,
   display: "flex",
   flexDirection: "column",
   gap: "10px",
@@ -30,9 +30,9 @@ export const panel = style({
 });
 export const panelTitle = style({
   margin: 0,
-  fontSize: "34px",
+  fontSize: t.type.hero,
   lineHeight: 1.1,
-  selectors: { [landscapePhone]: { fontSize: "26px" } },
+  selectors: { [landscapePhone]: { fontSize: t.type.display } },
 });
 export const reason = style({
   margin: 0,
@@ -65,7 +65,7 @@ export const scrim = style({
   position: "absolute",
   inset: 0,
   zIndex: 1,
-  background: "#06080bb8",
+  background: t.glass.control,
 });
 /** A band across the middle of the table. */
 export const band = style({
@@ -94,10 +94,9 @@ export const bandSurface = style({
   position: "absolute",
   inset: 0,
   zIndex: -1,
-  borderBlock: "1px solid rgba(215, 183, 124, 0.48)",
-  background: "rgba(12, 16, 23, 0.86)",
-  backdropFilter: "blur(14px)",
-  boxShadow: "0 20px 52px rgba(0, 0, 0, 0.65)",
+  borderBlock: `1px solid ${glassEdge}`,
+  ...navigationGlass,
+  boxShadow: t.shadow.panel,
   selectors: {
     "&::before": {
       content: '""',
@@ -106,8 +105,8 @@ export const bandSurface = style({
       left: "50%",
       width: "9px",
       height: "9px",
-      background: "#e7cf9f",
-      boxShadow: "0 0 10px rgba(215, 183, 124, 0.75)",
+      background: t.ink.goldBright,
+      boxShadow: `0 0 10px ${t.ink.gold}`,
       transform: "translateX(-50%) rotate(45deg)",
       pointerEvents: "none",
     },
@@ -121,16 +120,18 @@ export const bandSurface = style({
 });
 export const bandTitle = style({
   margin: 0,
-  fontSize: "76px",
+  fontSize: `calc(${t.type.hero} * 2.375)`,
   lineHeight: 1,
   fontWeight: 400,
   letterSpacing: "0.04em",
   // Wide letters as it arrives must not wrap or push the band's edges.
   whiteSpace: "nowrap",
   selectors: {
-    [`${band}[data-outcome="won"] &`]: { textShadow: "0 2px 14px #f3e2b733" },
-    [portraitPhone]: { fontSize: "48px" },
-    [landscapePhone]: { fontSize: "38px" },
+    [`${band}[data-outcome="won"] &`]: {
+      textShadow: `0 2px 14px ${t.status.warningFill}`,
+    },
+    [portraitPhone]: { fontSize: `calc(${t.type.hero} * 1.5)` },
+    [landscapePhone]: { fontSize: `calc(${t.type.hero} * 1.2)` },
   },
 });
 export const bandRule = style({
@@ -155,21 +156,21 @@ export const inspectLink = style({
   marginTop: "4px",
   padding: "4px 10px",
   border: 0,
-  borderBottom: "1px solid rgba(189, 181, 167, 0.45)",
+  borderBottom: `1px solid ${t.chrome.selectedBorder}`,
   background: "transparent",
-  color: "#bdb5a7",
-  font: `400 14px/1.2 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
+  color: t.ink.secondary,
+  font: `400 ${t.type.sm}/1.2 ${t.font.face}`,
   letterSpacing: "0.02em",
   cursor: "pointer",
   selectors: {
     "&:hover": {
-      color: "#eee7db",
-      borderBottomColor: "#d7b77c",
+      color: t.ink.ivory,
+      borderBottomColor: t.ink.gold,
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "3px",
-      borderRadius: "4px",
+      borderRadius: t.radius.sm,
     },
   },
 });

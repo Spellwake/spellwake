@@ -108,6 +108,7 @@ export const aiQuotaStatusSchema = z.strictObject({
   usedToday: z.number().int().nonnegative(),
   remainingToday: z.number().int().nonnegative().nullable(),
   normalUnlimited: z.literal(true),
+  basicCooldown: z.boolean().optional().default(false),
   resetsAt: instantSchema,
 });
 export type AiQuotaStatus = z.infer<typeof aiQuotaStatusSchema>;

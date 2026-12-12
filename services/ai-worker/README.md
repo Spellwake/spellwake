@@ -14,13 +14,15 @@ Cloudflare Dynamic Worker + per-seat Durable Object (`SeatSessionDO`) implementi
    - `GET /health` returns `{ ok: true, protocolVersion: "ai-worker-v2" }`.
    - `POST /v1/ai/decide` enforces constant-time Bearer auth (when `SPELLWAKE_AI_WORKER_TOKEN` is set), verifies `X-Spellwake-Protocol: ai-worker-v2`, strictly validates the request body with `aiWorkerDecisionRequestSchema`, routes to `SeatSessionDO` keyed by `X-Spellwake-Game-Seat` (`{gameId}:{seatId}`), and validates the response with `aiWorkerDecisionResponseSchema`.
 
-3. **Per-Seat Durable Object (`src/session-do.ts`) & Dynamic Worker Loader**
-   - `SeatSessionDO` preserves per-`(gameId, seatId)` isolate affinity, turn count, and prompt-cache key locality.
-   - When Cloudflare's `LOADER` (`[[worker_loaders]]`) binding and `AI_STRATEGY_ISOLATE_MODULE` are configured, `SeatSessionDO` can execute a sandboxed Dynamic Worker isolate (`globalOutbound: null`) before/instead of direct LLM invocation.
+3. **Per-Seat Durable Object (`src/session-do.ts`) & Dynamic Worker Code Mode (`src/code-mode.ts`)**
+   - `SeatSessionDO` preserves per-`(gameId, seatId)` isolate affinity, turn count, and prompt-cache key locality across all 5 decision boundaries (`priority`, `required-decision`, `draft-pick`, `limited-deckbuild`, `sideboard`).
+   - When Cloudflare's `LOADER` (`[[worker_loaders]]`) binding is configured, `SeatSessionDO` runs **Code Mode**: the LLM can author and run sandboxed JavaScript inside an ephemeral V8 Dynamic Worker isolate (`globalOutbound: null`, zero secrets) equipped with the typed `spellwake` SDK (`getState()`, `probe(candidates)`, `screenshot({ view, targetSeatId, width, height })`, `inspectCard(query)`, `validateDeck(plan)`).
+   - Captured player-perspective PNG screenshots from `POST /v1/internal/ai/screenshot` are attached as multimodal `input_image` blocks on the next Responses API turn, preserving strict hidden-information parity (own hand, public zones, stack, draft pack, limited pool, sideboard, and only revealed opponent hand cards).
 
-4. **LLM Client (`src/llm-client.ts`) & Read-Only Probe Client (`src/probe-client.ts`)**
-   - `src/llm-client.ts` calls OpenAI's `/v1/responses` endpoint with `request.prompt.system`, `request.prompt.user`, `request.responseSchema` verbatim (`strict: true`), `prompt_cache_key`, and tier-appropriate model + reasoning effort (`normal` -> `medium`, `advanced` -> `xhigh`).
-   - `src/probe-client.ts` calls `POST {SPELLWAKE_API_URL}/v1/internal/ai/probe` to dry-run candidate `PlayerAction`s against the Rust rules engine without touching custody secrets.
+4. **LLM Client (`src/llm-client.ts`), Probe Client (`src/probe-client.ts`) & Screenshot Client (`src/screenshot-client.ts`)**
+   - `src/llm-client.ts` invokes the ChatGPT OAuth Codex or OpenAI Responses API with multimodal `input_text` + `input_image` content, strict JSON schema output, `prompt_cache_key`, and tier-appropriate model + reasoning effort (`normal` -> `medium`, `advanced` -> `xhigh`).
+   - `src/probe-client.ts` calls `POST {SPELLWAKE_API_URL}/v1/internal/ai/probe` for read-only dry-run action legality checks without touching custody secrets.
+   - `src/screenshot-client.ts` calls `POST {SPELLWAKE_API_URL}/v1/internal/ai/screenshot` for read-only seat-scoped player-perspective PNG screenshots.
 
 ## Configuration
 
@@ -33,8 +35,9 @@ Cloudflare Dynamic Worker + per-seat Durable Object (`SeatSessionDO`) implementi
 | `OPENAI_BASE_URL` | No | `https://api.openai.com/v1` | OpenAI Responses API base URL (fallback mode) |
 | `AI_MODEL_NORMAL` | No | `gpt-6.1-terra` | Model for `normal` tier (`reasoning.effort = "medium"`) |
 | `AI_MODEL_ADVANCED` | No | `gpt-6.2-astra` | Model for `advanced` tier (`reasoning.effort = "xhigh"`) |
-| `SPELLWAKE_API_URL` | No | — | Authoritative Spellwake API base URL for `/v1/internal/ai/probe` |
-| `SPELLWAKE_AI_PROBE_TOKEN` | No | — | Optional Bearer token for `/v1/internal/ai/probe` |
+| `SPELLWAKE_API_URL` | No | — | Authoritative Spellwake API base URL for `/v1/internal/ai/probe` and `/v1/internal/ai/screenshot` |
+| `SPELLWAKE_AI_PROBE_TOKEN` | No | — | Optional Bearer token for `/v1/internal/ai/probe` and `/v1/internal/ai/screenshot` |
+| `AI_CODE_MODE` | No | enabled when `LOADER` bound | Set to `off` to disable Dynamic Worker Code Mode and use single-shot JSON mode |
 
 ## Local Development & Verification
 

@@ -11,7 +11,6 @@ use crate::{
         parse_canlander_points_json, parse_canlander_points_text,
     },
     catalogue_source::is_universes_beyond_json,
-    custom_cards::load_custom_card_vocabulary_from_env,
     event_calendar::{
         AutomatedReleasePhase, IncomingReleaseScheduleInput, evaluate_automated_release_phase,
     },
@@ -37,6 +36,8 @@ use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub mod creature_rules;
+
 const MAX_EXTRACTION_PASSES: usize = 20;
 const SCRYFALL_PACE_MS: u64 = 75;
 const MAX_SCRYFALL_SEARCH_PAGES: usize = 20;
@@ -48,6 +49,7 @@ const MAX_SCRYFALL_SEARCH_PAGES: usize = 20;
 pub(crate) fn run_domain_sync(
     backend: &BackendClient,
     domain: &str,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
@@ -57,12 +59,12 @@ pub(crate) fn run_domain_sync(
 
     match domain {
         "daily_prices" => sync_daily_prices(),
-        "scryfall_catalog" => sync_scryfall_catalog(&client, backend),
+        "scryfall_catalog" => sync_scryfall_catalog(&client, backend, release),
         "mtgjson_sealed" => sync_mtgjson_sealed(&client, backend),
         "sealed_msrp" => sync_sealed_msrp(&client),
-        "commander_brackets" => sync_commander_brackets(&client, backend),
-        "canlander_points" => sync_canlander_points(&client, backend),
-        "ai_system_pool" => sync_ai_system_pool(&client),
+        "commander_brackets" => sync_commander_brackets(&client, backend, release),
+        "canlander_points" => sync_canlander_points(&client, backend, release),
+        "ai_system_pool" => ai_pool::sync(&client, backend, release),
         _ => Err(format!("unsupported_sync_domain:{domain}")),
     }
 }
@@ -743,9 +745,7 @@ where
 pub fn evaluate_scryfall_cards_on_compiler_thread(
     cards: Vec<Value>,
 ) -> Result<DynamicCatalogueBatch, String> {
-    let vocabulary = load_custom_card_vocabulary_from_env()
-        .map_err(|_| "creature_vocabulary_load_failed".to_owned())?;
-    let vocab_for_thread = Arc::clone(&vocabulary);
+    let vocab_for_thread = creature_rules::current()?;
     std::thread::Builder::new()
         .name("spellwake-scryfall-sync-compiler".to_owned())
         .stack_size(SYNC_COMPILER_STACK_BYTES)
@@ -802,47 +802,87 @@ pub fn sync_scryfall_catalog_with_lease(
         .build()
         .map_err(|_| "http_client_init_failed".to_owned())?;
 
-    let result = sync_scryfall_catalog(&client, backend);
+    let result = sync_scryfall_catalog(&client, backend, None);
     let (ok, revision, err_text) = match &result {
         Ok(rev) => (true, rev.clone(), None),
         Err(msg) => (false, None, Some(msg.clone())),
     };
-    let _ = backend.rpc::<i32>(
-        "finish_automation_sync_lease",
-        &json!({
-            "p_domain": "scryfall_catalog",
-            "p_owner": owner,
-            "p_ok": ok,
-            "p_remote_etag": Value::Null,
-            "p_remote_updated_at": revision,
-            "p_error": err_text,
-        }),
-    );
+    backend
+        .rpc::<i32>(
+            "finish_automation_sync_lease",
+            &json!({
+                "p_domain": "scryfall_catalog",
+                "p_owner": owner,
+                "p_ok": ok,
+                "p_remote_etag": Value::Null,
+                "p_remote_updated_at": revision,
+                "p_error": err_text,
+            }),
+        )
+        .map_err(|_| "finish_automation_sync_lease_failed".to_owned())?;
 
     result.map(|rev| rev.unwrap_or_else(|| "ok".to_owned()))
 }
 
-fn scryfall_sync_fingerprint(bulk_updated: &str) -> String {
-    format!("scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}")
+fn scryfall_sync_fingerprint(bulk_updated: &str, vocabulary: &CreatureTypeVocabulary) -> String {
+    format!(
+        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|rules:{}|vocab:{}",
+        vocabulary.rules_revision(),
+        vocabulary.id()
+    )
+}
+
+fn can_skip(
+    previous: &str,
+    fingerprint: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Result<bool, String> {
+    // Live 205.3m tokens never contain a comma or a pipe. Keep the last
+    // accepted membership in the same lease result as its fingerprint.
+    if previous
+        .split('|')
+        .find_map(|s| s.strip_prefix("members:"))
+        .is_some_and(|labels| {
+            labels
+                .split(',')
+                .any(|label| vocabulary.resolve_label(label).is_none())
+        })
+    {
+        return Err("catalog_creature_type_removed".to_owned());
+    }
+    if let Some(revision) = previous.split('|').find_map(|s| s.strip_prefix("rules:"))
+        && (revision > vocabulary.rules_revision()
+            || (revision == vocabulary.rules_revision()
+                && !previous
+                    .split('|')
+                    .any(|s| s == format!("vocab:{}", vocabulary.id()))))
+    {
+        return Err("catalog_rules_regression".to_owned());
+    }
+    Ok(previous == fingerprint || previous.starts_with(&format!("{fingerprint}|")))
 }
 
 fn sync_scryfall_catalog(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
     let bulk_updated = bulk
         .get("updated_at")
         .and_then(Value::as_str)
-        .unwrap_or("unknown");
+        .ok_or("missing_scryfall_bulk_revision")?;
 
-    // Fast-path: if neither Scryfall's bulk export timestamp nor our compiler revision changed
-    // since the last successful sync, exit immediately (~150ms, zero download, zero DB writes).
-    let fingerprint = scryfall_sync_fingerprint(bulk_updated);
-    if let Ok(Some(prev)) = backend.rpc::<Option<String>>(
-        "read_automation_sync_revision",
-        &json!({ "p_domain": "scryfall_catalog" }),
-    ) && (prev == fingerprint || prev.starts_with(&format!("{fingerprint}|")))
+    // Fetch the small rules input before deciding whether the large archive can be skipped.
+    let vocabulary = creature_rules::current()?;
+    let fingerprint = scryfall_sync_fingerprint(bulk_updated, &vocabulary);
+    if let Some(prev) = backend
+        .rpc::<Option<String>>(
+            "read_automation_sync_revision",
+            &json!({ "p_domain": "scryfall_catalog" }),
+        )
+        .map_err(|_| "catalog_revision_unavailable")?
+        && can_skip(&prev, &fingerprint, &vocabulary)?
     {
         return Ok(Some(prev));
     }
@@ -899,8 +939,6 @@ fn sync_scryfall_catalog(
         .and_then(Value::as_str)
         .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?
         .to_owned();
-    let vocabulary = load_custom_card_vocabulary_from_env()
-        .map_err(|_| "creature_vocabulary_load_failed".to_owned())?;
     let bulk_client = build_bulk_download_http_client()?;
     let (supported_count, unsupported_count, total_printings) = std::thread::scope(|scope| {
         let vocab_ref = &vocabulary;
@@ -927,9 +965,22 @@ fn sync_scryfall_catalog(
             .map_err(|_| "sync_compiler_thread_panicked".to_owned())?
     })?;
 
+    if let Ok(reconciled) = backend.rpc::<Value>(
+        "reconcile_ai_system_pool_legality",
+        &json!({
+            "p_commander_legality": release.map(|r| r.legality_revision_id),
+        }),
+    ) {
+        tracing::info!(
+            ?reconciled,
+            "reconciled ai_system_pool after scryfall catalog sync"
+        );
+    }
+
     Ok(Some(format!(
-        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}",
+        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}|members:{}",
         set_payload.len(),
+        vocabulary.members().join(","),
     )))
 }
 
@@ -1809,17 +1860,13 @@ fn url_encode_query(raw: &str) -> String {
 }
 
 fn normalize_card_name(raw: &str) -> String {
-    raw.trim()
-        .replace(['\u{2018}', '\u{2019}'], "'")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
+    crate::commander_brackets::normalize_card_lookup_name(raw)
 }
 
 fn sync_commander_brackets(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     // Sequential paced Scryfall queries (respecting Scryfall's 50-100ms policy).
     let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")?;
@@ -1940,6 +1987,18 @@ fn sync_commander_brackets(
         )
         .map_err(|_| "rpc_publish_commander_bracket_manifest_failed".to_owned())?;
 
+    if let Ok(reconciled) = backend.rpc::<Value>(
+        "reconcile_ai_system_pool_legality",
+        &json!({
+            "p_commander_legality": release.map(|r| r.legality_revision_id),
+        }),
+    ) {
+        tracing::info!(
+            ?reconciled,
+            "reconciled ai_system_pool after commander bracket manifest publish"
+        );
+    }
+
     Ok(Some(source_digest))
 }
 
@@ -1996,6 +2055,7 @@ fn strip_html_preserving_lines(raw: &str) -> String {
 fn sync_canlander_points(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     let resp = client
         .get(DEFAULT_CANLANDER_POINTS_SOURCE_URL)
@@ -2040,26 +2100,47 @@ fn sync_canlander_points(
         )
         .map_err(|_| "rpc_record_canlander_sync_run_failed".to_owned())?;
 
+    if let Ok(reconciled) = backend.rpc::<Value>(
+        "reconcile_ai_system_pool_legality",
+        &json!({
+            "p_commander_legality": release.map(|r| r.legality_revision_id),
+        }),
+    ) {
+        tracing::info!(
+            ?reconciled,
+            "reconciled ai_system_pool after canlander points sync"
+        );
+    }
+
     Ok(Some(manifest.content_digest))
 }
 
-fn sync_ai_system_pool(client: &reqwest::blocking::Client) -> Result<Option<String>, String> {
-    let deck_list = fetch_json(client, "https://mtgjson.com/api/v5/DeckList.json")?;
-    let edhrec = fetch_json(client, "https://json.edhrec.com/pages/commanders/year.json")?;
-    let deck_count = deck_list
-        .get("data")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let has_edhrec = edhrec.get("container").is_some();
-    if deck_count == 0 || !has_edhrec {
-        return Err("ai_system_pool_upstream_empty".to_owned());
-    }
-    Ok(Some(format!("ai-pool:decks-{deck_count}")))
-}
+mod ai_pool;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::custom_cards::load_custom_card_vocabulary_from_env;
+
+    #[test]
+    fn same_bulk_recompiles_after_rules_change_and_rejects_rollback() {
+        let old =
+            CreatureTypeVocabulary::new("CR-20260925".into(), [1; 32], vec!["Advisor".into()])
+                .unwrap();
+        let next = CreatureTypeVocabulary::new(
+            "CR-20261106".into(),
+            [2; 32],
+            vec!["Advisor".into(), "Vau-N’Akat".into()],
+        )
+        .unwrap();
+        let before = scryfall_sync_fingerprint("bulk", &old);
+        let after = scryfall_sync_fingerprint("bulk", &next);
+        assert!(!can_skip(&before, &after, &next).unwrap());
+        assert!(!can_skip("scryfall:bulk|compiler:old", &after, &next).unwrap());
+        assert!(can_skip(&format!("{after}|supported:1"), &after, &next).unwrap());
+        assert!(can_skip(&after, &before, &old).is_err());
+        assert!(can_skip(&format!("{before}|members:Advisor,Future"), &after, &next).is_err());
+    }
 
     #[test]
     fn strip_html_decodes_entities_and_feeds_canlander_parser() {
