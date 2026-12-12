@@ -332,6 +332,24 @@ pub(super) async fn detail(
                     handle_data.get("hostUsername").cloned(),
                 ) {
                     ev_obj.insert("host_username".to_owned(), host_name);
+                    for field in ["occupiedSeats", "ownPodSeats"] {
+                        if let Some(indices) = handle_data.get(field).filter(|v| v.is_array()) {
+                            ev_obj.insert(field.to_owned(), indices.clone());
+                        }
+                    }
+                }
+                // Blind lobbies expose one readiness flag and the host's own bots.
+                if let (Some(ev), Some(ready)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("allReady").and_then(Value::as_bool),
+                ) {
+                    ev.insert("allReady".to_owned(), Value::Bool(ready));
+                }
+                if let (Some(rows), Some(bots)) = (
+                    participants.as_array_mut(),
+                    handle_data.get("sponsoredBots").and_then(Value::as_array),
+                ) {
+                    rows.extend_from_slice(bots);
                 }
                 if let (Some(rows), Some(part_map)) = (
                     participants.as_array_mut(),
@@ -389,15 +407,19 @@ pub(super) async fn detail(
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let messages = match client.authenticated_table_get(
+            let mut messages = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.asc&limit=100&select=id,sender_account_id,kind,body,created_at"
+                    "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.desc,id.desc&limit=100&select=id,sender_account_id,kind,body,created_at"
                 ),
             ) {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
+            // Page from the newest end, then deliver the window in reading order.
+            if let Some(rows) = messages.as_array_mut() {
+                rows.reverse();
+            }
             let match_rows = match client.authenticated_table_get(
                 &token,
                 &format!(
@@ -559,16 +581,14 @@ pub(super) async fn cancel(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AddBotBody {
-    #[serde(default = "default_ai_tier")]
-    ai_tier: String,
+    #[serde(default)]
+    seat_index: Option<u8>,
+    #[serde(default)]
+    ai_tier: crate::ai_runtime::AiTier,
     #[serde(default)]
     team_ref: Option<String>,
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     pool_id: Option<Uuid>,
-}
-
-fn default_ai_tier() -> String {
-    "normal".to_owned()
 }
 
 /// `POST /v1/events/{event}/bots`: host adds an AI bot seat (paying refundable hold for packs/prize share).
@@ -585,8 +605,8 @@ pub(super) async fn add_bot(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if !matches!(input.ai_tier.as_str(), "normal" | "advanced") {
-        return fail(StatusCode::BAD_REQUEST, "aiTier", "invalid");
+    if input.seat_index.is_some_and(|index| index >= 128) {
+        return fail(StatusCode::BAD_REQUEST, "seatIndex", "invalid");
     }
     state
         .blocking(move |config| {
@@ -598,6 +618,7 @@ pub(super) async fn add_bot(
                         &json!({
                             "p_event_id": event_id,
                             "p_ai_tier": input.ai_tier,
+                            "p_seat_index": input.seat_index,
                             "p_team_ref": input.team_ref,
                             "p_pool_id": input.pool_id,
                         }),
@@ -605,6 +626,50 @@ pub(super) async fn add_bot(
                 }),
                 &["event"],
                 StatusCode::CREATED,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetBotTierBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    participant_id: Uuid,
+    ai_tier: crate::ai_runtime::AiTier,
+}
+
+/// Changes a sponsored event bot in place, preserving its seat, loans and entry hold.
+/// Invalid identifiers or tiers return 400. The authenticated RPC checks host and lobby state.
+pub(super) async fn set_bot_tier(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetBotTierBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "set_event_ai_bot_tier",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                            "p_ai_tier": input.ai_tier,
+                        }),
+                    )
+                }),
+                &["event", "participant"],
+                StatusCode::OK,
             )
         })
         .await

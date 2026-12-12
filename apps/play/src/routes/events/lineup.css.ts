@@ -1,0 +1,856 @@
+import { globalStyle, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
+import { standardMotion } from "@spellwake/ui/motion";
+
+const { ink, font, glass, shadow, radius, chrome } = t;
+// Match the 1440-wide lineup with the app's desktop density. These sizes
+// still scale with the shell, reader preferences and the compact breakpoints.
+const type = {
+  xs: t.type.md,
+  sm: t.type.lg,
+  md: t.type.xl,
+  lg: t.type.xl,
+  xl: t.type.display,
+  display: t.type.hero,
+};
+const row = { display: "flex", alignItems: "center", gap: "12px" } as const;
+const column = {
+  display: "flex",
+  flexDirection: "column",
+  minWidth: 0,
+} as const;
+const centered = { ...row, justifyContent: "center" } as const;
+const truncate = {
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  minWidth: 0,
+} as const;
+const surface = {
+  background: glass.panel,
+  backdropFilter: glass.blurPanel,
+  border: "1px solid " + glass.border,
+  borderRadius: radius.xl,
+  boxShadow: shadow.panel,
+} as const;
+const touch = {
+  ...centered,
+  padding: 0,
+  margin: 0,
+  background: "transparent",
+  border: 0,
+  color: "inherit",
+  font: "inherit",
+  cursor: "pointer",
+  borderRadius: radius.md,
+} as const;
+const heading = "500 " + type.xl + "/1.25 " + font.display;
+const sub = "500 " + type.sm + "/1.35 " + font.face;
+const narrow = "screen and (max-width: 1120px)";
+const small = "screen and (max-width: 760px)";
+const short = "screen and (max-height: 680px)";
+const glow = "0 3px 8px " + ink.inverse + ",0 5px 23px " + glass.elevated;
+
+export const page = style({
+  position: "relative",
+  flex: 1,
+  width: "100%",
+  height: "100%",
+  minHeight: 0,
+  isolation: "isolate",
+  overflow: "hidden",
+  color: ink.primary,
+  font: "500 " + t.type.lg + "/1.35 " + font.face,
+  "@media": {
+    [small]: {
+      display: "flex",
+      flexDirection: "column",
+      overflowY: "auto",
+      paddingBottom: "21px",
+      gap: "18px",
+    },
+  },
+});
+globalStyle(page + " button:focus-visible", {
+  outline: "3px solid " + t.color.focus,
+  outlineOffset: "3px",
+});
+globalStyle(page + " button:disabled", { cursor: "default" });
+export const header = style({
+  ...row,
+  position: "relative",
+  padding: "0 51px",
+  height: "124px",
+  gap: "32px",
+  zIndex: 2,
+  textShadow: glow,
+  "@media": {
+    [narrow]: { padding: "0 26px", gap: "18px", height: "101px" },
+    [small]: {
+      padding: "18px 21px 0",
+      gap: "10px",
+      height: "auto",
+      flexWrap: "wrap",
+    },
+  },
+});
+export const back = style({
+  ...touch,
+  fontSize: t.type.xl,
+  fontWeight: 600,
+  minHeight: "57px",
+  textShadow: glow,
+  ":hover": { color: ink.goldBright },
+});
+export const divider = style({
+  height: "34px",
+  width: "1px",
+  background: glass.border,
+  flexShrink: 0,
+  "@media": { [small]: { display: "none" } },
+});
+export const titleGroup = style({
+  ...column,
+  gap: "4px",
+  "@media": { [small]: { flex: 1 } },
+});
+export const titleRow = style({ ...row });
+globalStyle(titleRow + " h1", {
+  ...truncate,
+  font: "500 " + type.display + "/1.14 " + font.display,
+  margin: 0,
+  "@media": { [small]: { fontSize: type.lg } },
+});
+export const subtitle = style({ ...truncate, font: sub, color: ink.secondary });
+export const count = style({
+  ...row,
+  whiteSpace: "nowrap",
+  font: sub,
+  color: ink.secondary,
+  fontVariantNumeric: "tabular-nums",
+});
+export const controls = style({
+  ...row,
+  marginLeft: "auto",
+  gap: "28px",
+  flexShrink: 0,
+  "@media": {
+    [narrow]: { gap: "16px" },
+    [small]: {
+      width: "100%",
+      gap: "10px",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      fontSize: type.sm,
+    },
+  },
+});
+export const timer = style({
+  selectors: {
+    "&&": {
+      background: "transparent",
+      border: 0,
+      boxShadow: "none",
+      padding: 0,
+      backdropFilter: "none",
+      font: sub,
+    },
+  },
+});
+export const privacy = style({
+  ...touch,
+  minHeight: "54px",
+  fontSize: t.type.xl,
+  fontWeight: 600,
+  textShadow: glow,
+  ":hover": { color: ink.goldBright },
+});
+globalStyle(controls + " span." + privacy, { cursor: "default" });
+
+export const lineup = style({
+  position: "absolute",
+  inset: 0,
+  display: "flex",
+  justifyContent: "center",
+  alignItems: "center",
+  padding: "0 2% 3.75%",
+  vars: { "--diameter": "187px", "--seat-width": "276px" },
+  selectors: {
+    "&[data-small=true]": { vars: { "--seat-width": "347px" } },
+    "&[data-compact=true]": {
+      right: "505px",
+      vars: { "--seat-width": "211px" },
+    },
+    "&[data-dense=true]": {
+      vars: { "--diameter": "176px", "--seat-width": "218px" },
+    },
+    "&[data-dense=true][data-compact=true]": {
+      vars: { "--diameter": "145px", "--seat-width": "163px" },
+    },
+    "&[data-large=true]": {
+      paddingBottom: 0,
+      paddingTop: "2%",
+      vars: { "--diameter": "132px", "--seat-width": "207px" },
+    },
+    "&[data-large=true][data-compact=true]": {
+      vars: { "--diameter": "127px", "--seat-width": "162px" },
+    },
+  },
+  "@media": {
+    [standardMotion]: { transition: "right 200ms ease" },
+    [narrow]: { selectors: { "&[data-compact=true]": { right: 0 } } },
+    [small]: {
+      position: "relative",
+      padding: "8px 16px",
+      flexDirection: "column",
+      flex: "1 0 auto",
+      gap: "21px",
+    },
+  },
+});
+export const players = style({
+  ...centered,
+  gap: 0,
+  width: "100%",
+  minWidth: 0,
+  selectors: {
+    [`${lineup}[data-large=true] &`]: {
+      display: "grid",
+      maxWidth: "calc(var(--seat-width) * 8)",
+      gridTemplateColumns: "repeat(8,minmax(0,1fr))",
+      rowGap: "44px",
+    },
+  },
+  "@media": {
+    [short]: {
+      selectors: { [`${lineup}[data-large=true] &`]: { rowGap: "8px" } },
+    },
+    [small]: {
+      display: "grid",
+      gridTemplateColumns: "repeat(2,minmax(0,1fr))",
+      rowGap: "23px",
+      selectors: {
+        [`${lineup}[data-large=true] &`]: {
+          gridTemplateColumns: "repeat(auto-fit,minmax(181px,1fr))",
+          rowGap: "21px",
+        },
+      },
+    },
+  },
+});
+const seatContent = {
+  ...column,
+  alignItems: "center",
+  textAlign: "center",
+  textShadow: glow,
+} as const;
+export const person = style({
+  ...seatContent,
+  position: "relative",
+  isolation: "isolate",
+  flex: "0 1 var(--seat-width)",
+  containerType: "inline-size",
+  "::before": {
+    content: '""',
+    position: "absolute",
+    inset: "-12% -28% -19%",
+    pointerEvents: "none",
+    zIndex: -1,
+    background:
+      "radial-gradient(ellipse closest-side," +
+      glass.elevated +
+      "," +
+      glass.recessed +
+      " 48%,transparent)",
+  },
+});
+export const seatButton = style({
+  ...touch,
+  ...seatContent,
+  width: "100%",
+  gap: 0,
+  position: "relative",
+  borderRadius: radius.lg,
+});
+export const seal = style({
+  display: "grid",
+  placeItems: "center",
+  width: "min(var(--diameter), 89cqw)",
+  aspectRatio: "1",
+  position: "relative",
+  filter: "drop-shadow(0 10px 12px " + glass.recessed + ")",
+  selectors: { "&[data-basic=true]": { filter: "brightness(1.56)" } },
+  "@media": {
+    [short]: {
+      maxWidth: "16vh",
+      selectors: { [`${lineup}[data-large=true] &`]: { maxWidth: "10vh" } },
+    },
+    [small]: { maxWidth: "130px" },
+  },
+});
+globalStyle(seal + " > span:has([data-seal])", {
+  position: "absolute",
+  left: "50%",
+  top: "50%",
+  transform: "translate(-50%, -50%)",
+  width: "100%",
+  height: "100%",
+});
+globalStyle(seal + " [data-seal]", { maxWidth: "100%", maxHeight: "100%" });
+export const emptySeal = style({
+  ...centered,
+  width: "70%",
+  height: "70%",
+  borderRadius: radius.pill,
+  border: "1px dashed " + ink.muted,
+  background: glass.recessed,
+  color: ink.secondary,
+  selectors: {
+    [`${seatButton}:hover &`]: {
+      color: ink.goldBright,
+      borderColor: ink.gold,
+      background: glass.control,
+    },
+  },
+});
+export const host = style({ color: ink.gold, flexShrink: 0 });
+export const name = style({
+  ...centered,
+  maxWidth: "calc(100% - 10px)",
+  font: heading,
+  gap: "6px",
+  marginTop: "1px",
+  whiteSpace: "nowrap",
+  selectors: {
+    [`${lineup}[data-dense=true] &`]: { fontSize: type.xl },
+    [`${lineup}[data-dense=true][data-compact=true] &`]: { fontSize: type.md },
+    [`${lineup}[data-large=true] ${person}[data-self=true] &`]: {
+      color: ink.goldBright,
+    },
+    [`${person}[data-found=true] &`]: {
+      color: ink.goldBright,
+      textDecoration: "underline",
+      textUnderlineOffset: "5px",
+    },
+    [`${seatButton}:hover &`]: { color: ink.goldBright },
+  },
+  "@media": { [narrow]: { fontSize: type.lg }, [small]: { fontSize: type.md } },
+});
+globalStyle(name + " > span:last-child", truncate);
+export const status = style({
+  ...centered,
+  color: ink.secondary,
+  marginTop: "6px",
+  minHeight: "26px",
+  font: sub,
+  gap: "5px",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&[data-warning=true]": { color: t.status.warningInk },
+    [`${lineup}[data-dense=true][data-compact=true] &`]: { fontSize: type.xs },
+  },
+  "@media": { [narrow]: { fontSize: type.xs } },
+});
+globalStyle(status + " svg", { color: t.status.successInk });
+export const loan = style({
+  ...truncate,
+  position: "absolute",
+  maxWidth: "100%",
+  top: "calc(100% + 6px)",
+  color: ink.goldBright,
+  fontSize: type.xs,
+});
+export const ellipsis = style({
+  ...touch,
+  position: "absolute",
+  width: "41px",
+  height: "41px",
+  top: "min(calc(var(--diameter) * .5 - 21px),calc(44cqw - 21px))",
+  right: "max(0px,calc(50% - var(--diameter) * .6))",
+  borderRadius: radius.pill,
+  color: ink.secondary,
+  ":hover": { background: chrome.hover, color: ink.primary },
+  selectors: {
+    [`${seatButton}[data-state=open] &`]: {
+      background: chrome.hover,
+      color: ink.primary,
+    },
+  },
+});
+export const teams = style({
+  ...centered,
+  width: "100%",
+  gap: "36px",
+  "@media": { [small]: { flexDirection: "column" } },
+});
+export const team = style({
+  ...column,
+  width: "100%",
+  alignItems: "center",
+  gap: "18px",
+});
+export const teamHeader = style({
+  ...centered,
+  textShadow: glow,
+  minHeight: "57px",
+});
+export const navigator = style({
+  ...centered,
+  position: "absolute",
+  top: "24%",
+  left: "50%",
+  transform: "translateX(-50%)",
+  gap: "19px",
+  textShadow: glow,
+  zIndex: 3,
+  whiteSpace: "nowrap",
+  font: heading,
+  margin: 0,
+  selectors: { [`${lineup}[data-large=true] &`]: { top: "19%" } },
+  "@media": {
+    [short]: {
+      selectors: { [`${lineup}[data-large=true] &`]: { top: "13%" } },
+    },
+    [small]: {
+      position: "relative",
+      transform: "none",
+      left: 0,
+      flexWrap: "wrap",
+      gap: "6px",
+    },
+  },
+});
+export const stepper = style({
+  ...centered,
+  ...surface,
+  borderRadius: radius.pill,
+  padding: "4px",
+  gap: 0,
+  position: "relative",
+});
+export const home = style({
+  ...touch,
+  ...surface,
+  height: "66px",
+  paddingInline: "25px",
+  borderRadius: radius.pill,
+  font: "600 " + type.md + "/1.3 " + font.face,
+  ":disabled": { color: ink.goldBright },
+});
+globalStyle(stepper + " > button", {
+  ...touch,
+  minWidth: "56px",
+  height: "56px",
+  borderRadius: radius.pill,
+});
+globalStyle(stepper + " > button[aria-expanded]", { minWidth: "222px" });
+export const ranges = style({
+  ...surface,
+  position: "absolute",
+  top: "80px",
+  left: "calc(50% + 80px)",
+  transform: "translateX(-50%)",
+  display: "grid",
+  gridTemplateColumns: "repeat(4,minmax(0,1fr))",
+  width: "min(630px,90vw)",
+  padding: "13px",
+  gap: "6px",
+  background: glass.elevated,
+  maxHeight: "50vh",
+  overflowY: "auto",
+  "@media": {
+    [small]: { gridTemplateColumns: "repeat(2,minmax(0,1fr))", left: "50%" },
+  },
+});
+globalStyle(ranges + " button", {
+  ...touch,
+  ...column,
+  padding: "16px 0",
+  gap: "5px",
+  font: "600 " + type.md + "/1.2 " + font.face,
+});
+globalStyle(ranges + " button[aria-current=true]", {
+  background: chrome.selected,
+  color: ink.goldBright,
+});
+globalStyle(ranges + " button:hover", { background: chrome.hover });
+globalStyle(ranges + " small", { fontSize: type.xs, color: ink.secondary });
+
+export const dock = style({
+  ...row,
+  ...surface,
+  position: "absolute",
+  bottom: "60px",
+  left: "50%",
+  transform: "translateX(-50%)",
+  height: "108px",
+  gap: "34px",
+  padding: "0 34px 0 28px",
+  maxWidth: "calc(100% - 41px)",
+  "@media": {
+    [narrow]: { bottom: "28px", gap: "16px", paddingInline: "18px" },
+    [small]: {
+      position: "relative",
+      flexWrap: "wrap",
+      transform: "none",
+      left: 0,
+      bottom: 0,
+      height: "auto",
+      margin: "0 auto",
+      paddingBlock: "16px",
+      justifyContent: "center",
+    },
+  },
+});
+globalStyle(dock + " > i", { height: "44px" });
+export const deck = style({
+  ...row,
+  position: "relative",
+  paddingLeft: "161px",
+  minWidth: "278px",
+  maxWidth: "min(486px,28vw)",
+  "@media": {
+    [narrow]: { paddingLeft: "98px", minWidth: "212px" },
+    [small]: { minWidth: "253px", maxWidth: "75vw" },
+  },
+});
+export const deckStill = style({
+  position: "absolute",
+  bottom: "-35px",
+  left: "-40px",
+  width: "219px",
+  height: "219px",
+  pointerEvents: "none",
+  objectFit: "contain",
+  "@media": {
+    [narrow]: { width: "153px", height: "153px" },
+    [small]: {
+      width: "114px",
+      height: "114px",
+      bottom: "-21px",
+      left: "-10px",
+    },
+  },
+});
+export const deckChoice = style({ minWidth: 0, width: "100%" });
+globalStyle(deckChoice + " button[role=combobox]", {
+  font: heading,
+  paddingInline: "8px",
+  background: "transparent",
+  boxShadow: "none",
+  border: 0,
+  minWidth: "119px",
+  maxWidth: "100%",
+});
+globalStyle(deckChoice + " button[role=combobox] [aria-hidden=true]:has(img)", {
+  display: "none",
+});
+globalStyle(deckChoice + " button[role=combobox] > span:first-child", {
+  font: heading,
+  color: ink.primary,
+});
+export const ready = style({
+  selectors: {
+    "&&": { minWidth: "197px", height: "57px", fontSize: t.type.lg },
+  },
+  "@media": { [narrow]: { selectors: { "&&": { minWidth: "142px" } } } },
+});
+export const start = style({
+  selectors: {
+    "&&:disabled": {
+      background: "transparent",
+      border: "none",
+      boxShadow: "none",
+      color: ink.muted,
+      opacity: 0.76,
+      paddingInline: "8px",
+    },
+  },
+});
+export const pack = style({
+  ...touch,
+  position: "relative",
+  padding: "0 10px 0 130px",
+  height: "104px",
+  textAlign: "left",
+  ":hover": { color: ink.goldBright },
+  "@media": { [small]: { paddingLeft: "88px", height: "83px" } },
+});
+export const packStill = style({
+  position: "absolute",
+  left: "-31px",
+  bottom: 0,
+  width: "181px",
+  height: "181px",
+  objectFit: "contain",
+  "@media": { [small]: { width: "119px", height: "119px", left: "-18px" } },
+});
+export const summary = style({
+  ...column,
+  gap: "5px",
+  font: heading,
+  maxWidth: "min(337px,48vw)",
+});
+globalStyle(summary + " > span", truncate);
+export const waiting = style({ ...column, gap: "5px", minWidth: "229px" });
+globalStyle(summary + " small, " + waiting + " small", {
+  ...truncate,
+  font: sub,
+  color: ink.secondary,
+});
+export const tools = style({
+  ...row,
+  position: "absolute",
+  bottom: "82px",
+  right: "49px",
+  gap: "5px",
+  "@media": {
+    [narrow]: { bottom: "152px", right: "23px" },
+    [small]: {
+      position: "relative",
+      bottom: 0,
+      right: 0,
+      justifyContent: "center",
+    },
+  },
+});
+export const tool = style({
+  ...touch,
+  height: "62px",
+  fontSize: t.type.xl,
+  fontWeight: 600,
+  paddingInline: "21px",
+  borderRadius: radius.pill,
+  textShadow: glow,
+  ":hover": { background: glass.recessed },
+  selectors: {
+    "&[aria-expanded=true]": {
+      background: glass.control,
+      color: ink.goldBright,
+    },
+  },
+});
+export const bell = style({ display: "inline-flex", position: "relative" });
+export const panel = style({
+  ...surface,
+  ...column,
+  position: "absolute",
+  right: "49px",
+  bottom: "181px",
+  width: "456px",
+  overflow: "hidden",
+  zIndex: 5,
+  height: "min(661px,calc(100% - 311px))",
+  selectors: {
+    "&[data-short=true]": { height: "auto", maxHeight: "calc(100% - 311px)" },
+  },
+  "@media": {
+    [narrow]: {
+      right: "23px",
+      bottom: "225px",
+      background: glass.elevated,
+      height: "min(661px,calc(100% - 337px))",
+    },
+    [small]: {
+      position: "fixed",
+      right: "13px",
+      left: "13px",
+      bottom: "93px",
+      height: "min(64dvh,674px)",
+      width: "auto",
+      background: glass.elevated,
+    },
+  },
+});
+export const panelHeader = style({
+  ...row,
+  padding: "13px 16px 13px 26px",
+  justifyContent: "space-between",
+  borderBottom: "1px solid " + glass.divider,
+});
+globalStyle(panelHeader + " h2", { font: heading, margin: 0 });
+globalStyle(panelHeader + " button", {
+  ...touch,
+  width: "44px",
+  height: "44px",
+  color: ink.secondary,
+  flexShrink: 0,
+});
+globalStyle(panelHeader + " button:hover", { background: chrome.hover });
+export const inspect = style({
+  ...column,
+  justifyContent: "center",
+  alignItems: "center",
+  flex: 1,
+});
+export const product = style({
+  width: "min(389px,60vw)",
+  height: "min(389px,36vh)",
+  ...touch,
+});
+export const searchField = style({ margin: "18px 21px 10px" });
+export const results = style({
+  flex: 1,
+  minHeight: 0,
+  padding: "0 13px 13px",
+  overflowY: "auto",
+  scrollbarWidth: "thin",
+  scrollbarColor: chrome.scrollbar + " transparent",
+});
+globalStyle(results + " button", {
+  ...touch,
+  justifyContent: "start",
+  padding: "5px 13px 5px 5px",
+  width: "100%",
+  font: sub,
+});
+globalStyle(results + " button:hover", { background: chrome.hover });
+globalStyle(results + " small", {
+  marginLeft: "auto",
+  fontSize: type.xs,
+  color: ink.secondary,
+  whiteSpace: "nowrap",
+});
+
+export const allowance = style({
+  position: "absolute",
+  bottom: "74px",
+  left: "44px",
+  zIndex: 4,
+  textShadow: glow,
+  "@media": {
+    [narrow]: { left: "21px", bottom: "153px" },
+    [small]: { position: "relative", left: 0, bottom: 0, alignSelf: "center" },
+  },
+});
+export const usage = style({
+  ...touch,
+  gap: "6px",
+  padding: "8px 16px 8px 5px",
+  font: sub,
+  textAlign: "left",
+  textShadow: glow,
+  ":hover": { background: glass.recessed },
+  selectors: { "&[aria-expanded=true]": { background: glass.recessed } },
+});
+export const usageSummary = style({
+  ...row,
+  color: ink.secondary,
+  marginTop: "5px",
+  gap: "10px",
+});
+globalStyle(usageSummary + " > span:last-child", {
+  fontSize: type.xs,
+  color: ink.goldBright,
+});
+globalStyle(usageSummary + " [data-empty=true]", {
+  color: t.status.warningInk,
+});
+export const resetInfo = style({
+  ...row,
+  fontSize: type.xs,
+  paddingLeft: "74px",
+  color: ink.secondary,
+  whiteSpace: "nowrap",
+});
+export const membership = style({
+  ...row,
+  fontWeight: 600,
+  gap: "8px",
+  color: ink.goldBright,
+  textDecoration: "none",
+  ":hover": { textDecoration: "underline" },
+});
+export const retry = style({
+  ...touch,
+  color: ink.goldBright,
+  paddingLeft: "74px",
+  font: sub,
+});
+export const allowancePanel = style({
+  ...surface,
+  position: "absolute",
+  bottom: "calc(100% + 16px)",
+  left: "10px",
+  width: "min(453px,92vw)",
+  boxShadow: shadow.panel,
+  background: glass.elevated,
+  "@media": { [small]: { left: "50%", transform: "translateX(-50%)" } },
+});
+export const balance = style({
+  ...column,
+  font: sub,
+  color: ink.secondary,
+  padding: "17px 26px",
+  gap: "12px",
+});
+globalStyle(balance + " > div", { ...row, justifyContent: "space-between" });
+globalStyle(balance + " > strong", { color: ink.primary });
+
+export const mask = style({ color: ink.muted });
+export const seatMenu = style({ minWidth: "258px" });
+globalStyle(seatMenu + " button[role=menuitem]", {
+  fontSize: t.type.xl,
+  minHeight: "54px",
+  justifyContent: "flex-start",
+});
+globalStyle(seal + "[data-bot=true] [data-seal]", { transform: "scale(1.17)" });
+globalStyle(lineup + "[data-assigned=true]", { paddingBottom: "1.6%" });
+globalStyle(lineup + "[data-large=true] " + person + "::before", {
+  inset: "-23% -24% -25%",
+  background:
+    "radial-gradient(ellipse closest-side," +
+    glass.elevated +
+    "," +
+    glass.panel +
+    " 48%,transparent)",
+});
+globalStyle(panel + " [role=log] > div:first-child", { marginTop: "auto" });
+globalStyle(panel + " [role=log] > div:last-child", { marginBottom: "8px" });
+globalStyle(panel + " textarea, " + panel + " [data-pos]", {
+  fontSize: t.type.lg,
+});
+globalStyle(panel + "[data-pack=true]", {
+  height: "min(550px,calc(100% - 330px))",
+});
+globalStyle(panel + "[data-search=true]", {
+  height: "min(706px,calc(100% - 330px))",
+});
+globalStyle(balance + " " + membership, {
+  borderTop: "1px solid " + glass.divider,
+  paddingTop: "13px",
+});
+globalStyle(dock + " > div:first-child", {
+  "@media": { [small]: { flex: "1 0 100%", justifyContent: "center" } },
+});
+export const lendBody = style({
+  ...column,
+  gap: "22px",
+  padding: "25px 30px",
+  font: sub,
+  color: ink.secondary,
+});
+export const lendOption = style({
+  ...touch,
+  justifyContent: "start",
+  padding: "12px 20px 12px 4px",
+  border: "1px solid " + glass.border,
+  background: glass.recessed,
+  font: heading,
+  color: ink.primary,
+  overflowWrap: "anywhere",
+  textAlign: "left",
+  selectors: {
+    "&[aria-pressed=true]": {
+      background: chrome.selected,
+      borderColor: chrome.selectedBorder,
+    },
+  },
+  ":hover": { borderColor: chrome.selectedBorder },
+});
+export const loanBox = style({
+  width: "122px",
+  height: "122px",
+  flexShrink: 0,
+});
+globalStyle(lendOption + " svg", { marginLeft: "auto" });

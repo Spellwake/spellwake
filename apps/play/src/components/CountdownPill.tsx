@@ -13,6 +13,8 @@ export interface CountdownPillProps {
    */
   nowMs?: number | undefined;
   className?: string | undefined;
+  /** Render a compact clock when the remaining time is under an hour. */
+  compactClock?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export function CountdownPill({
   targetMs,
   nowMs: externalNowMs,
   className,
+  compactClock = false,
 }: CountdownPillProps): ReactElement {
   const [internalNowMs, setInternalNowMs] = useState(() => Date.now());
   const isExternal = externalNowMs !== undefined;
@@ -73,7 +76,12 @@ export function CountdownPill({
       <span className={s.label}>{label}</span>
       <NumberFlowGroup>
         <span className={s.numbers}>
-          {days > 0 ? (
+          {compactClock && remainingSec < 3600 ? (
+            <time dateTime={`PT${remainingSec}S`}>
+              {String(minutes).padStart(2, "0")}:
+              {String(seconds).padStart(2, "0")}
+            </time>
+          ) : days > 0 ? (
             <>
               <NumberFlow value={days} suffix="d" />
               <span>:</span>

@@ -6,6 +6,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tower::ServiceExt;
 
+#[path = "api_tests/event_bots.rs"]
+mod event_bots;
+
 #[path = "api_tests/query_rejection.rs"]
 mod query_rejection;
 

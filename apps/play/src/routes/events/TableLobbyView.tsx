@@ -1,20 +1,28 @@
 import {
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
 } from "react";
-import { motion } from "motion/react";
+import { LobbyLineup } from "./LobbyLineup";
+import { LobbyAllowance } from "./LobbyAllowance";
+import { canUseAdvanced, hasIncomingMessage } from "./table-lineup";
+import * as c from "./lineup.css";
 import { parseAsString, useQueryState } from "nuqs";
 import {
   ArrowRight,
   Check,
   ChevronLeft,
   Copy,
-  EllipsisVertical,
-  Plus,
-  Star,
+  ChevronDown,
+  Users,
+  Scroll,
+  MessageSquare,
+  Search,
+  Lock,
+  X,
   UserPlus,
 } from "@spellwake/ui/icons";
 import {
@@ -23,7 +31,10 @@ import {
   DEFAULT_APPEARANCE,
   type BoxAppearance,
 } from "@spellwake/deck-box";
-import type { EventVisibility } from "@spellwake/application-contracts";
+import type {
+  AiQuotaStatus,
+  EventVisibility,
+} from "@spellwake/application-contracts";
 import {
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
@@ -39,8 +50,7 @@ import {
   EmptyState,
   PacksIcon,
   SelectMenu,
-  TabBar,
-  TextField,
+  NotificationDot,
   toast,
   type MenuCommand,
   type SelectOption,
@@ -56,7 +66,6 @@ import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
-import { formatBotName, isAdvancedBotTier } from "../../lib/bot-names";
 import {
   CardZoomOverlay,
   computeCardZoomOrigin,
@@ -70,12 +79,8 @@ import {
   type ConversationMessage,
 } from "../messages/MessageThread";
 import { SealedProductStill } from "../packs/SealedProductStill";
-import {
-  CoinPayoutRowsView,
-  medalForRank,
-} from "./PrizeBreakdown";
+import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
 import * as prizeCss from "./prize-breakdown.css";
-import { AdvancedBotPip, TableSeatAvatar } from "./TableAvatar";
 import {
   cardSourceLabel,
   computeCoinPayoutRows,
@@ -161,11 +166,12 @@ export interface LobbyDeckOption {
   lentByHost?: boolean;
 }
 
-const VISIBILITY_OPTIONS: readonly { value: EventVisibility; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "friends_only", label: "Friends" },
-  { value: "invite_only", label: "Private" },
-];
+const VISIBILITY_OPTIONS: readonly { value: EventVisibility; label: string }[] =
+  [
+    { value: "open", label: "Open" },
+    { value: "friends_only", label: "Friends" },
+    { value: "invite_only", label: "Private" },
+  ];
 
 function visibilityLabel(v: EventVisibility): string {
   if (v === "open") return "Open";
@@ -219,6 +225,9 @@ export function TableLobbyView({
   ownDecks,
   busyAction,
   sendingMessage,
+  quota,
+  checkingQuota,
+  onRetryQuota,
   onUpdateVisibility,
   onSelectDeck,
   onToggleReady,
@@ -244,6 +253,9 @@ export function TableLobbyView({
   ownDecks: readonly LobbyDeckOption[];
   busyAction: string | null;
   sendingMessage: boolean;
+  quota: AiQuotaStatus | null;
+  checkingQuota: boolean;
+  onRetryQuota: () => void;
   onUpdateVisibility: (visibility: EventVisibility) => void;
   onSelectDeck: (deckRevisionId: string | null) => void;
   onToggleReady: (nextReady: boolean) => void;
@@ -252,15 +264,19 @@ export function TableLobbyView({
   onStart: () => void;
   onLeave: () => void;
   onCancel: () => void;
-  onAddBot: () => void;
-  onSetBotTier?: (
+  onAddBot: (
+    seatIndex: number,
+    tier: "normal" | "advanced",
+    teamRef: string | null,
+  ) => void;
+  onSetBotTier: (
     participant: TableParticipantPreview,
     nextTier: "normal" | "advanced",
   ) => void;
   onKickParticipant: (participantId: string) => void;
   onSwitchTeam: (participantId: string, nextTeam: string) => void;
   onSetLentDecks: (participantId: string, deckIds: readonly string[]) => void;
-  onSendMessage: (body: string) => void;
+  onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
   const isHost = table.isHost;
   const isSystemFlight = table.origin !== "player";
@@ -304,9 +320,44 @@ export function TableLobbyView({
     void setProfilePlayerId(accountId);
   };
 
-  const [sideTab, setSideTab] = useState<"chat" | "rules">("chat");
-  const [lastSeenMsgCount, setLastSeenMsgCount] = useState(messages.length);
-  const [search, setSearch] = useState("");
+  const draft =
+    table.cardSource === "booster_draft" || table.cardSource === "cube_draft";
+  const blind =
+    draft &&
+    table.playMode === "collection" &&
+    (isSystemFlight || table.visibility === "open");
+  const assigned =
+    draft &&
+    (table.state === "drafting" || table.state === "running") &&
+    (participants.some((p) => p.podIndex != null) ||
+      Boolean(table.ownPodSeats?.length));
+  const showBots =
+    isHost && table.allowAiBots && !isSystemFlight && table.state === "lobby";
+  const advanced = canUseAdvanced(quota);
+  const [tool, setTool] = useState<"chat" | "rules" | "search" | "pack" | null>(
+    null,
+  );
+  const sideTab = blind && (tool === "chat" || tool === "search") ? null : tool;
+  const [unreadChat, setUnread] = useState(false);
+  const previousMessages = useRef(messages);
+  const lastTrigger = useRef<HTMLElement | null>(null);
+  const position = useRef<{
+    scroll: number;
+    lastId: string | undefined;
+  } | null>(null);
+  function closePanel() {
+    setTool(null);
+    lastTrigger.current?.focus({ preventScroll: true });
+  }
+  function togglePanel(next: NonNullable<typeof tool>, trigger: HTMLElement) {
+    if (sideTab === next) {
+      closePanel();
+      return;
+    }
+    lastTrigger.current = trigger;
+    setTool(next);
+    if (next === "chat") setUnread(false);
+  }
   const [chatDraft, setChatDraft] = useState("");
   const [confirmExit, setConfirmExit] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -387,10 +438,13 @@ export function TableLobbyView({
     : null;
   const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
   const isCountingDown =
-    table.state === "lobby" && countdownEndMs !== null && Number.isFinite(countdownEndMs);
+    table.state === "lobby" &&
+    countdownEndMs !== null &&
+    Number.isFinite(countdownEndMs);
   const launching =
     busyAction === "start" ||
-    (table.state === "running" && table.tournamentStructure === "single_match") ||
+    (table.state === "running" &&
+      table.tournamentStructure === "single_match") ||
     (isCountingDown && expiredDeadline === countdownEndMs);
 
   // Fire start automatically when the 5s server countdown reaches 0 (host triggers once per countdown).
@@ -413,14 +467,75 @@ export function TableLobbyView({
   }, [countdownEndMs, isCountingDown, isHost, table.state]);
 
   useEffect(() => {
-    if (sideTab === "chat") {
-      setLastSeenMsgCount(messages.length);
-      const el = chatScrollRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
+    if (
+      sideTab !== "chat" &&
+      !blind &&
+      hasIncomingMessage(previousMessages.current, messages, selfAccountId)
+    )
+      setUnread(true);
+    previousMessages.current = messages;
+  }, [sideTab, blind, messages, selfAccountId]);
+  const lastId = messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (sideTab !== "chat") return;
+    const log = chatScrollRef.current;
+    if (!log) return;
+    log.scrollTop =
+      position.current && position.current.lastId === lastId
+        ? position.current.scroll
+        : log.scrollHeight;
+    return () => {
+      position.current = { scroll: log.scrollTop, lastId };
+    };
+  }, [sideTab, lastId]);
+  useEffect(() => {
+    if (!sideTab) return;
+    if (sideTab === "chat")
+      chatScrollRef.current?.parentElement
+        ?.querySelector("textarea")
+        ?.focus({ preventScroll: true });
+    const dismiss = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !document.querySelector(
+          'dialog[open],[role="menu"],[role="listbox"],[role="dialog"]',
+        ) &&
+        !zoomedCard &&
+        !zoomedSealed
+      )
+        closePanel();
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [sideTab, zoomedCard, zoomedSealed]);
+  const fallback = useRef<string | null>(null);
+  useEffect(() => {
+    const bot = participants.find(
+      (p) => p.controllerKind === "ai" && p.aiTier === "advanced",
+    );
+    if (!showBots || quota?.remainingToday !== 0 || !bot) {
+      fallback.current = null;
+      return;
     }
-  }, [messages.length, sideTab]);
-
-  const unreadChat = sideTab !== "chat" && messages.length > lastSeenMsgCount;
+    if (
+      busyAction ||
+      isCountingDown ||
+      checkingQuota ||
+      fallback.current === bot.id
+    )
+      return;
+    fallback.current = bot.id;
+    onSetBotTier(bot, "normal");
+  }, [
+    showBots,
+    quota,
+    participants,
+    busyAction,
+    isCountingDown,
+    checkingQuota,
+    onSetBotTier,
+  ]);
 
   const selfParticipant = useMemo(
     () =>
@@ -438,16 +553,14 @@ export function TableLobbyView({
     const lentForSelf = selfParticipant
       ? lentDecks
           .filter((ld) => ld.participantId === selfParticipant.id)
-          .map(
-            (ld): LobbyDeckOption => ({
-              id: ld.deckId,
-              revisionId: ld.deckRevisionId,
-              name: `${ld.deckName} (Lent by ${table.hostUsername})`,
-              formatId: table.formatId,
-              formatName,
-              lentByHost: true,
-            }),
-          )
+          .map((ld): LobbyDeckOption => ({
+            id: ld.deckId,
+            revisionId: ld.deckRevisionId,
+            name: `${ld.deckName} (Lent by ${table.hostUsername})`,
+            formatId: table.formatId,
+            formatName,
+            lentByHost: true,
+          }))
       : [];
     const seen = new Set(ownFiltered.map((d) => d.revisionId));
     return [
@@ -520,20 +633,30 @@ export function TableLobbyView({
     return map;
   }, [lentDecks]);
 
-  const filteredParticipants = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return participants;
-    return participants.filter((p) => p.username.toLowerCase().includes(q));
-  }, [participants, search]);
-
-  const filledCount = participants.length;
+  const loanNames = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const loan of lentDecks)
+      map.set(loan.participantId, [
+        ...(map.get(loan.participantId) ?? []),
+        loan.deckName,
+      ]);
+    return map;
+  }, [lentDecks]);
+  const filledCount = blind
+    ? Math.max(
+        table.occupiedSeats?.length ?? 0,
+        participants.length,
+        table.filledSeats,
+      )
+    : participants.length;
   const openSeats = Math.max(0, table.targetSeats - filledCount);
   const minSeatsRequired = Math.max(2, table.minSeats);
   const readyCount = participants.filter(
     (p) => p.controllerKind === "ai" || Boolean(p.isReady),
   ).length;
   const unreadyCount = Math.max(0, filledCount - readyCount);
-  const allSeatedReady = filledCount > 0 && unreadyCount === 0;
+  const allSeatedReady =
+    filledCount > 0 && (blind ? table.allReady === true : unreadyCount === 0);
   const hasMinPlayers = filledCount >= minSeatsRequired;
   const selfIsReady = Boolean(selfParticipant?.isReady);
   const canReadySelf = Boolean(
@@ -542,6 +665,14 @@ export function TableLobbyView({
   const canStartNow =
     isHost &&
     !isSystemFlight &&
+    !busyAction &&
+    !(
+      showBots &&
+      quota?.remainingToday === 0 &&
+      participants.some(
+        (p) => p.controllerKind === "ai" && p.aiTier === "advanced",
+      )
+    ) &&
     hasMinPlayers &&
     allSeatedReady &&
     table.state === "lobby";
@@ -573,11 +704,11 @@ export function TableLobbyView({
     );
   }
 
-  function handleSendChat() {
+  async function handleSendChat() {
     const trimmed = chatDraft.trim();
-    if (!trimmed) return;
-    onSendMessage(trimmed);
-    setChatDraft("");
+    if (!trimmed || sendingMessage) return;
+    if (await onSendMessage(trimmed))
+      setChatDraft((current) => (current === chatDraft ? "" : current));
   }
 
   function commandsForParticipant(
@@ -593,8 +724,17 @@ export function TableLobbyView({
         ...(lentCount > 0 ? { badge: String(lentCount) } : {}),
       });
     }
-    if (isHost && p.controllerKind === "ai" && onSetBotTier) {
-      cmds.push({
+    if (table.state !== "lobby") return cmds;
+    if (showBots && p.controllerKind === "ai") {
+      cmds.unshift({
+        ...(p.aiTier !== "advanced" && !advanced
+          ? {
+              disabled: true,
+              detail: quota
+                ? "Daily limit reached"
+                : "Check your allowance to enable",
+            }
+          : {}),
         id: "toggle-bot-tier",
         label:
           p.aiTier === "advanced"
@@ -607,6 +747,7 @@ export function TableLobbyView({
         id: "kick",
         label: p.controllerKind === "ai" ? "Remove bot" : "Kick",
         danger: true,
+        dividerBefore: true,
       });
     }
     return cmds;
@@ -622,22 +763,35 @@ export function TableLobbyView({
           .filter(Boolean)
           .join(" · ")
       : cardSourceLabel(table.cardSource),
-    tableProfileLabel(table.tableProfileKey),
-    structureLabel(table.tournamentStructure, table.totalRounds),
+    !isConstructed
+      ? structureLabel(table.tournamentStructure, table.totalRounds)
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
-
-  const canClickOpenToAddBot = isHost && table.allowAiBots && !isSystemFlight;
-  const medallionCols =
-    table.targetSeats <= 4 ? "2" : table.targetSeats <= 6 ? "3" : undefined;
-  const seatDensity = isLargeTournament
-    ? "compact"
-    : !isTeamMode && table.targetSeats <= 4
-      ? "roomy"
-      : undefined;
-  const seatAvatarDiameter =
-    seatDensity === "roomy" ? 136 : seatDensity === "compact" ? 84 : 108;
+  const selectedDeck = eligibleDecks.find(
+    (d) => d.revisionId === selectedDeckRevId,
+  );
+  const shortRules =
+    isConstructed &&
+    !hasPrizes &&
+    !table.planechaseEnabled &&
+    table.rangeOfInfluence === null &&
+    !table.hostIsSpectator;
+  const compact = sideTab !== null && !(sideTab === "rules" && shortRules);
+  const locked =
+    Boolean(busyAction) ||
+    isCountingDown ||
+    launching ||
+    table.state !== "lobby";
+  const waitingForDraft = isSystemFlight && !isConstructed;
+  const visibilityContent = (
+    <>
+      <Users size={18} />
+      {visibilityLabel(table.visibility)}
+      {isHost && <ChevronDown size={13} />}
+    </>
+  );
 
   // Resolve visual pack assets being drafted / opened in Limited (multi-pack mix or single set),
   // aggregating duplicate pack entries and splitting into guaranteed (`floor(qty / seats)`)
@@ -802,735 +956,544 @@ export function TableLobbyView({
   const hasPackAssets =
     packBreakdown.guaranteed.length > 0 || packBreakdown.randomPool.length > 0;
 
-  function renderMedallion(p: TableParticipantPreview): ReactElement {
-    const isSelf =
-      p.isSelf || Boolean(selfAccountId && p.accountId === selfAccountId);
-    const seatIsHost =
-      Boolean(p.accountId) && p.accountId === table.hostAccountId;
-    const seatReady = p.controllerKind === "ai" || Boolean(p.isReady);
-    const lentCount = lentCountByParticipant.get(p.id)?.length ?? 0;
-    const missingDeck =
-      isConstructed && p.controllerKind === "human" && !p.deckSubmitted;
-    const cmds = commandsForParticipant(p, isSelf);
-
-    const showLentCorner = canLend && !isSelf && lentCount > 0;
-    const canViewProfile = Boolean(p.accountId && p.controllerKind === "human");
-    const isAdvancedBot =
-      p.controllerKind === "ai" && isAdvancedBotTier(p.aiTier);
-    const displayName = isSelf
-      ? "You"
-      : p.controllerKind === "ai"
-        ? formatBotName(p.id || `seat-${p.seatIndex}`, p.aiTier)
-        : p.username;
-    const profileLabel = isSelf
-      ? "View your public profile"
-      : `View ${p.username}’s profile`;
-
-    return (
-      <div
-        key={p.id}
-        className={s.seatMedallion}
-        data-self={isSelf ? "true" : undefined}
-        data-density={seatDensity}
-      >
-        {(cmds.length > 0 || seatIsHost || showLentCorner) && (
-          <div className={s.seatCornerTopRight}>
-            {seatIsHost && (
-              <span className={s.seatHostCorner}>
-                <Star size={11} fill="currentColor" aria-hidden="true" />
-                <span>Host</span>
-              </span>
-            )}
-
-            {showLentCorner && (
-              <span className={s.seatLentCorner}>Lent deck</span>
-            )}
-
-            {cmds.length > 0 && (
-              <div className={s.seatMedallionMenu}>
-                <ActionMenu
-                  label={`Actions for ${p.username}`}
-                  trigger={
-                    <button
-                      type="button"
-                      className={s.seatMenuTrigger}
-                      aria-label={`Actions for ${p.username}`}
-                    >
-                      <EllipsisVertical size={16} aria-hidden="true" />
-                    </button>
-                  }
-                  commands={cmds}
-                  onCommand={(cmdId) => {
-                    if (cmdId === "lend") openLendDialog(p);
-                    else if (cmdId === "toggle-bot-tier" && onSetBotTier) {
-                      onSetBotTier(
-                        p,
-                        p.aiTier === "advanced" ? "normal" : "advanced",
-                      );
-                    } else if (cmdId === "kick") onKickParticipant(p.id);
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        {canViewProfile && p.accountId ? (
-          <button
-            type="button"
-            className={s.seatProfileAvatarBtn}
-            aria-haspopup="dialog"
-            aria-label={profileLabel}
-            onClick={() => openPlayerProfile(p.accountId!)}
-          >
-            <TableSeatAvatar
-              accountId={p.accountId}
-              isBot={false}
-              diameter={seatAvatarDiameter}
-              interactive3D="preview"
-            />
-          </button>
-        ) : (
-          <TableSeatAvatar
-            accountId={p.accountId}
-            isBot={p.controllerKind === "ai"}
-            aiTier={p.aiTier}
-            diameter={seatAvatarDiameter}
-            interactive3D="preview"
-          />
-        )}
-
-        {canViewProfile && p.accountId ? (
-          <button
-            type="button"
-            className={s.seatProfileNameBtn}
-            aria-haspopup="dialog"
-            aria-label={profileLabel}
-            onClick={() => openPlayerProfile(p.accountId!)}
-          >
-            {displayName}
-          </button>
-        ) : (
-          <span className={s.seatMedallionName}>
-            {displayName}
-            {isAdvancedBot && <AdvancedBotPip size={12} />}
-          </span>
-        )}
-
-        <div className={s.seatMedallionBadges}>
-          {missingDeck && <span className={s.seatWarningTag}>No deck</span>}
-          {!missingDeck && (
-            <span
-              className={s.statusPill}
-              data-ready={seatReady ? "true" : undefined}
-            >
-              {seatReady && (
-                <Check
-                  size={12}
-                  className={s.readyCheckIcon}
-                  aria-hidden="true"
-                />
-              )}
-              <span>{seatReady ? "Ready" : "Not ready"}</span>
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  function renderOpenMedallion(key: string, remainingCount?: number): ReactElement {
-    if (!canClickOpenToAddBot) {
-      return (
-        <div
-          key={key}
-          className={s.seatMedallionOpenStatic}
-          data-density={seatDensity}
-        >
-          <span className={s.seatOpenMedallionIcon} aria-hidden="true">
-            <Plus size={18} />
-          </span>
-          <span className={s.seatOpenLabel}>Open</span>
-          {remainingCount !== undefined && remainingCount > 1 && (
-            <span className={s.seatOpenSub}>{remainingCount} open</span>
-          )}
-        </div>
-      );
-    }
-    return (
-      <button
-        key={key}
-        type="button"
-        className={s.seatMedallionOpen}
-        data-density={seatDensity}
-        disabled={busyAction === "bot" || isCountingDown || launching}
-        onClick={onAddBot}
-      >
-        <span className={s.seatOpenMedallionIcon} aria-hidden="true">
-          <Plus size={18} />
-        </span>
-        <span className={s.seatOpenLabel}>Add bot</span>
-        {remainingCount !== undefined && remainingCount > 1 && (
-          <span className={s.seatOpenSub}>{remainingCount} open</span>
-        )}
-      </button>
-    );
-  }
-
-  const teamGroups = useMemo(() => {
-    if (!isTeamMode) return [];
-    if (isArchenemy) {
-      const allArch = participants.filter((p) => p.teamRef === "archenemy");
-      const allAllies = participants.filter((p) => p.teamRef !== "archenemy");
-      const arch = filteredParticipants.filter(
-        (p) => p.teamRef === "archenemy",
-      );
-      const allies = filteredParticipants.filter(
-        (p) => p.teamRef !== "archenemy",
-      );
-      return [
-        {
-          key: "archenemy",
-          title: "Archenemy",
-          capacity: 1,
-          members: arch,
-          allMembers: allArch,
-        },
-        {
-          key: "allies",
-          title: "Allies",
-          capacity: Math.max(1, table.targetSeats - 1),
-          members: allies,
-          allMembers: allAllies,
-        },
-      ];
-    }
-    const perTeam = Math.max(1, Math.ceil(table.targetSeats / 2));
-    const allTeamA = participants.filter((p) => p.teamRef !== "team_b");
-    const allTeamB = participants.filter((p) => p.teamRef === "team_b");
-    const teamA = filteredParticipants.filter((p) => p.teamRef !== "team_b");
-    const teamB = filteredParticipants.filter((p) => p.teamRef === "team_b");
-    return [
-      {
-        key: "team_a",
-        title: "Team A",
-        capacity: perTeam,
-        members: teamA,
-        allMembers: allTeamA,
-      },
-      {
-        key: "team_b",
-        title: "Team B",
-        capacity: perTeam,
-        members: teamB,
-        allMembers: allTeamB,
-      },
-    ];
-  }, [filteredParticipants, isArchenemy, isTeamMode, participants, table.targetSeats]);
-
+  const singlePack =
+    packBreakdown.guaranteed.length === 1 &&
+    packBreakdown.randomPool.length === 0
+      ? packBreakdown.guaranteed[0]
+      : undefined;
+  const simpleDraft =
+    !!singlePack &&
+    draft &&
+    !hasPrizes &&
+    !isCube &&
+    !table.planechaseEnabled &&
+    !table.hostIsSpectator &&
+    table.rangeOfInfluence === null;
+  const lendable = ownDecks.filter(
+    (d) => !table.formatId || !d.formatId || d.formatId === table.formatId,
+  );
+  const onlyDeck = lendable.length === 1 ? lendable[0] : undefined;
+  const roomLabel = isLargeTournament ? "Event" : "Table";
+  const rulesTitle = hasPrizes ? "Rules & Prizes" : "Rules";
   return (
-    <section className={s.page} aria-label={table.title}>
-      {/* Top Header */}
-      <header className={s.header}>
-        <div className={s.headerLeft}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<ChevronLeft size={15} aria-hidden="true" />}
-            onClick={() => setConfirmExit(true)}
-          >
-            {isHost ? "Cancel" : "Leave"}
-          </ActionButton>
-          <div className={s.headerTitleGroup}>
-            <div className={s.headerTitleRow}>
-              <h1 className={s.headerTitle}>{table.title}</h1>
-              {table.flightLabel && (
-                <span className={s.hostTag}>{table.flightLabel}</span>
-              )}
-              {table.isRanked && <span className={s.hostTag}>Ranked</span>}
-            </div>
-            <span className={s.headerSubtitle}>{headerMetaLine}</span>
-          </div>
-        </div>
-
-        <div className={s.headerRight}>
-          {isSystemFlight &&
-          (expiresMs !== null ||
-            (startsMs !== null && Number.isFinite(startsMs))) ? (
-            <CountdownPill
-              label="Starts in"
-              targetMs={expiresMs ?? startsMs!}
-            />
-          ) : expiresMs !== null ? (
-            <CountdownPill
-              label="Closes in"
-              targetMs={expiresMs}
-            />
-          ) : null}
-
-          {!isSystemFlight && (
-            <div
-              className={s.visibilitySegmentedTrack}
-              role="radiogroup"
-              aria-label="Table visibility"
-              data-disabled={!isHost || busyAction === "visibility" ? "true" : undefined}
+    <section className={c.page} aria-label={table.title} data-open={!!sideTab}>
+      <header className={c.header}>
+        {!assigned && (
+          <>
+            <button
+              type="button"
+              className={c.back}
+              onClick={() => setConfirmExit(true)}
             >
-              {VISIBILITY_OPTIONS.map((opt, idx) => {
-                const active = table.visibility === opt.value;
-                const locked = !isHost || busyAction === "visibility";
-                return (
+              <ChevronLeft size={16} />
+              {isHost ? "Cancel" : "Leave"}
+            </button>
+            <i className={c.divider} />
+          </>
+        )}
+        <div className={c.titleGroup}>
+          <div className={c.titleRow}>
+            <h1 title={table.title}>{table.title}</h1>
+            {table.flightLabel && (
+              <span className={s.hostTag}>{table.flightLabel}</span>
+            )}
+            {table.isRanked && <span className={s.hostTag}>Ranked</span>}
+          </div>
+          <span className={c.subtitle}>{headerMetaLine}</span>
+        </div>
+        <div className={c.count}>
+          <Users size={16} />
+          {filledCount} / {table.targetSeats}
+        </div>
+        <div className={c.controls}>
+          {!assigned &&
+            (expiresMs !== null ||
+              (isSystemFlight &&
+                startsMs !== null &&
+                Number.isFinite(startsMs))) && (
+              <>
+                <CountdownPill
+                  compactClock
+                  className={c.timer}
+                  label={isSystemFlight ? "Starts in" : "Closes in"}
+                  targetMs={expiresMs ?? startsMs!}
+                />
+                <i className={c.divider} />
+              </>
+            )}
+          {!isSystemFlight &&
+            !assigned &&
+            (isHost ? (
+              <ActionMenu
+                label="Table visibility"
+                disabled={locked}
+                trigger={
                   <button
-                    key={opt.value}
                     type="button"
-                    role="radio"
-                    aria-checked={active}
-                    tabIndex={locked ? -1 : active ? 0 : -1}
-                    className={s.visibilitySegmentedBtn}
-                    disabled={locked}
-                    onKeyDown={(e) => {
-                      if (locked) return;
-                      let nextIdx = -1;
-                      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-                        nextIdx = (idx + 1) % VISIBILITY_OPTIONS.length;
-                      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-                        nextIdx =
-                          (idx - 1 + VISIBILITY_OPTIONS.length) %
-                          VISIBILITY_OPTIONS.length;
-                      }
-                      if (nextIdx >= 0) {
-                        e.preventDefault();
-                        const nextOpt = VISIBILITY_OPTIONS[nextIdx]!;
-                        onUpdateVisibility(nextOpt.value);
-                        const buttons =
-                          e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                            '[role="radio"]',
-                          );
-                        buttons?.[nextIdx]?.focus();
-                      }
-                    }}
-                    onClick={() => {
-                      if (!active) onUpdateVisibility(opt.value);
-                    }}
+                    className={c.privacy}
+                    aria-label={
+                      "Table visibility, " + visibilityLabel(table.visibility)
+                    }
                   >
-                    {active && (
-                      <motion.span
-                        layoutId={`table-visibility-pill-${table.id}`}
-                        className={s.visibilitySegmentedPill}
-                        transition={{
-                          type: "spring",
-                          stiffness: 520,
-                          damping: 38,
-                        }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className={s.visibilitySegmentedLabel}>
-                      {opt.label}
-                    </span>
+                    {visibilityContent}
                   </button>
-                );
-              })}
-            </div>
+                }
+                commands={VISIBILITY_OPTIONS.map((o) => ({
+                  id: o.value,
+                  label: o.label,
+                  current: table.visibility === o.value,
+                }))}
+                onCommand={(id) => {
+                  const opt = VISIBILITY_OPTIONS.find((o) => o.value === id);
+                  if (opt && opt.value !== table.visibility)
+                    onUpdateVisibility(opt.value);
+                }}
+              />
+            ) : (
+              <span className={c.privacy}>{visibilityContent}</span>
+            ))}
+          {blind ? (
+            <span className={c.privacy}>
+              <Lock size={15} />
+              Blind draft
+            </span>
+          ) : (
+            isLargeTournament && (
+              <ActionButton
+                treatment="form"
+                icon={<Search size={17} />}
+                aria-expanded={sideTab === "search"}
+                onClick={(e) => togglePanel("search", e.currentTarget)}
+              >
+                Find player
+              </ActionButton>
+            )
           )}
-
-          <ActionButton
-            treatment="compact-form"
-            icon={<UserPlus size={14} aria-hidden="true" />}
-            onClick={() => setInviteOpen(true)}
-          >
-            Invite
-          </ActionButton>
+          {isHost && !assigned && !isSystemFlight && (
+            <ActionButton
+              treatment="form"
+              icon={<UserPlus size={17} />}
+              onClick={() => setInviteOpen(true)}
+            >
+              Invite
+            </ActionButton>
+          )}
         </div>
       </header>
-
-      {/* Main Split-Stage Grid */}
-      <div className={s.split}>
-        <div className={s.leftColumn}>
-          <section className={s.boardCard} aria-label="Table seats">
-            <div className={s.boardHeader}>
-              <div className={s.boardTitleGroup}>
-                <span className={s.boardTitle}>Seats</span>
-                <span className={s.boardCount}>
-                  {filledCount} / {table.targetSeats}
-                </span>
+      <LobbyLineup
+        table={table}
+        players={participants}
+        self={selfParticipant}
+        blind={blind}
+        assigned={assigned}
+        teamMode={isTeamMode}
+        compact={compact}
+        locked={locked}
+        allowLoanRetry={table.state === "running" && launching && !busyAction}
+        canAdd={showBots && (!blind || table.allReady !== undefined)}
+        advanced={advanced}
+        checking={checkingQuota}
+        searchOpen={sideTab === "search"}
+        closeSearch={closePanel}
+        onProfile={openPlayerProfile}
+        onAdd={onAddBot}
+        onJoin={onSwitchTeam}
+        commands={commandsForParticipant}
+        loans={loanNames}
+        onCommand={(p, id) => {
+          if (id === "lend") openLendDialog(p);
+          else if (id === "toggle-bot-tier")
+            onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
+          else if (id === "kick") onKickParticipant(p.id);
+        }}
+      />
+      {showBots && (
+        <LobbyAllowance
+          quota={quota}
+          checking={checkingQuota}
+          retry={onRetryQuota}
+        />
+      )}
+      <div className={c.dock}>
+        {(table.hostIsSpectator && isHost) ||
+        (!selfParticipant && isConstructed) ? (
+          <div className={s.loadoutLeft}>
+            <span className={s.loadoutLabel}>
+              {table.hostIsSpectator && isHost
+                ? "Spectating as Host"
+                : "Spectating"}
+            </span>
+          </div>
+        ) : isConstructed ? (
+          <div className={s.loadoutLeft}>
+            <div className={c.deck}>
+              {selectedDeck && (
+                <DeckBoxStill
+                  className={c.deckStill}
+                  appearance={
+                    selectedDeck.appearance ?? {
+                      ...DEFAULT_APPEARANCE,
+                      faceArt: selectedDeck.showcaseArtUrl ?? null,
+                    }
+                  }
+                  modelUrl={DECK_BOX_MODEL_URL}
+                  artworkUrl={DECK_BOX_ARTWORK_URL}
+                />
+              )}
+              <div className={c.deckChoice}>
+                <SelectMenu
+                  label="Deck"
+                  variant="toolbar"
+                  searchable
+                  searchPlaceholder="Search decks…"
+                  placeholder="Select a deck…"
+                  value={selectedDeckRevId}
+                  options={deckOptions}
+                  disabled={
+                    busyAction === "deck" || isCountingDown || launching
+                  }
+                  onValueChange={(revId) => onSelectDeck(revId)}
+                />
               </div>
-              {isLargeTournament && (
-                <div className={s.rosterSearchWrap}>
-                  <TextField
-                    label="Search players"
-                    hideLabel
-                    treatment="compact-form"
-                    type="search"
-                    placeholder="Search…"
-                    value={search}
-                    onValueChange={setSearch}
+            </div>
+          </div>
+        ) : isCube ? (
+          <div className={s.loadoutLeft}>
+            <CubeBoxStill
+              faceArt={table.cubeFaceArtUrl ?? null}
+              modelUrl={CUBE_MODEL_URL}
+              className={s.cubeDockStill}
+            />
+            <div className={s.limitedSummaryText}>
+              <span className={s.limitedTitle}>
+                {table.cubeName ?? cardSourceLabel(table.cardSource)}
+              </span>
+              <span className={s.limitedSub}>
+                {[
+                  table.cubeCardCount ? `${table.cubeCardCount} cards` : null,
+                  cubeTypeLabel,
+                  cubePackSegment
+                    ? table.cardSource === "cube_sealed"
+                      ? `${cubePackSegment} sealed`
+                      : cubePicksPerPass !== null
+                        ? `${cubePackSegment} (pick ${cubePicksPerPass})`
+                        : cubePackSegment
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className={s.loadoutLeft}>
+            {singlePack ? (
+              <button
+                type="button"
+                className={c.pack}
+                aria-label={"Inspect " + singlePack.title}
+                aria-expanded={sideTab === "pack"}
+                onClick={(e) => togglePanel("pack", e.currentTarget)}
+              >
+                <span className={c.packStill}>
+                  <SealedProductStill
+                    setCode={singlePack.setCode}
+                    setName={singlePack.setName}
+                    title={singlePack.title}
+                    productLine={singlePack.productLine}
+                    modelKind={singlePack.modelKind}
                   />
-                </div>
-              )}
-            </div>
-
-            <div
-              className={s.medallionStage}
-              data-large={isLargeTournament ? "true" : undefined}
-            >
-              {isTeamMode ? (
-                <div className={s.teamsGrid}>
-                  {teamGroups.map((group) => {
-                    const selfInGroup =
-                      selfParticipant &&
-                      group.allMembers.some((m) => m.id === selfParticipant.id);
-                    const groupOpen = Math.max(
-                      0,
-                      group.capacity - group.allMembers.length,
-                    );
-                    const collapseTeamOpen = isLargeTournament && groupOpen > 1;
-                    return (
-                      <div key={group.key} className={s.teamContainer}>
-                        <div className={s.teamContainerHeader}>
-                          <span className={s.teamContainerTitle}>
-                            {group.title} · {group.allMembers.length} /{" "}
-                            {group.capacity}
-                          </span>
-                          {selfParticipant && !selfInGroup && groupOpen > 0 && (
-                            <ActionButton
-                              treatment="compact-form"
-                              disabled={
-                                busyAction === `team:${selfParticipant.id}` ||
-                                isCountingDown || launching
-                              }
-                              onClick={() =>
-                                onSwitchTeam(selfParticipant.id, group.key)
-                              }
-                            >
-                              Join
-                            </ActionButton>
-                          )}
-                        </div>
-                        <div
-                          className={s.teamMedallionGrid}
-                          data-stack={group.capacity <= 3 ? "true" : undefined}
-                        >
-                          {group.members.map((m) => renderMedallion(m))}
-                          {!search.trim() &&
-                            groupOpen > 0 &&
-                            (collapseTeamOpen
-                              ? renderOpenMedallion(
-                                  `${group.key}-open`,
-                                  groupOpen,
-                                )
-                              : Array.from({ length: groupOpen }, (_, i) =>
-                                  renderOpenMedallion(`${group.key}-open-${i}`),
-                                ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className={s.medallionGrid} data-cols={medallionCols}>
-                  {filteredParticipants.map((p) => renderMedallion(p))}
-                  {!search.trim() &&
-                    openSeats > 0 &&
-                    (isLargeTournament
-                      ? renderOpenMedallion("open-collapsed", openSeats)
-                      : Array.from({ length: openSeats }, (_, i) =>
-                          renderOpenMedallion(`open-${i}`),
-                        ))}
-                </div>
-              )}
-            </div>
-
-            {/* Docked Loadout & Zero-Shift Action / 5s Countdown Bar */}
-            <div className={s.footerBar}>
-              {(table.hostIsSpectator && isHost) ||
-              (!selfParticipant && isConstructed) ? (
-                <div className={s.loadoutLeft}>
-                  <span className={s.loadoutLabel}>
-                    {table.hostIsSpectator && isHost
-                      ? "Spectating as Host"
-                      : "Spectating"}
+                </span>
+                <span className={c.summary}>
+                  <span>
+                    {singlePack.setName} <ChevronDown size={14} />
                   </span>
-                </div>
-              ) : isConstructed ? (
-                <div className={s.loadoutLeft}>
-                  <div className={s.deckSelectWrap}>
-                    <SelectMenu
-                      label="Deck"
-                      searchable
-                      searchPlaceholder="Search decks…"
-                      placeholder="Select a deck…"
-                      value={selectedDeckRevId}
-                      options={deckOptions}
-                      disabled={busyAction === "deck" || isCountingDown || launching}
-                      onValueChange={(revId) => onSelectDeck(revId)}
-                    />
-                  </div>
-                </div>
-              ) : isCube ? (
-                <div className={s.loadoutLeft}>
-                  <CubeBoxStill
-                    faceArt={table.cubeFaceArtUrl ?? null}
-                    modelUrl={CUBE_MODEL_URL}
-                    className={s.cubeDockStill}
-                  />
-                  <div className={s.limitedSummaryText}>
-                    <span className={s.limitedTitle}>
-                      {table.cubeName ?? cardSourceLabel(table.cardSource)}
-                    </span>
-                    <span className={s.limitedSub}>
-                      {[
-                        table.cubeCardCount
-                          ? `${table.cubeCardCount} cards`
-                          : null,
-                        cubeTypeLabel,
-                        cubePackSegment
-                          ? table.cardSource === "cube_sealed"
-                            ? `${cubePackSegment} sealed`
-                            : cubePicksPerPass !== null
-                              ? `${cubePackSegment} (pick ${cubePicksPerPass})`
-                              : cubePackSegment
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className={s.loadoutLeft}>
-                  {hasPackAssets ? (
-                    <>
-                      <div className={s.dockPackStrip}>
-                        {packBreakdown.guaranteed.slice(0, 3).map((pack) => (
-                          <button
-                            key={pack.key}
-                            type="button"
-                            className={s.dockPackThumbBtn}
-                            aria-label={`Inspect ${pack.title}`}
-                            title={`${pack.quantity}× ${pack.title} guaranteed per player`}
-                            onClick={(e) => {
-                              setZoomedSealed({
-                                setCode: pack.setCode,
-                                setName: pack.setName,
-                                title: pack.title,
-                                productLine: pack.productLine,
-                                modelKind: pack.modelKind,
-                                origin: computeZoomOrigin(
-                                  e.currentTarget.getBoundingClientRect(),
-                                  { aspectRatio: 1, maxWidth: 500 },
-                                ),
-                              });
-                            }}
-                          >
-                            <SealedProductStill
-                              className={s.packStillBox}
-                              setCode={pack.setCode}
-                              setName={pack.setName}
-                              title={pack.title}
-                              productLine={pack.productLine}
-                              modelKind={pack.modelKind}
-                            />
-                            <span className={s.dockPackQtyBadge}>
-                              ×{pack.quantity}
-                            </span>
-                          </button>
-                        ))}
-                        {packBreakdown.guaranteed.length > 0 &&
-                          packBreakdown.randomPool.length > 0 && (
-                            <span
-                              className={s.dockPackDivider}
-                              aria-hidden="true"
-                            />
-                          )}
-                        {packBreakdown.randomPool.slice(0, 2).map((pack) => (
-                          <button
-                            key={pack.key}
-                            type="button"
-                            className={s.dockPackThumbBtn}
-                            aria-label={`Inspect ${pack.title}`}
-                            title={`${pack.quantity}× ${pack.title} in shuffled pool`}
-                            onClick={(e) => {
-                              setZoomedSealed({
-                                setCode: pack.setCode,
-                                setName: pack.setName,
-                                title: pack.title,
-                                productLine: pack.productLine,
-                                modelKind: pack.modelKind,
-                                origin: computeZoomOrigin(
-                                  e.currentTarget.getBoundingClientRect(),
-                                  { aspectRatio: 1, maxWidth: 500 },
-                                ),
-                              });
-                            }}
-                          >
-                            <SealedProductStill
-                              className={s.packStillBox}
-                              setCode={pack.setCode}
-                              setName={pack.setName}
-                              title={pack.title}
-                              productLine={pack.productLine}
-                              modelKind={pack.modelKind}
-                            />
-                          </button>
-                        ))}
-                        {packBreakdown.randomPool.length > 2 && (
-                          <span className={s.dockPackMoreBadge}>
-                            +{packBreakdown.randomPool.length - 2}
-                          </span>
-                        )}
-                      </div>
-                      <div className={s.limitedSummaryText}>
-                        <span className={s.limitedTitle}>
-                          {packBreakdown.randomPool.length === 0
-                            ? packBreakdown.guaranteed.length === 1
-                              ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.title}`
-                              : `${packBreakdown.guaranteedCountPerPlayer} packs per player`
-                            : packBreakdown.guaranteed.length === 0
-                              ? packBreakdown.randomCountPerPlayer > 0
-                                ? `${packBreakdown.randomCountPerPlayer} random packs`
-                                : `${packBreakdown.randomTotalPacks} in shuffled pool`
-                              : packBreakdown.randomCountPerPlayer === 0
-                                ? packBreakdown.guaranteed.length === 1
-                                  ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.setName} + shuffled`
-                                  : `${packBreakdown.guaranteedCountPerPlayer} set + shuffled`
-                                : packBreakdown.guaranteed.length === 1
-                                  ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.setName} + ${packBreakdown.randomCountPerPlayer} random`
-                                  : `${packBreakdown.guaranteedCountPerPlayer} set + ${packBreakdown.randomCountPerPlayer} random`}
-                        </span>
-                        <span className={s.limitedSub}>
-                          {packBreakdown.randomPool.length > 0
-                            ? `Per player · ${packBreakdown.totalPodPacks}-pack pod pool`
-                            : isSealedEvent
-                              ? "Per player · Sealed pool"
-                              : "Per player · Booster draft"}
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <span className={s.deckBoxSlot} aria-hidden="true">
-                        <PacksIcon />
+                  <small>
+                    {singlePack.quantity}×{" "}
+                    {singlePack.title.replace(singlePack.setName, "").trim() ||
+                      "Booster"}{" "}
+                    each
+                  </small>
+                </span>
+              </button>
+            ) : hasPackAssets ? (
+              <>
+                <div className={s.dockPackStrip}>
+                  {packBreakdown.guaranteed.slice(0, 3).map((pack) => (
+                    <button
+                      key={pack.key}
+                      type="button"
+                      className={s.dockPackThumbBtn}
+                      aria-label={`Inspect ${pack.title}`}
+                      title={`${pack.quantity}× ${pack.title} guaranteed per player`}
+                      onClick={(e) => {
+                        setZoomedSealed({
+                          setCode: pack.setCode,
+                          setName: pack.setName,
+                          title: pack.title,
+                          productLine: pack.productLine,
+                          modelKind: pack.modelKind,
+                          origin: computeZoomOrigin(
+                            e.currentTarget.getBoundingClientRect(),
+                            { aspectRatio: 1, maxWidth: 500 },
+                          ),
+                        });
+                      }}
+                    >
+                      <SealedProductStill
+                        className={s.packStillBox}
+                        setCode={pack.setCode}
+                        setName={pack.setName}
+                        title={pack.title}
+                        productLine={pack.productLine}
+                        modelKind={pack.modelKind}
+                      />
+                      <span className={s.dockPackQtyBadge}>
+                        ×{pack.quantity}
                       </span>
-                      <div className={s.limitedSummaryText}>
-                        <span className={s.limitedTitle}>
-                          {table.packMixLabel ||
-                            cardSourceLabel(table.cardSource)}
-                        </span>
-                      </div>
-                    </>
+                    </button>
+                  ))}
+                  {packBreakdown.guaranteed.length > 0 &&
+                    packBreakdown.randomPool.length > 0 && (
+                      <span className={s.dockPackDivider} aria-hidden="true" />
+                    )}
+                  {packBreakdown.randomPool.slice(0, 2).map((pack) => (
+                    <button
+                      key={pack.key}
+                      type="button"
+                      className={s.dockPackThumbBtn}
+                      aria-label={`Inspect ${pack.title}`}
+                      title={`${pack.quantity}× ${pack.title} in shuffled pool`}
+                      onClick={(e) => {
+                        setZoomedSealed({
+                          setCode: pack.setCode,
+                          setName: pack.setName,
+                          title: pack.title,
+                          productLine: pack.productLine,
+                          modelKind: pack.modelKind,
+                          origin: computeZoomOrigin(
+                            e.currentTarget.getBoundingClientRect(),
+                            { aspectRatio: 1, maxWidth: 500 },
+                          ),
+                        });
+                      }}
+                    >
+                      <SealedProductStill
+                        className={s.packStillBox}
+                        setCode={pack.setCode}
+                        setName={pack.setName}
+                        title={pack.title}
+                        productLine={pack.productLine}
+                        modelKind={pack.modelKind}
+                      />
+                    </button>
+                  ))}
+                  {packBreakdown.randomPool.length > 2 && (
+                    <span className={s.dockPackMoreBadge}>
+                      +{packBreakdown.randomPool.length - 2}
+                    </span>
                   )}
                 </div>
-              )}
+                <div className={s.limitedSummaryText}>
+                  <span className={s.limitedTitle}>
+                    {packBreakdown.randomPool.length === 0
+                      ? packBreakdown.guaranteed.length === 1
+                        ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.title}`
+                        : `${packBreakdown.guaranteedCountPerPlayer} packs per player`
+                      : packBreakdown.guaranteed.length === 0
+                        ? packBreakdown.randomCountPerPlayer > 0
+                          ? `${packBreakdown.randomCountPerPlayer} random packs`
+                          : `${packBreakdown.randomTotalPacks} in shuffled pool`
+                        : packBreakdown.randomCountPerPlayer === 0
+                          ? packBreakdown.guaranteed.length === 1
+                            ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.setName} + shuffled`
+                            : `${packBreakdown.guaranteedCountPerPlayer} set + shuffled`
+                          : packBreakdown.guaranteed.length === 1
+                            ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.setName} + ${packBreakdown.randomCountPerPlayer} random`
+                            : `${packBreakdown.guaranteedCountPerPlayer} set + ${packBreakdown.randomCountPerPlayer} random`}
+                  </span>
+                  <span className={s.limitedSub}>
+                    {packBreakdown.randomPool.length > 0
+                      ? `Per player · ${packBreakdown.totalPodPacks}-pack pod pool`
+                      : isSealedEvent
+                        ? "Per player · Sealed pool"
+                        : "Per player · Booster draft"}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className={s.deckBoxSlot} aria-hidden="true">
+                  <PacksIcon />
+                </span>
+                <div className={s.limitedSummaryText}>
+                  <span className={s.limitedTitle}>
+                    {table.packMixLabel || cardSourceLabel(table.cardSource)}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
-              <div className={s.footerActions}>
-                {launching ? (
-                  isHost ? (
-                    <ActionButton
-                      emphasis="primary"
-                      treatment="form"
-                      pending={busyAction === "start"}
-                      onClick={onStart}
-                    >
-                      {busyAction === "start" ? "Starting…" : "Retry start"}
-                    </ActionButton>
-                  ) : (
-                    <span className={s.footerSummary} role="status">Waiting for host…</span>
-                  )
-                ) : isCountingDown && countdownEndMs !== null ? (
-                  <>
-                    <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
-                    {(isHost || Boolean(selfParticipant)) && (
-                      <ActionButton
-                        treatment="compact-form"
-                        pending={
-                          busyAction === "countdown" || busyAction === "ready"
-                        }
-                        onClick={() =>
-                          isHost ? onCancelCountdown() : onToggleReady(false)
-                        }
-                      >
-                        Cancel
-                      </ActionButton>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {selfParticipant && (
-                      <ActionButton
-                        treatment="compact-form"
-                        emphasis={selfIsReady ? "neutral" : "primary"}
-                        pending={busyAction === "ready"}
-                        disabled={!canReadySelf && !selfIsReady}
-                        onClick={() => onToggleReady(!selfIsReady)}
-                      >
-                        {selfIsReady ? (
-                          <span className={s.readyButtonContent}>
-                            <Check
-                              size={14}
-                              className={s.readyCheckIcon}
-                              aria-hidden="true"
-                            />
-                            <span>Ready</span>
-                          </span>
-                        ) : (
-                          "Ready up"
-                        )}
-                      </ActionButton>
-                    )}
-
-                    {isHost && !isSystemFlight && (
-                      <ActionButton
-                        emphasis="primary"
-                        treatment="form"
-                        pending={
-                          busyAction === "countdown" || busyAction === "start"
-                        }
-                        disabled={!canStartNow}
-                        onClick={onTriggerCountdown}
-                      >
-                        <span>Start now</span>
-                        <ArrowRight size={15} aria-hidden="true" />
-                      </ActionButton>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {!launching && isCountingDown && countdownEndMs !== null && (
-                <LobbyStartCountdownBar countdownEndMs={countdownEndMs} />
-              )}
+        <i className={c.divider} />
+        <div className={s.footerActions}>
+          {assigned || waitingForDraft ? (
+            <div className={c.waiting} role="status">
+              <strong>
+                {assigned
+                  ? "Draft starting"
+                  : openSeats
+                    ? "Waiting for " +
+                      openSeats +
+                      (openSeats === 1 ? " player" : " players")
+                    : "Starting soon"}
+              </strong>
+              <small>
+                {assigned
+                  ? "Preparing pack 1"
+                  : draft
+                    ? "Pods assigned at start"
+                    : "Sealed pool"}
+              </small>
             </div>
-          </section>
+          ) : launching ? (
+            isHost ? (
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                pending={busyAction === "start"}
+                disabled={Boolean(busyAction)}
+                onClick={onStart}
+              >
+                {busyAction === "start" ? "Starting…" : "Retry start"}
+              </ActionButton>
+            ) : (
+              <span className={s.footerSummary} role="status">
+                Waiting for host…
+              </span>
+            )
+          ) : isCountingDown && countdownEndMs !== null ? (
+            <>
+              <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
+              {(isHost || Boolean(selfParticipant)) && (
+                <ActionButton
+                  treatment="compact-form"
+                  pending={busyAction === "countdown" || busyAction === "ready"}
+                  onClick={() =>
+                    isHost ? onCancelCountdown() : onToggleReady(false)
+                  }
+                >
+                  Cancel
+                </ActionButton>
+              )}
+            </>
+          ) : (
+            <>
+              {selfParticipant && (
+                <ActionButton
+                  treatment="form"
+                  className={c.ready}
+                  emphasis={selfIsReady ? "neutral" : "primary"}
+                  pending={busyAction === "ready"}
+                  disabled={
+                    Boolean(busyAction) || (!canReadySelf && !selfIsReady)
+                  }
+                  onClick={() => onToggleReady(!selfIsReady)}
+                >
+                  {selfIsReady ? "Unready" : "Ready up"}
+                </ActionButton>
+              )}
+
+              {isHost && !isSystemFlight && (
+                <ActionButton
+                  emphasis={canStartNow ? "primary" : "neutral"}
+                  treatment="form"
+                  className={c.start}
+                  pending={busyAction === "countdown" || busyAction === "start"}
+                  disabled={!canStartNow}
+                  onClick={onTriggerCountdown}
+                >
+                  <span>Start now</span>
+                  <ArrowRight size={15} aria-hidden="true" />
+                </ActionButton>
+              )}
+            </>
+          )}
         </div>
 
-        {/* Right 416px Dual-Mode Panel: Chat | Rules & Prizes */}
-        <aside className={s.sidePanel} aria-label="Table tools">
-          <div className={s.sideTabHeader}>
-            <TabBar
-              label="Table panel"
-              layout="stretch"
-              bordered={false}
-              value={sideTab}
-              onValueChange={setSideTab}
-              tabs={[
-                {
-                  value: "chat",
-                  label: "Chat",
-                  dot: unreadChat ? "gold" : undefined,
-                  dotLabel: unreadChat ? "Unread messages" : undefined,
-                },
-                {
-                  value: "rules",
-                  label: hasPrizes ? "Rules & Prizes" : "Rules",
-                },
-              ]}
-            />
-          </div>
-
-          {sideTab === "chat" ? (
+        {!launching && isCountingDown && countdownEndMs !== null && (
+          <LobbyStartCountdownBar countdownEndMs={countdownEndMs} />
+        )}
+      </div>
+      <nav className={c.tools} aria-label="Table tools">
+        {!blind && (
+          <button
+            type="button"
+            className={c.tool}
+            aria-expanded={sideTab === "chat"}
+            aria-label={unreadChat ? "Chat, unread messages" : "Chat"}
+            onClick={(e) => togglePanel("chat", e.currentTarget)}
+          >
+            <span className={c.bell}>
+              <MessageSquare size={18} />
+              {unreadChat && <NotificationDot size="md" placement="corner" />}
+            </span>
+            Chat
+          </button>
+        )}
+        <button
+          type="button"
+          className={c.tool}
+          aria-expanded={sideTab === "rules"}
+          onClick={(e) => togglePanel("rules", e.currentTarget)}
+        >
+          <Scroll size={18} />
+          {rulesTitle}
+        </button>
+      </nav>
+      {sideTab && sideTab !== "search" && (
+        <aside
+          className={c.panel}
+          data-short={!compact || (sideTab === "rules" && simpleDraft)}
+          data-pack={sideTab === "pack"}
+          aria-labelledby="table-panel-title"
+        >
+          <header className={c.panelHeader}>
+            <h2 id="table-panel-title">
+              {sideTab === "chat"
+                ? roomLabel + " chat"
+                : sideTab === "pack"
+                  ? singlePack?.title
+                  : rulesTitle}
+            </h2>
+            <button type="button" aria-label="Close panel" onClick={closePanel}>
+              <X size={18} />
+            </button>
+          </header>
+          {sideTab === "pack" && singlePack ? (
+            <div className={c.inspect}>
+              <button
+                type="button"
+                className={c.product}
+                aria-label={"Zoom " + singlePack.title}
+                onClick={(e) => openSealedZoom(e.currentTarget, singlePack)}
+              >
+                <SealedProductStill
+                  setCode={singlePack.setCode}
+                  setName={singlePack.setName}
+                  title={singlePack.title}
+                  productLine={singlePack.productLine}
+                  modelKind={singlePack.modelKind}
+                />
+              </button>
+              {singlePack.quantity} packs per player
+            </div>
+          ) : sideTab === "chat" ? (
             <div className={s.chatPanel}>
               <MessageConversation
                 scrollRef={chatScrollRef}
-                ariaLabel="Table chat"
+                ariaLabel={roomLabel + " chat"}
                 messages={messages.map((msg): ConversationMessage => {
                   const senderName =
                     (msg.senderAccountId
@@ -1553,6 +1516,7 @@ export function TableLobbyView({
                     <EmptyState
                       title="No messages yet"
                       illustration="conversation"
+                      size="compact"
                     />
                   </StageEmpty>
                 }
@@ -1567,8 +1531,8 @@ export function TableLobbyView({
                   />
                 )}
                 composer={{
-                  label: "Message table",
-                  placeholder: "Message table…",
+                  label: "Message " + roomLabel.toLowerCase(),
+                  placeholder: "Message " + roomLabel.toLowerCase() + "…",
                   value: chatDraft,
                   maxLength: 500,
                   canSubmit: chatDraft.trim().length > 0,
@@ -1577,6 +1541,44 @@ export function TableLobbyView({
                   onSend: handleSendChat,
                 }}
               />
+            </div>
+          ) : simpleDraft && singlePack ? (
+            <div className={s.rulesBody}>
+              <dl className={s.rulesLedger}>
+                {[
+                  ["Format", cardSourceLabel(table.cardSource)],
+                  ["Set", singlePack.setName],
+                  ["Packs per player", String(singlePack.quantity)],
+                  [
+                    "Structure",
+                    structureLabel(
+                      table.tournamentStructure,
+                      table.totalRounds,
+                    ),
+                  ],
+                  [
+                    "Players",
+                    assigned ? filledCount : "Up to " + table.targetSeats,
+                  ],
+                  [
+                    "Pods",
+                    assigned && !blind
+                      ? String(
+                          new Set(participants.map((p) => p.podIndex)).size,
+                        )
+                      : table.targetSeats <= 8
+                        ? "1 × " + table.targetSeats + " players"
+                        : assigned
+                          ? "Assigned"
+                          : "Assigned at start",
+                  ],
+                ].map(([label, value]) => (
+                  <div key={label} className={s.rulesRow}>
+                    <dt className={s.rulesKey}>{label}</dt>
+                    <dd className={s.rulesVal}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           ) : (
             <div className={s.rulesBody}>
@@ -1619,7 +1621,10 @@ export function TableLobbyView({
                       className={s.cubeShowcaseStill}
                     />
                     <div className={s.cubeShowcaseInfo}>
-                      <span className={s.cubeShowcaseName} title={table.cubeName}>
+                      <span
+                        className={s.cubeShowcaseName}
+                        title={table.cubeName}
+                      >
                         {table.cubeName}
                       </span>
                       <span className={s.limitedSub}>
@@ -1640,55 +1645,98 @@ export function TableLobbyView({
                 </div>
               )}
 
-              {hasPrizes && (() => {
-                const payoutModel = resolveTablePayoutModel(table);
-                const payoutSeats = effectivePrizePoolSeats(table);
-                const coinRows = computeCoinPayoutRows({
-                  prizePoolCoins,
-                  targetSeats: payoutSeats,
-                  payoutModel,
-                  groupTiedRanks: true,
-                });
-                const isVariableSystemSwiss =
-                  isSystemFlight && payoutModel === "swiss_place";
-                const houseBonus = table.systemHouseBonusCoins ?? 0;
-                const prizeHeaderMeta =
-                  prizePoolCoins <= 0 ? null : isVariableSystemSwiss ? (
-                    houseBonus > 0 ? (
-                      <>
-                        <span>{payoutSeats} players · +</span>
-                        <img
-                          src={COIN_ICON_SRC}
-                          alt="Coins"
-                          className={prizeCss.prizeMetaCoinIcon}
-                        />
-                        <span>{houseBonus.toLocaleString()} / player</span>
-                      </>
-                    ) : (
-                      <span>{payoutSeats} players</span>
-                    )
-                  ) : payoutModel === "record_pod" ||
-                    payoutModel === "pod_winner" ||
-                    payoutModel === "team_winner" ? (
-                    <span>{payoutSeats}-player pod</span>
-                  ) : null;
-                const sortedSlots = [...prizeSlots].sort(
-                  (a, b) => a.targetRank - b.targetRank,
-                );
+              {hasPrizes &&
+                (() => {
+                  const payoutModel = resolveTablePayoutModel(table);
+                  const payoutSeats = effectivePrizePoolSeats(table);
+                  const coinRows = computeCoinPayoutRows({
+                    prizePoolCoins,
+                    targetSeats: payoutSeats,
+                    payoutModel,
+                    groupTiedRanks: true,
+                  });
+                  const isVariableSystemSwiss =
+                    isSystemFlight && payoutModel === "swiss_place";
+                  const houseBonus = table.systemHouseBonusCoins ?? 0;
+                  const prizeHeaderMeta =
+                    prizePoolCoins <= 0 ? null : isVariableSystemSwiss ? (
+                      houseBonus > 0 ? (
+                        <>
+                          <span>{payoutSeats} players · +</span>
+                          <img
+                            src={COIN_ICON_SRC}
+                            alt="Coins"
+                            className={prizeCss.prizeMetaCoinIcon}
+                          />
+                          <span>{houseBonus.toLocaleString()} / player</span>
+                        </>
+                      ) : (
+                        <span>{payoutSeats} players</span>
+                      )
+                    ) : payoutModel === "record_pod" ||
+                      payoutModel === "pod_winner" ||
+                      payoutModel === "team_winner" ? (
+                      <span>{payoutSeats}-player pod</span>
+                    ) : null;
+                  const sortedSlots = [...prizeSlots].sort(
+                    (a, b) => a.targetRank - b.targetRank,
+                  );
 
-                return (
-                  <div className={s.rulesSection}>
-                    <div className={prizeCss.prizeHeader}>
-                      <span className={s.rulesSectionTitle}>Prizes</span>
-                      {prizeHeaderMeta && (
-                        <span className={prizeCss.prizeMeta}>
-                          {prizeHeaderMeta}
-                        </span>
-                      )}
-                    </div>
-                    <div className={s.lobbyPrizeList}>
-                      {sortedSlots.map((slot) => {
-                        if (slot.assetKind === "coin") {
+                  return (
+                    <div className={s.rulesSection}>
+                      <div className={prizeCss.prizeHeader}>
+                        <span className={s.rulesSectionTitle}>Prizes</span>
+                        {prizeHeaderMeta && (
+                          <span className={prizeCss.prizeMeta}>
+                            {prizeHeaderMeta}
+                          </span>
+                        )}
+                      </div>
+                      <div className={s.lobbyPrizeList}>
+                        {sortedSlots.map((slot) => {
+                          if (slot.assetKind === "coin") {
+                            return (
+                              <div key={slot.id} className={s.lobbyPrizeRow}>
+                                <span
+                                  className={prizeCss.prizeBadge}
+                                  data-medal={medalForRank(slot.targetRank)}
+                                >
+                                  {rankOrdinal(slot.targetRank)}
+                                </span>
+                                <CoinAmount
+                                  amount={slot.quantity}
+                                  iconSrc={COIN_ICON_SRC}
+                                  className={s.lobbyPrizeCoinValue}
+                                />
+                              </div>
+                            );
+                          }
+                          const faceUrl = slot.externalPrintingRef
+                            ? scryfallImage(slot.externalPrintingRef, "normal")
+                            : null;
+                          const tags =
+                            slot.assetKind === "card"
+                              ? formatPrintingTreatmentTags({
+                                  finish: slot.finish,
+                                  promoTypes: slot.promoTypes,
+                                  frameEffects: slot.frameEffects,
+                                  borderColor: slot.borderColor,
+                                  fullArt: slot.fullArt,
+                                })
+                              : [];
+                          const sealedLine =
+                            slot.assetKind === "sealed_product"
+                              ? ((slot.productLine as SealedProductLine | null) ??
+                                classifyMtgjsonProductLine(
+                                  undefined,
+                                  undefined,
+                                  slot.label,
+                                ))
+                              : null;
+                          const sealedModel = sealedLine
+                            ? ((slot.physicalModelKind as SealedProductModelKind | null) ??
+                              resolveSealedModelKind(sealedLine, slot.label))
+                            : null;
                           return (
                             <div key={slot.id} className={s.lobbyPrizeRow}>
                               <span
@@ -1697,142 +1745,99 @@ export function TableLobbyView({
                               >
                                 {rankOrdinal(slot.targetRank)}
                               </span>
-                              <CoinAmount
-                                amount={slot.quantity}
-                                iconSrc={COIN_ICON_SRC}
-                                className={s.lobbyPrizeCoinValue}
-                              />
-                            </div>
-                          );
-                        }
-                        const faceUrl = slot.externalPrintingRef
-                          ? scryfallImage(
-                              slot.externalPrintingRef,
-                              "normal",
-                            )
-                          : null;
-                        const tags =
-                          slot.assetKind === "card"
-                            ? formatPrintingTreatmentTags({
-                                finish: slot.finish,
-                                promoTypes: slot.promoTypes,
-                                frameEffects: slot.frameEffects,
-                                borderColor: slot.borderColor,
-                                fullArt: slot.fullArt,
-                              })
-                            : [];
-                        const sealedLine =
-                          slot.assetKind === "sealed_product"
-                            ? ((slot.productLine as SealedProductLine | null) ??
-                              classifyMtgjsonProductLine(
-                                undefined,
-                                undefined,
-                                slot.label,
-                              ))
-                            : null;
-                        const sealedModel = sealedLine
-                          ? ((slot.physicalModelKind as SealedProductModelKind | null) ??
-                            resolveSealedModelKind(sealedLine, slot.label))
-                          : null;
-                        return (
-                          <div key={slot.id} className={s.lobbyPrizeRow}>
-                            <span
-                              className={prizeCss.prizeBadge}
-                              data-medal={medalForRank(slot.targetRank)}
-                            >
-                              {rankOrdinal(slot.targetRank)}
-                            </span>
-                            {slot.assetKind === "card" && faceUrl ? (
-                              <button
-                                type="button"
-                                className={s.lobbyPrizeThumbBtn}
-                                aria-label={`Inspect ${slot.label}`}
-                                onClick={(e) => {
-                                  setZoomedCard({
-                                    card: {
-                                      url: faceUrl,
-                                      name: slot.label,
-                                      finish: slot.finish,
-                                      promoTypes: slot.promoTypes,
-                                      borderColor:
-                                        slot.borderColor as CardZoomCard["borderColor"],
-                                      squareCorners: slot.squareCorners,
-                                    },
-                                    origin: computeCardZoomOrigin(
-                                      e.currentTarget.getBoundingClientRect(),
-                                    ),
-                                  });
-                                }}
-                              >
-                                <img
-                                  src={faceUrl}
-                                  alt=""
-                                  className={s.lobbyPrizeThumbImg}
-                                />
-                              </button>
-                            ) : slot.assetKind === "sealed_product" &&
-                              sealedLine &&
-                              sealedModel &&
-                              slot.setCode ? (
-                              <button
-                                type="button"
-                                className={s.lobbyPrizeThumbBtn}
-                                aria-label={`Inspect ${slot.label}`}
-                                onClick={(e) =>
-                                  openSealedZoom(e.currentTarget, {
-                                    setCode: slot.setCode!,
-                                    setName: slot.setName ?? slot.label,
-                                    title: slot.label,
-                                    productLine: sealedLine,
-                                    modelKind: sealedModel,
-                                  })
-                                }
-                              >
-                                <SealedProductStill
-                                  className={s.packStillBox}
+                              {slot.assetKind === "card" && faceUrl ? (
+                                <button
+                                  type="button"
+                                  className={s.lobbyPrizeThumbBtn}
+                                  aria-label={`Inspect ${slot.label}`}
+                                  onClick={(e) => {
+                                    setZoomedCard({
+                                      card: {
+                                        url: faceUrl,
+                                        name: slot.label,
+                                        finish: slot.finish,
+                                        promoTypes: slot.promoTypes,
+                                        borderColor:
+                                          slot.borderColor as CardZoomCard["borderColor"],
+                                        squareCorners: slot.squareCorners,
+                                      },
+                                      origin: computeCardZoomOrigin(
+                                        e.currentTarget.getBoundingClientRect(),
+                                      ),
+                                    });
+                                  }}
+                                >
+                                  <img
+                                    src={faceUrl}
+                                    alt=""
+                                    className={s.lobbyPrizeThumbImg}
+                                  />
+                                </button>
+                              ) : slot.assetKind === "sealed_product" &&
+                                sealedLine &&
+                                sealedModel &&
+                                slot.setCode ? (
+                                <button
+                                  type="button"
+                                  className={s.lobbyPrizeThumbBtn}
+                                  aria-label={`Inspect ${slot.label}`}
+                                  onClick={(e) =>
+                                    openSealedZoom(e.currentTarget, {
+                                      setCode: slot.setCode!,
+                                      setName: slot.setName ?? slot.label,
+                                      title: slot.label,
+                                      productLine: sealedLine,
+                                      modelKind: sealedModel,
+                                    })
+                                  }
+                                >
+                                  <SealedProductStill
+                                    className={s.packStillBox}
+                                    setCode={slot.setCode}
+                                    setName={slot.setName ?? slot.label}
+                                    title={slot.label}
+                                    productLine={sealedLine}
+                                    modelKind={sealedModel}
+                                  />
+                                </button>
+                              ) : slot.setCode ? (
+                                <SetBadge
                                   setCode={slot.setCode}
                                   setName={slot.setName ?? slot.label}
-                                  title={slot.label}
-                                  productLine={sealedLine}
-                                  modelKind={sealedModel}
+                                  size="sm"
                                 />
-                              </button>
-                            ) : slot.setCode ? (
-                              <SetBadge
-                                setCode={slot.setCode}
-                                setName={slot.setName ?? slot.label}
-                                size="sm"
-                              />
-                            ) : null}
-                            <div className={s.lobbyPrizeInfo}>
-                              <span
-                                className={s.lobbyPrizeName}
-                                title={slot.label}
-                              >
-                                {slot.label}
+                              ) : null}
+                              <div className={s.lobbyPrizeInfo}>
+                                <span
+                                  className={s.lobbyPrizeName}
+                                  title={slot.label}
+                                >
+                                  {slot.label}
+                                </span>
+                                {tags.length > 0 && (
+                                  <TreatmentTagList tags={tags} />
+                                )}
+                              </div>
+                              <span className={s.lobbyPrizeQty}>
+                                ×{slot.quantity}
                               </span>
-                              {tags.length > 0 && (
-                                <TreatmentTagList tags={tags} />
-                              )}
                             </div>
-                            <span className={s.lobbyPrizeQty}>
-                              ×{slot.quantity}
-                            </span>
-                          </div>
-                        );
-                      })}
-                      <CoinPayoutRowsView
-                        rows={coinRows}
-                        showCoins
-                        showSharePercent={isVariableSystemSwiss}
-                      />
+                          );
+                        })}
+                        <CoinPayoutRowsView
+                          rows={coinRows}
+                          showCoins
+                          showSharePercent={isVariableSystemSwiss}
+                        />
+                      </div>
                     </div>
-                  </div>
-                );
-              })()}
+                  );
+                })()}
 
               <div className={s.rulesSection}>
-                <span className={s.rulesSectionTitle}>Table Rules</span>
+                {!shortRules && (
+                  <span className={s.rulesSectionTitle}>Table Rules</span>
+                )}
                 <dl className={s.rulesLedger}>
                   <div className={s.rulesRow}>
                     <dt className={s.rulesKey}>Mode</dt>
@@ -1896,7 +1901,7 @@ export function TableLobbyView({
             </div>
           )}
         </aside>
-      </div>
+      )}
 
       {/* Invite Dialog */}
       <Dialog
@@ -1922,25 +1927,11 @@ export function TableLobbyView({
       {/* Open Play Per-Seat Deck Lending Dialog */}
       <Dialog
         open={lendTarget !== null}
+        size="compact"
         onClose={() => setLendTarget(null)}
         title={lendTarget ? `Lend deck to ${lendTarget.username}` : "Lend deck"}
-      >
-        <div className={s.hostModalBody}>
-          <DeckMultiSelector
-            label={
-              lendTarget
-                ? `Select decks to lend to ${lendTarget.username}`
-                : "Select decks to lend"
-            }
-            decks={ownDecks.filter(
-              (d) =>
-                !table.formatId || !d.formatId || d.formatId === table.formatId,
-            )}
-            selectedIds={lendSelection}
-            onChange={(nextIds) => setLendSelection(new Set(nextIds))}
-            emptyMessage="No eligible Open Play decks to lend"
-          />
-          <div className={s.modalFooter}>
+        actions={
+          <>
             <ActionButton
               treatment="compact-form"
               onClick={() => setLendTarget(null)}
@@ -1952,14 +1943,57 @@ export function TableLobbyView({
               treatment="form"
               pending={busyAction === "lend"}
               onClick={() => {
-                if (!lendTarget) return;
-                onSetLentDecks(lendTarget.id, Array.from(lendSelection));
-                setLendTarget(null);
+                if (lendTarget) {
+                  onSetLentDecks(lendTarget.id, Array.from(lendSelection));
+                  setLendTarget(null);
+                }
               }}
             >
               Save
             </ActionButton>
-          </div>
+          </>
+        }
+      >
+        <div className={c.lendBody}>
+          {onlyDeck ? (
+            <button
+              type="button"
+              className={c.lendOption}
+              aria-pressed={lendSelection.has(onlyDeck.id)}
+              disabled={!!onlyDeck.hasIssues && !lendSelection.has(onlyDeck.id)}
+              onClick={() =>
+                setLendSelection(
+                  new Set(lendSelection.has(onlyDeck.id) ? [] : [onlyDeck.id]),
+                )
+              }
+            >
+              <DeckBoxStill
+                className={c.loanBox}
+                appearance={
+                  onlyDeck.appearance ?? {
+                    ...DEFAULT_APPEARANCE,
+                    faceArt: onlyDeck.showcaseArtUrl ?? null,
+                  }
+                }
+                modelUrl={DECK_BOX_MODEL_URL}
+                artworkUrl={DECK_BOX_ARTWORK_URL}
+              />
+              {onlyDeck.name}
+              {lendSelection.has(onlyDeck.id) && <Check size={18} />}
+            </button>
+          ) : (
+            <DeckMultiSelector
+              label={
+                lendTarget
+                  ? `Select decks to lend to ${lendTarget.username}`
+                  : "Select decks to lend"
+              }
+              decks={lendable}
+              selectedIds={lendSelection}
+              onChange={(nextIds) => setLendSelection(new Set(nextIds))}
+              emptyMessage="No eligible Open Play decks to lend"
+            />
+          )}
         </div>
       </Dialog>
 

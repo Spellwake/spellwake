@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ManaColor } from "@spellwake/deck-box";
 import type { EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
-import { LoadingState, toast } from "@spellwake/ui";
+import { ActionButton, EmptyState, LoadingState, toast } from "@spellwake/ui";
 import { StageEmpty } from "../../components/StageEmpty";
 import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { useAccount } from "../../auth/AccountProvider";
@@ -21,6 +21,7 @@ import type {
   TableProfileOption,
 } from "./HostTableDialog";
 import type { JoinTableConfirmPayload } from "./JoinTableDialog";
+import { routeLoaders } from "../route-preload";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
 
@@ -81,10 +82,13 @@ export function UnifiedEventLobbyRoute({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
   const launchRef = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    launchRef.current?.abort();
-    launchRef.current = null;
-  }, [eventId, state.status === "ready" ? state.session.accountId : null]);
+  useEffect(
+    () => () => {
+      launchRef.current?.abort();
+      launchRef.current = null;
+    },
+    [eventId, state.status === "ready" ? state.session.accountId : null],
+  );
 
   const modeParam = searchParams.get("mode");
   const activeMode: EventPlayMode =
@@ -116,7 +120,11 @@ export function UnifiedEventLobbyRoute({
     queryFn: async ({ signal }) => {
       if (!owner || !services || !owner.accountId) return [];
       const token = await ownerBearer(services, owner);
-      const res = await services.api.tableProfiles(token, owner.accountId, signal);
+      const res = await services.api.tableProfiles(
+        token,
+        owner.accountId,
+        signal,
+      );
       if (res.status !== "success") return [];
       return res.data.items.map((p): TableProfileOption => {
         const parsedMin = Number(p.minimumSeats);
@@ -137,7 +145,10 @@ export function UnifiedEventLobbyRoute({
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) {
-        return { packs: [] as LimitedPackOption[], hostAssets: [] as HostPrizeAssetOption[] };
+        return {
+          packs: [] as LimitedPackOption[],
+          hostAssets: [] as HostPrizeAssetOption[],
+        };
       }
       const token = await ownerBearer(services, owner);
       const [shopRes, invRes] = await Promise.all([
@@ -145,7 +156,10 @@ export function UnifiedEventLobbyRoute({
         services.api.inventory(token, null, signal),
       ]);
       if (shopRes.status !== "success") {
-        return { packs: [] as LimitedPackOption[], hostAssets: [] as HostPrizeAssetOption[] };
+        return {
+          packs: [] as LimitedPackOption[],
+          hostAssets: [] as HostPrizeAssetOption[],
+        };
       }
       const ownedByProductId = new Map<string, number>();
       const hostAssets: HostPrizeAssetOption[] = [];
@@ -254,7 +268,8 @@ export function UnifiedEventLobbyRoute({
               : isSixPackSealedKit
                 ? "sealed_only"
                 : "prize_only";
-          const unitCoins = Number(prod.unitQuoteCoins ?? prod.basePriceCoins) || 0;
+          const unitCoins =
+            Number(prod.unitQuoteCoins ?? prod.basePriceCoins) || 0;
           items.push({
             id: prod.id,
             poolId: pool.poolId,
@@ -287,18 +302,16 @@ export function UnifiedEventLobbyRoute({
       if (res.status !== "success") return [];
       return res.data.cubes
         .filter((c) => Boolean(c.currentRevisionId))
-        .map(
-          (c): LimitedCubeOption => ({
-            id: c.id,
-            revisionId: c.currentRevisionId ?? "",
-            name: c.name,
-            cardCount: c.cardCount,
-            isCommanderCube: c.isCommanderCube,
-            faceArtUrl: c.faceArtUrl
-              ? (toArtCropUrl(c.faceArtUrl) ?? c.faceArtUrl)
-              : null,
-          }),
-        );
+        .map((c): LimitedCubeOption => ({
+          id: c.id,
+          revisionId: c.currentRevisionId ?? "",
+          name: c.name,
+          cardCount: c.cardCount,
+          isCommanderCube: c.isCommanderCube,
+          faceArtUrl: c.faceArtUrl
+            ? (toArtCropUrl(c.faceArtUrl) ?? c.faceArtUrl)
+            : null,
+        }));
     },
   });
 
@@ -344,7 +357,10 @@ export function UnifiedEventLobbyRoute({
       if (!eventId || !owner || !services) return null;
       const token = await ownerBearer(services, owner);
       const res = await services.api.readEventDetail(token, eventId, signal);
-      return res.status === "success" ? res.data : null;
+      // Preserve a mounted lobby (including unsent chat) during a failed poll.
+      if (res.status !== "success")
+        throw new Error("Couldn’t load this table.");
+      return res.data;
     },
   });
 
@@ -365,48 +381,54 @@ export function UnifiedEventLobbyRoute({
     return map;
   }, [formatOptions]);
 
-  function invalidateTables() {
+  async function invalidateTables() {
     void queryClient.invalidateQueries({ queryKey: ["tables-directory"] });
     void queryClient.invalidateQueries({ queryKey: ["my-active-session"] });
     if (eventId) {
-      void queryClient.invalidateQueries({ queryKey: ["event-detail", eventId] });
+      await queryClient.invalidateQueries({
+        queryKey: ["event-detail", eventId],
+      });
     }
   }
 
   const ownDecks: LobbyDeckOption[] = useMemo(() => {
     const pages = deckLibraryQuery.data?.pages ?? [];
     const filterMode = eventId
-      ? ((eventDetailQuery.data?.event as Record<string, unknown> | undefined)
+      ? (eventDetailQuery.data?.event as Record<string, unknown> | undefined)
           ?.play_mode === "open"
-          ? "open"
-          : "collection")
+        ? "open"
+        : "collection"
       : activeMode;
     return pages.flatMap((page) =>
       page.items
         .filter((d) => d.mode === filterMode && Boolean(d.currentRevisionId))
-        .map(
-          (d): LobbyDeckOption => {
-            const artUrl =
-              d.faceCard?.kind === "official"
-                ? (toArtCropUrl(d.faceCard.artUrl) ?? d.faceCard.artUrl)
-                : null;
-            return {
-              id: d.id,
-              revisionId: d.currentRevisionId ?? d.id,
-              name: d.name,
-              formatId: d.format.id,
-              formatName: d.format.name,
-              showcaseArtUrl: artUrl,
-              appearance: {
-                colors: (d.colorIdentity ?? []) as readonly ManaColor[],
-                faceArt: artUrl,
-              },
-              hasIssues: (deckIssuesCache[d.id]?.issues.length ?? 0) > 0,
-            };
-          },
-        ),
+        .map((d): LobbyDeckOption => {
+          const artUrl =
+            d.faceCard?.kind === "official"
+              ? (toArtCropUrl(d.faceCard.artUrl) ?? d.faceCard.artUrl)
+              : null;
+          return {
+            id: d.id,
+            revisionId: d.currentRevisionId ?? d.id,
+            name: d.name,
+            formatId: d.format.id,
+            formatName: d.format.name,
+            showcaseArtUrl: artUrl,
+            appearance: {
+              colors: (d.colorIdentity ?? []) as readonly ManaColor[],
+              faceArt: artUrl,
+            },
+            hasIssues: (deckIssuesCache[d.id]?.issues.length ?? 0) > 0,
+          };
+        }),
     );
-  }, [activeMode, deckIssuesCache, deckLibraryQuery.data?.pages, eventDetailQuery.data?.event, eventId]);
+  }, [
+    activeMode,
+    deckIssuesCache,
+    deckLibraryQuery.data?.pages,
+    eventDetailQuery.data?.event,
+    eventId,
+  ]);
 
   async function handleCreateTable(payload: HostTablePayload) {
     if (!owner || !services) {
@@ -479,8 +501,7 @@ export function UnifiedEventLobbyRoute({
 
   // Auto-navigate guests & hosts out of Table Lobby when the event transitions out of "lobby".
   const polledEventRaw = eventDetailQuery.data?.event as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const polledEventState =
     typeof polledEventRaw?.state === "string" ? polledEventRaw.state : null;
   const polledCardSource =
@@ -500,7 +521,9 @@ export function UnifiedEventLobbyRoute({
       : null;
   const polledHostIsSpectator =
     polledEventRaw?.host_is_spectator === true &&
-    Boolean(owner?.accountId && polledEventRaw?.host_account_id === owner.accountId);
+    Boolean(
+      owner?.accountId && polledEventRaw?.host_account_id === owner.accountId,
+    );
   useEffect(() => {
     if (!eventId || !polledEventState || polledEventState === "lobby") {
       return;
@@ -512,10 +535,7 @@ export function UnifiedEventLobbyRoute({
       );
       return;
     }
-    if (
-      polledEventState === "running" &&
-      polledStructure === "single_match"
-    ) {
+    if (polledEventState === "running" && polledStructure === "single_match") {
       if (polledActiveMatchId) {
         navigate(
           polledHostIsSpectator
@@ -534,12 +554,24 @@ export function UnifiedEventLobbyRoute({
         (polledCardSource === "booster_draft" ||
           polledCardSource === "cube_draft"))
     ) {
-      navigate(`/events/${eventId}/draft`, { replace: true });
+      // Keep the assigned lineup visible while the draft bundle loads.
+      let cancelled = false;
+      const enter = () => {
+        if (!cancelled) navigate(`/events/${eventId}/draft`, { replace: true });
+      };
+      void routeLoaders.eventsDraft().then(enter, enter);
+      return () => {
+        cancelled = true;
+      };
     } else if (polledEventState === "deckbuilding") {
       navigate(`/events/${eventId}/deckbuild`, { replace: true });
-    } else if (polledEventState === "running" || polledEventState === "completed") {
+    } else if (
+      polledEventState === "running" ||
+      polledEventState === "completed"
+    ) {
       navigate(`/events/${eventId}/hub`, { replace: true });
     }
+    return undefined;
   }, [
     eventId,
     navigate,
@@ -568,21 +600,70 @@ export function UnifiedEventLobbyRoute({
     );
     const isSeatedMember = Boolean(
       owner?.accountId &&
-        participants.some((p) => p.accountId === owner.accountId),
+      participants.some((p) => p.accountId === owner.accountId),
     );
     const parsedTable: TableSummary | null = rawEvent
       ? parseTableSummary({
           ...rawEvent,
-          ...(resolvedProfileKey ? { table_profile_key: resolvedProfileKey } : {}),
+          ...(resolvedProfileKey
+            ? { table_profile_key: resolvedProfileKey }
+            : {}),
           is_host: isHostUser,
           is_member: isHostUser || isSeatedMember,
         })
       : null;
-    const lentDecks: TableLentDeck[] = (detail?.lentDecks ?? []).map(parseLentDeck);
-    const prizeSlots: TablePrizeSlot[] = (detail?.prizeSlots ?? []).map(parsePrizeSlot);
-    const messages: TableChatMessage[] = (detail?.messages ?? []).map(parseChatMessage);
+    const lentDecks: TableLentDeck[] = (detail?.lentDecks ?? []).map(
+      parseLentDeck,
+    );
+    const prizeSlots: TablePrizeSlot[] = (detail?.prizeSlots ?? []).map(
+      parsePrizeSlot,
+    );
+    const messages: TableChatMessage[] = (detail?.messages ?? []).map(
+      parseChatMessage,
+    );
     return { parsedTable, participants, lentDecks, prizeSlots, messages };
   }, [detail, eventId, owner?.accountId, resolvedProfiles]);
+
+  const showAllowance = Boolean(
+    canQueryLive &&
+    lobbyViewModel?.parsedTable?.isHost &&
+    lobbyViewModel.parsedTable.allowAiBots &&
+    lobbyViewModel.parsedTable.origin === "player" &&
+    lobbyViewModel.parsedTable.state === "lobby",
+  );
+  const quotaQuery = useQuery({
+    queryKey: ["ai-quota", owner?.accountId],
+    enabled: showAllowance,
+    refetchOnMount: "always",
+    refetchInterval: 30_000,
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const result = await services.api.aiQuota(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return result.status === "success" ? result.data : null;
+    },
+  });
+  const quota =
+    showAllowance &&
+    quotaQuery.isFetchedAfterMount &&
+    !quotaQuery.isError &&
+    quotaQuery.data?.accountId === owner?.accountId
+      ? quotaQuery.data
+      : null;
+  const refreshQuota = quotaQuery.refetch;
+  useEffect(() => {
+    if (!quota) return;
+    const remaining = Date.parse(quota.resetsAt) - Date.now();
+    if (!Number.isFinite(remaining)) return;
+    const timer = window.setTimeout(
+      () => void refreshQuota(),
+      Math.max(1000, remaining + 100),
+    );
+    return () => window.clearTimeout(timer);
+  }, [quota?.resetsAt, refreshQuota]);
 
   // Live Table Lobby view (`/events/:eventId`)
   if (eventId) {
@@ -592,6 +673,24 @@ export function UnifiedEventLobbyRoute({
     const prizeSlots = lobbyViewModel?.prizeSlots ?? [];
     const messages = lobbyViewModel?.messages ?? [];
 
+    if (!parsedTable && eventDetailQuery.isError) {
+      return (
+        <StageEmpty>
+          <EmptyState
+            title="Couldn’t load this table"
+            action={
+              <ActionButton
+                treatment="form"
+                onClick={() => void eventDetailQuery.refetch()}
+                pending={eventDetailQuery.isFetching}
+              >
+                Retry
+              </ActionButton>
+            }
+          />
+        </StageEmpty>
+      );
+    }
     if (!parsedTable) {
       return (
         <StageEmpty>
@@ -601,7 +700,9 @@ export function UnifiedEventLobbyRoute({
     }
 
     const liveReturnPath =
-      parsedTable.playMode === "open" ? "/open-play/tables" : "/collection/tables";
+      parsedTable.playMode === "open"
+        ? "/open-play/tables"
+        : "/collection/tables";
 
     async function runLobbyAction(
       actionKey: string,
@@ -613,16 +714,24 @@ export function UnifiedEventLobbyRoute({
         toast.error(fallbackError);
         return;
       }
+      if (busyAction) return;
       setBusyAction(actionKey);
       try {
         const token = await ownerBearer(services, owner);
         const res = await fn(token);
         if (res.status === "success") {
           if (successToast) toast.success(successToast);
-          invalidateTables();
+          await invalidateTables();
         } else {
           toast.error(extractFailMessage(res, fallbackError));
+          if (actionKey.startsWith("bot")) {
+            void refreshQuota();
+            invalidateTables();
+          }
         }
+      } catch {
+        toast.error(fallbackError);
+        invalidateTables();
       } finally {
         setBusyAction(null);
       }
@@ -639,283 +748,289 @@ export function UnifiedEventLobbyRoute({
         <LazyTableLobbyView
           key={parsedTable.id}
           table={parsedTable}
-        selfAccountId={owner?.accountId ?? null}
-        participants={participants}
-        lentDecks={lentDecks}
-        prizeSlots={prizeSlots}
-        messages={messages}
-        formatName={
-          parsedTable.formatId
-            ? (formatNameById.get(parsedTable.formatId) ?? null)
-            : null
-        }
-        ownDecks={ownDecks}
-        busyAction={busyAction}
-        sendingMessage={sendingMessage}
-        onUpdateVisibility={(nextVisibility: EventVisibility) =>
-          void runLobbyAction(
-            "visibility",
-            (token) =>
-              services!.api.updateEventVisibility(
-                token,
-                parsedTable.id,
-                nextVisibility,
-              ),
-            "Could not update visibility.",
-          )
-        }
-        onSelectDeck={(deckRevisionId) =>
-          void runLobbyAction(
-            "deck",
-            (token) =>
-              services!.api.selectEventDeck(
-                token,
-                parsedTable.id,
-                deckRevisionId,
-              ),
-            "Could not select deck.",
-          )
-        }
-        onToggleReady={(nextReady) =>
-          void runLobbyAction(
-            "ready",
-            (token) =>
-              services!.api.setEventReady(token, parsedTable.id, nextReady),
-            "Could not update ready state.",
-          )
-        }
-        onTriggerCountdown={() =>
-          void runLobbyAction(
-            "countdown",
-            (token) =>
-              services!.api.triggerEventCountdown(token, parsedTable.id, false),
-            "Could not start countdown.",
-          )
-        }
-        onCancelCountdown={() =>
-          void runLobbyAction(
-            "countdown",
-            (token) =>
-              services!.api.triggerEventCountdown(token, parsedTable.id, true),
-            "Could not cancel countdown.",
-          )
-        }
-        onStart={async () => {
-          if (!owner || !services) {
-            toast.error("Could not start table.");
-            return;
+          selfAccountId={owner?.accountId ?? null}
+          participants={participants}
+          lentDecks={lentDecks}
+          prizeSlots={prizeSlots}
+          messages={messages}
+          formatName={
+            parsedTable.formatId
+              ? (formatNameById.get(parsedTable.formatId) ?? null)
+              : null
           }
-          if (launchRef.current) return;
-          const launch = new AbortController();
-          launchRef.current = launch;
-          setBusyAction("start");
-          try {
-            const token = await ownerBearer(services, owner);
-            const start = () => services.api.startEventLobby(token, parsedTable.id, launch.signal);
-            let res = await start();
-            // Only the host continues an acknowledged, unfinished launch. A
-            // network error or refusal always requires a deliberate retry.
-            for (let n = 0; n < 12 && res.status === "success" && res.data.preparing === true; n++) {
-              await new Promise((resolve) => window.setTimeout(resolve, 1000));
-              if (launch.signal.aborted) return;
-              res = await start();
-            }
-            if (launch.signal.aborted) return;
-            if (res.status === "success") {
-              invalidateTables();
-              const nextState = String(res.data.state ?? "");
-              const startedMatchId =
-                typeof res.data.matchId === "string" && res.data.matchId.trim()
-                  ? res.data.matchId.trim()
-                  : null;
-              if (nextState === "drafting")
-                navigate(`/events/${parsedTable.id}/draft`);
-              else if (nextState === "deckbuilding")
-                navigate(`/events/${parsedTable.id}/deckbuild`);
-              else if (parsedTable.tournamentStructure === "single_match") {
-                if (startedMatchId) {
-                  navigate(
-                    polledHostIsSpectator
-                      ? `/spectate/${encodeURIComponent(startedMatchId)}`
-                      : `/match?match=${encodeURIComponent(startedMatchId)}`,
-                    { replace: true },
-                  );
-                } else {
-                  toast.error("The match hasn’t opened yet. Retry start.");
-                }
-              } else {
-                navigate(`/events/${parsedTable.id}/hub`);
-              }
-            } else {
-              toast.error(extractFailMessage(res, "Could not start table."));
-            }
-          } catch {
-            if (!launch.signal.aborted) toast.error("Couldn’t reach the table. Retry start.");
-          } finally {
-            if (launchRef.current === launch) {
-              launchRef.current = null;
-              setBusyAction(null);
-            }
+          ownDecks={ownDecks}
+          busyAction={busyAction}
+          sendingMessage={sendingMessage}
+          quota={quota ?? null}
+          checkingQuota={quotaQuery.isFetching && !quota}
+          onRetryQuota={() => void refreshQuota()}
+          onUpdateVisibility={(nextVisibility: EventVisibility) =>
+            void runLobbyAction(
+              "visibility",
+              (token) =>
+                services!.api.updateEventVisibility(
+                  token,
+                  parsedTable.id,
+                  nextVisibility,
+                ),
+              "Could not update visibility.",
+            )
           }
-        }}
-        onAddBot={() =>
-          void runLobbyAction(
-            "bot",
-            (token) =>
-              services!.api.addEventAiBotSeat(token, parsedTable.id, {
-                aiTier: "normal",
-              }),
-            "Could not add AI bot.",
-            "Basic Bot added.",
-          )
-        }
-        onSetBotTier={async (participant, nextTier) => {
-          if (!owner || !services) {
-            toast.error("Could not update bot tier.");
-            return;
+          onSelectDeck={(deckRevisionId) =>
+            void runLobbyAction(
+              "deck",
+              (token) =>
+                services!.api.selectEventDeck(
+                  token,
+                  parsedTable.id,
+                  deckRevisionId,
+                ),
+              "Could not select deck.",
+            )
           }
-          setBusyAction(`bot-tier:${participant.id}`);
-          try {
-            const token = await ownerBearer(services, owner);
-            const kickRes = await services.api.kickEventParticipant(
-              token,
-              parsedTable.id,
-              participant.id,
-            );
-            if (kickRes.status !== "success") {
-              toast.error(
-                extractFailMessage(kickRes, "Could not update bot tier."),
-              );
+          onToggleReady={(nextReady) =>
+            void runLobbyAction(
+              "ready",
+              (token) =>
+                services!.api.setEventReady(token, parsedTable.id, nextReady),
+              "Could not update ready state.",
+            )
+          }
+          onTriggerCountdown={() =>
+            void runLobbyAction(
+              "countdown",
+              (token) =>
+                services!.api.triggerEventCountdown(
+                  token,
+                  parsedTable.id,
+                  false,
+                ),
+              "Could not start countdown.",
+            )
+          }
+          onCancelCountdown={() =>
+            void runLobbyAction(
+              "countdown",
+              (token) =>
+                services!.api.triggerEventCountdown(
+                  token,
+                  parsedTable.id,
+                  true,
+                ),
+              "Could not cancel countdown.",
+            )
+          }
+          onStart={async () => {
+            if (!owner || !services) {
+              toast.error("Could not start table.");
               return;
             }
-            const addRes = await services.api.addEventAiBotSeat(
-              token,
-              parsedTable.id,
-              {
-                aiTier: nextTier,
-                ...(participant.teamRef
-                  ? { teamRef: participant.teamRef }
-                  : {}),
-              },
-            );
-            if (addRes.status === "success") {
-              toast.success(
-                nextTier === "advanced"
-                  ? "Switched to Advanced Bot."
-                  : "Switched to Basic Bot.",
+            if (launchRef.current) return;
+            const launch = new AbortController();
+            launchRef.current = launch;
+            setBusyAction("start");
+            try {
+              const token = await ownerBearer(services, owner);
+              const start = () =>
+                services.api.startEventLobby(
+                  token,
+                  parsedTable.id,
+                  launch.signal,
+                );
+              let res = await start();
+              // Only the host continues an acknowledged, unfinished launch. A
+              // network error or refusal always requires a deliberate retry.
+              for (
+                let n = 0;
+                n < 12 &&
+                res.status === "success" &&
+                res.data.preparing === true;
+                n++
+              ) {
+                await new Promise((resolve) =>
+                  window.setTimeout(resolve, 1000),
+                );
+                if (launch.signal.aborted) return;
+                res = await start();
+              }
+              if (launch.signal.aborted) return;
+              if (res.status === "success") {
+                invalidateTables();
+                const nextState = String(res.data.state ?? "");
+                const startedMatchId =
+                  typeof res.data.matchId === "string" &&
+                  res.data.matchId.trim()
+                    ? res.data.matchId.trim()
+                    : null;
+                if (nextState === "drafting") await eventDetailQuery.refetch();
+                else if (nextState === "deckbuilding")
+                  navigate(`/events/${parsedTable.id}/deckbuild`);
+                else if (parsedTable.tournamentStructure === "single_match") {
+                  if (startedMatchId) {
+                    navigate(
+                      polledHostIsSpectator
+                        ? `/spectate/${encodeURIComponent(startedMatchId)}`
+                        : `/match?match=${encodeURIComponent(startedMatchId)}`,
+                      { replace: true },
+                    );
+                  } else {
+                    toast.error("The match hasn’t opened yet. Retry start.");
+                  }
+                } else {
+                  navigate(`/events/${parsedTable.id}/hub`);
+                }
+              } else {
+                toast.error(extractFailMessage(res, "Could not start table."));
+                invalidateTables();
+                if (showAllowance) void refreshQuota();
+              }
+            } catch {
+              if (!launch.signal.aborted)
+                toast.error("Couldn’t reach the table. Retry start.");
+            } finally {
+              if (launchRef.current === launch) {
+                launchRef.current = null;
+                setBusyAction(null);
+              }
+            }
+          }}
+          onAddBot={(seatIndex, aiTier, teamRef) =>
+            void runLobbyAction(
+              "bot",
+              (token) =>
+                services!.api.addEventAiBotSeat(token, parsedTable.id, {
+                  seatIndex,
+                  aiTier,
+                  teamRef,
+                }),
+              "Could not add bot.",
+            )
+          }
+          onSetBotTier={(participant, nextTier) =>
+            void runLobbyAction(
+              `bot-tier:${participant.id}`,
+              (token) =>
+                services!.api.setEventAiBotTier(
+                  token,
+                  parsedTable.id,
+                  participant.id,
+                  nextTier,
+                ),
+              "Could not update bot tier.",
+            )
+          }
+          onKickParticipant={(participantId) =>
+            void runLobbyAction(
+              `kick:${participantId}`,
+              (token) =>
+                services!.api.kickEventParticipant(
+                  token,
+                  parsedTable.id,
+                  participantId,
+                ),
+              "Could not remove participant.",
+              "Removed from table.",
+            )
+          }
+          onSwitchTeam={(participantId, nextTeam) =>
+            void runLobbyAction(
+              `team:${participantId}`,
+              (token) =>
+                services!.api.switchEventTeam(
+                  token,
+                  parsedTable.id,
+                  nextTeam,
+                  participantId,
+                ),
+              "Could not switch team.",
+            )
+          }
+          onSetLentDecks={(participantId, deckIds) =>
+            void runLobbyAction(
+              "lend",
+              (token) =>
+                services!.api.setEventLentDecks(
+                  token,
+                  parsedTable.id,
+                  participantId,
+                  deckIds,
+                ),
+              "Could not update lent decks.",
+              "Updated lent decks.",
+            )
+          }
+          onSendMessage={async (body) => {
+            if (!owner || !services) {
+              toast.error("Could not send message.");
+              return false;
+            }
+            setSendingMessage(true);
+            try {
+              const token = await ownerBearer(services, owner);
+              const res = await services.api.sendEventChatMessage(
+                token,
+                parsedTable.id,
+                body,
               );
-            } else {
-              toast.error(
-                extractFailMessage(addRes, "Could not add updated bot seat."),
+              if (res.status === "success") {
+                invalidateTables();
+              } else {
+                toast.error(extractFailMessage(res, "Could not send message."));
+              }
+              return res.status === "success";
+            } catch {
+              toast.error("Could not send message. Try again.");
+              return false;
+            } finally {
+              setSendingMessage(false);
+            }
+          }}
+          onLeave={async () => {
+            if (!owner || !services) {
+              toast.error("Could not leave table.");
+              return;
+            }
+            setBusyAction("leave");
+            try {
+              const token = await ownerBearer(services, owner);
+              const res = await services.api.leaveEventLobby(
+                token,
+                parsedTable.id,
               );
+              if (res.status === "success") {
+                toast.success("Left table.");
+                invalidateTables();
+                navigate(liveReturnPath);
+              } else {
+                toast.error(extractFailMessage(res, "Could not leave table."));
+              }
+            } finally {
+              setBusyAction(null);
             }
-            invalidateTables();
-          } finally {
-            setBusyAction(null);
-          }
-        }}
-        onKickParticipant={(participantId) =>
-          void runLobbyAction(
-            `kick:${participantId}`,
-            (token) =>
-              services!.api.kickEventParticipant(
+          }}
+          onCancel={async () => {
+            if (!owner || !services) {
+              toast.error("Could not cancel table.");
+              return;
+            }
+            setBusyAction("cancel");
+            try {
+              const token = await ownerBearer(services, owner);
+              const res = await services.api.cancelEventLobby(
                 token,
                 parsedTable.id,
-                participantId,
-              ),
-            "Could not remove participant.",
-            "Removed from table.",
-          )
-        }
-        onSwitchTeam={(participantId, nextTeam) =>
-          void runLobbyAction(
-            `team:${participantId}`,
-            (token) =>
-              services!.api.switchEventTeam(
-                token,
-                parsedTable.id,
-                nextTeam,
-                participantId,
-              ),
-            "Could not switch team.",
-          )
-        }
-        onSetLentDecks={(participantId, deckIds) =>
-          void runLobbyAction(
-            "lend",
-            (token) =>
-              services!.api.setEventLentDecks(
-                token,
-                parsedTable.id,
-                participantId,
-                deckIds,
-              ),
-            "Could not update lent decks.",
-            "Updated lent decks.",
-          )
-        }
-        onSendMessage={async (body) => {
-          if (!owner || !services) {
-            toast.error("Could not send message.");
-            return;
-          }
-          setSendingMessage(true);
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.sendEventChatMessage(
-              token,
-              parsedTable.id,
-              body,
-            );
-            if (res.status === "success") {
-              invalidateTables();
-            } else {
-              toast.error(extractFailMessage(res, "Could not send message."));
+              );
+              if (res.status === "success") {
+                toast.success("Table canceled.");
+                invalidateTables();
+                navigate(liveReturnPath);
+              } else {
+                toast.error(extractFailMessage(res, "Could not cancel table."));
+              }
+            } finally {
+              setBusyAction(null);
             }
-          } finally {
-            setSendingMessage(false);
-          }
-        }}
-        onLeave={async () => {
-          if (!owner || !services) {
-            toast.error("Could not leave table.");
-            return;
-          }
-          setBusyAction("leave");
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.leaveEventLobby(token, parsedTable.id);
-            if (res.status === "success") {
-              toast.success("Left table.");
-              invalidateTables();
-              navigate(liveReturnPath);
-            } else {
-              toast.error(extractFailMessage(res, "Could not leave table."));
-            }
-          } finally {
-            setBusyAction(null);
-          }
-        }}
-        onCancel={async () => {
-          if (!owner || !services) {
-            toast.error("Could not cancel table.");
-            return;
-          }
-          setBusyAction("cancel");
-          try {
-            const token = await ownerBearer(services, owner);
-            const res = await services.api.cancelEventLobby(token, parsedTable.id);
-            if (res.status === "success") {
-              toast.success("Table canceled.");
-              invalidateTables();
-              navigate(liveReturnPath);
-            } else {
-              toast.error(extractFailMessage(res, "Could not cancel table."));
-            }
-          } finally {
-            setBusyAction(null);
-          }
-        }}
+          }}
         />
       </Suspense>
     );

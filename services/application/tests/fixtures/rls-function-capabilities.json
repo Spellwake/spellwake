@@ -2511,8 +2511,15 @@
     ]
   },
   {
+    "name": "set_event_ai_bot_tier",
+    "arguments": "p_event_id uuid, p_participant_id uuid, p_ai_tier text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "add_event_ai_bot_seat",
-    "arguments": "p_event_id uuid, p_ai_tier text, p_team_ref text, p_pool_id uuid",
+    "arguments": "p_event_id uuid, p_ai_tier text, p_team_ref text, p_pool_id uuid, p_seat_index integer",
     "roles": [
       "authenticated"
     ]

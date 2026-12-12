@@ -1207,6 +1207,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/events/{event}/leave", post(event_routes::leave))
         .route("/v1/events/{event}/cancel", post(event_routes::cancel))
         .route("/v1/events/{event}/bots", post(event_routes::add_bot))
+        .route(
+            "/v1/events/{event}/bots/tier",
+            post(event_routes::set_bot_tier),
+        )
         .route("/v1/events/{event}/start", post(event_routes::start))
         .route(
             "/v1/events/{event}/visibility",

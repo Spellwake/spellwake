@@ -14,6 +14,7 @@ import { formatBotName, isGenericBotName } from "../../lib/bot-names";
 export interface TableParticipantPreview {
   id: string;
   seatIndex: number;
+  podIndex?: number | null;
   controllerKind: "human" | "ai";
   aiTier: "normal" | "advanced" | null;
   teamRef: string | null;
@@ -138,10 +139,19 @@ export interface TableSummary {
   countdownEndsAt?: string | null;
   createdAt: string;
   filledSeats: number;
+  allReady?: boolean;
+  occupiedSeats?: readonly number[];
+  ownPodSeats?: readonly number[];
   isHost: boolean;
   isMember: boolean;
   hasFriendInLobby: boolean;
   participantsPreview: TableParticipantPreview[];
+}
+
+function seatIndices(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < 128)
+    : [];
 }
 
 function str(v: unknown, fallback = ""): string {
@@ -186,6 +196,7 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
   return {
     id,
     seatIndex,
+    podIndex: typeof raw.pod_index === "number" ? raw.pod_index : null,
     controllerKind,
     aiTier,
     teamRef: nullableStr(raw.team_ref),
@@ -428,6 +439,9 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     countdownEndsAt: nullableStr(raw.countdown_ends_at),
     createdAt: str(raw.created_at),
     filledSeats: num(raw.filled_seats, participantsPreview.length),
+    ...(typeof raw.allReady === "boolean" ? { allReady: raw.allReady } : {}),
+    occupiedSeats: seatIndices(raw.occupiedSeats),
+    ownPodSeats: seatIndices(raw.ownPodSeats),
     isHost: bool(raw.is_host, false),
     isMember: bool(raw.is_member, false),
     hasFriendInLobby: bool(raw.has_friend_in_lobby, false),

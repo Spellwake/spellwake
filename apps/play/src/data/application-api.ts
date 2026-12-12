@@ -4512,6 +4512,7 @@ export class ApplicationApi {
     bearer: string,
     eventId: string,
     input: {
+      seatIndex?: number;
       aiTier?: "normal" | "advanced";
       teamRef?: string | null;
       poolId?: string | null;
@@ -4530,6 +4531,36 @@ export class ApplicationApi {
       bearer,
       ackSchema,
       input,
+      signal,
+    );
+  }
+
+  /** Preserve the participant, loans and funding while changing a bot's tier. */
+  setEventAiBotTier(
+    bearer: string,
+    eventId: string,
+    participantId: string,
+    aiTier: "normal" | "advanced",
+    signal?: AbortSignal,
+  ) {
+    const ack = z.object({
+      participantId: identifierSchema,
+      aiTier: z.enum(["normal", "advanced"]),
+    });
+    if (
+      !identifierSchema.safeParse(eventId).success ||
+      !identifierSchema.safeParse(participantId).success
+    ) {
+      return Promise.resolve<ApiResponse<z.infer<typeof ack>>>({
+        status: "fail",
+        data: { participant: "invalid" },
+      });
+    }
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/bots/tier`,
+      bearer,
+      ack,
+      { participantId, aiTier },
       signal,
     );
   }
