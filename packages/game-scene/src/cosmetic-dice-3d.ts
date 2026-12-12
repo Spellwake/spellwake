@@ -1430,38 +1430,37 @@ function heightCanvasToNormalTexture(
   const outImg = outCtx.createImageData(w, h);
   const dst = outImg.data;
 
-  const sample = (x: number, y: number): number => {
-    const cx = Math.max(0, Math.min(w - 1, x));
-    const cy = Math.max(0, Math.min(h - 1, y));
-    return (src[(cy * w + cx) * 4] ?? 0) / 255;
-  };
+  const invScale = strength / 255;
+  const maxX = w - 1;
+  const maxY = h - 1;
 
   for (let y = 0; y < h; y++) {
+    const yUp = (y > 0 ? y - 1 : 0) * w;
+    const yMid = y * w;
+    const yDn = (y < maxY ? y + 1 : maxY) * w;
     for (let x = 0; x < w; x++) {
-      const tl = sample(x - 1, y - 1);
-      const tc = sample(x, y - 1);
-      const tr = sample(x + 1, y - 1);
-      const ml = sample(x - 1, y);
-      const mr = sample(x + 1, y);
-      const bl = sample(x - 1, y + 1);
-      const bc = sample(x, y + 1);
-      const br = sample(x + 1, y + 1);
+      const xL = x > 0 ? x - 1 : 0;
+      const xR = x < maxX ? x + 1 : maxX;
+      const tl = src[(yUp + xL) << 2]!;
+      const tc = src[(yUp + x) << 2]!;
+      const tr = src[(yUp + xR) << 2]!;
+      const ml = src[(yMid + xL) << 2]!;
+      const mr = src[(yMid + xR) << 2]!;
+      const bl = src[(yDn + xL) << 2]!;
+      const bc = src[(yDn + x) << 2]!;
+      const br = src[(yDn + xR) << 2]!;
 
-      const dx = tr + 2 * mr + br - (tl + 2 * ml + bl);
-      const dy = bl + 2 * bc + br - (tl + 2 * tc + tr);
+      const dx = tr + (mr << 1) + br - (tl + (ml << 1) + bl);
+      const dy = bl + (bc << 1) + br - (tl + (tc << 1) + tr);
 
-      let nx = -dx * strength;
-      let ny = dy * strength;
-      let nz = 1.0;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      nx /= len;
-      ny /= len;
-      nz /= len;
+      const nx = -dx * invScale;
+      const ny = dy * invScale;
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + 1);
 
-      const idx = (y * w + x) * 4;
-      dst[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      dst[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      dst[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      const idx = (yMid + x) << 2;
+      dst[idx] = (nx * invLen * 0.5 + 0.5) * 255;
+      dst[idx + 1] = (ny * invLen * 0.5 + 0.5) * 255;
+      dst[idx + 2] = (invLen * 0.5 + 0.5) * 255;
       dst[idx + 3] = 255;
     }
   }
@@ -1472,6 +1471,148 @@ function heightCanvasToNormalTexture(
   tex.needsUpdate = true;
   return tex;
 }
+
+type CachedTextureEntry<T> = {
+  value: T;
+  refs: number;
+  evicted: boolean;
+  idleSinceMs: number;
+  disposeValue: () => void;
+};
+
+const DICE_CACHE_IDLE_TTL_MS = 30_000;
+
+class RefCountedTextureCache<T> {
+  private readonly entries = new Map<string, CachedTextureEntry<T>>();
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  constructor(private readonly maxEntries: number) {}
+
+  acquire(
+    key: string,
+    create: () => T,
+    disposeValue: (val: T) => void,
+  ): { value: T; release: () => void } {
+    let entry = this.entries.get(key);
+    if (entry) {
+      // Refresh LRU order.
+      this.entries.delete(key);
+      this.entries.set(key, entry);
+      entry.refs += 1;
+      entry.idleSinceMs = 0;
+    } else {
+      const value = create();
+      entry = {
+        value,
+        refs: 1,
+        evicted: false,
+        idleSinceMs: 0,
+        disposeValue: () => disposeValue(value),
+      };
+      this.entries.set(key, entry);
+      this.pruneIdle();
+    }
+    const bound = entry;
+    let released = false;
+    return {
+      value: bound.value,
+      release: () => {
+        if (released) return;
+        released = true;
+        bound.refs = Math.max(0, bound.refs - 1);
+        if (bound.refs === 0) {
+          if (bound.evicted) {
+            bound.disposeValue();
+          } else {
+            bound.idleSinceMs = Date.now();
+            this.pruneIdle();
+            this.scheduleIdleEviction();
+          }
+        }
+      },
+    };
+  }
+
+  clear(): void {
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+    for (const entry of this.entries.values()) {
+      if (entry.refs === 0) {
+        entry.disposeValue();
+      } else {
+        entry.evicted = true;
+      }
+    }
+    this.entries.clear();
+  }
+
+  private scheduleIdleEviction(): void {
+    if (this.idleTimer !== null || typeof setTimeout === "undefined") return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      const now = Date.now();
+      let hasRemainingIdle = false;
+      for (const [k, entry] of this.entries) {
+        if (entry.refs !== 0) continue;
+        if (now - entry.idleSinceMs >= DICE_CACHE_IDLE_TTL_MS) {
+          this.entries.delete(k);
+          entry.disposeValue();
+        } else {
+          hasRemainingIdle = true;
+        }
+      }
+      if (hasRemainingIdle) {
+        this.scheduleIdleEviction();
+      }
+    }, DICE_CACHE_IDLE_TTL_MS);
+  }
+
+  private pruneIdle(): void {
+    if (this.entries.size <= this.maxEntries) return;
+    for (const [k, entry] of this.entries) {
+      if (this.entries.size <= this.maxEntries) break;
+      if (entry.refs === 0) {
+        this.entries.delete(k);
+        entry.disposeValue();
+      }
+    }
+  }
+}
+
+type CoinFaceTextureSet = {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  metalnessMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+};
+
+const d20AtlasCache = new RefCountedTextureCache<DiceAtlasSet>(6);
+const d6AtlasCache = new RefCountedTextureCache<DiceAtlasSet>(6);
+const reedNormalCache = new RefCountedTextureCache<THREE.CanvasTexture>(1);
+const coinFaceCache = new RefCountedTextureCache<CoinFaceTextureSet>(12);
+
+function disposeDiceAtlasSet(set: DiceAtlasSet): void {
+  set.map.dispose();
+  set.normalMap.dispose();
+  set.roughnessMap.dispose();
+  set.metalnessMap.dispose();
+  set.transmissionMap.dispose();
+}
+
+function disposeCoinFaceTextureSet(set: CoinFaceTextureSet): void {
+  set.map.dispose();
+  set.normalMap.dispose();
+  set.metalnessMap.dispose();
+  set.roughnessMap.dispose();
+}
+
+sharedWebGLStudio.onContextRestored(() => {
+  d20AtlasCache.clear();
+  d6AtlasCache.clear();
+  reedNormalCache.clear();
+  coinFaceCache.clear();
+});
 
 function makeCanvasTexture(
   canvasEl: HTMLCanvasElement,
@@ -1506,7 +1647,6 @@ function drawD20CrestIcon(
     fill = null,
     stroke = null,
     strokeW = 0,
-    blur = 0,
     scale = 1.0,
     accentFill = null,
   } = opts;
@@ -1514,7 +1654,6 @@ function drawD20CrestIcon(
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
-  if (blur > 0) ctx.filter = `blur(${blur}px)`;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
@@ -1962,7 +2101,7 @@ function createD20AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
   const heightC = document.createElement("canvas");
   heightC.width = W;
   heightC.height = H;
-  const hCtx = heightC.getContext("2d")!;
+  const hCtx = heightC.getContext("2d", { willReadFrequently: true })!;
 
   const roughC = document.createElement("canvas");
   roughC.width = W;
@@ -2042,7 +2181,6 @@ function createD20AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
       ctx.font = fontStr;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      if (blur > 0) ctx.filter = `blur(${blur}px)`;
       if (stroke && strokeW > 0) {
         ctx.strokeStyle = stroke;
         ctx.lineWidth = strokeW;
@@ -2060,6 +2198,7 @@ function createD20AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
         if (stroke && strokeW > 0) {
           ctx.strokeStyle = stroke;
           ctx.lineWidth = strokeW;
+          ctx.lineJoin = "round";
           ctx.strokeRect(cx - barW / 2, barY, barW, barH);
         }
         if (fill) {
@@ -2070,11 +2209,18 @@ function createD20AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
       ctx.restore();
     };
 
-    drawGlyph(hCtx, "#9c9c9c", "#9c9c9c", 7, 3.2, false);
-    drawGlyph(hCtx, "#202020", "#454545", 2.5, 0.8, false);
+    // Stepped bevel height ramp (avoids 40x per-glyph CPU ctx.filter Gaussian blurs
+    // on the 1024x1280 willReadFrequently canvas while giving Sobel a smooth chamfer).
+    drawGlyph(hCtx, null, "#d8d8d8", 12, 0, false);
+    drawGlyph(hCtx, "#9c9c9c", "#9c9c9c", 7.5, 0, false);
+    drawGlyph(hCtx, "#202020", "#454545", 2.5, 0, false);
 
     if (cfg.inkOutline) {
-      drawGlyph(cCtx, null, cfg.inkOutline, 6.5, 1.2, false);
+      cCtx.save();
+      cCtx.globalAlpha = 0.5;
+      drawGlyph(cCtx, null, cfg.inkOutline, 8.5, 0, false);
+      cCtx.restore();
+      drawGlyph(cCtx, null, cfg.inkOutline, 5.5, 0, false);
     }
     drawGlyph(cCtx, cfg.inkColor, cfg.inkRim ?? cfg.inkColor, 1.8, 0, true);
 
@@ -2108,7 +2254,7 @@ function createD6AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
   const heightC = document.createElement("canvas");
   heightC.width = W;
   heightC.height = H;
-  const hCtx = heightC.getContext("2d")!;
+  const hCtx = heightC.getContext("2d", { willReadFrequently: true })!;
 
   const roughC = document.createElement("canvas");
   roughC.width = W;
@@ -3087,6 +3233,7 @@ type ResourceTracker = {
   geo<T extends THREE.BufferGeometry>(g: T): T;
   mat<T extends THREE.Material>(m: T): T;
   tex<T extends THREE.Texture>(t: T): T;
+  onDispose(fn: () => void): void;
   disposeAll(): void;
 };
 
@@ -3094,6 +3241,7 @@ function createResourceTracker(): ResourceTracker {
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const texs: THREE.Texture[] = [];
+  const cleanups: Array<() => void> = [];
   return {
     geos,
     mats,
@@ -3110,10 +3258,15 @@ function createResourceTracker(): ResourceTracker {
       texs.push(t);
       return t;
     },
+    onDispose(fn: () => void): void {
+      cleanups.push(fn);
+    },
     disposeAll(): void {
+      for (const fn of cleanups) fn();
       for (const t of texs) t.dispose();
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
+      cleanups.length = 0;
       texs.length = 0;
       geos.length = 0;
       mats.length = 0;
@@ -4233,20 +4386,28 @@ function drawThemedHeadsEmblem(
 
 function createReedNormalTexture(track: ResourceTracker): THREE.CanvasTexture | null {
   if (!hasDomCanvas()) return null;
-  const reedC = document.createElement("canvas");
-  reedC.width = 512;
-  reedC.height = 64;
-  const rCtx = reedC.getContext("2d")!;
-  const grooves = 112;
-  for (let x = 0; x < 512; x++) {
-    const v = Math.round(128 + 110 * Math.sin((x / 512) * grooves * Math.PI * 2));
-    rCtx.fillStyle = `rgb(${v},${v},${v})`;
-    rCtx.fillRect(x, 0, 1, 64);
-  }
-  const norm = heightCanvasToNormalTexture(reedC, 3.2);
-  norm.wrapS = THREE.RepeatWrapping;
-  norm.wrapT = THREE.RepeatWrapping;
-  return track.tex(norm);
+  const acquired = reedNormalCache.acquire(
+    "reed-v1",
+    () => {
+      const reedC = document.createElement("canvas");
+      reedC.width = 512;
+      reedC.height = 64;
+      const rCtx = reedC.getContext("2d", { willReadFrequently: true })!;
+      const grooves = 112;
+      for (let x = 0; x < 512; x++) {
+        const v = Math.round(128 + 110 * Math.sin((x / 512) * grooves * Math.PI * 2));
+        rCtx.fillStyle = `rgb(${v},${v},${v})`;
+        rCtx.fillRect(x, 0, 1, 64);
+      }
+      const norm = heightCanvasToNormalTexture(reedC, 3.2);
+      norm.wrapS = THREE.RepeatWrapping;
+      norm.wrapT = THREE.RepeatWrapping;
+      return norm;
+    },
+    (tex) => tex.dispose(),
+  );
+  track.onDispose(acquired.release);
+  return acquired.value;
 }
 
 function buildThemedD2Coin(
@@ -4290,30 +4451,31 @@ function buildThemedD2Coin(
       );
     }
 
-    const S = 384;
-    const HS = 256;
-    const sc = S / 512;
-    const hsc = HS / 512;
+    const buildFaceTextures = (): CoinFaceTextureSet => {
+      const S = 384;
+      const HS = 256;
+      const sc = S / 512;
+      const hsc = HS / 512;
 
-    const cC = document.createElement("canvas");
-    cC.width = S;
-    cC.height = S;
-    const cCtx = cC.getContext("2d")!;
+      const cC = document.createElement("canvas");
+      cC.width = S;
+      cC.height = S;
+      const cCtx = cC.getContext("2d")!;
 
-    const hC = document.createElement("canvas");
-    hC.width = HS;
-    hC.height = HS;
-    const hCtx = hC.getContext("2d")!;
+      const hC = document.createElement("canvas");
+      hC.width = HS;
+      hC.height = HS;
+      const hCtx = hC.getContext("2d", { willReadFrequently: true })!;
 
-    const mC = document.createElement("canvas");
-    mC.width = HS;
-    mC.height = HS;
-    const mCtx = mC.getContext("2d")!;
+      const mC = document.createElement("canvas");
+      mC.width = HS;
+      mC.height = HS;
+      const mCtx = mC.getContext("2d")!;
 
-    const rC = document.createElement("canvas");
-    rC.width = HS;
-    rC.height = HS;
-    const rCtx = rC.getContext("2d")!;
+      const rC = document.createElement("canvas");
+      rC.width = HS;
+      rC.height = HS;
+      const rCtx = rC.getContext("2d")!;
 
     const grad = cCtx.createRadialGradient(
       S * 0.44,
@@ -4533,19 +4695,35 @@ function buildThemedD2Coin(
       drawSpellwakeLogoVector(rCtx, cx, cy, 4.15, `rgb(${embR},${embR},${embR})`);
     }
 
-    cCtx.restore();
-    hCtx.restore();
-    mCtx.restore();
-    rCtx.restore();
+      cCtx.restore();
+      hCtx.restore();
+      mCtx.restore();
+      rCtx.restore();
+
+      return {
+        map: makeCanvasTexture(cC, true),
+        normalMap: heightCanvasToNormalTexture(hC, 4.2),
+        metalnessMap: makeCanvasTexture(mC, false),
+        roughnessMap: makeCanvasTexture(rC, false),
+      };
+    };
+
+    const acquiredCoinFace = coinFaceCache.acquire(
+      `${JSON.stringify(coinCfg)}:${isHeads ? "H" : "T"}`,
+      buildFaceTextures,
+      disposeCoinFaceTextureSet,
+    );
+    track.onDispose(acquiredCoinFace.release);
+    const faceTex = acquiredCoinFace.value;
 
     const mat = track.mat(
       new THREE.MeshPhysicalMaterial({
-        map: track.tex(makeCanvasTexture(cC, true)),
-        normalMap: track.tex(heightCanvasToNormalTexture(hC, 4.2)),
+        map: faceTex.map,
+        normalMap: faceTex.normalMap,
         normalScale: new THREE.Vector2(1.1, 1.1),
-        metalnessMap: track.tex(makeCanvasTexture(mC, false)),
+        metalnessMap: faceTex.metalnessMap,
         metalness: 1.0,
-        roughnessMap: track.tex(makeCanvasTexture(rC, false)),
+        roughnessMap: faceTex.roughnessMap,
         roughness: 1.0,
         clearcoat: coinCfg.clearcoat ?? 0.55,
         clearcoatRoughness: coinCfg.clearcoatRoughness ?? 0.14,
@@ -5169,22 +5347,26 @@ export function buildDice3DAssembly(
         )
       : null;
 
-    const a20 = domReady ? createD20AtlasSet(atlasCfg) : null;
-    const a6 = domReady && includeD6 ? createD6AtlasSet(atlasCfg) : null;
-    if (a20) {
-      track.tex(a20.map);
-      track.tex(a20.normalMap);
-      track.tex(a20.roughnessMap);
-      track.tex(a20.metalnessMap);
-      track.tex(a20.transmissionMap);
-    }
-    if (a6) {
-      track.tex(a6.map);
-      track.tex(a6.normalMap);
-      track.tex(a6.roughnessMap);
-      track.tex(a6.metalnessMap);
-      track.tex(a6.transmissionMap);
-    }
+    const atlasKey = domReady ? JSON.stringify(atlasCfg) : "";
+    const acquired20 = domReady
+      ? d20AtlasCache.acquire(
+          atlasKey,
+          () => createD20AtlasSet(atlasCfg),
+          disposeDiceAtlasSet,
+        )
+      : null;
+    const acquired6 =
+      domReady && includeD6
+        ? d6AtlasCache.acquire(
+            atlasKey,
+            () => createD6AtlasSet(atlasCfg),
+            disposeDiceAtlasSet,
+          )
+        : null;
+    if (acquired20) track.onDispose(acquired20.release);
+    if (acquired6) track.onDispose(acquired6.release);
+    const a20 = acquired20 ? acquired20.value : null;
+    const a6 = acquired6 ? acquired6.value : null;
 
     const buildMat = (a: DiceAtlasSet | null): THREE.MeshPhysicalMaterial => {
       const m = track.mat(
@@ -5712,10 +5894,29 @@ export function mountCosmeticDice3D(
   displayCanvas.addEventListener("pointerdown", onCanvasInteract);
   displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
 
+  let compiled = false;
+  const initRenderer = sharedWebGLStudio.getRenderer();
+  if (initRenderer && typeof initRenderer.compileAsync === "function") {
+    void initRenderer.compileAsync(scene, camera).then(
+      () => {
+        if (disposed) return;
+        compiled = true;
+        bumpActive(450);
+      },
+      () => {
+        if (disposed) return;
+        compiled = true;
+        bumpActive(450);
+      },
+    );
+  } else {
+    compiled = true;
+  }
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `dice-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
     isActive: () => {
-      if (disposed) return false;
+      if (disposed || !compiled) return false;
       if (typeof document !== "undefined" && document.hidden) return false;
       if (orbitDragging || autoRotate) return true;
       if (Math.abs(coinFlipProgress - coinTargetSide) > 0.0005) return true;
@@ -5887,14 +6088,13 @@ export function renderCosmeticDiceTile3D(
   height = 240,
 ): string | null {
   try {
-    const renderer = sharedWebGLStudio.getRenderer();
-    if (!renderer) return null;
-    renderer.setPixelRatio(1);
-    renderer.setSize(width, height, false);
+    const env = sharedWebGLStudio.getEnvironment("dice");
+    const vp = sharedWebGLStudio.prepareViewport(width, height);
+    if (!vp) return null;
+    const { renderer } = vp;
     renderer.toneMappingExposure = 1.15;
 
     const scene = new THREE.Scene();
-    const env = sharedWebGLStudio.getEnvironment("dice");
     if (env) scene.environment = env;
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 50);
@@ -5969,7 +6169,12 @@ export function renderCosmeticDiceTile3D(
 
       built.animate((18 / 90) * Math.PI * 2, d20Pivot.quaternion, d6Pivot.quaternion);
       renderer.render(scene, camera);
-      return renderer.domElement.toDataURL("image/png");
+      return sharedWebGLStudio.captureRegionDataUrl(
+        vp.pixelW,
+        vp.pixelH,
+        vp.srcY,
+        "image/png",
+      );
     } finally {
       built.dispose();
     }

@@ -1794,10 +1794,28 @@ export function mountFoilCardStage(
   };
 
   let hasNotifiedReady = false;
+  let compiled = false;
+  let compilePromise: Promise<void>;
+  if (typeof sharedRenderer.compileAsync === "function") {
+    compilePromise = sharedRenderer
+      .compileAsync(scene, camera)
+      .then(
+        () => {
+          compiled = true;
+        },
+        () => {
+          compiled = true;
+        },
+      );
+  } else {
+    compiled = true;
+    compilePromise = Promise.resolve();
+  }
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `foil-card:${Math.random().toString(36).slice(2)}`,
     isActive: () => {
-      if (disposed || !hasNotifiedReady || reducedMotion) return false;
+      if (disposed || !compiled || !hasNotifiedReady || reducedMotion) return false;
       if (currentFinish === "nonfoil") return settling;
       return true;
     },
@@ -1824,7 +1842,7 @@ export function mountFoilCardStage(
       curHeight = Math.round(rect.height);
       camera.aspect = curWidth / curHeight;
       camera.updateProjectionMatrix();
-      if (baked) renderFrame(performance.now(), false);
+      if (baked && compiled) renderFrame(performance.now(), false);
       if (!reducedMotion) sharedWebGLStudio.wake();
     });
     resizeObserver.observe(host);
@@ -1834,6 +1852,7 @@ export function mountFoilCardStage(
   let activeImg: HTMLImageElement | null = null;
   let loadedUrl = "";
 
+  let pendingApplyAfterCompile = false;
   const applyBakedMaps = (nextBaked: BakedCardMaps): void => {
     const prevBaked = baked;
     baked = nextBaked;
@@ -1843,13 +1862,23 @@ export function mountFoilCardStage(
     prevBaked?.cardTex.dispose();
     prevBaked?.maskTex.dispose();
     prevBaked?.normalTex.dispose();
-    renderFrame(performance.now(), false);
-    if (!hasNotifiedReady) {
-      hasNotifiedReady = true;
-      options.onReady?.();
-      if (!reducedMotion) {
-        sharedWebGLStudio.wake();
+    const finishApply = (): void => {
+      pendingApplyAfterCompile = false;
+      if (disposed) return;
+      renderFrame(performance.now(), false);
+      if (!hasNotifiedReady) {
+        hasNotifiedReady = true;
+        options.onReady?.();
+        if (!reducedMotion) {
+          sharedWebGLStudio.wake();
+        }
       }
+    };
+    if (compiled) {
+      finishApply();
+    } else if (!pendingApplyAfterCompile) {
+      pendingApplyAfterCompile = true;
+      void compilePromise.then(finishApply);
     }
   };
 
@@ -1913,7 +1942,7 @@ export function mountFoilCardStage(
         uniforms.uPatternTex.value = patternTex;
       }
       settling = true;
-      if (baked && !disposed) {
+      if (baked && compiled && !disposed) {
         renderFrame(performance.now(), false);
       }
       if (!reducedMotion) {
@@ -1925,7 +1954,7 @@ export function mountFoilCardStage(
       targetY = y;
       hovering = isHovering;
       settling = true;
-      if (reducedMotion && baked && !disposed) {
+      if (reducedMotion && baked && compiled && !disposed) {
         renderFrame(performance.now(), false);
       } else {
         sharedWebGLStudio.wake();
@@ -1996,6 +2025,8 @@ type SharedStillRenderer = {
     uHasSerial: { value: number };
   };
   patternCache: Map<PatternFoilKind, THREE.Texture>;
+  compilePromise: Promise<void>;
+  compiled: boolean;
 };
 
 const STILL_W = 315;
@@ -2006,6 +2037,11 @@ let sharedStill: SharedStillRenderer | null = null;
 let sharedStillFailed = false;
 const stillCache = new Map<string, string>();
 const stillInFlight = new Map<string, Promise<string | null>>();
+
+sharedWebGLStudio.onContextRestored(() => {
+  sharedStill = null;
+  sharedStillFailed = false;
+});
 
 function getSharedStillRenderer(): SharedStillRenderer | null {
   if (sharedStill) return sharedStill;
@@ -2078,7 +2114,7 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
     scene.add(roundMesh);
     scene.add(squareMesh);
 
-    sharedStill = {
+    const state: SharedStillRenderer = {
       renderer,
       scene,
       camera,
@@ -2086,7 +2122,21 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
       squareMesh,
       uniforms,
       patternCache: sharedPatternTextures,
+      compilePromise: Promise.resolve(),
+      compiled: typeof renderer.compileAsync !== "function",
     };
+    if (!state.compiled) {
+      state.compilePromise = renderer.compileAsync(scene, camera).then(
+        () => {
+          state.compiled = true;
+        },
+        () => {
+          state.compiled = true;
+        },
+      );
+    }
+
+    sharedStill = state;
     return sharedStill;
   } catch {
     sharedStillFailed = true;
@@ -2133,7 +2183,12 @@ export function renderFoilCardStill(
   if (pending) return pending;
 
   const task = (async (): Promise<string | null> => {
-    const img = await loadImageCors(options.url);
+    // Kick off off-thread shader compilation in parallel with card image download.
+    const prewarmCtx = getSharedStillRenderer();
+    const [img] = await Promise.all([
+      loadImageCors(options.url),
+      prewarmCtx?.compilePromise ?? Promise.resolve(),
+    ]);
     if (!img) return null;
 
     const neon = options.neonColor ?? "pink";
@@ -2142,12 +2197,17 @@ export function renderFoilCardStill(
     const cpuCacheKey = `${options.url}|${border}|${options.serialNumber ?? ""}`;
 
     return new Promise<string | null>((resolve) => {
-      sharedWebGLStudio.enqueueStill(() => {
-        const ctx = getSharedStillRenderer();
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
+      const enqueueDraw = (): void => {
+        sharedWebGLStudio.enqueueStill(() => {
+          const ctx = getSharedStillRenderer();
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          if (!ctx.compiled) {
+            void ctx.compilePromise.then(enqueueDraw);
+            return;
+          }
         const patternTex = getSharedPatternFoilTexture(pattern);
 
         let baked: BakedCardMaps | null = null;
@@ -2193,8 +2253,7 @@ export function renderFoilCardStill(
             vp.pixelW,
             vp.pixelH,
             vp.srcY,
-            "image/webp",
-            0.92,
+            "image/png",
           );
           if (!dataUrl) {
             resolve(null);
@@ -2216,7 +2275,9 @@ export function renderFoilCardStill(
           ctx.uniforms.uMaskTex.value = null;
           ctx.uniforms.uNormalTex.value = null;
         }
-      });
+        });
+      };
+      enqueueDraw();
     });
   })().finally(() => {
     stillInFlight.delete(key);

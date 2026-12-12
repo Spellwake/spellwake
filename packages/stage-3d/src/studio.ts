@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Stage3DCameraSpec, StudioLightingPreset } from "./types";
 
 const MAX_STILL_CACHE_ENTRIES = 320;
+const MAX_STILL_BITMAP_CACHE_ENTRIES = 160;
 const STILL_FRAME_BUDGET_MS = 8;
 
 export interface LiveStudioEntry {
@@ -21,7 +22,6 @@ function buildStudioEnvironment(
   preset: StudioLightingPreset,
 ): THREE.Texture {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
   const envScene = new THREE.Scene();
 
   const configs: Record<
@@ -158,11 +158,21 @@ class SharedWebGLStudio {
   private scratchCanvas: HTMLCanvasElement | null = null;
   private readonly envCache = new Map<StudioLightingPreset, THREE.Texture>();
   private readonly stillCache = new Map<string, string>();
+  private readonly stillBitmapCache = new Map<string, ImageBitmap>();
   private readonly stillQueue: Array<() => void> = [];
   private readonly liveEntries = new Map<string, LiveStudioEntry>();
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private visibilityBound = false;
+  private readonly contextRestoredListeners = new Set<() => void>();
+
+  /** Subscribe to WebGL context-restored events to invalidate cached GPU textures. */
+  onContextRestored(listener: () => void): () => void {
+    this.contextRestoredListeners.add(listener);
+    return () => {
+      this.contextRestoredListeners.delete(listener);
+    };
+  }
 
   private ensureVisibilityWake(): void {
     if (this.visibilityBound || typeof document === "undefined") return;
@@ -186,6 +196,10 @@ class SharedWebGLStudio {
         preserveDrawingBuffer: true,
         powerPreference: "high-performance",
       });
+      // Unblock KHR_parallel_shader_compile: Three.js defaults checkShaderErrors to
+      // true, which synchronously calls getProgramInfoLog right after linkProgram and
+      // stalls the main thread 1-3.5s on Windows ANGLE/D3D11 during cold shader compile.
+      renderer.debug.checkShaderErrors = false;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -198,6 +212,13 @@ class SharedWebGLStudio {
         this.bufferW = 0;
         this.bufferH = 0;
         this.envCache.clear();
+        for (const listener of this.contextRestoredListeners) {
+          try {
+            listener();
+          } catch {
+            // Isolate listener errors on context restore.
+          }
+        }
         this.wake();
       });
       this.renderer = renderer;
@@ -236,9 +257,53 @@ class SharedWebGLStudio {
     this.stillCache.set(cacheKey, dataUrl);
   }
 
+  getCachedStillBitmap(cacheKey: string): ImageBitmap | null {
+    const hit = this.stillBitmapCache.get(cacheKey);
+    if (!hit) return null;
+    if (hit.width === 0 || hit.height === 0) {
+      this.stillBitmapCache.delete(cacheKey);
+      return null;
+    }
+    // Refresh LRU order.
+    this.stillBitmapCache.delete(cacheKey);
+    this.stillBitmapCache.set(cacheKey, hit);
+    return hit;
+  }
+
+  setCachedStillBitmap(cacheKey: string, bitmap: ImageBitmap): ImageBitmap {
+    const existing = this.stillBitmapCache.get(cacheKey);
+    if (existing && existing.width > 0 && existing.height > 0) {
+      // Keep the existing live bitmap so concurrent callers holding it never observe
+      // a closed ImageBitmap, and close the redundant newly captured copy instead.
+      this.stillBitmapCache.delete(cacheKey);
+      this.stillBitmapCache.set(cacheKey, existing);
+      if (existing !== bitmap) bitmap.close();
+      return existing;
+    }
+    if (existing) {
+      this.stillBitmapCache.delete(cacheKey);
+    } else if (this.stillBitmapCache.size >= MAX_STILL_BITMAP_CACHE_ENTRIES) {
+      const oldestKey = this.stillBitmapCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldest = this.stillBitmapCache.get(oldestKey);
+        this.stillBitmapCache.delete(oldestKey);
+        if (oldest) {
+          // Defer close briefly so any in-flight microtask painting this bitmap finishes first.
+          setTimeout(() => oldest.close(), 1000);
+        }
+      }
+    }
+    this.stillBitmapCache.set(cacheKey, bitmap);
+    return bitmap;
+  }
+
   /** Clear cached stills (useful for tests or asset hot-reload). */
   clearStillCache(): void {
     this.stillCache.clear();
+    for (const bmp of this.stillBitmapCache.values()) {
+      bmp.close();
+    }
+    this.stillBitmapCache.clear();
   }
 
   enqueueStill(task: () => void, prioritize = false): () => void {
@@ -384,7 +449,15 @@ class SharedWebGLStudio {
       pixelW,
       pixelH,
     );
-    return scratch.toDataURL(mimeType, quality);
+    const encoded = scratch.toDataURL(mimeType, quality);
+    if (
+      mimeType === "image/webp" &&
+      !encoded.startsWith("data:image/webp") &&
+      !encoded.startsWith("data:image/png")
+    ) {
+      return scratch.toDataURL("image/png");
+    }
+    return encoded;
   }
 
   /** Copy the prepared sub-region of the shared WebGL buffer into an ImageBitmap. */

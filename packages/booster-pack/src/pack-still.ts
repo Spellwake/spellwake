@@ -70,9 +70,16 @@ async function draw(print: PackPrint, width: number): Promise<ImageBitmap> {
   });
   let addedToScene: THREE.Scene | null = null;
   try {
-    const { scene, camera } = open();
+    const activeStudio = open();
+    const { renderer, scene, camera } = activeStudio;
     scene.add(baked.group);
     addedToScene = scene;
+    if (typeof renderer.compileAsync === "function") {
+      await renderer.compileAsync(scene, camera);
+    }
+    if (studio !== activeStudio || renderer.getContext().isContextLost()) {
+      throw new Error("WebGL context invalidated during pack still compile.");
+    }
     const vp = sharedWebGLStudio.prepareViewport(width, height);
     if (!vp || vp.renderer.getContext().isContextLost()) {
       throw new Error("Shared WebGL studio renderer unavailable.");

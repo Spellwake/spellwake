@@ -238,12 +238,8 @@ async function drawProductStill(
       throw new Error(`Sealed product ${kind} mounted empty geometry.`);
     }
     return await runSerializedWebGLDraw(signal, async () => {
-      const { scene, camera } = openStudio();
-      const vp = sharedWebGLStudio.prepareViewport(safeSize, safeSize);
-      if (!vp || vp.renderer.getContext().isContextLost()) {
-        throw new Error("Shared WebGL studio renderer unavailable.");
-      }
-      vp.renderer.toneMappingExposure = 1.08;
+      const initialStudio = openStudio();
+      const { renderer, scene, camera } = initialStudio;
       camera.aspect = 1;
       camera.updateProjectionMatrix();
       camera.position.set(
@@ -260,15 +256,31 @@ async function drawProductStill(
       );
       scene.add(product.group);
       try {
-        vp.renderer.render(scene, camera);
+        if (typeof renderer.compileAsync === "function") {
+          await raceWithAbort(
+            renderer.compileAsync(scene, camera),
+            signal,
+          );
+          if (signal?.aborted) throw abortError();
+        }
+        // Abort cleanly if the studio/context was invalidated while compileAsync waited.
+        if (studio !== initialStudio || renderer.getContext().isContextLost()) {
+          throw new Error("WebGL context invalidated during still compile.");
+        }
+        const drawVp = sharedWebGLStudio.prepareViewport(safeSize, safeSize);
+        if (!drawVp || drawVp.renderer.getContext().isContextLost()) {
+          throw new Error("Shared WebGL studio renderer unavailable.");
+        }
+        drawVp.renderer.toneMappingExposure = 1.08;
+        drawVp.renderer.render(scene, camera);
         if (signal?.aborted) throw abortError();
-        if (vp.renderer.getContext().isContextLost()) {
+        if (drawVp.renderer.getContext().isContextLost()) {
           throw new Error("WebGL context lost during still render.");
         }
         return await sharedWebGLStudio.captureRegionBitmap(
-          vp.pixelW,
-          vp.pixelH,
-          vp.srcY,
+          drawVp.pixelW,
+          drawVp.pixelH,
+          drawVp.srcY,
         );
       } finally {
         scene.remove(product.group);

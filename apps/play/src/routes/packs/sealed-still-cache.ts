@@ -23,6 +23,8 @@ let dbPromise: Promise<IDBDatabase | null> | null = null;
 let writesSincePrune = 0;
 const serverMissKeys = new Set<string>();
 const inflightUploads = new Set<string>();
+const serverUnavailableUntil = new Map<string, number>();
+const SERVER_UNAVAILABLE_COOLDOWN_MS = 60_000;
 
 function openStillDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
@@ -254,6 +256,8 @@ export async function fetchServerSealedStill(
 ): Promise<ImageBitmap | null> {
   if (!apiOrigin || !stillKeyHex || signal?.aborted) return null;
   if (serverMissKeys.has(stillKeyHex)) return null;
+  const blockedUntil = serverUnavailableUntil.get(apiOrigin);
+  if (blockedUntil !== undefined && Date.now() < blockedUntil) return null;
   try {
     const response = await fetch(
       `${apiOrigin}/v1/sealed/stills/${stillKeyHex}`,
@@ -264,6 +268,17 @@ export async function fetchServerSealedStill(
     );
     if (response.status === 404) {
       serverMissKeys.add(stillKeyHex);
+      return null;
+    }
+    if (
+      response.status === 502 ||
+      response.status === 503 ||
+      response.status === 504
+    ) {
+      serverUnavailableUntil.set(
+        apiOrigin,
+        Date.now() + SERVER_UNAVAILABLE_COOLDOWN_MS,
+      );
       return null;
     }
     if (!response.ok) return null;
@@ -324,6 +339,12 @@ export async function writePersistedSealedStill(
   key: string,
   bitmap: ImageBitmap,
 ): Promise<Blob | null> {
+  // Yield a macrotask so the freshly rendered ImageBitmap paints to screen before
+  // running the 32x32 alpha probe and WebP encode (avoids a same-frame GPU readback stall).
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  if (bitmap.width === 0 || bitmap.height === 0) return null;
   if (!hasSubstantialStillPixels(bitmap)) return null;
   const blob = await bitmapToWebpBlob(bitmap);
   if (!blob) return null;
@@ -344,6 +365,8 @@ export async function uploadServerSealedStill(
   if (!apiOrigin || !bearer || !stillKeyHex || blob.size === 0) return;
   if (blob.size > 256 * 1024) return;
   if (inflightUploads.has(stillKeyHex)) return;
+  const blockedUntil = serverUnavailableUntil.get(apiOrigin);
+  if (blockedUntil !== undefined && Date.now() < blockedUntil) return;
   const mimeType =
     blob.type === "image/png" ? "image/png" : "image/webp";
   const imageBase64 = await blobToBase64(blob);
@@ -364,6 +387,15 @@ export async function uploadServerSealedStill(
     );
     if (response.ok) {
       serverMissKeys.delete(stillKeyHex);
+    } else if (
+      response.status === 502 ||
+      response.status === 503 ||
+      response.status === 504
+    ) {
+      serverUnavailableUntil.set(
+        apiOrigin,
+        Date.now() + SERVER_UNAVAILABLE_COOLDOWN_MS,
+      );
     }
   } catch {
     // Best-effort cache population; local IndexedDB still already succeeded.

@@ -1466,10 +1466,21 @@ export function mountCosmeticSleeve3D(
   }
 
   const loadingManager = new THREE.LoadingManager();
-  loadingManager.onLoad = () => {
-    if (disposed) return;
+  let texturesLoaded = false;
+  let compiled = false;
+  let notifiedTexturesReady = false;
+  const notifyTexturesIfReady = (): void => {
+    if (disposed || notifiedTexturesReady || !texturesLoaded || !compiled) {
+      return;
+    }
+    notifiedTexturesReady = true;
     bumpActive(350);
     options.onTexturesLoaded?.();
+  };
+  loadingManager.onLoad = () => {
+    if (disposed) return;
+    texturesLoaded = true;
+    notifyTexturesIfReady();
   };
   const loader = new THREE.TextureLoader(loadingManager);
   loader.setCrossOrigin("anonymous");
@@ -1981,10 +1992,31 @@ export function mountCosmeticSleeve3D(
   displayCanvas.addEventListener("pointerdown", onCanvasInteract);
   displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
 
+  const initRenderer = sharedWebGLStudio.getRenderer();
+  if (initRenderer && typeof initRenderer.compileAsync === "function") {
+    void initRenderer.compileAsync(scene, camera).then(
+      () => {
+        if (disposed) return;
+        compiled = true;
+        bumpActive(450);
+        notifyTexturesIfReady();
+      },
+      () => {
+        if (disposed) return;
+        compiled = true;
+        bumpActive(450);
+        notifyTexturesIfReady();
+      },
+    );
+  } else {
+    compiled = true;
+    notifyTexturesIfReady();
+  }
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
     isActive: () => {
-      if (disposed) return false;
+      if (disposed || !compiled) return false;
       if (
         !options.tileFraming &&
         typeof document !== "undefined" &&
@@ -2057,7 +2089,7 @@ export function mountCosmeticSleeve3D(
         .normalize();
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      sharedWebGLStudio.renderAndBlit(
+      const ok = sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
         displayCanvas,
@@ -2066,6 +2098,9 @@ export function mountCosmeticSleeve3D(
         dpr,
         1.14,
       );
+      if (ok) {
+        displayCanvas.dataset.blitted = "1";
+      }
     },
   });
 
@@ -2204,7 +2239,12 @@ export function renderCosmeticSleeveTile3D(
                   let dataUrl: string | null = null;
                   try {
                     const canvas = host.querySelector("canvas");
-                    if (canvas && canvas.width > 0 && canvas.height > 0) {
+                    if (
+                      canvas &&
+                      canvas.dataset.blitted === "1" &&
+                      canvas.width > 0 &&
+                      canvas.height > 0
+                    ) {
                       dataUrl = canvas.toDataURL("image/png");
                       SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
                     }
@@ -2233,7 +2273,7 @@ export function renderCosmeticSleeveTile3D(
               height,
               onTexturesLoaded: capture,
             });
-            timeoutId = window.setTimeout(capture, 900);
+            timeoutId = window.setTimeout(capture, 4000);
           }),
       );
     }).finally(() => {

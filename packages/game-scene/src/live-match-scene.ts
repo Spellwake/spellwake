@@ -763,6 +763,7 @@ export function mountLiveMatchScene(
     antialias: true,
     powerPreference: "high-performance",
   });
+  renderer.debug.checkShaderErrors = false;
   renderer.setPixelRatio(activeProfile.effectivePixelRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping =
