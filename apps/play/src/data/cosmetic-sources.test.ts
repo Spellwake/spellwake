@@ -112,14 +112,20 @@ test("Pets equip independently and never substitute for a revoked pet", () => {
     id: "e0000007-0004-4000-8000-000000000001",
     name: "Gilt",
   };
+  const thistle: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0005-4000-8000-000000000001",
+    name: "Thistle",
+  };
   expect(petForId(gilt.id)?.action).toBe("Make Gilt flip a coin");
+  expect(petForId(thistle.id)?.action).toBe("Make Thistle grow wildflowers");
   expect(petForId(rattle.id)?.action).toBe("Make Rattle fall apart");
   expect(petForId(wick.id)?.action).toBe("Stoke Wick");
   expect(petForId(cinder.id)?.action).toBe("Make Cinder breathe fire");
   expect(petForId("unrecognized")).toBeUndefined();
-  const owned = [...items, wick, cinder, rattle, gilt];
+  const owned = [...items, wick, cinder, rattle, gilt, thistle];
   expect(matching(owned, "pet", " cIN ")).toEqual([cinder]);
-  for (const pet of [wick, cinder, rattle, gilt]) {
+  for (const pet of [wick, cinder, rattle, gilt, thistle]) {
     const appearance = appearanceSchema.parse({ ...legacy, petId: pet.id });
     expect(resolveDefaultSelection(appearance, owned).pet).toBe(pet.id);
     const revoked = owned.filter((item) => item !== pet);

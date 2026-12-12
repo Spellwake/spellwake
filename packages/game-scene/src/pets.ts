@@ -75,6 +75,18 @@ const pets: PetSpec[] = [
       return loadGilt(base);
     },
   },
+  {
+    id: "e0000007-0005-4000-8000-000000000001",
+    action: "Make Thistle grow wildflowers",
+    async subject(base, trigger, preview) {
+      const { thistleSubject } = await import("./thistle");
+      return thistleSubject(base, trigger, preview);
+    },
+    async load(base) {
+      const { loadThistle } = await import("./thistle");
+      return loadThistle(base);
+    },
+  },
 ];
 
 export function petForId(id: string | undefined) {

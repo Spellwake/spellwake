@@ -5,7 +5,7 @@ const pending = new Map<string, Promise<ArrayBuffer>>();
 // of HTTP content encoding. Coalesce concurrent tile, preview and seat requests.
 export function readPetPart(
   base: string,
-  pet: "cinder" | "rattle" | "gilt",
+  pet: "cinder" | "rattle" | "gilt" | "thistle",
   part: "model" | "shadow" | "tail" | "breath",
   bytes: number,
 ) {
