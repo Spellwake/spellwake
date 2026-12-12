@@ -1220,6 +1220,7 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/cubes",
             get(cube_routes::list).post(cube_routes::create),
         )
+        .route("/v1/cubes/import/link", post(cube_routes::resolve_link))
         .route(
             "/v1/cubes/import-cubecobra",
             post(cube_routes::import_cubecobra),

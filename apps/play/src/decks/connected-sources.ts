@@ -40,6 +40,7 @@ import {
 } from "../data/deck-import-flow";
 import {
   parseDeckMetadataHeader,
+  parseForgeMetadataName,
   resolveImportedAppearance,
 } from "../data/spellwake-list-format";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
@@ -429,6 +430,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         }
         const deckName =
           deckMeta?.name?.trim().slice(0, 120) ||
+          parseForgeMetadataName(text)?.slice(0, 120) ||
           name?.trim().slice(0, 120) ||
           "Untitled";
         let journal = await importCommand.run.mutateAsync({

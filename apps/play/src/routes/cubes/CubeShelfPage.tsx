@@ -45,10 +45,16 @@ export type CubeShelfSource =
         isCommanderCube: boolean;
       }) => Promise<{ ok: true; cubeId: string } | { ok: false; message: string }>;
       importCube: (input: {
-        name: string;
+        name?: string | undefined;
         isCommanderCube: boolean;
         text: string;
       }) => Promise<{ ok: true; cubeId: string } | { ok: false; message: string }>;
+      resolveCubeLink: (
+        url: string,
+      ) => Promise<
+        | { status: "ok"; name: string | null; text: string }
+        | { status: "fail"; message: string }
+      >;
     };
 
 function cubeShelfIssues(cube: CubeSummary): string[] | null {
@@ -151,7 +157,7 @@ export function CubeShelfPage({
       return { ok: false, message: "Sign in to import a cube." };
     }
     const outcome = await ready.importCube({
-      name: suggestedName ?? "Imported Cube",
+      name: suggestedName,
       isCommanderCube: activeKind === "commander",
       text,
     });
@@ -274,6 +280,7 @@ export function CubeShelfPage({
       {isImportOpen && ready && (
         <ImportCubeDialog
           onImport={handleImport}
+          onResolveLink={ready.resolveCubeLink}
           onClose={() => setIsImportOpen(false)}
         />
       )}

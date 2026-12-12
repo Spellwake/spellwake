@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::cubes::{
-    CubeCardEntry, CubeRules, export_cubecobra_list, validate_cube_for_event,
-    validate_export_entries,
+    CubeCardEntry, CubeRules, export_cubecobra_list,
+    link_import::{CubeLinkError, CubeLinkSource, ResolveCubeLinkRequest, fetch_cube_link},
+    validate_cube_for_event, validate_export_entries,
 };
 
 const MAX_CUBE_BODY_BYTES: usize = 512 * 1024;
@@ -399,6 +400,44 @@ pub(super) async fn archive(
         .await
 }
 
+/// `POST /v1/cubes/import/link`: resolve a public Cube Cobra URL into canonical Spellwake cube text.
+pub(super) async fn resolve_link(State(state): State<ApiState>, request: Request) -> Response {
+    let (token, input): (String, ResolveCubeLinkRequest) =
+        match parse_cube_body(request, 8192).await {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+    let source = match CubeLinkSource::parse(&input.url) {
+        Ok(source) => source,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "url", "unsupported"),
+    };
+    state
+        .blocking(move |config| {
+            let actor = match config.actor().and_then(|c| c.resolve(&token)) {
+                Ok(a) => a,
+                Err(e) => return actor_error(e),
+            };
+            if actor.account().is_none() {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            match fetch_cube_link(&source) {
+                Ok(resolved) => success(resolved),
+                Err(CubeLinkError::UnsupportedUrl) => {
+                    fail(StatusCode::BAD_REQUEST, "url", "unsupported")
+                }
+                Err(CubeLinkError::NotFound) => fail(StatusCode::NOT_FOUND, "url", "not_found"),
+                Err(CubeLinkError::TooLarge) => {
+                    fail(StatusCode::UNPROCESSABLE_ENTITY, "url", "too_large")
+                }
+                Err(CubeLinkError::InvalidPayload) => {
+                    fail(StatusCode::UNPROCESSABLE_ENTITY, "url", "invalid_cube")
+                }
+                Err(CubeLinkError::UpstreamUnavailable) => unavailable(),
+            }
+        })
+        .await
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ImportCubeCobraBody {
@@ -595,27 +634,27 @@ pub(super) async fn revision_custom_cards(
 /// `CubeCardEntry` items.
 fn parse_cubecobra_payload(raw: &str) -> Vec<CubeCardEntry> {
     let cleaned = raw.trim_start_matches('\u{feff}');
-    if let Some(header) = detect_csv_header(cleaned) {
-        return parse_cubecobra_csv(cleaned, &header);
+    let csv_rows = parse_csv_rows(cleaned);
+    if let Some(header) = detect_csv_header(&csv_rows) {
+        return parse_cubecobra_csv(&csv_rows, &header);
     }
     parse_cubecobra_plain_text(cleaned)
 }
 
 struct CsvHeaderLayout {
-    header_line_index: usize,
+    header_row_index: usize,
     name_col: usize,
     maybeboard_col: Option<usize>,
+    board_col: Option<usize>,
     tags_col: Option<usize>,
     qty_col: Option<usize>,
 }
 
-fn detect_csv_header(raw: &str) -> Option<CsvHeaderLayout> {
-    for (idx, line) in raw.lines().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+fn detect_csv_header(rows: &[Vec<String>]) -> Option<CsvHeaderLayout> {
+    for (idx, cols) in rows.iter().enumerate() {
+        if cols.iter().all(|c| c.trim().is_empty()) {
             continue;
         }
-        let cols = parse_csv_row(trimmed);
         if cols.len() < 2 {
             return None;
         }
@@ -635,6 +674,7 @@ fn detect_csv_header(raw: &str) -> Option<CsvHeaderLayout> {
                     | "collector number"
                     | "rarity"
                     | "finish"
+                    | "board"
                     | "maybeboard"
                     | "tags"
                     | "quantity"
@@ -646,14 +686,16 @@ fn detect_csv_header(raw: &str) -> Option<CsvHeaderLayout> {
             return None;
         }
         let maybeboard_col = lowered.iter().position(|c| c == "maybeboard");
+        let board_col = lowered.iter().position(|c| c == "board");
         let tags_col = lowered.iter().position(|c| c == "tags");
         let qty_col = lowered
             .iter()
             .position(|c| matches!(c.as_str(), "quantity" | "count" | "qty"));
         return Some(CsvHeaderLayout {
-            header_line_index: idx,
+            header_row_index: idx,
             name_col,
             maybeboard_col,
+            board_col,
             tags_col,
             qty_col,
         });
@@ -661,11 +703,12 @@ fn detect_csv_header(raw: &str) -> Option<CsvHeaderLayout> {
     None
 }
 
-/// Minimal RFC-4180 CSV row parser handling quoted fields containing commas and `""` escapes.
-fn parse_csv_row(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
+/// RFC-4180 CSV parser handling quoted fields containing commas, `""` escapes, and embedded newlines.
+fn parse_csv_rows(src: &str) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
     let mut current = String::new();
-    let mut chars = line.chars().peekable();
+    let mut chars = src.chars().peekable();
     let mut in_quotes = false;
 
     while let Some(ch) = chars.next() {
@@ -687,31 +730,45 @@ fn parse_csv_row(line: &str) -> Vec<String> {
                     in_quotes = true;
                 }
                 ',' => {
-                    fields.push(std::mem::take(&mut current));
+                    row.push(std::mem::take(&mut current));
                 }
+                '\n' => {
+                    row.push(std::mem::take(&mut current));
+                    if row.iter().any(|cell| !cell.trim().is_empty()) {
+                        rows.push(std::mem::take(&mut row));
+                    } else {
+                        row.clear();
+                    }
+                }
+                '\r' => {}
                 _ => current.push(ch),
             }
         }
     }
-    fields.push(current);
-    fields
+    if !current.is_empty() || !row.is_empty() {
+        row.push(current);
+        if row.iter().any(|cell| !cell.trim().is_empty()) {
+            rows.push(row);
+        }
+    }
+    rows
 }
 
-fn parse_cubecobra_csv(raw: &str, layout: &CsvHeaderLayout) -> Vec<CubeCardEntry> {
+fn parse_cubecobra_csv(rows: &[Vec<String>], layout: &CsvHeaderLayout) -> Vec<CubeCardEntry> {
     let mut map: BTreeMap<String, (String, u16, BTreeMap<String, ()>)> = BTreeMap::new();
-    for (idx, line) in raw.lines().enumerate() {
-        if idx <= layout.header_line_index {
-            continue;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let cols = parse_csv_row(trimmed);
+    for cols in rows.iter().skip(layout.header_row_index + 1) {
         if let Some(mb_idx) = layout.maybeboard_col
             && cols
                 .get(mb_idx)
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+        {
+            continue;
+        }
+        if let Some(board_idx) = layout.board_col
+            && cols.get(board_idx).is_some_and(|v| {
+                let norm = v.trim().to_ascii_lowercase();
+                norm == "maybeboard" || norm == "considering"
+            })
         {
             continue;
         }
@@ -753,11 +810,36 @@ fn parse_cubecobra_csv(raw: &str, layout: &CsvHeaderLayout) -> Vec<CubeCardEntry
 fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
     let mut map: BTreeMap<String, (String, u16, BTreeMap<String, ()>)> = BTreeMap::new();
     let mut in_maybeboard = false;
+    let mut in_metadata = false;
 
     for raw_line in raw.lines() {
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
             continue;
+        }
+
+        // Handle Forge `.dck` bracket section headers (`[metadata]`, `[Main]`, `[Sideboard]`, `[Maybeboard]`).
+        if let Some(inner) = trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            match inner.trim().to_ascii_lowercase().as_str() {
+                "metadata" => {
+                    in_metadata = true;
+                    continue;
+                }
+                "maybeboard" | "considering" => {
+                    in_metadata = false;
+                    in_maybeboard = true;
+                    continue;
+                }
+                "main" | "mainboard" | "deck" | "cube" | "commander" | "sideboard" => {
+                    in_metadata = false;
+                    in_maybeboard = false;
+                    continue;
+                }
+                _ => {}
+            }
         }
 
         // Handle section headers (including CubeCobra `#maybeboard`, `Maybeboard:`, `Mainboard:`).
@@ -774,17 +856,19 @@ fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
             .unwrap_or(&header_norm);
         match header_base {
             "maybeboard" | "considering" => {
+                in_metadata = false;
                 in_maybeboard = true;
                 continue;
             }
             "cube" | "main" | "mainboard" | "main deck" | "deck" | "commander" | "sideboard" => {
+                in_metadata = false;
                 in_maybeboard = false;
                 continue;
             }
             _ => {}
         }
 
-        if trimmed.starts_with("//") || trimmed.starts_with('#') || in_maybeboard {
+        if in_metadata || trimmed.starts_with("//") || trimmed.starts_with('#') || in_maybeboard {
             continue;
         }
 
@@ -806,7 +890,7 @@ fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
         let mut skip_line = false;
 
         // Strip trailing annotations in any order: `^...^`, `*F*`/`*E*`/`*Foil*`/`*Etched*`/`*CMDR*`,
-        // `[tag1, tag2]`, `#tag`, and `(SET) 123` / `(SET)`.
+        // `[tag1, tag2]`, `#tag`, Forge `|SET`/`|SET|...`, and `(SET) 123` / `(SET)`.
         loop {
             let before_len = working.len();
 
@@ -822,7 +906,14 @@ fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
                 continue;
             }
 
-            // 3. Trailing bracket tags `[burn]`, `[Ramp,Artifact]`, `[Maybeboard]`
+            // 3. Trailing Forge pipe set hint (`Card Name|FDN` or `Card Name|FDN|1` or `Card Name|FDN|[142]`)
+            // Checked before generic `[tag]` stripping so `|FDN|[730]` is not read as a tag.
+            if let Some(stripped) = strip_trailing_forge_set(&working) {
+                working = stripped.trim().to_owned();
+                continue;
+            }
+
+            // 4. Trailing bracket tags `[burn]`, `[Ramp,Artifact]`, `[Maybeboard]`
             if let Some((rest, bracket_content)) = split_trailing_brackets(&working) {
                 for raw_tag in bracket_content.split(',') {
                     let no_braces = raw_tag
@@ -841,7 +932,7 @@ fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
                 continue;
             }
 
-            // 4. Trailing inline `#tag` token
+            // 5. Trailing inline `#tag` token
             if let Some((rest, tag)) = split_trailing_hash_tag(&working) {
                 if tag == "maybeboard" || tag == "considering" {
                     skip_line = true;
@@ -852,7 +943,7 @@ fn parse_cubecobra_plain_text(raw: &str) -> Vec<CubeCardEntry> {
                 continue;
             }
 
-            // 5. Trailing `(SET) 123` or `(SET)` printing hint
+            // 6. Trailing `(SET) 123` or `(SET)` printing hint
             if let Some(stripped) = strip_trailing_set_hint(&working) {
                 working = stripped.trim().to_owned();
                 continue;
@@ -907,13 +998,32 @@ fn is_zero_quantity_line(line: &str) -> bool {
 
 fn strip_leading_bracket_set(line: &str) -> &str {
     if let Some(rest) = line.strip_prefix('[')
-        && let Some((code, after)) = rest.split_once(']')
-        && (2..=8).contains(&code.len())
-        && code.bytes().all(|b| b.is_ascii_alphanumeric())
+        && let Some((inside, after)) = rest.split_once(']')
     {
-        return after.trim_start();
+        let code = inside
+            .split_once(':')
+            .map(|(set, _cn)| set)
+            .unwrap_or(inside);
+        if (2..=8).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return after.trim_start();
+        }
     }
     line
+}
+
+fn strip_trailing_forge_set(s: &str) -> Option<&str> {
+    let (head, tail) = s.split_once('|')?;
+    let mut parts = tail.split('|');
+    let set_code = parts.next()?.trim();
+    if !(2..=8).contains(&set_code.len()) || !set_code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    // Forge allows `Card|SET`, `Card|SET|1`, `Card|SET|[142]`, or `Card|SET|1|$...`
+    if !head.trim().is_empty() {
+        Some(head)
+    } else {
+        None
+    }
 }
 
 fn strip_trailing_delimited(s: &str, open: char, close: char) -> Option<&str> {
@@ -1056,5 +1166,43 @@ mod tests {
         assert!(by_name.contains_key("Kroxa, Titan of Death's Hunger"));
         assert!(by_name.contains_key("Fire // Ice"));
         assert!(!by_name.contains_key("Bolas's Citadel"));
+    }
+
+    #[test]
+    fn parses_forge_dck_and_xmage_cube_exports() {
+        let forge = "[metadata]\n\
+            name=Foundations Student Cube\n\
+            [Main]\n\
+            1 Healer's Hawk|FDN\n\
+            1 Healer's Hawk|FDN|1\n\
+            1 Hinterland Sanctifier|FDN|[730]\n\
+            [Maybeboard]\n\
+            1 Skipped Card|FDN\n";
+        let forge_entries = parse_cubecobra_payload(forge);
+        let by_name: BTreeMap<&str, &CubeCardEntry> =
+            forge_entries.iter().map(|e| (e.name.as_str(), e)).collect();
+        assert_eq!(forge_entries.len(), 2);
+        assert_eq!(by_name["Healer's Hawk"].quantity, 2);
+        assert_eq!(by_name["Hinterland Sanctifier"].quantity, 1);
+        assert!(!by_name.contains_key("Skipped Card"));
+
+        let xmage = "1 [FDN:142] Healer's Hawk\n1 [FDN:730] Hinterland Sanctifier\n";
+        let xmage_entries = parse_cubecobra_payload(xmage);
+        let xmage_by_name: BTreeMap<&str, &CubeCardEntry> =
+            xmage_entries.iter().map(|e| (e.name.as_str(), e)).collect();
+        assert_eq!(xmage_entries.len(), 2);
+        assert_eq!(xmage_by_name["Healer's Hawk"].quantity, 1);
+        assert_eq!(xmage_by_name["Hinterland Sanctifier"].quantity, 1);
+    }
+
+    #[test]
+    fn cubecobra_csv_handles_multiline_quoted_notes_and_board_column() {
+        let csv = "name,CMC,Type,Color,Set,Collector Number,board,maybeboard,tags,Notes\n\
+            \"Healer's Hawk\",1,Creature,W,fdn,142,mainboard,false,\"flyers\",\"Line 1\nLine 2\"\n\
+            \"Time Vault\",2,Artifact,C,vma,287,maybeboard,false,\"combo\",\"\"\n";
+        let entries = parse_cubecobra_payload(csv);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "Healer's Hawk");
+        assert_eq!(entries[0].tags, vec!["flyers"]);
     }
 }

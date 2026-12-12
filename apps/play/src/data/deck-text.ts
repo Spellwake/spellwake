@@ -90,6 +90,7 @@ export function readDeckIntake(text: string) {
   const errors: DeckTextError[] = [];
   let section: (typeof DECK_TEXT_SECTIONS)[number] = "main";
   let skipAboutBlock = false;
+  let skipMetadataBlock = false;
   let skipIgnoredSection = false;
   let seenMainCard = false;
   let seenExplicitSection = false;
@@ -104,6 +105,42 @@ export function readDeckIntake(text: string) {
       if (section === "main" && seenMainCard && !seenExplicitSection) {
         pendingBlankLine = true;
       }
+      continue;
+    }
+    // Ignore Forge `.dck` bracket section headers (`[metadata]`, `[Main]`, `[Sideboard]`, `[Commander]`).
+    const forgeSection = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (forgeSection) {
+      const inner = (forgeSection[1] ?? "").trim().toLowerCase();
+      if (inner === "metadata") {
+        skipMetadataBlock = true;
+        seenExplicitSection = true;
+        pendingBlankLine = false;
+        continue;
+      }
+      const mapped = Object.hasOwn(sections, inner) ? sections[inner] : undefined;
+      if (mapped) {
+        section = mapped;
+        skipMetadataBlock = false;
+        skipIgnoredSection = false;
+        seenExplicitSection = true;
+        pendingBlankLine = false;
+        continue;
+      }
+      if (
+        IGNORED_SECTIONS.has(inner) ||
+        inner === "avatar" ||
+        inner === "planes" ||
+        inner === "schemes" ||
+        inner === "conspiracy"
+      ) {
+        skipMetadataBlock = false;
+        skipIgnoredSection = true;
+        seenExplicitSection = true;
+        pendingBlankLine = false;
+        continue;
+      }
+    }
+    if (skipMetadataBlock) {
       continue;
     }
     // Ignore MTG Arena metadata headers ("About", "Name ...", "Author ...") cleanly.
@@ -192,13 +229,31 @@ export function readDeckIntake(text: string) {
     let trailingSetCode: string | null = null;
     let trailingCollector: string | null = null;
 
-    // Strip optional leading MTGO/TappedOut/Apprentice bracketed set prefix ("4 [MH2] Ragavan").
-    const leadingBracketSet = /^\[([A-Za-z0-9]{2,8})\]\s+(.+)$/.exec(
-      suppliedName,
-    );
+    // Strip optional leading MTGO/TappedOut/XMage bracketed set prefix ("4 [MH2] Ragavan", "1 [FDN:142] Healer's Hawk").
+    const leadingBracketSet =
+      /^\[([A-Za-z0-9]{2,8})(?::([A-Za-z0-9★☆-]+))?\]\s+(.+)$/.exec(
+        suppliedName,
+      );
     if (leadingBracketSet) {
       trailingSetCode = leadingBracketSet[1] ?? null;
-      suppliedName = (leadingBracketSet[2] ?? "").trim();
+      trailingCollector = leadingBracketSet[2] ?? null;
+      suppliedName = (leadingBracketSet[3] ?? "").trim();
+    }
+
+    // Strip optional Forge pipe printing suffix ("1 Healer's Hawk|FDN", "1 Healer's Hawk|FDN|1",
+    // "1 Healer's Hawk|FDN|[142]", "1 Sol Ring|CMM|1|+").
+    const forgePipe =
+      /^([^|]+)\|([A-Za-z0-9]{2,8})(?:\|(?:\[([A-Za-z0-9★☆-]+)\]|([^|]+)))?(\|.*)?$/.exec(
+        suppliedName,
+      );
+    if (forgePipe && forgePipe[1]?.trim()) {
+      trailingSetCode = trailingSetCode ?? (forgePipe[2] ?? null);
+      trailingCollector = trailingCollector ?? (forgePipe[3] ?? null);
+      const extraSegments = [forgePipe[4], forgePipe[5]].filter(Boolean).join("|");
+      if (extraSegments.split("|").some((seg) => seg.trim() === "+")) {
+        finishHint = finishHint ?? "foil";
+      }
+      suppliedName = forgePipe[1].trim();
     }
 
     // Strip trailing Archidekt color/tag annotations (^Have,#37d67a^), foil/etched/commander

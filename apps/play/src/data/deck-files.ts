@@ -11,6 +11,7 @@ export const DECK_FILE_TYPES = [
   ".dek",
   ".cod",
   ".dec",
+  ".dck",
   ".mwdeck",
   ".csv",
 ] as const;
@@ -115,7 +116,8 @@ export function textFromCockatriceDeck(xml: string): string | null {
   return lines.join("\n").trim();
 }
 
-function parseCsvRows(csv: string): string[][] {
+/** RFC-4180 CSV parser supporting quoted fields, `""` escapes, and embedded newlines. */
+export function parseCsvRows(csv: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -177,6 +179,7 @@ export function textFromDeckCsv(csv: string): string | null {
   const numIdx = findCol(["collectornumber", "cardnumber", "number"]);
   const foilIdx = findCol(["foil", "finish", "printing"]);
   const sectionIdx = findCol(["section", "board", "zone", "category", "categories"]);
+  const maybeboardIdx = findCol(["maybeboard"]);
 
   const buckets: Record<string, string[]> = {
     Commander: [],
@@ -209,9 +212,12 @@ export function textFromDeckCsv(csv: string): string | null {
 
     const rawSec =
       sectionIdx >= 0 ? (cells[sectionIdx]?.trim().toLowerCase() ?? "") : "";
+    const isMaybeboard =
+      maybeboardIdx >= 0 &&
+      (cells[maybeboardIdx]?.trim().toLowerCase() ?? "") === "true";
     if (rawSec.includes("commander")) buckets.Commander!.push(line);
     else if (rawSec.includes("companion")) buckets.Companion!.push(line);
-    else if (rawSec.includes("maybe") || rawSec.includes("consider"))
+    else if (isMaybeboard || rawSec.includes("maybe") || rawSec.includes("consider"))
       buckets.Considering!.push(line);
     else if (rawSec.includes("side")) buckets.Sideboard!.push(line);
     else buckets.Deck!.push(line);
@@ -238,7 +244,10 @@ export function deckTextFromFile(
 ): DeckFileReading {
   const extension = /\.[^.]+$/.exec(fileName.toLowerCase())?.[0];
   const text =
-    extension === ".txt" || extension === ".dec" || extension === ".mwdeck"
+    extension === ".txt" ||
+    extension === ".dec" ||
+    extension === ".dck" ||
+    extension === ".mwdeck"
       ? contents
       : extension === ".dek"
         ? textFromMtgoDeck(contents)
@@ -289,6 +298,50 @@ export function isDeckLink(value: string): boolean {
       );
     }
     return false;
+  } catch {
+    return false;
+  }
+}
+
+const CUBECOBRA_SECTIONS = new Set([
+  "list",
+  "overview",
+  "playtest",
+  "analysis",
+  "blog",
+  "records",
+]);
+
+/** Prepends `https://` when a bare Cube Cobra URL omits the scheme. */
+export const normalizeCubeLink = normalizeDeckLink;
+
+/**
+ * Whether an address is a public Cube Cobra cube link. Anything else is refused
+ * before anything is fetched.
+ */
+export function isCubeLink(value: string): boolean {
+  try {
+    const url = new URL(normalizeCubeLink(value));
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.port !== ""
+    ) {
+      return false;
+    }
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "cubecobra.com") return false;
+    const path = url.pathname.split("/").filter(Boolean);
+    const cubeId =
+      path.length === 2 && path[0] === "c"
+        ? path[1]
+        : path.length === 3 &&
+            path[0] === "cube" &&
+            CUBECOBRA_SECTIONS.has((path[1] ?? "").toLowerCase())
+          ? path[2]
+          : null;
+    return cubeId !== null && /^[A-Za-z0-9_-]{1,64}$/.test(cubeId ?? "");
   } catch {
     return false;
   }

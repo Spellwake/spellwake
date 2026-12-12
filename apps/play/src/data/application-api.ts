@@ -166,6 +166,8 @@ import {
   importDeckAckSchema,
   importDeckDispositionSchema,
   importDeckSchema,
+  resolveCubeLinkRequestSchema,
+  resolveCubeLinkResponseSchema,
   resolveDeckLinkRequestSchema,
   resolveDeckLinkResponseSchema,
   ownProfileArtSchema,
@@ -4239,6 +4241,21 @@ export class ApplicationApi {
     );
   }
 
+  /** Fetches a public Cube Cobra link and normalizes it to Spellwake cube list text. */
+  resolveCubeLink(bearer: string, url: string) {
+    const parsed = resolveCubeLinkRequestSchema.safeParse({ url });
+    return parsed.success
+      ? this.request(
+          "/v1/cubes/import/link",
+          bearer,
+          resolveCubeLinkResponseSchema,
+          parsed.data,
+        )
+      : Promise.resolve<
+          ApiResponse<z.infer<typeof resolveCubeLinkResponseSchema>>
+        >({ status: "fail", data: { url: "unsupported" } });
+  }
+
   /** Parse a CubeCobra plain-text or CSV payload and optionally validate pack collation. */
   importCubeCobra(
     bearer: string,
@@ -4688,7 +4705,7 @@ export class ApplicationApi {
     );
   }
 
-  /** Host triggers or cancels the 5-second start countdown. */
+  /** A seated player can stop the countdown and withdraw their readiness. */
   triggerEventCountdown(
     bearer: string,
     eventId: string,

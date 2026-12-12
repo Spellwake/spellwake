@@ -14,8 +14,10 @@ import {
   CUBE_CONSIDERING_TAG,
   isCubeCobraCsvText,
   mergeImportedCubeRules,
+  parseCubeCsv,
   parseCubeMetadataHeader,
   parseCubePlainText,
+  parseForgeMetadataName,
   resolveImportedAppearance,
   type ParsedCubeTextEntry,
 } from "../../data/spellwake-list-format";
@@ -142,18 +144,23 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
   );
 
   const importCube = useCallback(
-    async (input: { name: string; isCommanderCube: boolean; text: string }) => {
+    async (input: {
+      name?: string | undefined;
+      isCommanderCube: boolean;
+      text: string;
+    }) => {
       if (!owner || !services) {
         return { ok: false as const, message: "Sign in to import a cube." };
       }
       const token = await ownerBearer(services, owner);
       const cubeMeta = parseCubeMetadataHeader(input.text);
+      const forgeName = parseForgeMetadataName(input.text);
 
-      // Parse plain text locally to preserve Considering sections, (SET) 123
-      // printing hints, and tags; use the server CubeCobra parser for CSVs or
-      // any format that yields no plain-text entries.
+      // Parse CSV and plain text locally to preserve Considering sections,
+      // exact printing hints, and tags; fall back to the server CubeCobra parser
+      // if local parsing yields no entries.
       let entries: ParsedCubeTextEntry[] = isCubeCobraCsvText(input.text)
-        ? []
+        ? parseCubeCsv(input.text)
         : parseCubePlainText(input.text);
       if (entries.length === 0) {
         const parsed = await services.api.importCubeCobra(token, {
@@ -316,7 +323,10 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
           )
         : null;
       const cubeName =
-        cubeMeta?.name?.trim().slice(0, 128) || input.name.trim().slice(0, 128);
+        cubeMeta?.name?.trim().slice(0, 128) ||
+        forgeName?.slice(0, 128) ||
+        input.name?.trim().slice(0, 128) ||
+        "Imported Cube";
 
       const created = await services.api.createCube(token, {
         mode,
@@ -380,6 +390,54 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
     ],
   );
 
+  const resolveCubeLink = useCallback(
+    async (
+      url: string,
+    ): Promise<
+      | { status: "ok"; name: string | null; text: string }
+      | { status: "fail"; message: string }
+    > => {
+      if (!owner || !services) {
+        return {
+          status: "fail",
+          message: "Couldn’t open link. Paste or upload a list.",
+        };
+      }
+      try {
+        const token = await ownerBearer(services, owner);
+        const res = await services.api.resolveCubeLink(token, url);
+        if (res.status === "success") {
+          return { status: "ok", name: res.data.name, text: res.data.text };
+        }
+        if (res.status === "fail") {
+          if (res.data.url === "not_found") {
+            return {
+              status: "fail",
+              message:
+                "Cube not found or private. Check the link or paste a list.",
+            };
+          }
+          if (res.data.url === "unsupported") {
+            return { status: "fail", message: "Use a Cube Cobra link." };
+          }
+          if (res.data.url === "too_large") {
+            return { status: "fail", message: "Cube is too large to import." };
+          }
+        }
+        return {
+          status: "fail",
+          message: "Couldn’t open link. Paste or upload a list.",
+        };
+      } catch {
+        return {
+          status: "fail",
+          message: "Couldn’t open link. Paste or upload a list.",
+        };
+      }
+    },
+    [owner, services],
+  );
+
   const source: CubeShelfSource = useMemo(() => {
     if (state.status === "loading") return { status: "loading" };
     if (state.status === "signed_out") return { status: "signed-out" };
@@ -393,6 +451,7 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
       faceArtByDefinitionId: faceArtQuery.data,
       createCube,
       importCube,
+      resolveCubeLink,
     };
   }, [
     state,
@@ -403,6 +462,7 @@ export function CubeShelfRoute({ mode }: { mode: CubeMode }): ReactElement {
     faceArtQuery.data,
     createCube,
     importCube,
+    resolveCubeLink,
   ]);
 
   return <CubeShelfPage mode={mode} source={source} />;

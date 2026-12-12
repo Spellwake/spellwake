@@ -7,9 +7,11 @@ import {
   formatCubeExportText,
   isCubeCobraCsvText,
   mergeImportedCubeRules,
+  parseCubeCsv,
   parseCubeMetadataHeader,
   parseCubePlainText,
   parseDeckMetadataHeader,
+  parseForgeMetadataName,
   resolveImportedAppearance,
 } from "./spellwake-list-format";
 
@@ -246,5 +248,89 @@ describe("spellwake list export/import format", () => {
     expect(merged.packSize).toBe(5);
     expect(merged.picksPerPass).toBe(4);
     expect(merged.burnsPerPass).toBe(1);
+  });
+
+  test("parseCubeCsv preserves printings, maybeboard/Considering, tags, and multiline notes", () => {
+    const csv = [
+      'name,CMC,Type,Color,Set,Collector Number,Rarity,Color Category,status,Finish,board,maybeboard,image URL,image Back URL,tags,Notes',
+      '"Healer\'s Hawk","1","Creature - Bird","W","fdn","142","common","White","Not Owned","Non-foil","mainboard","false","","","flyers;lifegain","Line 1\nLine 2"',
+      '"Ragavan, Nimble Pilferer","1","Legendary Creature","R","mh2","138","mythic","Red","Owned","Foil","mainboard","false","","","aggro, treasure",""',
+      '"Time Vault","2","Artifact","C","vma","287","mythic","Colorless","Owned","Non-foil","maybeboard","true","","","combo",""',
+    ].join("\n");
+
+    expect(isCubeCobraCsvText(csv)).toBe(true);
+    const parsed = parseCubeCsv(csv);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0]).toMatchObject({
+      name: "Healer's Hawk",
+      quantity: 1,
+      section: "main",
+      tags: ["flyers", "lifegain"],
+      printingHint: { setCode: "fdn", collectorNumber: "142" },
+    });
+    expect(parsed[1]).toMatchObject({
+      name: "Ragavan, Nimble Pilferer",
+      section: "main",
+      tags: ["aggro", "treasure"],
+      printingHint: { setCode: "mh2", collectorNumber: "138" },
+    });
+    expect(parsed[2]).toMatchObject({
+      name: "Time Vault",
+      section: "considering",
+      tags: ["combo"],
+      printingHint: { setCode: "vma", collectorNumber: "287" },
+    });
+  });
+
+  test("parseCubePlainText and parseForgeMetadataName handle Forge .dck and XMage exports", () => {
+    const forge = [
+      "[metadata]",
+      "name=Foundations Student Cube",
+      "[Main]",
+      "1 Healer's Hawk|FDN",
+      "1 Hinterland Sanctifier|FDN|[730]",
+      "1 Leonin Vanguard|FDN|1",
+      "[Maybeboard]",
+      "1 Charming Prince|FDN",
+    ].join("\n");
+
+    expect(parseForgeMetadataName(forge)).toBe("Foundations Student Cube");
+    const parsedForge = parseCubePlainText(forge);
+    expect(parsedForge).toHaveLength(4);
+    expect(parsedForge[0]).toMatchObject({
+      name: "Healer's Hawk",
+      section: "main",
+      printingHint: { setCode: "fdn" },
+    });
+    expect(parsedForge[1]).toMatchObject({
+      name: "Hinterland Sanctifier",
+      section: "main",
+      printingHint: { setCode: "fdn", collectorNumber: "730" },
+    });
+    expect(parsedForge[2]).toMatchObject({
+      name: "Leonin Vanguard",
+      section: "main",
+      printingHint: { setCode: "fdn" },
+    });
+    expect(parsedForge[3]).toMatchObject({
+      name: "Charming Prince",
+      section: "considering",
+      printingHint: { setCode: "fdn" },
+    });
+
+    const xmage = [
+      "1 [FDN:142] Healer's Hawk",
+      "1 [FDN:730] Hinterland Sanctifier",
+    ].join("\n");
+    const parsedXmage = parseCubePlainText(xmage);
+    expect(parsedXmage).toHaveLength(2);
+    expect(parsedXmage[0]).toMatchObject({
+      name: "Healer's Hawk",
+      printingHint: { setCode: "fdn", collectorNumber: "142" },
+    });
+    expect(parsedXmage[1]).toMatchObject({
+      name: "Hinterland Sanctifier",
+      printingHint: { setCode: "fdn", collectorNumber: "730" },
+    });
   });
 });

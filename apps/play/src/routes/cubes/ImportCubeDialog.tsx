@@ -3,8 +3,9 @@ import {
   ImportListDialog,
   type ImportListOutcome,
 } from "../../components/ImportListDialog";
+import { isCubeLink, normalizeCubeLink } from "../../data/deck-files";
 
-const CUBE_FILE_TYPES = [".txt", ".csv"] as const;
+const CUBE_FILE_TYPES = [".txt", ".csv", ".dck"] as const;
 const MAX_CUBE_FILE_BYTES = 2 * 1024 * 1024;
 
 const PASTE_PLACEHOLDER = [
@@ -17,16 +18,24 @@ const PASTE_PLACEHOLDER = [
 
 /**
  * Import cube: thin wrapper over the shared ImportListDialog configured for
- * pasted CubeCobra/plain-text lists and .txt/.csv exports.
+ * pasted Cube Cobra/Forge/XMage lists, public Cube Cobra links, and
+ * `.txt`/`.csv`/`.dck` exports.
  */
 export function ImportCubeDialog({
   onImport,
+  onResolveLink,
   onClose,
 }: {
   onImport: (
     text: string,
     suggestedName?: string,
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  onResolveLink: (
+    url: string,
+  ) => Promise<
+    | { status: "ok"; name: string | null; text: string }
+    | { status: "fail"; message: string }
+  >;
   onClose: () => void;
 }): ReactElement {
   return (
@@ -39,7 +48,24 @@ export function ImportCubeDialog({
       dropPrompt="Drop a cube file here"
       fileExtensions={CUBE_FILE_TYPES}
       maxFileBytes={MAX_CUBE_FILE_BYTES}
-      invalidFileMessage="Choose a .txt or .csv file."
+      invalidFileMessage="Choose a .txt, .csv, or .dck file."
+      link={{
+        label: "Cube URL",
+        placeholder: "cubecobra.com/cube/list/…",
+        hint: "Supports public Cube Cobra links",
+        validate: isCubeLink,
+        invalidMessage: "Use a Cube Cobra link.",
+        normalize: normalizeCubeLink,
+        resolve: async (url) => {
+          const resolved = await onResolveLink(url);
+          if (resolved.status === "fail") return resolved;
+          return {
+            status: "ok",
+            text: resolved.text,
+            name: resolved.name ?? undefined,
+          };
+        },
+      }}
       onImport={async (text, suggestedName): Promise<ImportListOutcome> => {
         const outcome = await onImport(text, suggestedName);
         return outcome.ok

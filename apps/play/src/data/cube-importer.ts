@@ -24,9 +24,11 @@ const TRAILING_FOIL_OR_TAG_PATTERNS: readonly RegExp[] = [
   /\s*\^[^^]*\^\s*$/,
 ];
 const TRAILING_SET_RE = /\s+\([A-Za-z0-9]{2,6}\)(?:\s+\S+)?$/;
+const LEADING_BRACKET_SET_RE = /^\[[A-Za-z0-9]{2,8}(?::[A-Za-z0-9★☆-]+)?\]\s+/;
+const TRAILING_FORGE_PIPE_RE = /\|[A-Za-z0-9]{2,8}(?:\|.*)?$/;
 
 function stripCubeLineAnnotations(rawName: string): string {
-  let name = rawName.trim();
+  let name = rawName.trim().replace(LEADING_BRACKET_SET_RE, "").trim();
   let changed = true;
   while (changed) {
     changed = false;
@@ -36,6 +38,11 @@ function stripCubeLineAnnotations(rawName: string): string {
         name = next;
         changed = true;
       }
+    }
+    const withoutPipe = name.replace(TRAILING_FORGE_PIPE_RE, "").trim();
+    if (withoutPipe !== name) {
+      name = withoutPipe;
+      changed = true;
     }
     const withoutSet = name.replace(TRAILING_SET_RE, "").trim();
     if (withoutSet !== name) {
@@ -47,20 +54,70 @@ function stripCubeLineAnnotations(rawName: string): string {
 }
 
 /**
- * Parses a CubeCobra `.txt` export or plain line-separated card list.
+ * Parses a CubeCobra `.txt` / Forge `.dck` / XMage export or plain line-separated card list.
  * Preserves split / DFC / Adventure card names containing ` // `, skips
- * whole-line `#` and `//` comments and explicit `0` quantities, and strips
- * optional leading quantities (`1 `, `1x `), trailing foil/tag markers, and
- * `(SET) 123` annotations.
+ * whole-line `#` and `//` comments, Forge `[metadata]` blocks, and explicit `0` quantities,
+ * and strips optional leading quantities (`1 `, `1x `), XMage `[SET:123]`, Forge `|SET`,
+ * trailing foil/tag markers, and `(SET) 123` annotations.
  */
 export function parseCubeCobraList(raw: string): CubeImportResult {
   const cards: string[] = [];
   const seen = new Set<string>();
   let duplicateCount = 0;
+  let inMetadata = false;
+  let inMaybeboard = false;
 
   for (const rawLine of raw.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) {
+    const trimmed = rawLine.replace(/^\uFEFF/, "").trim();
+    if (!trimmed || trimmed.startsWith("//")) {
+      continue;
+    }
+    const forgeSection = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (forgeSection) {
+      const inner = (forgeSection[1] ?? "").trim().toLowerCase();
+      if (inner === "metadata") {
+        inMetadata = true;
+        continue;
+      }
+      if (inner === "maybeboard" || inner === "considering") {
+        inMetadata = false;
+        inMaybeboard = true;
+        continue;
+      }
+      if (
+        inner === "main" ||
+        inner === "mainboard" ||
+        inner === "deck" ||
+        inner === "cube" ||
+        inner === "commander" ||
+        inner === "sideboard"
+      ) {
+        inMetadata = false;
+        inMaybeboard = false;
+        continue;
+      }
+    }
+    const headerNorm = trimmed
+      .replace(/^#\s*/, "")
+      .replace(/:\s*$/, "")
+      .trim()
+      .toLowerCase();
+    if (headerNorm === "maybeboard" || headerNorm === "considering") {
+      inMetadata = false;
+      inMaybeboard = true;
+      continue;
+    }
+    if (
+      headerNorm === "main" ||
+      headerNorm === "mainboard" ||
+      headerNorm === "cube" ||
+      headerNorm === "deck"
+    ) {
+      inMetadata = false;
+      inMaybeboard = false;
+      continue;
+    }
+    if (inMetadata || inMaybeboard || trimmed.startsWith("#")) {
       continue;
     }
     // Strip inline '#' comments only (never split on '//' which is part of MTG split/DFC names).
