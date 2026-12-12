@@ -53,6 +53,8 @@ export const appAssets = [
   "cosmetics/pets/cinder/shadow.bin",
   "cosmetics/pets/cinder/breath.bin",
   "cosmetics/pets/cinder/tail.bin",
+  "cosmetics/pets/rattle/model.bin",
+  "cosmetics/pets/rattle/shadow.bin",
   ...siteBrandAssets,
   "coin.svg",
   "models/deck-box-leather.glb",
