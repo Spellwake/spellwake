@@ -1,8 +1,8 @@
 import * as T from "three";
 import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
-import { WICK_ID, createWick, loadWick, wickVolume } from "./wick";
+import { petForId, type PetSpec, type SeatPet } from "./pets";
 
-/** One shared volume per table. Only current, server-resolved seats get an instance. */
+/** Share geometry and texture memory across matching seats, with independent poses. */
 export function seatPets(
   scene: T.Scene,
   canvas: HTMLCanvasElement,
@@ -10,18 +10,24 @@ export function seatPets(
   base: string,
   dirty: () => void,
 ) {
-  const pets = new Map<string, ReturnType<typeof createWick>>();
-  let volume: T.Data3DTexture | undefined;
-  let loading = false;
+  const pets = new Map<string, SeatPet & { spec: PetSpec }>();
+  const resources = new Map<PetSpec, Awaited<ReturnType<PetSpec["load"]>>>();
+  const loading = new Set<PetSpec>();
+  const pending = new Map<
+    string,
+    { mat: SeatPlaymatWorldPose; spec: PetSpec }
+  >();
   let dead = false;
-  let pending: readonly SeatPlaymatWorldPose[] = [];
   let wake: ReturnType<typeof setTimeout> | undefined;
-  function place() {
-    if (!volume) return;
-    for (const mat of pending) {
+
+  function place(spec: PetSpec) {
+    const shared = resources.get(spec);
+    if (!shared) return;
+    for (const { mat, spec: wanted } of pending.values()) {
+      if (wanted !== spec) continue;
       let pet = pets.get(mat.seatId);
       if (!pet) {
-        pet = createWick(volume, true);
+        pet = { spec, ...shared.create() };
         scene.add(pet.root);
         pets.set(mat.seatId, pet);
       }
@@ -40,30 +46,49 @@ export function seatPets(
     mats: readonly SeatPlaymatWorldPose[],
     ids?: ReadonlyMap<string, string>,
   ) {
-    pending = mats.filter((m) => ids?.get(m.seatId) === WICK_ID);
+    pending.clear();
+    const needed = new Set<PetSpec>();
+    for (const mat of mats) {
+      const spec = petForId(ids?.get(mat.seatId));
+      if (!spec) continue;
+      pending.set(mat.seatId, { mat, spec });
+      needed.add(spec);
+    }
     for (const [seat, pet] of pets) {
-      if (!pending.some((m) => m.seatId === seat)) {
+      if (pending.get(seat)?.spec !== pet.spec) {
         pet.dispose();
         pets.delete(seat);
       }
     }
-    if (!pending.length) return;
-    if (volume) {
-      place();
-      return;
+    for (const [spec, shared] of resources) {
+      if (!needed.has(spec)) {
+        shared.dispose();
+        resources.delete(spec);
+      }
     }
-    if (loading) return;
-    loading = true;
-    void loadWick(base)
-      .then((bytes) => {
-        if (dead) return;
-        volume = wickVolume(bytes);
-        place();
-        dirty();
-      })
-      .catch(() => {
-        loading = false;
-      });
+    for (const spec of needed) {
+      if (resources.has(spec)) {
+        place(spec);
+      } else if (!loading.has(spec)) {
+        loading.add(spec);
+        void spec.load(base).then(
+          (shared) => {
+            loading.delete(spec);
+            if (
+              dead ||
+              !Array.from(pending.values()).some((p) => p.spec === spec)
+            ) {
+              shared.dispose();
+              return;
+            }
+            resources.set(spec, shared);
+            place(spec);
+            dirty();
+          },
+          () => loading.delete(spec),
+        );
+      }
+    }
   }
   const ray = new T.Raycaster();
   const point = new T.Vector2();
@@ -109,10 +134,10 @@ export function seatPets(
     let active = false;
     let offset = 0;
     for (const pet of pets.values()) {
-      // A near-overhead camera must still see a rising flame and the two glints.
+      // A near-overhead camera must still see the pet silhouette.
       pet.root.quaternion.copy(camera.quaternion);
       pet.root.rotateX(0.24);
-      active = pet.tick(now, reduced, 0, 0, offset) || active;
+      active = pet.tick(now, reduced, offset) || active;
       offset += 1.73;
     }
     if (active && wake === undefined) {
@@ -129,7 +154,9 @@ export function seatPets(
     canvas.removeEventListener("pointerup", up);
     for (const pet of pets.values()) pet.dispose();
     pets.clear();
-    volume?.dispose();
+    for (const shared of resources.values()) shared.dispose();
+    resources.clear();
+    pending.clear();
   }
   return { sync, update, dispose };
 }
