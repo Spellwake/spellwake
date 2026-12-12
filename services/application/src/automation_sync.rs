@@ -336,12 +336,78 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
     Inventory::single_custom(card, loyalties, defenses, back_indicator, color_identity)
 }
 
+/// Constructed formats published atomically into `app.card_legality` during `scryfall_catalog`.
+/// Indices `0..15` map 1:1 to Scryfall's `legalities` JSON keys; indices `15` (`pre-fire-modern`)
+/// and `16` (`canadian-highlander`) are derived canonically across all collectible printings.
+const DYNAMIC_LEGALITY_FORMATS: &[&str] = &[
+    "standard",
+    "pioneer",
+    "modern",
+    "legacy",
+    "vintage",
+    "pauper",
+    "commander",
+    "duel",
+    "premodern",
+    "predh",
+    "penny",
+    "oathbreaker",
+    "oldschool",
+    "paupercommander",
+    "tlr",
+    "pre-fire-modern",
+    "canadian-highlander",
+];
+const SCRYFALL_NATIVE_LEGALITY_COUNT: usize = 15;
+const VINTAGE_SLOT: usize = 4;
+const COMMANDER_SLOT: usize = 6;
+const OLDSCHOOL_SLOT: usize = 12;
+const PAUPERCOMMANDER_SLOT: usize = 13;
+const PRE_FIRE_MODERN_SLOT: usize = 15;
+const CANLANDER_SLOT: usize = 16;
+const DYNAMIC_LEGALITY_SCHEMA_VERSION: &str = "v3";
+
+fn encode_legality_byte(status: Option<&str>) -> u8 {
+    match status {
+        Some("legal") => b'L',
+        Some("restricted") => b'R',
+        Some("banned") => b'B',
+        _ => b'N',
+    }
+}
+
+/// Merge Scryfall's per-printing `oldschool` legality across all collectible printings of an
+/// Oracle card so a 1993 Alpha/Beta/Unlimited printing (`legal`/`restricted`/`banned`) is never
+/// overwritten by a later reprint's `not_legal`.
+fn merge_oldschool_legality(current: u8, incoming: u8) -> u8 {
+    if current == b'B' || incoming == b'B' {
+        b'B'
+    } else if current == b'R' || incoming == b'R' {
+        b'R'
+    } else if current == b'L' || incoming == b'L' {
+        b'L'
+    } else {
+        b'N'
+    }
+}
+
+fn is_pauper_commander_eligible_type(type_line: &str) -> bool {
+    let front = type_line.split("//").next().unwrap_or(type_line);
+    front.contains("Creature") || front.contains("Background")
+}
+
+fn normalize_pre_fire_name(name: &str) -> String {
+    name.trim().replace('’', "'").to_ascii_lowercase()
+}
+
 struct ScryfallStreamEvaluator {
     policy: &'static CataloguePolicy,
     vocabulary: CreatureTypeVocabulary,
     oracle_vocab: OracleVocabulary,
     nonland_names: Option<Arc<spellwake_engine::land::NonlandCardNames>>,
+    pre_fire_banlist: BTreeSet<String>,
     seen_oracles: BTreeMap<String, (bool, bool)>,
+    oracle_legalities: BTreeMap<String, [u8; 17]>,
     pending_definitions: Vec<Value>,
     pending_printings: Vec<Value>,
     blockers: Vec<(String, String, bool, Option<String>)>,
@@ -360,7 +426,9 @@ impl ScryfallStreamEvaluator {
             vocabulary: effective_vocabulary,
             oracle_vocab,
             nonland_names: None,
+            pre_fire_banlist: crate::formats::default_pre_fire_modern_banlist(),
             seen_oracles: BTreeMap::new(),
+            oracle_legalities: BTreeMap::new(),
             pending_definitions: Vec::new(),
             pending_printings: Vec::new(),
             blockers: Vec::new(),
@@ -429,6 +497,24 @@ impl ScryfallStreamEvaluator {
                 (verdict.stage1_parsed, verdict.stage2_playable),
             );
 
+            let mut statuses = [b'N'; 17];
+            if let Some(leg_map) = raw.get("legalities").and_then(Value::as_object) {
+                for (slot, &fmt_key) in DYNAMIC_LEGALITY_FORMATS
+                    .iter()
+                    .take(SCRYFALL_NATIVE_LEGALITY_COUNT)
+                    .enumerate()
+                {
+                    statuses[slot] =
+                        encode_legality_byte(leg_map.get(fmt_key).and_then(Value::as_str));
+                }
+            }
+            statuses[CANLANDER_SLOT] = match statuses[VINTAGE_SLOT] {
+                b'L' | b'R' => b'L',
+                b'B' => b'B',
+                _ => b'N',
+            };
+            self.oracle_legalities.insert(oracle_ref.clone(), statuses);
+
             let colors = raw
                 .get("colors")
                 .or_else(|| {
@@ -495,6 +581,45 @@ impl ScryfallStreamEvaluator {
                 )
             })
             .unwrap_or("common");
+
+        if let Some(statuses) = self.oracle_legalities.get_mut(&oracle_ref) {
+            if crate::formats::is_pre_fire_modern_set(set_code) {
+                statuses[PRE_FIRE_MODERN_SLOT] = if self
+                    .pre_fire_banlist
+                    .contains(&normalize_pre_fire_name(name))
+                {
+                    b'B'
+                } else {
+                    b'L'
+                };
+            }
+            let printing_oldschool = encode_legality_byte(
+                raw.get("legalities")
+                    .and_then(|m| m.get("oldschool"))
+                    .and_then(Value::as_str),
+            );
+            statuses[OLDSCHOOL_SLOT] =
+                merge_oldschool_legality(statuses[OLDSCHOOL_SLOT], printing_oldschool);
+
+            // Pauper Commander (PDH) allows any uncommon creature or Background as commander
+            // (represented canonically as `restricted` = commander-only), while Scryfall's
+            // `legalities.paupercommander` marks non-common cards `not_legal`.
+            if rarity == "uncommon"
+                && statuses[COMMANDER_SLOT] == b'L'
+                && statuses[PAUPERCOMMANDER_SLOT] == b'N'
+            {
+                let front_type_line = raw
+                    .get("card_faces")
+                    .and_then(Value::as_array)
+                    .and_then(|faces| faces.first())
+                    .and_then(|f| f.get("type_line"))
+                    .and_then(Value::as_str)
+                    .or_else(|| raw.get("type_line").and_then(Value::as_str));
+                if front_type_line.is_some_and(is_pauper_commander_eligible_type) {
+                    statuses[PAUPERCOMMANDER_SLOT] = b'R';
+                }
+            }
+        }
         let image_ref = raw
             .get("image_uris")
             .and_then(|u| u.get("normal"))
@@ -596,6 +721,18 @@ impl ScryfallStreamEvaluator {
             self.pending_printings.clear();
         }
         Ok(())
+    }
+
+    fn legality_entries(&self) -> Vec<Value> {
+        let mut entries = Vec::with_capacity(self.oracle_legalities.len());
+        for (oracle_ref, statuses) in &self.oracle_legalities {
+            if statuses.iter().all(|&b| b == b'N') {
+                continue;
+            }
+            let encoded = std::str::from_utf8(statuses).unwrap_or("");
+            entries.push(json!({ "o": oracle_ref, "s": encoded }));
+        }
+        entries
     }
 
     fn into_batch(self) -> DynamicCatalogueBatch {
@@ -896,7 +1033,7 @@ pub fn sync_scryfall_catalog_with_lease(
 
 fn scryfall_sync_fingerprint(bulk_updated: &str, vocabulary: &CreatureTypeVocabulary) -> String {
     format!(
-        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|rules:{}|vocab:{}",
+        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|legality:{DYNAMIC_LEGALITY_SCHEMA_VERSION}|rules:{}|vocab:{}",
         vocabulary.rules_revision(),
         vocabulary.id()
     )
@@ -1013,30 +1150,78 @@ fn sync_scryfall_catalog(
         .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?
         .to_owned();
     let bulk_client = build_bulk_download_http_client()?;
-    let (supported_count, unsupported_count, total_printings) = std::thread::scope(|scope| {
-        let vocab_ref = &vocabulary;
-        let bulk_client_ref = &bulk_client;
-        let download_uri_ref = download_uri.as_str();
-        std::thread::Builder::new()
-            .name("spellwake-scryfall-sync-compiler".to_owned())
-            .stack_size(SYNC_COMPILER_STACK_BYTES)
-            .spawn_scoped(scope, move || {
-                let mut evaluator = ScryfallStreamEvaluator::new(vocab_ref, false);
-                stream_default_cards_from_uri(bulk_client_ref, download_uri_ref, |card| {
-                    evaluator.evaluate_card(&card);
-                    evaluator.flush_to_backend(backend, false)
-                })?;
-                evaluator.flush_to_backend(backend, true)?;
-                Ok::<(usize, usize, usize), String>((
-                    evaluator.supported_count,
-                    evaluator.unsupported_count,
-                    evaluator.total_printings,
-                ))
-            })
-            .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
-            .join()
-            .map_err(|_| "sync_compiler_thread_panicked".to_owned())?
-    })?;
+    let (supported_count, unsupported_count, total_printings, legality_entries) =
+        std::thread::scope(|scope| {
+            let vocab_ref = &vocabulary;
+            let bulk_client_ref = &bulk_client;
+            let download_uri_ref = download_uri.as_str();
+            std::thread::Builder::new()
+                .name("spellwake-scryfall-sync-compiler".to_owned())
+                .stack_size(SYNC_COMPILER_STACK_BYTES)
+                .spawn_scoped(scope, move || {
+                    let mut evaluator = ScryfallStreamEvaluator::new(vocab_ref, false);
+                    stream_default_cards_from_uri(bulk_client_ref, download_uri_ref, |card| {
+                        evaluator.evaluate_card(&card);
+                        evaluator.flush_to_backend(backend, false)
+                    })?;
+                    evaluator.flush_to_backend(backend, true)?;
+                    let legality_entries = evaluator.legality_entries();
+                    Ok::<(usize, usize, usize, Vec<Value>), String>((
+                        evaluator.supported_count,
+                        evaluator.unsupported_count,
+                        evaluator.total_printings,
+                        legality_entries,
+                    ))
+                })
+                .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
+                .join()
+                .map_err(|_| "sync_compiler_thread_panicked".to_owned())?
+        })?;
+
+    let mut legality_rows_published = 0u64;
+    if !legality_entries.is_empty() {
+        const LEGALITY_CHUNK_SIZE: usize = 2_000;
+        let total_chunks = legality_entries.len().div_ceil(LEGALITY_CHUNK_SIZE);
+        let source_ref = format!("scryfall:dynamic:{bulk_updated}");
+        let mut legality_revision_id: Option<String> = None;
+        let mut carried_points = 0u64;
+        for (chunk_idx, chunk) in legality_entries.chunks(LEGALITY_CHUNK_SIZE).enumerate() {
+            let is_final = chunk_idx + 1 == total_chunks;
+            let published: Value = rpc_with_retry(
+                backend,
+                "publish_dynamic_card_legalities_chunk",
+                &json!({
+                    "p_legality_revision_id": legality_revision_id,
+                    "p_source_ref": source_ref,
+                    "p_format_keys": DYNAMIC_LEGALITY_FORMATS,
+                    "p_entries": chunk,
+                    "p_finalize": is_final,
+                }),
+                "rpc_publish_dynamic_card_legalities_failed",
+            )?;
+            if legality_revision_id.is_none() {
+                legality_revision_id = published
+                    .get("legalityRevisionId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+            }
+            legality_rows_published += published
+                .get("insertedRows")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            carried_points += published
+                .get("carriedCanlanderPoints")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+        }
+        tracing::info!(
+            legality_revision_id = legality_revision_id.as_deref().unwrap_or("none"),
+            legality_rows_published,
+            carried_points,
+            total_chunks,
+            "published all-format dynamic card legalities from scryfall catalog"
+        );
+    }
 
     if let Ok(reconciled) = backend.rpc::<Value>(
         "reconcile_ai_system_pool_legality",
@@ -1051,7 +1236,7 @@ fn sync_scryfall_catalog(
     }
 
     Ok(Some(format!(
-        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}|members:{}",
+        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}|legality_rows:{legality_rows_published}|members:{}",
         set_payload.len(),
         vocabulary.members().join(","),
     )))
@@ -1936,27 +2121,15 @@ fn normalize_card_name(raw: &str) -> String {
     crate::commander_brackets::normalize_card_lookup_name(raw)
 }
 
-fn sync_commander_brackets(
-    client: &reqwest::blocking::Client,
-    backend: &BackendClient,
-    release: Option<&crate::native_game::CommanderRelease>,
-) -> Result<Option<String>, String> {
-    // Sequential paced Scryfall queries (respecting Scryfall's 50-100ms policy).
-    let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")?;
-    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let extra_turns = fetch_scryfall_query_names(client, "otag:extra-turn f:commander")?;
-    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let tutors = fetch_scryfall_query_names(client, "otag:tutor -t:land f:commander")?;
-    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let game_changers = fetch_scryfall_query_names(client, "is:gamechanger")?;
+const SPELLBOOK_TWO_CARD_API_PREFIX: &str = "https://backend.commanderspellbook.com/";
+const SPELLBOOK_TWO_CARD_API_URL: &str = "https://backend.commanderspellbook.com/variants/?format=json&limit=100&q=cards%3D2+legal%3Acommander";
+const MAX_SPELLBOOK_PAGES: usize = 150;
+const SPELLBOOK_PACE_MS: u64 = 40;
 
-    let spellbook = fetch_json(client, "https://json.commanderspellbook.com/variants.json")?;
-    let variants = spellbook
-        .as_array()
-        .or_else(|| spellbook.get("variants").and_then(Value::as_array))
-        .ok_or_else(|| "spellbook_variants_missing".to_owned())?;
-
-    let mut combos_map: BTreeMap<(String, String), bool> = BTreeMap::new();
+fn extract_spellbook_two_card_combos(
+    variants: &[Value],
+    combos_map: &mut BTreeMap<(String, String), bool>,
+) {
     for item in variants {
         let Some(uses) = item.get("uses").and_then(Value::as_array) else {
             continue;
@@ -2000,17 +2173,70 @@ fn sync_commander_brackets(
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty());
+        let easy_prereq = item.get("easyPrerequisites").is_some_and(|v| {
+            v.as_bool().unwrap_or(false) || v.as_str().is_some_and(|s| !s.trim().is_empty())
+        });
         let early = matches!(bracket_tag.as_str(), "R" | "S")
-            || item
-                .get("easyPrerequisites")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
+            || easy_prereq
             || mana_needed.is_some_and(|m| m.len() <= 6);
         let entry = combos_map.entry(pair).or_insert(early);
         if early {
             *entry = true;
         }
     }
+}
+
+fn fetch_spellbook_two_card_combos(
+    client: &reqwest::blocking::Client,
+) -> Result<BTreeMap<(String, String), bool>, String> {
+    let mut combos_map: BTreeMap<(String, String), bool> = BTreeMap::new();
+    let mut next_url = Some(SPELLBOOK_TWO_CARD_API_URL.to_owned());
+
+    for page_idx in 0..MAX_SPELLBOOK_PAGES {
+        let Some(url) = next_url.take() else {
+            break;
+        };
+        if !url.starts_with(SPELLBOOK_TWO_CARD_API_PREFIX) {
+            return Err("untrusted_spellbook_next_url".to_owned());
+        }
+        if page_idx > 0 {
+            std::thread::sleep(Duration::from_millis(SPELLBOOK_PACE_MS));
+        }
+        let page = fetch_json(client, &url)?;
+        let results = page
+            .get("results")
+            .and_then(Value::as_array)
+            .or_else(|| page.as_array())
+            .ok_or_else(|| "spellbook_variants_missing".to_owned())?;
+        extract_spellbook_two_card_combos(results, &mut combos_map);
+        next_url = page
+            .get("next")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+    }
+
+    Ok(combos_map)
+}
+
+fn sync_commander_brackets(
+    client: &reqwest::blocking::Client,
+    backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
+) -> Result<Option<String>, String> {
+    // Sequential paced Scryfall queries (respecting Scryfall's 50-100ms policy).
+    let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")?;
+    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
+    let extra_turns = fetch_scryfall_query_names(client, "otag:extra-turn f:commander")?;
+    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
+    let tutors = fetch_scryfall_query_names(client, "otag:tutor -t:land f:commander")?;
+    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
+    let game_changers = fetch_scryfall_query_names(client, "is:gamechanger")?;
+
+    // Query Commander Spellbook's filtered 2-card API (~4k combos, <5 MiB RAM)
+    // instead of buffering the 800+ MiB full variants.json bulk file.
+    let combos_map = fetch_spellbook_two_card_combos(client)?;
 
     if mld.len() < 15 || extra_turns.len() < 15 || tutors.len() < 20 || combos_map.len() < 10 {
         return Err("commander_bracket_manifest_below_sanity_floor".to_owned());
@@ -2079,8 +2305,10 @@ fn decode_common_html_entities(input: &str) -> String {
     input
         .replace("&amp;", "&")
         .replace("&#39;", "'")
+        .replace("&#039;", "'")
         .replace("&#x27;", "'")
         .replace("&#8217;", "'")
+        .replace("&#x2019;", "'")
         .replace("&rsquo;", "'")
         .replace("&apos;", "'")
         .replace("&quot;", "\"")
@@ -2092,6 +2320,8 @@ fn decode_common_html_entities(input: &str) -> String {
 fn strip_html_preserving_lines(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
+    let mut in_script = false;
+    let mut in_style = false;
     while let Some(ch) = chars.next() {
         if ch == '<' {
             let mut tag = String::new();
@@ -2102,6 +2332,29 @@ fn strip_html_preserving_lines(raw: &str) -> String {
                 tag.push(t.to_ascii_lowercase());
             }
             let trimmed = tag.trim();
+            let tag_name = trimmed
+                .split(|c: char| c.is_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            if trimmed.starts_with("/script") {
+                in_script = false;
+                continue;
+            }
+            if trimmed.starts_with("/style") {
+                in_style = false;
+                continue;
+            }
+            if tag_name == "script" && !trimmed.ends_with('/') {
+                in_script = true;
+                continue;
+            }
+            if tag_name == "style" && !trimmed.ends_with('/') {
+                in_style = true;
+                continue;
+            }
+            if in_script || in_style {
+                continue;
+            }
             if trimmed.starts_with("br")
                 || trimmed.starts_with("/p")
                 || trimmed.starts_with("/li")
@@ -2115,10 +2368,12 @@ fn strip_html_preserving_lines(raw: &str) -> String {
                 || trimmed.starts_with("/h6")
             {
                 out.push('\n');
+            } else if trimmed.starts_with("/td") || trimmed.starts_with("/th") {
+                out.push('\t');
             } else {
                 out.push(' ');
             }
-        } else {
+        } else if !in_script && !in_style {
             out.push(ch);
         }
     }
@@ -2160,18 +2415,28 @@ fn sync_canlander_points(
     )
     .map_err(|_| "canlander_validation_failed".to_owned())?;
 
-    let _: uuid::Uuid = backend
+    let entries_json: Vec<Value> = manifest
+        .entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "cardName": entry.card_name,
+                "points": entry.points,
+            })
+        })
+        .collect();
+
+    let published: Value = backend
         .rpc(
-            "record_canlander_sync_run",
+            "publish_canlander_points_manifest",
             &json!({
                 "p_source_url": manifest.source_url,
                 "p_content_digest": manifest.content_digest,
-                "p_entry_count": i32::try_from(manifest.entries.len()).unwrap_or(0),
-                "p_status": "unchanged",
-                "p_legality_revision_id": Value::Null,
+                "p_entries": entries_json,
             }),
         )
-        .map_err(|_| "rpc_record_canlander_sync_run_failed".to_owned())?;
+        .map_err(|_| "rpc_publish_canlander_points_manifest_failed".to_owned())?;
+    tracing::info!(?published, "published canlander points manifest");
 
     if let Ok(reconciled) = backend.rpc::<Value>(
         "reconcile_ai_system_pool_legality",
@@ -2266,6 +2531,175 @@ mod tests {
         )
         .expect("sanity anchors must validate");
         assert_eq!(manifest.entries.len(), 21);
+    }
+
+    #[test]
+    fn strip_html_preserves_table_columns_for_live_canlander_points_page() {
+        let html = r#"
+            <style>body { margin: 0; padding: 0; opacity: 1; }</style>
+            <script>const config = { version: 0 };</script>
+            <p>Updated: 2026</p>
+            <table>
+              <thead><tr><th>Card Name</th><th>Points</th><th>Colors</th><th>Types</th></tr></thead>
+              <tbody>
+                <tr><td>Ancestral Recall</td><td>8</td><td>Blue</td><td>Instant</td></tr>
+                <tr><td>Ancient Tomb</td><td>1</td><td>Colourless</td><td>Land</td></tr>
+                <tr><td>Balance</td><td>1</td><td>White</td><td>Sorcery</td></tr>
+                <tr><td>Black Lotus</td><td>7</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Demonic Tutor</td><td>3</td><td>Black</td><td>Sorcery</td></tr>
+                <tr><td>Dig Through Time</td><td>1</td><td>Blue</td><td>Instant</td></tr>
+                <tr><td>Enlightened Tutor</td><td>1</td><td>White</td><td>Instant</td></tr>
+                <tr><td>Flash</td><td>5</td><td>Blue</td><td>Instant</td></tr>
+                <tr><td>Imperial Seal</td><td>1</td><td>Black</td><td>Sorcery</td></tr>
+                <tr><td>Mana Crypt</td><td>4</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Mox Emerald</td><td>3</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Mox Jet</td><td>3</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Mox Pearl</td><td>3</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Mox Ruby</td><td>3</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Mox Sapphire</td><td>3</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Mystical Tutor</td><td>1</td><td>Blue</td><td>Instant</td></tr>
+                <tr><td>Sol Ring</td><td>3</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Thassa&#8217;s Oracle</td><td>7</td><td>Blue</td><td>Creature</td></tr>
+                <tr><td>Time Vault</td><td>7</td><td>Colourless</td><td>Artifact</td></tr>
+                <tr><td>Time Walk</td><td>5</td><td>Blue</td><td>Sorcery</td></tr>
+                <tr><td>Yawgmoth&#039;s Will</td><td>1</td><td>Black</td><td>Sorcery</td></tr>
+              </tbody>
+            </table>
+        "#;
+        let plain = strip_html_preserving_lines(html);
+        let parsed = parse_canlander_points_text(&plain).expect("HTML table rows must parse");
+        assert_eq!(parsed.len(), 21);
+        assert!(
+            parsed
+                .iter()
+                .any(|(n, p)| n == "Ancestral Recall" && *p == 8)
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|(n, p)| n == "Thassa's Oracle" && *p == 7)
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|(n, p)| n == "Yawgmoth's Will" && *p == 1)
+        );
+        let manifest = build_validated_canlander_manifest(
+            &parsed,
+            DEFAULT_CANLANDER_POINTS_SOURCE_URL,
+            "2026-12-12T12:00:00Z",
+            true,
+        )
+        .expect("live table shape must validate");
+        assert_eq!(manifest.entries.len(), 21);
+    }
+
+    #[test]
+    fn scryfall_evaluator_collects_all_format_legalities_and_pre_fire_across_printings() {
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let mut evaluator = ScryfallStreamEvaluator::new(&vocabulary, false);
+        // First printing seen is a 2025 reprint (not in Pre-FIRE set list), second is from M10 (in Pre-FIRE).
+        evaluator.evaluate_card(&json!({
+            "id": "11111111-1111-4111-8111-111111111111",
+            "oracle_id": "22222222-2222-4222-8222-222222222222",
+            "name": "Lightning Bolt",
+            "set": "fdn",
+            "set_name": "Foundations",
+            "set_type": "core",
+            "digital": false,
+            "layout": "normal",
+            "games": ["paper"],
+            "type_line": "Instant",
+            "mana_cost": "{R}",
+            "cmc": 1.0,
+            "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+            "colors": ["R"],
+            "color_identity": ["R"],
+            "rarity": "uncommon",
+            "finishes": ["nonfoil"],
+            "legalities": {
+                "standard": "not_legal",
+                "pioneer": "not_legal",
+                "modern": "legal",
+                "legacy": "legal",
+                "vintage": "legal",
+                "pauper": "legal",
+                "commander": "legal",
+                "duel": "legal",
+                "premodern": "not_legal",
+                "predh": "legal",
+                "penny": "not_legal",
+                "oathbreaker": "legal",
+                "oldschool": "not_legal",
+                "paupercommander": "legal",
+                "tlr": "legal"
+            }
+        }));
+        evaluator.evaluate_card(&json!({
+            "id": "33333333-3333-4333-8333-333333333333",
+            "oracle_id": "22222222-2222-4222-8222-222222222222",
+            "name": "Lightning Bolt",
+            "set": "m10",
+            "set_name": "Magic 2010",
+            "set_type": "core",
+            "digital": false,
+            "layout": "normal",
+            "games": ["paper"],
+            "type_line": "Instant",
+            "mana_cost": "{R}",
+            "cmc": 1.0,
+            "oracle_text": "Lightning Bolt deals 3 damage to any target.",
+            "colors": ["R"],
+            "color_identity": ["R"],
+            "rarity": "common",
+            "finishes": ["nonfoil"]
+        }));
+        let entries = evaluator.legality_entries();
+        assert_eq!(entries.len(), 1);
+        let statuses = entries[0]["s"].as_str().unwrap().as_bytes();
+        assert_eq!(statuses.len(), DYNAMIC_LEGALITY_FORMATS.len());
+        assert_eq!(statuses[0], b'N'); // standard
+        assert_eq!(statuses[2], b'L'); // modern
+        assert_eq!(statuses[5], b'L'); // pauper
+        assert_eq!(statuses[14], b'L'); // tlr
+        assert_eq!(statuses[PRE_FIRE_MODERN_SLOT], b'L'); // printed in M10, not banned
+        assert_eq!(statuses[CANLANDER_SLOT], b'L'); // derived from vintage legal
+    }
+
+    #[test]
+    fn spellbook_combo_extractor_handles_api_results_and_string_prereqs() {
+        let mut combos = BTreeMap::new();
+        let results = vec![
+            json!({
+                "uses": [{"card": {"name": "Sanguine Bond"}}, {"card": {"name": "Exquisite Blood"}}],
+                "legalities": {"commander": true},
+                "bracketTag": "S",
+                "manaNeeded": "",
+                "easyPrerequisites": ""
+            }),
+            json!({
+                "uses": [{"card": {"name": "Hullbreaker Horror"}}, {"card": {"name": "Sol Ring"}}],
+                "legalities": {"commander": true},
+                "bracketTag": "E",
+                "manaNeeded": "{10}",
+                "easyPrerequisites": ""
+            }),
+            json!({
+                "uses": [{"card": {"name": "Banned A"}}, {"card": {"name": "Banned B"}}],
+                "legalities": {"commander": false},
+                "bracketTag": "R"
+            }),
+        ];
+        extract_spellbook_two_card_combos(&results, &mut combos);
+        assert_eq!(combos.len(), 2);
+        assert_eq!(
+            combos.get(&("exquisite blood".to_owned(), "sanguine bond".to_owned())),
+            Some(&true)
+        );
+        assert_eq!(
+            combos.get(&("hullbreaker horror".to_owned(), "sol ring".to_owned())),
+            Some(&true) // manaNeeded "{10}" len <= 6
+        );
     }
 
     #[test]
@@ -2962,5 +3396,111 @@ mod tests {
         );
         assert_eq!(batch.supported_count, 4);
         assert_eq!(batch.unsupported_count, 0);
+    }
+
+    #[test]
+    fn dynamic_legality_merges_oldschool_printings_and_marks_uncommon_pdh_commanders() {
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let cards = vec![
+            // 1. Reprint of Sol Ring arrives BEFORE Alpha printing: must still merge to `R` in oldschool.
+            json!({
+                "id": "c1111111-1111-4111-8111-111111111111",
+                "oracle_id": "d1111111-1111-4111-8111-111111111111",
+                "name": "Sol Ring",
+                "set": "fdn",
+                "set_name": "Foundations",
+                "set_type": "core",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Artifact",
+                "mana_cost": "{1}",
+                "cmc": 1.0,
+                "oracle_text": "{T}: Add {C}{C}.",
+                "colors": [],
+                "color_identity": [],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"],
+                "legalities": {
+                    "commander": "legal",
+                    "vintage": "restricted",
+                    "oldschool": "not_legal",
+                    "paupercommander": "not_legal"
+                }
+            }),
+            json!({
+                "id": "c1111111-1111-4111-8111-111111111112",
+                "oracle_id": "d1111111-1111-4111-8111-111111111111",
+                "name": "Sol Ring",
+                "set": "lea",
+                "set_name": "Limited Edition Alpha",
+                "set_type": "core",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Artifact",
+                "mana_cost": "{1}",
+                "cmc": 1.0,
+                "oracle_text": "{T}: Add {C}{C}.",
+                "colors": [],
+                "color_identity": [],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"],
+                "legalities": {
+                    "commander": "legal",
+                    "vintage": "restricted",
+                    "oldschool": "restricted",
+                    "paupercommander": "not_legal"
+                }
+            }),
+            // 2. Uncommon creature commander (Tatyova): Scryfall marks paupercommander=not_legal,
+            //    evaluator must promote to `R` (commander-only) without affecting non-creatures like Sol Ring.
+            json!({
+                "id": "c2222222-2222-4222-8222-222222222222",
+                "oracle_id": "d2222222-2222-4222-8222-222222222222",
+                "name": "Tatyova, Benthic Druid",
+                "set": "dom",
+                "set_name": "Dominaria",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Legendary Creature \u{2014} Merfolk Druid",
+                "mana_cost": "{3}{G}{U}",
+                "cmc": 5.0,
+                "oracle_text": "Landfall \u{2014} Whenever a land you control enters, you gain 1 life and draw a card.",
+                "power": "3",
+                "toughness": "3",
+                "colors": ["G", "U"],
+                "color_identity": ["G", "U"],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil"],
+                "legalities": {
+                    "commander": "legal",
+                    "vintage": "legal",
+                    "oldschool": "not_legal",
+                    "paupercommander": "not_legal"
+                }
+            }),
+        ];
+
+        let mut evaluator = ScryfallStreamEvaluator::new(&vocabulary, false);
+        for card in &cards {
+            evaluator.evaluate_card(card);
+        }
+
+        let sol_ring = evaluator
+            .oracle_legalities
+            .get("scryfall:oracle:d1111111-1111-4111-8111-111111111111")
+            .expect("Sol Ring legalities recorded");
+        assert_eq!(sol_ring[OLDSCHOOL_SLOT], b'R');
+        assert_eq!(sol_ring[PAUPERCOMMANDER_SLOT], b'N');
+
+        let tatyova = evaluator
+            .oracle_legalities
+            .get("scryfall:oracle:d2222222-2222-4222-8222-222222222222")
+            .expect("Tatyova legalities recorded");
+        assert_eq!(tatyova[PAUPERCOMMANDER_SLOT], b'R');
+        assert_eq!(tatyova[OLDSCHOOL_SLOT], b'N');
     }
 }
