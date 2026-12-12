@@ -600,6 +600,14 @@ describe("activated ability classification & command construction", () => {
 
     expect(
       classifyAbility(walker, {
+        handle: "ab:2x",
+        kind: "cycling",
+        label: "Cycling {X}",
+      }),
+    ).toEqual({ kind: "cycle-x" });
+
+    expect(
+      classifyAbility(walker, {
         handle: "ab:3",
         kind: "transmute",
         label: "Transmute {1}{U}{U}",
@@ -680,6 +688,16 @@ describe("activated ability classification & command construction", () => {
     const actions = [
       buildActivateManaAction("obj:src", "ab:mana"),
       buildCycleAction("obj:src", "ab:cyc"),
+      buildCycleAction("obj:src", "ab:cycx", 3),
+      {
+        kind: "cast-with-resources",
+        source: "obj:gift",
+        target: null,
+        payment: null,
+        resources: [],
+        giftRecipientSeatId: OPPONENT_SEAT,
+        stickerKicker: true,
+      },
       buildTransmuteAction("obj:src", "ab:trans"),
       buildNinjutsuAction("obj:src", "ab:ninj", "obj:atk1"),
       buildActivateUntargetedAbilityAction("obj:src", "ab:untarg"),

@@ -14,6 +14,7 @@ import {
   buildActivateUntargetedXAction,
   buildActivateWithCostObjectsAction,
   buildActivateWithCreaturesAction,
+  buildCycleAction,
   buildNinjutsuAction,
   buildPlayLandAction,
   buildPlayLandWithEntryColorAction,
@@ -32,6 +33,11 @@ export type ActionSheetRequest =
     }
   | {
       kind: "untargeted-x";
+      object: PlayerObject;
+      ability: PlayerObject["abilities"][number];
+    }
+  | {
+      kind: "cycle-x";
       object: PlayerObject;
       ability: PlayerObject["abilities"][number];
     }
@@ -281,6 +287,19 @@ export function ActionSheet({
         );
       }
     };
+  } else if (request.kind === "cycle-x") {
+    title = cardTitle(request.object);
+    subtitle = request.ability.label;
+    canConfirm = chosenX >= 0;
+    confirmLabel = `Cycle (X = ${chosenX})`;
+    onConfirm = () =>
+      submitAndClose(
+        buildCycleAction(
+          request.object.handle,
+          request.ability.handle,
+          chosenX,
+        ),
+      );
   } else if (request.kind === "untargeted-x") {
     title = cardTitle(request.object);
     subtitle = request.ability.label;
@@ -429,7 +448,9 @@ export function ActionSheet({
           {subtitle && <p className={s.sheetSubtitle}>{subtitle}</p>}
         </div>
 
-        {(request.kind === "untargeted-x" || request.kind === "loyalty-x") && (
+        {(request.kind === "untargeted-x" ||
+          request.kind === "cycle-x" ||
+          request.kind === "loyalty-x") && (
           <div className={s.sheetSection}>
             <span className={s.sheetLabel}>Value for X</span>
             <div className={s.stepperRow}>

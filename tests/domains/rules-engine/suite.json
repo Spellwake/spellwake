@@ -68,6 +68,40 @@
           "CARGO_TARGET_DIR": "{ROOT}/target",
           "RUST_MIN_STACK": "67108864"
         }
+      },
+      {
+        "kind": "cargo",
+        "label": "stage 3, layer/replacement stress, and deterministic soak suites",
+        "args": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "spellwake-card-programs",
+          "--test",
+          "phase1_stage2_closure",
+          "--test",
+          "phase3_stage3_burndown",
+          "--test",
+          "phase4_layers_and_replacements",
+          "--test",
+          "phase4_soak_fuzz",
+          "--test",
+          "stage3_phase_b_systemic_fixes",
+          "--test",
+          "stage3_phase_b2_non_tier3_fixes",
+          "--test",
+          "stage3_phase_b3_systemic_fixes",
+          "--test",
+          "stage3_phase_b4_systemic_fixes",
+          "--test",
+          "stage3_phase_b5_systemic_fixes"
+        ],
+        "cwd": ".",
+        "envExtra": {
+          "CARGO_TARGET_DIR": "{ROOT}/target",
+          "RUST_MIN_STACK": "67108864"
+        }
       }
     ],
     "postgresDbFilters": [],

@@ -58,6 +58,8 @@ jobs:
       # The release qualification runs both captures with that original publication.
       - name: Test reference evidence and comparison guards
         run: python3 -m unittest discover -s tests/reference -p 'test_*.py'
+      - name: Validate rules benchmark specifications
+        run: python3 scripts/rules_benchmarks.py --list
 
   reference-report:
     name: Reference report replay

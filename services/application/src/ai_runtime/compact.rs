@@ -2925,6 +2925,8 @@ mod tests {
                     modes: vec![],
                     use_alternative: false,
                     additional: vec![],
+                    gift_recipient_seat_id: None,
+                    sticker_kicker: false,
                     source: gy_spell,
                     target: None,
                     payment: None,
