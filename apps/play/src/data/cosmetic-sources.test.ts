@@ -112,14 +112,33 @@ test("Pets equip independently and never substitute for a revoked pet", () => {
     id: "e0000007-0004-4000-8000-000000000001",
     name: "Gilt",
   };
+  const thistle: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0005-4000-8000-000000000001",
+    name: "Thistle",
+  };
   expect(petForId(gilt.id)?.action).toBe("Make Gilt flip a coin");
+  expect(petForId(thistle.id)?.action).toBe("Make Thistle grow wildflowers");
   expect(petForId(rattle.id)?.action).toBe("Make Rattle fall apart");
   expect(petForId(wick.id)?.action).toBe("Stoke Wick");
   expect(petForId(cinder.id)?.action).toBe("Make Cinder breathe fire");
   expect(petForId("unrecognized")).toBeUndefined();
-  const owned = [...items, wick, cinder, rattle, gilt];
+  const batch: CosmeticItem[] = [
+    { ...wick, id: "e0000007-0006-4000-8000-000000000001", name: "Hollow" },
+    { ...wick, id: "e0000007-0007-4000-8000-000000000001", name: "Morrow" },
+    { ...wick, id: "e0000007-0008-4000-8000-000000000001", name: "Opal" },
+    { ...wick, id: "e0000007-0009-4000-8000-000000000001", name: "Vesper" },
+  ];
+  expect(batch.map((pet) => petForId(pet.id)?.action)).toEqual([
+    "Draw in Hollow’s disk",
+    "Send Morrow flying",
+    "Make Opal wobble",
+    "Turn Vesper into stardust",
+  ]);
+  const pets = [wick, cinder, rattle, gilt, thistle, ...batch];
+  const owned = [...items, ...pets];
   expect(matching(owned, "pet", " cIN ")).toEqual([cinder]);
-  for (const pet of [wick, cinder, rattle, gilt]) {
+  for (const pet of pets) {
     const appearance = appearanceSchema.parse({ ...legacy, petId: pet.id });
     expect(resolveDefaultSelection(appearance, owned).pet).toBe(pet.id);
     const revoked = owned.filter((item) => item !== pet);

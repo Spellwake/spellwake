@@ -108,6 +108,7 @@ export type MatchSource =
       seatPets?: ReadonlyMap<string, string>;
       seatAppearances?: ReadonlyMap<string, AppearanceSelection>;
       seatNames: ReadonlyMap<string, string>;
+      seatPets?: ReadonlyMap<string, string>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
       artByPrintingId: ReadonlyMap<string, string>;

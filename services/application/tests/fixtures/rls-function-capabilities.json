@@ -43,6 +43,13 @@
   },
   {
     "name": "add_event_ai_bot_seat",
+    "arguments": "p_event_id uuid, p_ai_tier text, p_team_ref text, p_pool_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "add_event_ai_bot_seat",
     "arguments": "p_event_id uuid, p_ai_tier text, p_team_ref text, p_pool_id uuid, p_seat_index integer",
     "roles": [
       "authenticated"
@@ -51,6 +58,13 @@
   {
     "name": "add_room_ai_slot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "adopt_native_response_wait",
+    "arguments": "p_game uuid, p_checkpoint uuid, p_state text, p_owner text, p_fence numeric, p_runtime text, p_programs text, p_kind text, p_seat uuid, p_remaining uuid[]",
     "roles": [
       "service_role"
     ]
@@ -120,6 +134,13 @@
   },
   {
     "name": "begin_catalogue_publication",
+    "arguments": "p_terms jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "begin_commander_pilot_catalogue",
     "arguments": "p_terms jsonb",
     "roles": [
       "service_role"
@@ -573,6 +594,13 @@
   {
     "name": "delete_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_deck uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "deliver_native_between_decision",
+    "arguments": "p_decision uuid, p_basis numeric, p_deadline numeric, p_request uuid, p_seconds integer, p_selected uuid, p_hash text, p_reply text, p_qualification text",
     "roles": [
       "service_role"
     ]
@@ -1129,6 +1157,13 @@
   {
     "name": "pause_match_between_games",
     "arguments": "p_match uuid, p_expected numeric, p_availability numeric, p_incident_at timestamp with time zone, p_kind text, p_proof text, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "pause_native_host_exit",
+    "arguments": "p_instance uuid, p_incident_at timestamp with time zone, p_process integer, p_status text",
     "roles": [
       "service_role"
     ]
@@ -2060,6 +2095,13 @@
     ]
   },
   {
+    "name": "read_native_countdown_work",
+    "arguments": "p_after uuid, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_native_cursor_source",
     "arguments": "p_game uuid, p_viewer uuid, p_token text",
     "roles": [
@@ -2153,6 +2195,13 @@
   {
     "name": "read_native_recovery_work",
     "arguments": "p_after uuid, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_native_restore_original",
+    "arguments": "p_game uuid, p_request uuid, p_terms jsonb",
     "roles": [
       "service_role"
     ]
@@ -2697,6 +2746,13 @@
     ]
   },
   {
+    "name": "register_native_host_watch",
+    "arguments": "p_instance uuid, p_owner text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "register_swiss_tournament",
     "arguments": "p_actor uuid, p_tournament uuid, p_deck_revision uuid, p_request uuid",
     "roles": [
@@ -2727,6 +2783,13 @@
   {
     "name": "reseed_commander_pods_round",
     "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "reserve_native_entropy_seed",
+    "arguments": "p_game uuid, p_checkpoint uuid, p_owner text, p_fence numeric",
     "roles": [
       "service_role"
     ]
