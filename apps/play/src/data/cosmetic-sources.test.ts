@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
+import { petForId } from "@spellwake/game-scene";
 import { appearanceSchema } from "@spellwake/application-contracts";
 import {
   appearanceOf,
   resolveDefaultSelection,
   sameAppearance,
   selectionOf,
-  withWickListing,
 } from "../cosmetics/connected-cosmetics";
 import {
   firstChoice,
@@ -96,17 +96,21 @@ test("only owned pets resolve and ownership alone never auto-equips Wick", () =>
   ).toBeNull();
 });
 
-test("Wick uses paid checkout while the catalogue is loading", () => {
-  const catalogue = withWickListing([]);
-  expect(matching(catalogue, "pet", "")).toEqual([
-    { ...wick, price: "$4.99", isSold: true, isOwned: false },
-  ]);
-});
-
-test("server ownership and price replace the bundled listing without duplicating Wick", () => {
-  const listing = { ...wick, isSold: true, price: "$3.99" };
-  for (const isOwned of [false, true]) {
-    const item = { ...listing, isOwned };
-    expect(withWickListing([item])).toEqual([item]);
+test("Cinder and Wick equip independently and neither substitutes for a revoked pet", () => {
+  const cinder: CosmeticItem = {
+    ...wick,
+    id: "e0000007-0002-4000-8000-000000000001",
+    name: "Cinder",
+  };
+  expect(petForId(wick.id)?.action).toBe("Stoke Wick");
+  expect(petForId(cinder.id)?.action).toBe("Make Cinder breathe fire");
+  expect(petForId("unrecognized")).toBeUndefined();
+  const owned = [...items, wick, cinder];
+  expect(matching(owned, "pet", " cIN ")).toEqual([cinder]);
+  for (const pet of [wick, cinder]) {
+    const appearance = appearanceSchema.parse({ ...legacy, petId: pet.id });
+    expect(resolveDefaultSelection(appearance, owned).pet).toBe(pet.id);
+    const revoked = owned.filter((item) => item !== pet);
+    expect(resolveDefaultSelection(appearance, revoked).pet).toBeNull();
   }
 });

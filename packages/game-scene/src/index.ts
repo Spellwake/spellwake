@@ -158,4 +158,4 @@ export {
   type MountCosmeticDice3DOptions,
 } from "./cosmetic-dice-3d";
 
-export { WICK_ID, wickSubject } from "./wick";
+export { petForId, type PetSpec } from "./pets";

@@ -32,8 +32,8 @@ import {
   SplitStageBackdrop,
 } from "@spellwake/ui";
 import {
-  WICK_ID,
-  wickSubject,
+  petForId,
+  type PetSpec,
   createCosmeticDiceTileSubject,
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
@@ -686,18 +686,18 @@ function Dice3DLookCanvas({
   );
 }
 
-function WickLook({ preview }: { preview: boolean }): ReactElement {
+function PetLook({ pet, preview }: { pet: PetSpec; preview: boolean }): ReactElement {
   const flare = useRef(0);
   const press = useRef<[number, number] | null>(null);
   const factory = useMemo(
-    () => () => wickSubject(import.meta.env.BASE_URL, flare, preview),
-    [preview],
+    () => () => pet.subject(import.meta.env.BASE_URL, flare, preview),
+    [pet, preview],
   );
   const model = (
     <Model3D
       style={{ position: "absolute", inset: 0 }}
       createSubject={factory}
-      subjectKey={preview ? "wick-preview" : "wick-tile"}
+      subjectKey={`${pet.id}-${preview ? "preview" : "tile"}`}
       orbit={preview}
       hoverTilt={false}
       stillWidth={220}
@@ -718,7 +718,7 @@ function WickLook({ preview }: { preview: boolean }): ReactElement {
   return (
     <button
       type="button"
-      aria-label="Stoke Wick"
+      aria-label={pet.action}
       className={pets.preview}
       onPointerDown={(event) => {
         press.current = [event.clientX, event.clientY];
@@ -771,8 +771,9 @@ export function ItemLook({
   const activeBackStyle = previewCtx.backId
     ? resolveCardBack3DStyle(previewCtx.backId)
     : equippedBackStyle;
-  if (kind === "pet" && item?.id === WICK_ID) {
-    return <WickLook preview={size === "preview"} />;
+  if (kind === "pet" && item) {
+    const pet = petForId(item.id);
+    if (pet) return <PetLook pet={pet} preview={size === "preview"} />;
   }
   if (item?.look && "sleeve3d" in item.look) {
     const spec = resolveSleeve3DSpec(item.look.sleeve3d.id);
@@ -897,8 +898,9 @@ export function ItemPreview({
   kind: CosmeticKind;
   showBackdrop?: boolean;
 }): ReactElement {
-  if (kind === "pet" && item?.id === WICK_ID) {
-    return <WickLook preview />;
+  if (kind === "pet" && item) {
+    const pet = petForId(item.id);
+    if (pet) return <PetLook pet={pet} preview />;
   }
   let shown: ReactNode = null;
   if (

@@ -10,7 +10,6 @@ import type {
 import {
   ALL_COSMETIC_DICE_3D_SPECS,
   STORE_DICE_CANONICAL_IDS,
-  WICK_ID,
   resolveDice3DSpec,
 } from "@spellwake/game-scene";
 import {
@@ -68,7 +67,7 @@ import {
  *   choices use the catalogue name and kind.
  * - Prices: read from the rich catalogue when available; hosted checkout shows
  *   the authoritative price before payment.
- * - Pets: Wick follows the same paid listing and hosted checkout flow as other store items.
+ * - Pets follow the same paid listing and hosted checkout flow as other store items.
  */
 const CATEGORIES: readonly CosmeticKind[] = [
   "sleeve",
@@ -610,23 +609,6 @@ function formatUsdCents(cents: number | null): string | null {
     : `$${dollars.toFixed(2)}`;
 }
 
-/** Keep Wick discoverable during catalogue loading. Server listings take precedence. */
-export function withWickListing(items: ShopItem[]): ShopItem[] {
-  if (items.some((item) => item.id === WICK_ID)) return items;
-  return [
-    ...items,
-    {
-      id: WICK_ID,
-      name: "Wick",
-      kind: "pet",
-      look: null,
-      isOwned: false,
-      isSold: true,
-      price: formatUsdCents(499),
-    },
-  ];
-}
-
 export function useConnectedCosmetics(): CosmeticsSource {
   const gap = useAccountGap();
   const { state, services } = useAccount();
@@ -750,9 +732,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
             ? null
             : rich
               ? formatUsdCents(rich.priceCents)
-              : id === WICK_ID && !isFree
-                ? formatUsdCents(499)
-                : null,
+              : null,
         };
       },
     );
@@ -960,7 +940,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
       });
     }
 
-    return withWickListing(base);
+    return base;
   }, [catalogue.items, richById, richQuery.data]);
   const hasEffects = items.some(
     (item) =>
