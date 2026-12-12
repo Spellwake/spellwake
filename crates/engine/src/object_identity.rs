@@ -160,6 +160,8 @@ pub enum ObjectOrigin {
 /// One current incarnation with its immutable origin and ordinary location/status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameObject {
+    #[cfg(debug_assertions)]
+    pub(crate) developer_printing: Option<std::sync::Arc<DeveloperPrinting>>,
     combined: Option<Box<CombinedPermanent>>,
     // On the top component’s destination incarnation, remember its simultaneous
     // arrivals. Receipts reconstructed from exact before/after objects keep this cut.
@@ -181,10 +183,27 @@ pub struct GameObject {
     unearthed: bool,
     face_down: Option<crate::face_down::FaceDownKind>,
 }
+/// Frozen official card and printing IDs for a card created after deck admission.
+#[cfg(debug_assertions)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeveloperPrinting {
+    pub definition: [u8; 16],
+    pub printing: [u8; 16],
+}
+
 impl GameObject {
+    /// Retain art across changes of zone without attributing it to the starting deck.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn developer_printing(&self) -> Option<&DeveloperPrinting> {
+        self.developer_printing.as_deref()
+    }
+
     /// Command-zone synthetic appearance anchor for an emblem's authored triggered abilities.
     pub(crate) fn synthetic_emblem(controller: SeatId) -> Self {
         Self {
+            #[cfg(debug_assertions)]
+            developer_printing: None,
             combined: None,
             other_arrivals: None,
             adventure: false,
@@ -260,6 +279,21 @@ impl GameObject {
     pub fn is_spell_copy(&self) -> bool {
         matches!(self.origin, ObjectOrigin::SpellCopy { .. })
     }
+    /// Front/untransformed baseline definition belonging to this origin (before copy effects).
+    pub(crate) fn front_program<'a>(
+        &'a self,
+        programs: &'a BTreeMap<CardId, Program>,
+    ) -> Option<&'a Program> {
+        if let Some(combined) = &self.combined {
+            return Some(&combined.definition);
+        }
+        match &self.origin {
+            ObjectOrigin::Card(card) => programs.get(card),
+            ObjectOrigin::PermanentSpellCopy { definition }
+            | ObjectOrigin::SpellCopy { definition }
+            | ObjectOrigin::Token { definition } => Some(definition),
+        }
+    }
     /// Baseline before copy effects, from the sole definition belonging to this origin.
     pub(crate) fn base_program<'a>(
         &'a self,
@@ -284,8 +318,14 @@ impl GameObject {
                 }
             }
             ObjectOrigin::PermanentSpellCopy { definition }
-            | ObjectOrigin::SpellCopy { definition }
-            | ObjectOrigin::Token { definition } => Some(definition),
+            | ObjectOrigin::Token { definition } => {
+                if self.transformed {
+                    definition.back_face()
+                } else {
+                    Some(definition)
+                }
+            }
+            ObjectOrigin::SpellCopy { definition } => Some(definition),
         }
     }
     pub fn owner(&self) -> SeatId {
@@ -503,6 +543,20 @@ pub enum ObjectIdentityError {
 }
 
 impl GameObjects {
+    #[cfg(debug_assertions)]
+    pub(crate) fn mark_developer_card(
+        &mut self,
+        object: ObjectId,
+        printing: DeveloperPrinting,
+    ) -> Result<(), ObjectIdentityError> {
+        let card = self
+            .current
+            .get_mut(&object)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        card.developer_printing = Some(std::sync::Arc::new(printing));
+        Ok(())
+    }
+
     pub(crate) fn attack_allocation_mark(&self) -> [u64; 2] {
         [self.revision, self.next_identity]
     }
@@ -627,22 +681,6 @@ impl GameObjects {
             return Err(ObjectIdentityError::NotCard);
         }
         object.prototype = true;
-        Ok(())
-    }
-    pub(crate) fn preview_spell_copy(
-        &mut self,
-        id: ObjectId,
-        definition: Program,
-    ) -> Result<(), ObjectIdentityError> {
-        let object = self
-            .current
-            .get_mut(&id)
-            .ok_or(ObjectIdentityError::UnknownObject)?;
-        object.origin = ObjectOrigin::SpellCopy {
-            definition: Box::new(definition),
-        };
-        object.zone = ObjectZone::Stack;
-        object.tapped = None;
         Ok(())
     }
     pub(crate) fn enter_transformed(&mut self, id: ObjectId) -> Result<(), ObjectIdentityError> {
@@ -1177,6 +1215,8 @@ impl GameObjects {
         let (id, next_identity) = self.allocate_identity()?;
         let (zone, controller) = destination.placement(owner);
         let after = GameObject {
+            #[cfg(debug_assertions)]
+            developer_printing: None,
             combined: None,
             other_arrivals: None,
             id,
@@ -1227,6 +1267,8 @@ impl GameObjects {
             id,
             GameObject {
                 id,
+                #[cfg(debug_assertions)]
+                developer_printing: None,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::PermanentSpellCopy {
@@ -1269,6 +1311,8 @@ impl GameObjects {
             id,
             GameObject {
                 id,
+                #[cfg(debug_assertions)]
+                developer_printing: None,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::SpellCopy {
@@ -1404,6 +1448,8 @@ impl GameObjects {
                 .checked_add(1)
                 .ok_or(ObjectIdentityError::RevisionExhausted)?;
             let object = GameObject {
+                #[cfg(debug_assertions)]
+                developer_printing: None,
                 combined: None,
                 other_arrivals: None,
                 id: ObjectId(identity),
@@ -1465,6 +1511,13 @@ impl GameObjects {
         }
         Ok((next, movements))
     }
+    /// True when CR 111.8 / CR 707.10a forbids this departed token or spell copy from moving zones.
+    pub(crate) fn is_departed_token_or_copy(&self, object: &GameObject) -> bool {
+        (object.is_token()
+            && object.zone() != ObjectZone::Battlefield
+            && !self.persistent_token_owners.contains(&object.owner()))
+            || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
+    }
     fn apply_zone_move_in_place(
         &mut self,
         expected: u64,
@@ -1475,10 +1528,7 @@ impl GameObjects {
             return Err(ObjectIdentityError::StaleRevision);
         }
         if let Some(object) = self.get(object)
-            && ((object.is_token()
-                && object.zone() != ObjectZone::Battlefield
-                && !self.persistent_token_owners.contains(&object.owner()))
-                || (object.is_spell_copy() && object.zone() != ObjectZone::Stack))
+            && self.is_departed_token_or_copy(object)
         {
             return Ok(ZoneMoveOutcome::Unchanged {
                 object: object.clone(),
@@ -1496,6 +1546,8 @@ impl GameObjects {
         }
         let (id, next_identity) = self.allocate_identity()?;
         let after = GameObject {
+            #[cfg(debug_assertions)]
+            developer_printing: before.developer_printing.clone(),
             combined: None,
             other_arrivals: None,
             id,

@@ -217,8 +217,14 @@ export function CosmeticsDialog({
   const galleryRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(galleryRef, `${filter}|${kind}|${query}`);
 
-  const categories = (ready?.categories ?? []).filter(
-    (k) => k !== "pet" || !isAppearance || selection?.optional?.includes("pet"),
+  const readyCategories = ready?.categories;
+  const optionalSelection = selection?.optional;
+  const categories = useMemo(
+    () =>
+      (readyCategories ?? []).filter(
+        (k) => k !== "pet" || !isAppearance || optionalSelection?.includes("pet"),
+      ),
+    [readyCategories, isAppearance, optionalSelection],
   );
   useEffect(() => {
     if (categories.length > 0 && !categories.includes(kind)) {

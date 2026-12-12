@@ -376,7 +376,9 @@ export function useConnectedSupply(): SupplySource {
   });
 
   // One purchase at a time, held open until its outcome is known.
-  const [purchase, setPurchase] = useState<Purchase | null>(null);
+  const [purchase, setPurchase] = useState<
+    (Purchase & { setName?: string | undefined }) | null
+  >(null);
   const [wantsSubmit, setWantsSubmit] = useState<JournalIntent | null>(null);
   const [completed, setCompleted] = useState<Completed | null>(null);
   const [isFailureDismissed, setIsFailureDismissed] = useState(false);
@@ -384,7 +386,10 @@ export function useConnectedSupply(): SupplySource {
     purchase ? { kind: purchase.kind ?? "pack_buy", targetId: purchase.tileId } : null,
   );
   const { journal, run } = command;
-  const withStage = (current: Purchase, stage: PurchaseStage): Purchase => ({
+  const withStage = (
+    current: Purchase & { setName?: string | undefined },
+    stage: PurchaseStage,
+  ): Purchase & { setName?: string | undefined } => ({
     ...current,
     stage,
   });
@@ -396,7 +401,12 @@ export function useConnectedSupply(): SupplySource {
           const item = tiles.find((entry) => entry.kind === "product" && entry.id === current.tileId);
           setCompleted({
             kind: "bought",
-            setName: item?.kind === "product" ? item.setName : (productList.find((entry) => entry.id === current.tileId)?.setName ?? "sealed"),
+            setName:
+              current.setName ??
+              (item?.kind === "product"
+                ? item.setName
+                : (productList.find((entry) => entry.id === current.tileId)
+                    ?.setName ?? "")),
             quantity: current.quantity,
           });
           return null;
@@ -608,11 +618,17 @@ export function useConnectedSupply(): SupplySource {
       saved: page.approvedSetIds,
       results:
         page.publication !== null
-          ? winners.map((w) => ({
-              name: w.name,
-              votes: Number(w.finalApprovals ?? 0),
-              packs: Number(w.dropQuantity ?? 0),
-            }))
+          ? winners.map((w) => {
+              const votes =
+                w.finalApprovals != null && Number.isFinite(Number(w.finalApprovals))
+                  ? Number(w.finalApprovals)
+                  : null;
+              const packs =
+                w.dropQuantity != null && Number.isFinite(Number(w.dropQuantity))
+                  ? Number(w.dropQuantity)
+                  : null;
+              return { name: w.name, votes, packs };
+            })
           : null,
       readFailed: ballotQuery.isError,
       save: ballotSave,
@@ -712,14 +728,14 @@ export function useConnectedSupply(): SupplySource {
       );
       if (!tile) return;
       if (tile.recipeId === null) {
-        setPurchase({ kind: "sealed_buy", tileId, quantity, terms, stage: { kind: "pending" } });
+        setPurchase({ kind: "sealed_buy", tileId, setName: tile.setName, quantity, terms, stage: { kind: "pending" } });
         setWantsSubmit({ kind: "sealed_buy", command: {
           requestId: crypto.randomUUID(), poolId: terms.policyId, sealedProductId: tileId, quantity,
           maxTotalCoins: terms.totalText,
         } });
         return;
       }
-      setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
+      setPurchase({ tileId, setName: tile.setName, quantity, terms, stage: { kind: "pending" } });
       setWantsSubmit({
         kind: "pack_buy",
         command: {

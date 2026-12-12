@@ -318,16 +318,38 @@ pub(super) async fn detail(
                 Err(e) => return actor_error(e),
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
-            if let Ok(ApiResponse::Success { data: handle_data }) = client.authenticated_rpc(
+            let handle_resp = match client.authenticated_rpc(
                 &token,
                 "read_event_participant_handles",
                 &json!({ "p_event_id": event_id }),
             ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            if let ApiResponse::Success { data: handle_data } = handle_resp {
                 if let (Some(ev_obj), Some(host_name)) = (
                     event_row.as_object_mut(),
                     handle_data.get("hostUsername").cloned(),
                 ) {
                     ev_obj.insert("host_username".to_owned(), host_name);
+                    for field in ["occupiedSeats", "ownPodSeats"] {
+                        if let Some(indices) = handle_data.get(field).filter(|v| v.is_array()) {
+                            ev_obj.insert(field.to_owned(), indices.clone());
+                        }
+                    }
+                }
+                // Blind lobbies expose one readiness flag and the host's own bots.
+                if let (Some(ev), Some(ready)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("allReady").and_then(Value::as_bool),
+                ) {
+                    ev.insert("allReady".to_owned(), Value::Bool(ready));
+                }
+                if let (Some(rows), Some(bots)) = (
+                    participants.as_array_mut(),
+                    handle_data.get("sponsoredBots").and_then(Value::as_array),
+                ) {
+                    rows.extend_from_slice(bots);
                 }
                 if let (Some(rows), Some(part_map)) = (
                     participants.as_array_mut(),
@@ -348,7 +370,7 @@ pub(super) async fn detail(
                     }
                 }
             }
-            // Redact other participants' deck_revision_id UUIDs; expose a boolean deckSubmitted flag instead.
+            // Redact other participants' deck_revision_id UUIDs; expose a boolean deck_submitted flag instead.
             let caller_id = actor.account().map(|id| id.to_string());
             if let Some(rows) = participants.as_array_mut() {
                 for row in rows {
@@ -359,6 +381,7 @@ pub(super) async fn detail(
                         let has_deck = obj
                             .get("deck_revision_id")
                             .is_some_and(|v| !v.is_null());
+                        obj.insert("deck_submitted".to_owned(), Value::Bool(has_deck));
                         obj.insert("deckSubmitted".to_owned(), Value::Bool(has_deck));
                         if !is_self {
                             obj.insert("deck_revision_id".to_owned(), Value::Null);
@@ -375,22 +398,56 @@ pub(super) async fn detail(
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let lent_decks = client
-                .authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
-                    ),
-                )
-                .unwrap_or_else(|_| json!([]));
-            let messages = client
-                .authenticated_table_get(
-                    &token,
-                    &format!(
-                        "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.asc&limit=100&select=id,sender_account_id,kind,body,created_at"
-                    ),
-                )
-                .unwrap_or_else(|_| json!([]));
+            let lent_decks = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let mut messages = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.desc,id.desc&limit=100&select=id,sender_account_id,kind,body,created_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            // Page from the newest end, then deliver the window in reading order.
+            if let Some(rows) = messages.as_array_mut() {
+                rows.reverse();
+            }
+            let match_rows = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=1&select=id,state"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let active_match_id = match_rows
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|row| {
+                    let st = row.get("state").and_then(Value::as_str).unwrap_or("");
+                    if matches!(st, "completed" | "canceled" | "abandoned" | "voided")
+                        || (st == "ready" && event_row.get("tournament_structure").and_then(Value::as_str) == Some("single_match"))
+                    {
+                        None
+                    } else {
+                        row.get("id").and_then(Value::as_str).map(str::to_owned)
+                    }
+                });
+            if let Some(ev_obj) = event_row.as_object_mut() {
+                ev_obj.insert(
+                    "active_match_id".to_owned(),
+                    active_match_id.map_or(Value::Null, Value::String),
+                );
+            }
             success(json!({
                 "event": event_row,
                 "participants": participants,
@@ -526,16 +583,14 @@ pub(super) async fn cancel(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AddBotBody {
-    #[serde(default = "default_ai_tier")]
-    ai_tier: String,
+    #[serde(default)]
+    seat_index: Option<u8>,
+    #[serde(default)]
+    ai_tier: crate::ai_runtime::AiTier,
     #[serde(default)]
     team_ref: Option<String>,
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     pool_id: Option<Uuid>,
-}
-
-fn default_ai_tier() -> String {
-    "normal".to_owned()
 }
 
 /// `POST /v1/events/{event}/bots`: host adds an AI bot seat (paying refundable hold for packs/prize share).
@@ -552,8 +607,8 @@ pub(super) async fn add_bot(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if !matches!(input.ai_tier.as_str(), "normal" | "advanced") {
-        return fail(StatusCode::BAD_REQUEST, "aiTier", "invalid");
+    if input.seat_index.is_some_and(|index| index >= 128) {
+        return fail(StatusCode::BAD_REQUEST, "seatIndex", "invalid");
     }
     state
         .blocking(move |config| {
@@ -565,6 +620,7 @@ pub(super) async fn add_bot(
                         &json!({
                             "p_event_id": event_id,
                             "p_ai_tier": input.ai_tier,
+                            "p_seat_index": input.seat_index,
                             "p_team_ref": input.team_ref,
                             "p_pool_id": input.pool_id,
                         }),
@@ -577,7 +633,54 @@ pub(super) async fn add_bot(
         .await
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetBotTierBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    participant_id: Uuid,
+    ai_tier: crate::ai_runtime::AiTier,
+}
+
+/// Changes a sponsored event bot in place, preserving its seat, loans and entry hold.
+/// Invalid identifiers or tiers return 400. The authenticated RPC checks host and lobby state.
+pub(super) async fn set_bot_tier(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetBotTierBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "set_event_ai_bot_tier",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                            "p_ai_tier": input.ai_tier,
+                        }),
+                    )
+                }),
+                &["event", "participant"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
 /// `POST /v1/events/{event}/start`: host starts a filled lobby atomically.
+/// For `single_match` events when native Commander gameplay is configured, also
+/// provisions a backing room, admits the seated decks, links `app.match.event_id`,
+/// and opens Game 1 immediately.
 pub(super) async fn start(
     State(state): State<ApiState>,
     path: IdentifierPath,
@@ -596,15 +699,285 @@ pub(super) async fn start(
     };
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(&token, "start_event", &json!({ "p_event_id": event_id }))
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let start_result = config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "start_event", &json!({ "p_event_id": event_id }))
+            });
+            let mut data = match start_result {
+                Ok(ApiResponse::Success { data }) => data,
+                other => return relay_event_rpc(other, &["event"], StatusCode::OK),
+            };
+
+            if data.get("state").and_then(Value::as_str) != Some("running")
+                || data.get("singleMatch").and_then(Value::as_bool) != Some(true)
+            {
+                return success(data);
+            }
+            let Some(format_key) = data
+                .get("formatKey")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                tracing::warn!(%event_id, "start_event response missing formatKey");
+                return unavailable();
+            };
+            let Ok(backend) = config.backend("spellwake-event-start") else {
+                return unavailable();
+            };
+
+            if format_key != "commander" {
+                match provision_non_commander_single_match(&backend, event_id) {
+                    Ok(NonCommanderLaunch::Preparing) => {
+                        data["preparing"] = json!(true);
+                        (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
+                    }
+                    Ok(NonCommanderLaunch::Ready { room_id }) => {
+                        data["roomId"] = json!(room_id);
+                        data["backingRoomReady"] = json!(true);
+                        success(data)
+                    }
+                    Ok(NonCommanderLaunch::Opened { match_id, game_id }) => {
+                        data["matchId"] = json!(match_id);
+                        data["gameId"] = json!(game_id);
+                        success(data)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%event_id, %format_key, ?error, "non-commander single match launch failed");
+                        fail(StatusCode::CONFLICT, "event", error.message())
+                    }
+                }
+            } else {
+                let (Some(runtime), Some(manifest)) =
+                    (&config.native_views, &config.commander_admission)
+                else {
+                    return unavailable();
+                };
+                match admit_and_open_single_match(&backend, runtime, manifest, event_id) {
+                    Ok(Launch::Preparing) => {
+                        data["preparing"] = json!(true);
+                        (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
+                    }
+                    Ok(Launch::Opened { match_id, game_id }) => {
+                        data["matchId"] = json!(match_id);
+                        data["gameId"] = json!(game_id);
+                        success(data)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%event_id, ?error, "single match launch failed");
+                        fail(StatusCode::CONFLICT, "event", error.message())
+                    }
+                }
+            }
         })
         .await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Launch {
+    Preparing,
+    Opened { match_id: Uuid, game_id: Uuid },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum LaunchError {
+    Unavailable,
+    Deck,
+    NoBotDeck,
+    Quota,
+    BasicQuota,
+    ActiveMatch,
+    Opening,
+}
+
+impl LaunchError {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::Deck => "A selected deck couldn’t be admitted to this Commander table.",
+            Self::NoBotDeck => "No curated deck fits this table. Lend the bot a deck and retry.",
+            Self::Quota => "Daily Advanced Bot limit reached.",
+            Self::BasicQuota => "Basic Bots are cooling down. Try again tomorrow.",
+            Self::ActiveMatch => "Finish your active match before starting another.",
+            Self::Opening => "The match is reserved but the game couldn’t open. Retry start.",
+            Self::Unavailable => "The table couldn’t start. Retry start.",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "phase"
+)]
+enum EventRoom {
+    Preparing,
+    Ready {
+        room_id: Uuid,
+        revision: crate::amount::Amount,
+    },
+    Reserved {
+        match_id: Uuid,
+        game_id: Uuid,
+    },
+    Active {
+        match_id: Uuid,
+        game_id: Uuid,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NonCommanderLaunch {
+    Preparing,
+    Ready { room_id: Uuid },
+    Opened { match_id: Uuid, game_id: Uuid },
+}
+
+fn provision_non_commander_single_match(
+    backend: &BackendClient,
+    event_id: Uuid,
+) -> Result<NonCommanderLaunch, LaunchError> {
+    let provision: ApiResponse<EventRoom> = backend
+        .rpc(
+            "provision_event_backing_room",
+            &json!({
+                "p_event_id": event_id,
+                "p_profile_id": Value::Null,
+                "p_legality": Value::Null,
+                "p_release": Value::Null,
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
+            LaunchError::Unavailable
+        })?;
+    let room = match provision {
+        ApiResponse::Success { data } => data,
+        ApiResponse::Fail { data } if data.contains_key("botDeck") => {
+            return Err(LaunchError::NoBotDeck);
+        }
+        _ => return Err(LaunchError::Unavailable),
+    };
+    match room {
+        EventRoom::Preparing => Ok(NonCommanderLaunch::Preparing),
+        EventRoom::Ready { room_id, .. } => Ok(NonCommanderLaunch::Ready { room_id }),
+        EventRoom::Active { match_id, game_id } | EventRoom::Reserved { match_id, game_id } => {
+            Ok(NonCommanderLaunch::Opened { match_id, game_id })
+        }
+    }
+}
+
+fn admit_and_open_single_match(
+    backend: &BackendClient,
+    runtime: &crate::native_game::NativeGameRuntime,
+    manifest: &crate::native_game::CommanderRelease,
+    event_id: Uuid,
+) -> Result<Launch, LaunchError> {
+    let provision: ApiResponse<EventRoom> = backend
+        .rpc(
+            "provision_event_backing_room",
+            &json!({
+                "p_event_id": event_id, "p_profile_id": manifest.profile_id,
+                "p_legality": manifest.legality_revision_id, "p_release": manifest.release_id,
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
+            LaunchError::Unavailable
+        })?;
+    let room = match provision {
+        ApiResponse::Success { data } => data,
+        ApiResponse::Fail { data } if data.contains_key("botDeck") => {
+            return Err(LaunchError::NoBotDeck);
+        }
+        _ => return Err(LaunchError::Unavailable),
+    };
+    let (match_id, game_id) = match room {
+        EventRoom::Preparing => return Ok(Launch::Preparing),
+        EventRoom::Active { match_id, game_id } => return Ok(Launch::Opened { match_id, game_id }),
+        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
+        EventRoom::Ready { room_id, revision } => {
+            reserve_event_match(backend, runtime, manifest, room_id, &revision)?
+        }
+    };
+    let finalized: ApiResponse<Value> = backend
+        .rpc(
+            "finalize_event_single_match",
+            &json!({"p_event_id": event_id, "p_match_id": match_id, "p_game_id": game_id}),
+        )
+        .map_err(|_| LaunchError::Unavailable)?;
+    if !matches!(finalized, ApiResponse::Success { .. }) {
+        return Err(LaunchError::Unavailable);
+    }
+    match crate::native_game::open_commander_game_with_runtime(
+        backend.clone(),
+        runtime,
+        manifest,
+        game_id,
+    ) {
+        Ok(true) => Ok(Launch::Opened { match_id, game_id }),
+        Ok(false) => Ok(Launch::Preparing),
+        Err(err) => {
+            tracing::warn!(%event_id, %match_id, %game_id, ?err, "commander opening failed");
+            Err(LaunchError::Opening)
+        }
+    }
+}
+
+fn reserve_event_match(
+    backend: &BackendClient,
+    runtime: &crate::native_game::NativeGameRuntime,
+    manifest: &crate::native_game::CommanderRelease,
+    room_id: Uuid,
+    revision: &crate::amount::Amount,
+) -> Result<(Uuid, Uuid), LaunchError> {
+    let repo =
+        crate::native_game::preparation_source::NativePreparationRepository::new(backend.clone());
+    let observation = repo
+        .room(
+            room_id,
+            revision,
+            manifest.release_id,
+            manifest.legality_revision_id,
+        )
+        .map_err(|err| {
+            tracing::warn!(%room_id, ?err, "read_native_room_source failed");
+            LaunchError::Unavailable
+        })?
+        .ok_or(LaunchError::Unavailable)?;
+    let (qualification, inputs) = runtime
+        .prepare_commander_event_start(manifest, &observation)
+        .ok_or(LaunchError::Deck)?;
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Reservation {
+        resource_id: Uuid,
+        game_id: Uuid,
+    }
+    let started: ApiResponse<Reservation> = backend
+        .rpc(
+            "start_room_match",
+            &json!({
+                "p_room": room_id, "p_expected": revision.to_string(),
+                "p_release": manifest.release_id, "p_legality": manifest.legality_revision_id,
+                "p_qualification": qualification, "p_inputs": inputs, "p_request": Uuid::new_v4(),
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%room_id, ?err, "start_room_match failed");
+            LaunchError::Unavailable
+        })?;
+    match started {
+        ApiResponse::Success { data } => Ok((data.resource_id, data.game_id)),
+        ApiResponse::Fail { data } if data.contains_key("aiQuota") => Err(LaunchError::Quota),
+        ApiResponse::Fail { data } if data.contains_key("basicAiQuota") => {
+            Err(LaunchError::BasicQuota)
+        }
+        ApiResponse::Fail { data } if data.contains_key("match") => Err(LaunchError::ActiveMatch),
+        other => {
+            tracing::warn!(%room_id, ?other, "room reservation rejected");
+            Err(LaunchError::Unavailable)
+        }
+    }
 }
 
 /// `POST /v1/events/{event}/drop`: drop from a running event (forfeits remaining rounds, frees commitment).
@@ -922,7 +1295,7 @@ struct SetLentDecksBody {
     deck_ids: Vec<Uuid>,
 }
 
-/// `POST /v1/events/{event}/lent-decks`: host lends specific Open Play decks to a seated guest.
+/// `POST /v1/events/{event}/lent-decks`: offer Open Play decks to a guest or bot.
 pub(super) async fn set_lent_decks(
     State(state): State<ApiState>,
     path: IdentifierPath,
@@ -932,11 +1305,11 @@ pub(super) async fn set_lent_decks(
         Ok(id) => id,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
     };
-    let (token, input): (String, SetLentDecksBody) = match parse_event_body(request, 8 * 1024).await
-    {
-        Ok(v) => v,
-        Err(resp) => return resp,
-    };
+    let (token, input): (String, SetLentDecksBody) =
+        match parse_event_body(request, 256 * 1024).await {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
     state
         .blocking(move |config| {
             relay_event_rpc(

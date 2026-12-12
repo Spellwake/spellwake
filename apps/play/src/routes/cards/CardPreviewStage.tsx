@@ -37,6 +37,7 @@ export function CardPreviewStage({
   squareCorners = false,
   hideFinishTag = false,
   reportStatus = false,
+  pending = false,
   rotation = 0,
   flipped = false,
   size = "default",
@@ -55,6 +56,8 @@ export function CardPreviewStage({
   squareCorners?: boolean | undefined;
   hideFinishTag?: boolean;
   reportStatus?: boolean;
+  /** True while the host is still resolving/baking `url`. */
+  pending?: boolean;
   rotation?: 0 | 90 | 180 | 270;
   /** Toggle to trigger a 3D Y-axis card flip animation (front <-> back face). */
   flipped?: boolean;
@@ -75,6 +78,7 @@ export function CardPreviewStage({
   const [isLifted, setIsLifted] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
   const prevFlippedRef = useRef(flipped);
+  const prevUrlForFlipRef = useRef(url);
   const flippingRef = useRef(false);
   const latestPropsRef = useRef({ url, name });
   latestPropsRef.current = { url, name };
@@ -110,12 +114,16 @@ export function CardPreviewStage({
   };
 
   useEffect(() => {
+    const urlChanged = prevUrlForFlipRef.current !== url;
+    prevUrlForFlipRef.current = url;
     if (prevFlippedRef.current === flipped) return;
     prevFlippedRef.current = flipped;
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced) {
+    // If the card itself changed alongside flipped resetting to false (switching
+    // away from a flipped DFC), snap straight to the new card instead of flipping.
+    if (prefersReduced || (urlChanged && !flipped)) {
       setDisplayedUrl(latestPropsRef.current.url);
       setDisplayedName(latestPropsRef.current.name);
       return;
@@ -204,6 +212,7 @@ export function CardPreviewStage({
           interactiveFoil={interactiveFoil}
           hideFinishTag={hideFinishTag}
           reportStatus={reportStatus}
+          pending={pending}
           loading="eager"
           {...(onStateChange ? { onStateChange } : {})}
         />

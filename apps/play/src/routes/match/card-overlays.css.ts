@@ -1,10 +1,13 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
+import {
+  glassEdge,
+  navigationGlass,
+  touch,
+  TOUCH_TARGET,
+} from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
-
-const brass = "#d7b77c";
-const teal = "#5ec7c4";
-const smokedGlass = "rgba(12, 16, 23, 0.88)";
 
 /* Direct Up-In-Your-Face Card Inspection (S1-07 Rev 2) ------------------- */
 
@@ -18,19 +21,18 @@ export const inspectBackdrop = style({
   justifyContent: "center",
   gap: "14px",
   padding: "24px",
-  background: "rgba(6, 8, 12, 0.62)",
-  backdropFilter: "blur(6px)",
+  background: t.glass.recessed,
+  backdropFilter: t.glass.blurControl,
 });
 
 export const inspectCardFrame = style({
   position: "relative",
   width: "min(480px, 84vw, 72vh)",
   aspectRatio: "63 / 88",
-  borderRadius: "14px",
-  boxShadow:
-    "0 28px 64px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(215, 183, 124, 0.36)",
+  borderRadius: t.radius.lg,
+  boxShadow: t.shadow.modal,
   overflow: "hidden",
-  background: "#12161f",
+  background: t.ink.inverse,
   flexShrink: 0,
 });
 
@@ -50,8 +52,8 @@ export const inspectFallbackFace = style({
   flexDirection: "column",
   padding: "18px",
   gap: "10px",
-  background: "linear-gradient(160deg, #1b202b, #0e121a)",
-  color: "#eee7db",
+  background: t.glass.elevated,
+  color: t.ink.ivory,
   fontFamily: shellTokens.serif,
 });
 
@@ -61,23 +63,23 @@ export const inspectFallbackHeader = style({
   alignItems: "baseline",
   gap: "8px",
   paddingBottom: "8px",
-  borderBottom: "1px solid rgba(215, 183, 124, 0.3)",
-  fontSize: "20px",
+  borderBottom: `1px solid ${glassEdge}`,
+  fontSize: t.type.xl,
   fontWeight: 600,
 });
 
 export const inspectFallbackType = style({
-  fontSize: "14px",
-  color: brass,
+  fontSize: t.type.sm,
+  color: t.ink.gold,
   letterSpacing: "0.02em",
 });
 
 export const inspectFallbackRules = style({
   flex: 1,
   margin: 0,
-  fontSize: "15px",
+  fontSize: t.type.sm,
   lineHeight: 1.45,
-  color: "#e6dfd2",
+  color: t.ink.secondary,
   whiteSpace: "pre-wrap",
   overflowY: "auto",
 });
@@ -101,20 +103,19 @@ export const onCardAbilityBand = style({
   width: "100%",
   textAlign: "left",
   padding: "8px 10px",
-  borderRadius: "6px",
-  border: `1.5px solid ${brass}`,
-  background: "rgba(12, 16, 23, 0.78)",
-  backdropFilter: "blur(6px)",
-  boxShadow: "0 0 14px rgba(215, 183, 124, 0.28)",
-  color: "#fff4d8",
-  font: `500 13px/1.3 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
+  borderRadius: t.radius.sm,
+  border: `1.5px solid ${t.ink.gold}`,
+  ...navigationGlass,
+  boxShadow: t.shadow.card,
+  color: t.ink.ivoryHover,
+  font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
   cursor: "pointer",
-  transition: "border-color 140ms ease, background 140ms ease, box-shadow 140ms ease",
+  transition:
+    "border-color 140ms ease, background 140ms ease, box-shadow 140ms ease",
   selectors: {
     "&:hover:not(:disabled)": {
-      borderColor: teal,
-      background: "rgba(16, 24, 34, 0.9)",
-      boxShadow: "0 0 16px rgba(94, 199, 196, 0.38)",
+      borderColor: t.status.infoInk,
+      background: t.glass.elevated,
     },
     "&:disabled": {
       opacity: 0.55,
@@ -131,54 +132,15 @@ export const onCardAbilityTag = style({
   display: "inline-block",
   marginRight: "6px",
   padding: "1px 5px",
-  borderRadius: "4px",
-  background: "rgba(215, 183, 124, 0.22)",
-  border: "1px solid rgba(215, 183, 124, 0.45)",
-  color: brass,
-  fontSize: "10px",
+  borderRadius: t.radius.sm,
+  background: t.chrome.selected,
+  border: `1px solid ${glassEdge}`,
+  color: t.ink.gold,
+  fontSize: t.type.xs,
   fontWeight: 600,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
   verticalAlign: "middle",
-});
-
-export const inspectBottomBar = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-});
-
-export const inspectPillButton = style({
-  appearance: "none",
-  padding: "9px 18px",
-  borderRadius: "7px",
-  border: `1px solid ${brass}`,
-  background:
-    "linear-gradient(180deg, rgba(169, 138, 89, 0.34), rgba(12, 16, 23, 0.9))",
-  backdropFilter: "blur(12px)",
-  color: "#eee7db",
-  font: `500 16px/1.15 ${shellTokens.serif}`,
-  cursor: "pointer",
-  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.45)",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: "#f0d7a0",
-      background:
-        "linear-gradient(180deg, rgba(196, 162, 108, 0.44), rgba(16, 20, 28, 0.92))",
-    },
-    "&:disabled": { opacity: 0.55, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
-export const inspectHint = style({
-  margin: 0,
-  font: `400 13px/1.2 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
-  color: "#bdb5a7",
-  textShadow: "0 1px 4px rgba(0, 0, 0, 0.9)",
 });
 
 /* Universal Folded-Fan Stack Browser (S1-06 Rev 2) ----------------------- */
@@ -196,8 +158,8 @@ export const fanBackdrop = style({
   overscrollBehavior: "contain",
   outline: "none",
   userSelect: "none",
-  background: "rgba(6, 8, 12, 0.54)",
-  backdropFilter: "blur(5px)",
+  background: t.glass.recessed,
+  backdropFilter: t.glass.blurControl,
 });
 
 export const fanStage = style({
@@ -220,10 +182,10 @@ export const fanCardButton = style({
   width: "min(206px, 26vh)",
   aspectRatio: "63 / 88",
   padding: 0,
-  borderRadius: "10px",
-  border: "1px solid rgba(215, 183, 124, 0.28)",
-  background: "#12161f",
-  boxShadow: "0 16px 36px rgba(0, 0, 0, 0.62)",
+  borderRadius: t.radius.md,
+  border: `1px solid ${glassEdge}`,
+  background: t.ink.inverse,
+  boxShadow: t.shadow.panel,
   overflow: "hidden",
   cursor: "pointer",
   pointerEvents: "auto",
@@ -231,9 +193,8 @@ export const fanCardButton = style({
   transition: "border-color 140ms ease, box-shadow 140ms ease",
   selectors: {
     '&[data-focused="true"]': {
-      borderColor: brass,
-      boxShadow:
-        "0 24px 48px rgba(0, 0, 0, 0.78), 0 0 18px rgba(215, 183, 124, 0.36)",
+      borderColor: t.ink.gold,
+      boxShadow: t.shadow.panel,
     },
     '&[data-hidden-face="true"]': {
       cursor: "default",
@@ -261,11 +222,11 @@ export const fanCardFallback = style({
   flexDirection: "column",
   justifyContent: "space-between",
   padding: "10px",
-  background: "linear-gradient(155deg, #1b202b, #0e121a)",
-  color: "#eee7db",
+  background: t.glass.elevated,
+  color: t.ink.ivory,
   textAlign: "left",
   fontFamily: shellTokens.serif,
-  fontSize: "13px",
+  fontSize: t.type.xs,
 });
 
 export const fanScrubWrap = style({
@@ -274,55 +235,70 @@ export const fanScrubWrap = style({
   alignItems: "center",
   gap: "12px",
   padding: "8px 16px",
-  borderRadius: "999px",
-  border: "1px solid rgba(215, 183, 124, 0.3)",
-  background: smokedGlass,
-  backdropFilter: "blur(14px)",
-  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
+  boxShadow: t.shadow.card,
 });
 
 export const fanEmpty = style({
   padding: "22px 28px",
-  borderRadius: "8px",
-  border: "1px solid rgba(215, 183, 124, 0.28)",
-  background: smokedGlass,
-  color: "#bdb5a7",
-  font: `400 15px/1.3 "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`,
+  borderRadius: t.radius.md,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
+  color: t.ink.secondary,
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
 });
 
-/* Return to your board pill — clears the top seat bar and "Viewing" caption cleanly */
-
+/** Anchor below the tallest resource strip, even as it grows or disappears. */
 export const returnSeatWrap = style({
   position: "absolute",
+  top: "calc(100% + 14px)",
   left: "50%",
-  top: "94px",
   transform: "translateX(-50%)",
   zIndex: 4,
   pointerEvents: "auto",
+  selectors: {
+    // The compact spell stack occupies the right side immediately under the seats.
+    ':root[data-shell="compact"] &': {
+      left: "14px",
+      transform: "none",
+    },
+  },
 });
 
 export const returnSeatButton = style({
+  ...navigationGlass,
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  gap: "8px",
-  padding: "9px 18px",
-  borderRadius: "8px",
-  border: `1px solid ${brass}`,
-  background: smokedGlass,
-  backdropFilter: "blur(14px)",
-  boxShadow: "0 10px 26px rgba(0, 0, 0, 0.48)",
-  color: "#eee7db",
-  font: `500 15px/1.15 ${shellTokens.serif}`,
+  justifyContent: "center",
+  gap: "9px",
+  padding: "0 19px 0 15px",
+  minHeight: "42px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  boxShadow: t.shadow.card,
+  color: t.ink.primary,
+  font: `600 ${t.type.md}/1.2 ${t.font.face}`,
+  whiteSpace: "nowrap",
   cursor: "pointer",
+  "@media": {
+    [touch]: { minHeight: `max(42px, ${TOUCH_TARGET})` },
+    [standardMotion]: {
+      transition: `color ${feedbackTransition}, border-color ${feedbackTransition}, transform ${feedbackTransition}`,
+    },
+  },
   selectors: {
     "&:hover": {
-      borderColor: "#f0d7a0",
-      background: "rgba(22, 27, 36, 0.94)",
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.goldBright,
+      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
     },
+    "&:active": { transform: "scale(0.98)" },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+      outlineOffset: "3px",
     },
   },
 });

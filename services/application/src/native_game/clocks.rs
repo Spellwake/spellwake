@@ -19,11 +19,19 @@ pub(super) enum Waiting {
 pub(super) fn supported_wait(source: &GameState) -> Result<(), NativeBridgeError> {
     let library_supported = matches!(
         source.pending_decision().map(|decision| decision.frame()),
-        Some(RuleFrame::LibraryTop(_) | RuleFrame::ResolutionGraveyardOrder(_))
+        Some(
+            RuleFrame::LibraryTop(_)
+                | RuleFrame::ResolutionGraveyardOrder(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::EntryChoice(_)
+                | RuleFrame::PromptChoice(_)
+                | RuleFrame::OptionalEffect(_)
+                | RuleFrame::TimestampOrder(_)
+        )
     );
     let check_supported = matches!(
         source.pending_decision().map(|decision| decision.frame()),
-        Some(RuleFrame::Checks(_) | RuleFrame::ZoneReplacement(_))
+        Some(RuleFrame::Checks(_) | RuleFrame::ZoneReplacement(_) | RuleFrame::OptionalEffect(_))
     );
     if (source.execution().pending_work_kind() == Some(PendingWorkKind::LibraryTop)
         && !library_supported)

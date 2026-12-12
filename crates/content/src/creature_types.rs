@@ -294,6 +294,20 @@ fn incomplete(
     })
 }
 
+/// Extract sorted labels from a live rules document using the same strict grammar as
+/// the pinned publication. This does not confer source qualification. The caller
+/// must verify the source, effective date, digest and permitted membership changes.
+///
+/// # Errors
+/// Rejects missing, repeated or malformed creature declarations.
+pub fn live_creature_members(source: &str) -> Result<Vec<String>, CreatureTypeIncompleteReason> {
+    let section = locate_creature_section(source).map_err(|failure| failure.reason)?;
+    let mut parsed = parse_creature_section(section.line.trim_end_matches('\r'))
+        .map_err(|failure| failure.reason)?;
+    parsed.members.sort();
+    Ok(parsed.members)
+}
+
 /// Compile only a supported declaration pin, checking raw bytes before decoding or parsing.
 /// No filesystem, network, fallback source or expected-result artifact is consulted.
 pub fn compile(

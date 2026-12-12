@@ -46,7 +46,7 @@ export const siteBrandAssets = [
   "og-image.png",
 ] as const;
 
-/** Application UI artwork packaged under `app/` in the pinned runtime snapshot. */
+/** Application UI artwork packaged under `app/` in the pinned runtime asset snapshot. */
 export const appAssets = [
   "cosmetics/foils/confetti.bin",
   "cosmetics/foils/double_rainbow.bin",

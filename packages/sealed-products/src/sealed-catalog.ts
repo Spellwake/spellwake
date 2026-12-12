@@ -777,7 +777,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2020,
     era: "Booster Fun Era",
     productLine: "theme_booster",
-    physicalModelKind: "booster_pack",
+    physicalModelKind: "theme_booster",
     legalityScope: "tournament_legal",
     packCount: 1,
     cardCount: 35,
@@ -1074,7 +1074,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2024,
     era: "Collector Era",
     productLine: "booster_box",
-    physicalModelKind: "booster_box",
+    physicalModelKind: "collector_display_box",
     legalityScope: "tournament_legal",
     packCount: 12,
     cardCount: 180,
@@ -1172,7 +1172,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     ],
   },
 
-  // 19. gift_bundle (collector_vault_box)
+  // 19. gift_bundle (bundle_box with collector_foil finish)
   {
     skuKey: "dsk_gift_bundle",
     setCode: "DSK",
@@ -1181,7 +1181,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2024,
     era: "Play Booster Era",
     productLine: "gift_bundle",
-    physicalModelKind: "collector_vault_box",
+    physicalModelKind: "bundle_box",
     legalityScope: "tournament_legal",
     packCount: 10,
     cardCount: 172,
@@ -1494,7 +1494,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2012,
     era: "Modern Era",
     productLine: "anthology_box",
-    physicalModelKind: "collector_vault_box",
+    physicalModelKind: "spellbook_vault",
     legalityScope: "tournament_legal",
     packCount: null,
     cardCount: 15,

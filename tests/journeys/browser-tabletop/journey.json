@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "slug": "browser-tabletop",
+  "label": "Journey 5: Browser & 3D Tabletop",
+  "summary": "Real headless Chromium Playwright E2E across Three.js WebGL2 3D tabletop rendering + connected lobby AI cooldown UI privacy (zero Basic cap leakage, friends still joinable) + matchmaking invite/ready/countdown/close + desktop (1440x900) & mobile (390x844) zero-overflow, zero-pageerror, zero-broken-asset verification.",
+  "liveOnly": false,
+  "hostedCredentials": [],
+  "steps": [
+    {
+      "kind": "playwright",
+      "label": "Playwright E2E: Three.js WebGL2 3D tabletop draw calls, resize, rAF telemetry & mobile",
+      "args": [
+        "node",
+        "apps/play/scripts/qualify-3d.ts"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 4
+    },
+    {
+      "kind": "playwright",
+      "label": "Playwright E2E: Connected lobby AI cooldown UI privacy, core navigation & mobile overflow audit",
+      "args": [
+        "node",
+        "tests/journeys/browser-tabletop/journey.ts"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 5
+    },
+    {
+      "kind": "playwright",
+      "label": "Playwright E2E: Connected matchmaking lobby, invite link fragment, seat join & mobile",
+      "args": [
+        "node",
+        "apps/play/scripts/qualify-matchmaking.ts"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 6
+    }
+  ]
+}

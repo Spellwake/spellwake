@@ -648,16 +648,19 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                         CardPlayDuration::ThroughTurn
                     }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::ThroughNextTurn { .. }
-                    | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn { .. } => {
-                        if self.window.active_player() == chooser {
-                            CardPlayDuration::ThroughNextOwnTurnSkipCurrent(chooser)
-                        } else {
-                            CardPlayDuration::ThroughNextOwnTurn(chooser)
-                        }
+                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                        CardPlayDuration::ThroughNextOwnTurn(chooser)
                     }
+                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => CardPlayDuration::ThroughNextOwnTurn(player),
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        CardPlayDuration::UntilControllerNextTurn(chooser)
+                    }
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    } => CardPlayDuration::UntilControllerNextTurn(player),
                     _ => CardPlayDuration::WhileInZone,
                 };
                 for movement in &movements {
@@ -674,6 +677,9 @@ impl EffectWindow {
                                 .entry(src_id)
                                 .or_default()
                                 .push(movement.after.id());
+                            self.characteristics
+                                .linked_exile_no_auto_return
+                                .insert(src_id);
                         }
                         if playable {
                             self.grant_card_play_permission(CardPlayPermission {
@@ -682,10 +688,12 @@ impl EffectWindow {
                                 player: chooser,
                                 duration: play_duration.clone(),
                                 any_color,
+                                any_type: false,
                                 free,
                                 cast_only,
                                 one_shot_group: None,
                                 alt_cost: None,
+                                exile_if_would_go_to_graveyard: false,
                             });
                         }
                     }

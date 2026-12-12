@@ -8,6 +8,10 @@ import {
   type PackTier,
 } from "@spellwake/booster-pack/three";
 import type { SealedProductSkin } from "./product-spec";
+import {
+  replaceWithCosmeticD20,
+  type AttachedCosmeticD20,
+} from "./d20-attachment";
 
 /**
  * Baked 3D Bundle / Fat Pack (`bundle_box.glb`) loader, dynamic Scryfall
@@ -494,6 +498,8 @@ export async function createBakedBundleInstance(
 
   let slipcase: THREE.Object3D | null = null;
   let innerLid: THREE.Object3D | null = null;
+  let d20Placeholder: THREE.Object3D | null = null;
+  let d20Attached: AttachedCosmeticD20 | null = null;
   let d20Node: THREE.Object3D | null = null;
   let d20BasePos = new THREE.Vector3();
   const packNodes: Array<{
@@ -522,8 +528,7 @@ export async function createBakedBundleInstance(
     if (lower.startsWith("slipcase_")) slipcase = node;
     else if (lower.startsWith("innerlid_")) innerLid = node;
     else if (lower.startsWith("spindownd20_")) {
-      d20Node = node;
-      d20BasePos = node.position.clone();
+      d20Placeholder = node;
     } else if (lower.startsWith("bundlepack_")) {
       if (skin.hideInnerBoosterPacks) {
         node.visible = false;
@@ -548,6 +553,14 @@ export async function createBakedBundleInstance(
       }
     }
   });
+
+  if (d20Placeholder) {
+    d20Attached = replaceWithCosmeticD20(d20Placeholder, skin.diceId, 0.013);
+    if (d20Attached) {
+      d20Node = d20Attached.node;
+      d20BasePos = d20Attached.basePos.clone();
+    }
+  }
 
   const setOpenProgress = (progress: number): void => {
     const t = Number.isFinite(progress)
@@ -612,6 +625,7 @@ export async function createBakedBundleInstance(
       lidSkirtMat.dispose();
       accentMetalMat.dispose();
       standardBlackD20Mat.dispose();
+      d20Attached?.dispose();
       innerPackMat.dispose();
     },
   };

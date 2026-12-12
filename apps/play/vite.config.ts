@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
@@ -85,13 +85,44 @@ function localSceneRoomsDevPlugin(): Plugin {
         join(homedir(), ".cache", "sw-ui-refs");
 
       const roomDirs = new Map<string, { name: string; dir: string }>();
+      let externalCatalogFile: string | null = null;
       if (envRoomsDir && existsSync(envRoomsDir)) {
+        const rootCatalog = join(envRoomsDir, "catalog.json");
+        if (existsSync(rootCatalog) && statSync(rootCatalog).isFile()) {
+          externalCatalogFile = rootCatalog;
+        }
         const manifestFile = join(envRoomsDir, "manifest.json");
         if (existsSync(manifestFile)) {
           roomDirs.set("local-room", { name: "Local Room", dir: envRoomsDir });
+        } else {
+          for (const entry of readdirSync(envRoomsDir, { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const subDir = join(envRoomsDir, entry.name);
+            const subManifest = join(subDir, "manifest.json");
+            if (!existsSync(subManifest)) continue;
+            let roomName = entry.name
+              .split(/[-_]+/)
+              .filter(Boolean)
+              .map((part) => part[0]!.toUpperCase() + part.slice(1))
+              .join(" ");
+            try {
+              const parsed = JSON.parse(readFileSync(subManifest, "utf8")) as {
+                name?: unknown;
+              };
+              if (typeof parsed.name === "string" && parsed.name.trim()) {
+                roomName = parsed.name.trim();
+              }
+            } catch {
+              // Keep derived folder name.
+            }
+            roomDirs.set(entry.name, { name: roomName, dir: subDir });
+          }
         }
       }
-      if (existsSync(join(cozyCacheDir, "manifest.json"))) {
+      if (
+        !roomDirs.has("cozy-attic") &&
+        existsSync(join(cozyCacheDir, "manifest.json"))
+      ) {
         roomDirs.set("cozy-attic", {
           name: "Cozy Attic Lounge",
           dir: cozyCacheDir,
@@ -103,6 +134,12 @@ function localSceneRoomsDevPlugin(): Plugin {
         const cleanPath = rawUrl.replace(/^\/+/, "");
 
         if (cleanPath === "catalog.json") {
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          if (externalCatalogFile && existsSync(externalCatalogFile)) {
+            res.end(readFileSync(externalCatalogFile));
+            return;
+          }
           const rooms = Array.from(roomDirs.entries()).map(([id, info]) => ({
             id,
             name: info.name,
@@ -110,8 +147,6 @@ function localSceneRoomsDevPlugin(): Plugin {
             tableMode: "native",
             manifestPath: `${id}/manifest.json`,
           }));
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.setHeader("Cache-Control", "no-store");
           res.end(
             JSON.stringify({
               version: 1,

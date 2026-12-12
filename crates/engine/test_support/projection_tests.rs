@@ -146,6 +146,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
     let first = vocabulary.resolve_label("Elf").unwrap();
     let second = vocabulary.resolve_label("Cat").unwrap();
     let program = Program {
+        starting_intensity: 0,
         loyalty_is_star: false,
         has_offspring: false,
         cannot_be_copied: false,
@@ -235,6 +236,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
         x_mana_symbols: 0,
         hybrid_symbols: Vec::new(),
         cannot_be_countered: false,
+        cannot_be_countered_if: None,
         attack_requirement: None,
         additional_attack_requirements: Vec::new(),
         combat_limits: Default::default(),

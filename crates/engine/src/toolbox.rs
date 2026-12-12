@@ -32,14 +32,15 @@ pub use env::{BindingId, ExecEnv, ExecValue, ObjectSnapshot};
 pub use expr::ConditionExpr;
 pub use life_damage::{
     AdjustLifeSpec, ConjureDestination, ConjureSpec, DamageSourceQuery, DamageTargetQuery,
-    DealDamageSpec, LibraryTopAction, LifeOp, MutatePlayerSpec, NoteCharacteristicAction,
-    PlanarDeckOp, PlayerDesignationOp, PlayerGameOutcome, PlayerKeywordAction, PlayerMutation,
-    RandomEventOp, SecretChoiceDomain, TurnControlScope, TurnFlowOp, VoteDomain,
+    DealDamageSpec, ExileIfDiesMode, LibraryTopAction, LifeOp, MutatePlayerSpec,
+    NoteCharacteristicAction, PlanarDeckOp, PlayerDesignationOp, PlayerGameOutcome,
+    PlayerKeywordAction, PlayerMutation, RandomEventOp, SecretChoiceDomain, TurnControlScope,
+    TurnFlowOp, VoteDomain,
 };
 pub use mutate::{
     AttachOp, ControlOp, CopyPtTransform, CounterOp, DrawCardsSpec, EachCounterKindOp,
-    GraveyardGrantedKeyword, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp, ObjectMutation,
-    ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
+    GraveyardGrantedKeyword, IntensityAdjustment, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp,
+    ObjectMutation, ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
     TokenCopyModification, TokenCopySpec,
 };
 pub use query::{

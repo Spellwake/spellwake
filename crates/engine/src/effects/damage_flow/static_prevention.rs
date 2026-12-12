@@ -1082,6 +1082,12 @@ impl EffectWindow {
                             | crate::characteristics::StaticDamageOp::PreventAtMost(_)
                             | crate::characteristics::StaticDamageOp::PreventAllBut(_)
                             | crate::characteristics::StaticDamageOp::PreventHalf { .. }
+                    ) && !matches!(
+                        op,
+                        crate::characteristics::StaticDamageOp::PreventAndFollowup {
+                            mode: crate::characteristics::DamagePreventMode::NoneReflect,
+                            ..
+                        }
                     ) && !component.can_prevent_damage()
                     {
                         continue;
@@ -1294,25 +1300,21 @@ impl EffectWindow {
                             .filter(|component| component.remaining().is_positive())
                         {
                             let attempt = component.attempt();
-                            if let Some(filter) = source_filter {
-                                let source_ok = match &attempt.source {
-                                    crate::damage::DamageSource::Object { object, .. } => {
-                                        evaluated.get(object.id()).is_some_and(|view| {
-                                            self.matches_object_filter(
-                                                *filter,
-                                                view,
-                                                controller,
-                                                active.source_object,
-                                                &excluded,
-                                                evaluated,
-                                            )
-                                        })
-                                    }
-                                    _ => false,
-                                };
-                                if !source_ok {
+                            if let Some(chosen_sources) = &active.chosen_damage_sources {
+                                if !chosen_sources.contains(&attempt.source.id()) {
                                     continue;
                                 }
+                            } else if let Some(filter) = source_filter
+                                && !self.damage_source_matches_object_filter(
+                                    &attempt.source,
+                                    *filter,
+                                    controller,
+                                    active.source_object,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            {
+                                continue;
                             }
                             let affected =
                                 self.damage_recipient_controller_at(evaluated, attempt.target)?;
@@ -1491,6 +1493,12 @@ impl EffectWindow {
                                 | crate::characteristics::StaticDamageOp::PreventAtMost(_)
                                 | crate::characteristics::StaticDamageOp::PreventAllBut(_)
                                 | crate::characteristics::StaticDamageOp::PreventHalf { .. }
+                        ) && !matches!(
+                            op,
+                            crate::characteristics::StaticDamageOp::PreventAndFollowup {
+                                mode: crate::characteristics::DamagePreventMode::NoneReflect,
+                                ..
+                            }
                         ) && !component.can_prevent_damage()
                         {
                             continue;
@@ -1592,28 +1600,34 @@ impl EffectWindow {
                         if !src_ctrl_ok {
                             continue;
                         }
-                        if !active.resolved_objects.is_empty() {
-                            let in_resolved = match &attempt.source {
-                                crate::damage::DamageSource::Object { object, .. } => {
-                                    active.resolved_objects.contains(&object.id())
-                                }
-                                _ => false,
-                            };
-                            if !in_resolved {
+                        if let Some(chosen_sources) = &active.chosen_damage_sources {
+                            if !chosen_sources.contains(&attempt.source.id()) {
                                 continue;
                             }
-                        }
-                        if let Some(filter) = source_filter
-                            && !self.damage_source_matches_object_filter(
-                                &attempt.source,
-                                *filter,
-                                controller,
-                                active.source_object,
-                                &excluded,
-                                evaluated,
-                            )
-                        {
-                            continue;
+                        } else {
+                            if !active.resolved_objects.is_empty() {
+                                let in_resolved = match &attempt.source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        active.resolved_objects.contains(&object.id())
+                                    }
+                                    _ => false,
+                                };
+                                if !in_resolved {
+                                    continue;
+                                }
+                            }
+                            if let Some(filter) = source_filter
+                                && !self.damage_source_matches_object_filter(
+                                    &attempt.source,
+                                    *filter,
+                                    controller,
+                                    active.source_object,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            {
+                                continue;
+                            }
                         }
                         let affected =
                             self.damage_recipient_controller_at(evaluated, attempt.target)?;
@@ -1743,12 +1757,16 @@ impl EffectWindow {
                             }
                         }
                         if *source_chosen_object {
-                            let chosen_match = match &attempt.source {
-                                crate::damage::DamageSource::Object { object, .. } => {
-                                    active.resolved_objects.contains(&object.id())
-                                }
-                                _ => false,
-                            };
+                            let chosen_match = active
+                                .chosen_damage_sources
+                                .as_ref()
+                                .is_some_and(|sources| sources.contains(&attempt.source.id()))
+                                || match &attempt.source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        active.resolved_objects.contains(&object.id())
+                                    }
+                                    _ => false,
+                                };
                             if !chosen_match {
                                 continue;
                             }
@@ -2822,16 +2840,22 @@ impl EffectWindow {
                             }
                             crate::characteristics::DamagePreventMode::NoneReflect => rem.clone(),
                         };
-                        let allocations = work.batch.limit_damage(application, eligible, leave)?;
-                        let prevented = if matches!(
-                            mode,
-                            crate::characteristics::DamagePreventMode::NoneReflect
-                        ) {
+                        let is_none_reflect =
+                            matches!(mode, crate::characteristics::DamagePreventMode::NoneReflect);
+                        let allocations = if is_none_reflect {
+                            work.batch
+                                .consume_non_preventing_application(application, &eligible)?;
+                            Vec::new()
+                        } else {
+                            work.batch.limit_damage(application, eligible, leave)?
+                        };
+                        let actual_prevented = Self::allocations_total(&allocations);
+                        prevented_total = prevented_total.plus(&actual_prevented);
+                        let prevented = if is_none_reflect {
                             rem.clone()
                         } else {
-                            Self::allocations_total(&allocations)
+                            actual_prevented
                         };
-                        prevented_total = prevented_total.plus(&prevented);
                         let damage_source_object =
                             work.batch
                                 .component(attempt)
@@ -2861,13 +2885,17 @@ impl EffectWindow {
                                 prevented,
                             },
                         );
-                        Some(RulesOccurrence::StaticDamagePrevented {
-                            source,
-                            batch,
-                            recipient: target_recipient,
-                            stage: work.batch.stage(),
-                            allocations,
-                        })
+                        if is_none_reflect {
+                            None
+                        } else {
+                            Some(RulesOccurrence::StaticDamagePrevented {
+                                source,
+                                batch,
+                                recipient: target_recipient,
+                                stage: work.batch.stage(),
+                                allocations,
+                            })
+                        }
                     }
                     crate::characteristics::StaticDamageOp::PreventAtMost(max) => {
                         let rem = work
@@ -3597,16 +3625,22 @@ impl EffectWindow {
                             }
                             crate::characteristics::DamagePreventMode::NoneReflect => rem.clone(),
                         };
-                        let allocations = work.batch.limit_damage(application, eligible, leave)?;
-                        let prevented = if matches!(
-                            mode,
-                            crate::characteristics::DamagePreventMode::NoneReflect
-                        ) {
+                        let is_none_reflect =
+                            matches!(mode, crate::characteristics::DamagePreventMode::NoneReflect);
+                        let allocations = if is_none_reflect {
+                            work.batch
+                                .consume_non_preventing_application(application, &eligible)?;
+                            Vec::new()
+                        } else {
+                            work.batch.limit_damage(application, eligible, leave)?
+                        };
+                        let actual_prevented = Self::allocations_total(&allocations);
+                        prevented_total = prevented_total.plus(&actual_prevented);
+                        let prevented = if is_none_reflect {
                             rem.clone()
                         } else {
-                            Self::allocations_total(&allocations)
+                            actual_prevented
                         };
-                        prevented_total = prevented_total.plus(&prevented);
                         let damage_source_object =
                             work.batch
                                 .component(attempt)
@@ -3636,13 +3670,17 @@ impl EffectWindow {
                                 prevented,
                             },
                         );
-                        source_obj.map(|source| RulesOccurrence::StaticDamagePrevented {
-                            source,
-                            batch,
-                            recipient: target_recipient,
-                            stage: work.batch.stage(),
-                            allocations,
-                        })
+                        if is_none_reflect {
+                            None
+                        } else {
+                            source_obj.map(|source| RulesOccurrence::StaticDamagePrevented {
+                                source,
+                                batch,
+                                recipient: target_recipient,
+                                stage: work.batch.stage(),
+                                allocations,
+                            })
+                        }
                     }
                     crate::characteristics::StaticDamageOp::PreventAtMost(max) => {
                         let rem = work

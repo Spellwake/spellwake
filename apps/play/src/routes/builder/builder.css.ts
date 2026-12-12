@@ -19,6 +19,8 @@ import { cssEase, motionLanguage as m } from "../../lib/motion";
 const ONE_PANE = "builder (inline-size < 75rem)";
 /** Narrower than this, the deck pane has no room for the words on its view switch. */
 const TIGHT_DECK = "deck (inline-size < 37rem)";
+/** Narrower than this, list rows drop the type column and compact thumbs so card names stay legible. */
+const NARROW_DECK_LIST = "deck-list (inline-size < 31rem)";
 const arrive = cssEase(m.ease.arrive);
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -319,7 +321,10 @@ export const viewLabel = style({
 });
 export const sortBox = style({
   width: "170px",
-  "@container": { [ONE_PANE]: { flex: "1 1 0", width: "auto", minWidth: 0 } },
+  "@container": {
+    [ONE_PANE]: { flex: "1 1 0", width: "auto", minWidth: 0 },
+    [TIGHT_DECK]: { flex: "1 1 0", width: "auto", minWidth: 0 },
+  },
 });
 // The pane's own selects are a size down from page-level controls, as in the approved builder.
 const compactSelect = {
@@ -333,6 +338,8 @@ globalStyle(`${sortBox} > button`, compactSelect);
 export const deckScroll = style([
   scroll,
   {
+    containerName: "deck-list",
+    containerType: "inline-size",
     display: "flex",
     flexDirection: "column",
     padding: "0 18px 16px",
@@ -440,14 +447,17 @@ export const listRow = style({
   gap: "12px",
   minHeight: "48px",
   padding: "5px 12px 5px 8px",
+  contentVisibility: "auto",
+  containIntrinsicBlockSize: "auto 48px",
   background: "rgba(255, 255, 255, 0.02)",
   boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
   font: `500 18px/1.18 ${shellTokens.serif}`,
   color: "#f4eee2",
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-  // One narrow pane gives the name the room the type line would take.
+  // Narrow panes (mobile or side rails) give the card name the room the type line would take.
   "@container": {
-    [ONE_PANE]: { gridTemplateColumns: "auto 64px minmax(0,1fr) 112px" },
+    [ONE_PANE]: { gridTemplateColumns: "auto 52px minmax(0,1fr) auto", gap: "10px" },
+    [NARROW_DECK_LIST]: { gridTemplateColumns: "auto 52px minmax(0,1fr) auto", gap: "10px" },
   },
 });
 globalStyle(`${listRow} > *:not(button):not([data-inline-stepper]), ${listRow} > *:not(button):not([data-inline-stepper]) *:not(button)`, {
@@ -545,6 +555,10 @@ export const thumb = style({
   border: "1px solid rgba(255, 255, 255, 0.14)",
   background: "rgba(16, 20, 29, 0.85)",
   boxShadow: "0 2px 8px rgba(0, 0, 0, 0.42)",
+  "@container": {
+    [ONE_PANE]: { width: "52px", height: "32px" },
+    [NARROW_DECK_LIST]: { width: "52px", height: "32px" },
+  },
 });
 export const cardName = style({
   minWidth: 0,
@@ -558,7 +572,10 @@ export const cardName = style({
   },
 });
 export const cardType = style({
-  "@container": { [ONE_PANE]: { display: "none" } },
+  "@container": {
+    [ONE_PANE]: { display: "none" },
+    [NARROW_DECK_LIST]: { display: "none" },
+  },
   minWidth: 0,
   font: `400 13.5px/1.2 ${shellTokens.sans}`,
   color: "rgba(210, 206, 196, 0.56)",
@@ -577,7 +594,8 @@ export const cost = style({
 globalStyle(`${cost} img`, {
   width: "17px",
   height: "17px",
-  filter: "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55))",
+  borderRadius: "50%",
+  boxShadow: "0 1px 2px rgba(0, 0, 0, 0.55)",
 });
 /** Known format violation. The reason is in its tooltip, on hover and on focus. */
 export const invalid = style({
@@ -1108,36 +1126,28 @@ export const inspector = style([
     "@container": { [ONE_PANE]: { padding: "20px 18px 18px" } },
   },
 ]);
-export const inspectorEmpty = style({
-  flex: 1,
+export const inspectorEmptyStage = style({
+  position: "relative",
   width: "100%",
-  display: "grid",
-  gridTemplateRows: "2fr auto 3fr",
-  justifyItems: "center",
-  alignItems: "center",
-  selectors: {
-    "&::before": { content: '""', gridRow: 1 },
-    "&::after": { content: '""', gridRow: 3 },
-  },
-});
-export const inspectorEmptyContent = style({
-  gridRow: 2,
   display: "flex",
-  flexDirection: "column",
   alignItems: "center",
-  gap: "20px",
-  width: "100%",
-  maxWidth: "236px",
+  justifyContent: "center",
+  padding: "8px 10px 26px",
+  marginTop: "-14px",
+  boxSizing: "border-box",
 });
 export const inspectorCardGhost = style({
   position: "relative",
-  width: "100%",
+  width: "min(100%, 348px)",
   aspectRatio: "488 / 680",
-  borderRadius: "14px",
-  padding: "12px",
+  flexShrink: 0,
+  marginInline: "auto",
+  borderRadius: "4.6% / 3.3%",
+  padding: "5%",
+  boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",
-  gap: "9px",
+  gap: "3%",
   background:
     "linear-gradient(155deg, rgba(255, 255, 255, 0.055) 0%, rgba(16, 20, 29, 0.52) 52%, rgba(9, 12, 18, 0.72) 100%)",
   border: "1px solid rgba(255, 255, 255, 0.11)",
@@ -1145,7 +1155,8 @@ export const inspectorCardGhost = style({
     "inset 0 1px 0 rgba(255, 248, 228, 0.08), 0 16px 36px rgba(0, 0, 0, 0.36)",
 });
 export const inspectorGhostTitleBar = style({
-  height: "14px",
+  height: "5.2%",
+  minHeight: "8px",
   borderRadius: "5px",
   background: "rgba(255, 255, 255, 0.06)",
   border: "1px solid rgba(255, 255, 255, 0.05)",
@@ -1158,7 +1169,8 @@ export const inspectorGhostArt = style({
   border: "1px solid rgba(255, 255, 255, 0.07)",
 });
 export const inspectorGhostTypeBar = style({
-  height: "11px",
+  height: "4%",
+  minHeight: "6px",
   width: "68%",
   borderRadius: "4px",
   background: "rgba(255, 255, 255, 0.05)",
@@ -1166,15 +1178,17 @@ export const inspectorGhostTypeBar = style({
 export const inspectorGhostRules = style({
   flex: 1,
   borderRadius: "7px",
-  padding: "10px",
+  padding: "5%",
   display: "flex",
   flexDirection: "column",
-  gap: "7px",
+  gap: "9%",
   background: "rgba(255, 255, 255, 0.025)",
   border: "1px solid rgba(255, 255, 255, 0.05)",
 });
 export const inspectorGhostLine = style({
-  height: "6px",
+  height: "14%",
+  minHeight: "4px",
+  maxHeight: "7px",
   borderRadius: "999px",
   background: "rgba(255, 255, 255, 0.055)",
 });

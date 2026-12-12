@@ -6,7 +6,6 @@ import type {
 import type {
   CameraAngleMode,
   GraphicsQuality,
-  RenderLightingMode,
   SceneMetrics,
 } from "./graphics";
 import type {
@@ -48,6 +47,7 @@ export const HarnessScreenshotRequestSchema = z.object({
   quality: z.number().min(0.1).max(1).optional(),
   maxWidth: z.number().int().min(160).max(3840).optional(),
   viewMode: z.enum(["current", "seat", "overview"]).optional(),
+  targetSeatId: z.string().min(1).optional(),
 });
 export type HarnessScreenshotRequest = z.infer<
   typeof HarnessScreenshotRequestSchema
@@ -69,7 +69,6 @@ export type SceneHarnessBridge = {
   setRoom(roomId: string): void;
   listRooms(): readonly RoomCatalogEntry[];
   setFreeLook?(enabled: boolean): void;
-  setLightingMode?(mode: RenderLightingMode): void;
   triggerEffect(event: SceneEffectEvent): boolean;
   captureScreenshot(
     request?: HarnessScreenshotRequest,

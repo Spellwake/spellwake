@@ -15,7 +15,6 @@ import {
   EmptyState,
   LoadingShape,
   LoadingState,
-  PlayerIdentity,
   RadioGroup,
   RangeSlider,
   SettingSwitch,
@@ -24,7 +23,7 @@ import {
 } from "@spellwake/ui";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import * as frame from "../../components/shell/frames.css";
+import { PHASE_MAP } from "../../match/phase-map";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
   verifyShuffleProof,
@@ -36,11 +35,12 @@ import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchTable } from "./MatchTable";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
-import { PHASE_MAP, useLowerDock } from "./MatchPage";
-import { SeatPortrait } from "./SeatPortrait";
+import { MatchSeatBar } from "./MatchSeatBar";
+import { useLowerDock } from "./MatchPage";
+import * as hud from "./match-hud.css";
 import * as s from "./replay.css";
 
-const ICON = designPixels(26);
+const ICON = designPixels(22);
 /** How long each step shows while the replay plays. */
 const PLAY_STEP_MS = 1100;
 const noop = (): void => undefined;
@@ -96,8 +96,11 @@ function Controls({ source }: { source: Ready }): ReactElement {
     ? PHASE_MAP[turn.phase]
     : { phase: "beginning" as MatchPhase, label: "Opening" };
   const active = turn?.activeSeatIds[0];
+  const activeName = active ? source.seatNames.get(active) : undefined;
   const turnLabel = turn
-    ? `Turn ${turn.number} · ${source.seatNames.get(active ?? "") ?? "Player"}`
+    ? activeName
+      ? `Turn ${turn.number} · ${activeName}`
+      : `Turn ${turn.number}`
     : "Opening";
   const reading = steps === 0;
   return (
@@ -230,14 +233,28 @@ function Controls({ source }: { source: Ready }): ReactElement {
               {verifyReport.ok ? (
                 <>
                   <p className={s.verifyOk}>
-                    Verified: SHA-256 commitment and contiguous tape [0..
-                    {verifyReport.finalEntropyPosition}] matched (
-                    {verifyReport.openingRollVerified
-                      ? "opening d20 roll verified, "
-                      : ""}
-                    {verifyReport.shufflesVerified} shuffles,{" "}
-                    {verifyReport.randomDrawsVerified} random draws, zero hand
-                    smoothing).
+                    {source.shuffleProof.draws.length > 0 ||
+                    verifyReport.finalEntropyPosition > 0 ? (
+                      <>
+                        Verified: SHA-256 commitment and contiguous tape [0..
+                        {verifyReport.finalEntropyPosition}] matched (
+                        {verifyReport.openingRollVerified
+                          ? "opening d20 roll verified, "
+                          : ""}
+                        {verifyReport.shufflesVerified} shuffles,{" "}
+                        {verifyReport.randomDrawsVerified} random draws, zero
+                        hand smoothing).
+                      </>
+                    ) : (
+                      <>
+                        Verified: Pre-game SHA-256 commitment matched the
+                        revealed master seed
+                        {verifyReport.openingRollVerified
+                          ? " and opening d20 roll"
+                          : ""}
+                        .
+                      </>
+                    )}
                   </p>
                   <p className={s.verifyHash}>
                     Commit: {source.shuffleProof.seedCommitment.slice(0, 24)}...
@@ -262,13 +279,17 @@ function ReadyReplay({
   onBack: () => void;
 }): ReactElement {
   const dock = useLowerDock();
-  const { preferences, roomRequest } = useMatchTableSettings();
   const snapshot = source.snapshot;
+  const { preferences, roomRequest, roomCatalogLoading } =
+    useMatchTableSettings({
+      seed: source.games[0]?.id ?? source.title,
+      seatCount: snapshot?.players.length,
+    });
   const [view, setView] = useState<TableView | null>(null);
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
     seatId: string;
-    zone: "library" | "graveyard";
+    zone: "library" | "graveyard" | "exile";
   } | null>(null);
   const viewer = snapshot?.viewerSeatId ?? null;
   const shownView: TableView | null = snapshot
@@ -290,11 +311,11 @@ function ReadyReplay({
   } | null => {
     if (!browsedPile || !snapshot) return null;
     const board = seatBoard(snapshot, browsedPile.seatId);
-    const seatName = source.seatNames.get(browsedPile.seatId) ?? "Player";
+    const seatName = source.seatNames.get(browsedPile.seatId) ?? "";
     if (browsedPile.zone === "library") {
       const count = board.libraryCount;
       return {
-        title: `${seatName} · Library (${count})`,
+        title: seatName ? `${seatName} · Library (${count})` : `Library (${count})`,
         cards: Array.from({ length: count }, (_, idx) => ({
           id: `lib-${browsedPile.seatId}-${idx}`,
           object: null,
@@ -302,9 +323,11 @@ function ReadyReplay({
         })),
       };
     }
+    const pile = board[browsedPile.zone];
+    const label = browsedPile.zone === "exile" ? "Exile" : "Graveyard";
     return {
-      title: `${seatName} · Graveyard (${board.graveyard.length})`,
-      cards: board.graveyard.map((obj) => ({
+      title: `${seatName ? `${seatName} · ` : ""}${label} (${pile.length})`,
+      cards: pile.map((obj) => ({
         id: obj.handle,
         object: obj,
         faceUp: obj.identity.kind === "known",
@@ -320,40 +343,32 @@ function ReadyReplay({
         leading={
           <button
             type="button"
-            className={frame.hudButton}
+            className={hud.circleHudAction}
             aria-label="Back to history"
             onClick={onBack}
           >
             <ArrowLeft size={ICON} aria-hidden="true" />
           </button>
         }
-        trailing={<MatchGlobalTrailing iconSize={ICON} onLeaveTable={onBack} />}
-        players={snapshot?.players.map((player, index) => {
-          const name = source.seatNames.get(player.seatId) ?? "Player";
-          return (
-            <PlayerIdentity
-              key={player.seatId}
-              presentation="seat"
-              name={name}
-              {...(player.eliminated ? {} : { life: Number(player.life) || 0 })}
-              actionLabel={
-                player.seatId === viewer
-                  ? "View your board"
-                  : `View ${name}’s board`
+        trailing={<MatchGlobalTrailing onLeaveTable={onBack} />}
+        players={
+          snapshot && shownView ? (
+            <MatchSeatBar
+              snapshot={snapshot}
+              seatNames={source.seatNames}
+              seatBadges={source.seatBadges}
+              tableView={shownView}
+              onToggleOverview={() =>
+                setView(
+                  shownView.kind === "overview"
+                    ? { kind: "seat", seatId: viewer ?? snapshot.viewerSeatId }
+                    : { kind: "overview" },
+                )
               }
-              onActivate={() => setView({ kind: "seat", seatId: player.seatId })}
-              takingTurn={
-                snapshot.turn?.activeSeatIds.includes(player.seatId) ?? false
-              }
-              viewingOpponent={
-                shownView?.kind === "seat" &&
-                shownView.seatId === player.seatId &&
-                player.seatId !== viewer
-              }
-              portrait={<SeatPortrait name={name} index={index} />}
+              onActivateSeat={(seatId) => setView({ kind: "seat", seatId })}
             />
-          );
-        })}
+          ) : null
+        }
         side={<Controls source={source} />}
       >
         {snapshot && shownView ? (
@@ -366,12 +381,14 @@ function ReadyReplay({
             }}
             view={shownView}
             seatNames={source.seatNames}
+            seatBadges={source.seatBadges}
             faceOf={source.faceOf}
             clearBottom={dock.clearBottom}
             graphicsQuality={preferences.graphicsQuality}
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
+            roomCatalogLoading={roomCatalogLoading}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
             onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}

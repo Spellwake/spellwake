@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatBotName, isGenericBotName } from "../lib/bot-names";
+import type { ActiveSessionResponse } from "@spellwake/application-contracts";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
   cardArtProfileSchema,
   identifierSchema,
   matchDetailSchema,
+  type AppearanceSelection,
   type CustomCardRevisionView,
   type PlayerCursor,
   type PlayerSnapshot,
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
 import {
+  DEFAULT_UNBADGED_SEAL_ID,
   resolvePortraitSealId,
   type RankBadgeInput,
 } from "@spellwake/rank-emblem/spec";
+import { botPortraitForTier } from "../routes/events/TableAvatar";
 import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
-import { ownerBearer } from "../data/account";
+import { ownerBearer, useAccountSummary } from "../data/account";
+import { useDeckFormats } from "../data/deck-commands";
 import { friendlyFailMessage } from "../lib/friendly-errors";
 import {
   acquireCustomArtUrl,
@@ -63,6 +69,8 @@ type ActiveGameTarget = {
   contextId: string;
 };
 
+type MatchLookup = ActiveGameTarget | { matchId: string; reserved: true } | null;
+
 function isUuid(value: string | null | undefined): value is string {
   return typeof value === "string" && identifierSchema.safeParse(value).success;
 }
@@ -86,6 +94,7 @@ export function useConnectedMatch(
   onLeave: () => void,
 ): MatchSource {
   const { state, services } = useAccount();
+  const viewerName = useAccountSummary().data?.username;
   // Kept the same from one render to the next: the live connection below
   // restarts whenever the owner or the game it follows changes.
   const session = state.status === "ready" ? state.session : null;
@@ -127,24 +136,35 @@ export function useConnectedMatch(
     },
   });
 
-  // Fallback: discover the account's latest active match/game when visiting `/match` directly.
-  const latestMatch = useQuery({
-    queryKey: ["match-latest-active", owner?.accountId, owner?.sessionId],
+  // Resolve an explicit `?match=` param or discover the account's latest active match/game.
+  const explicitMatchId = isUuid(params.matchId) ? params.matchId : null;
+  const latestMatch = useQuery<MatchLookup>({
+    queryKey: [
+      "match-latest-active",
+      owner?.accountId,
+      owner?.sessionId,
+      explicitMatchId,
+    ],
     enabled: !!owner && !!services && !directTarget && !isUuid(params.roomId),
-    queryFn: async ({ signal }): Promise<ActiveGameTarget | null> => {
+    refetchInterval: ({ state }) =>
+      state.data && "reserved" in state.data ? 1600 : false,
+    queryFn: async ({ signal }): Promise<MatchLookup> => {
       if (!owner || !services) return null;
       const bearer = await ownerBearer(services, owner);
-      const listRes = await services.api.matches(bearer, null, 20, signal);
-      if (listRes.status !== "success") return null;
-      const items = Array.isArray(listRes.data["items"])
-        ? (listRes.data["items"] as Array<Record<string, unknown>>)
-        : [];
-      const active =
-        items.find(
-          (m) => m["state"] === "active" || m["state"] === "in_progress",
-        ) ?? items[0];
-      const matchId =
-        active && typeof active["id"] === "string" ? active["id"] : null;
+      let matchId = explicitMatchId;
+      if (!matchId) {
+        const listRes = await services.api.matches(bearer, null, 20, signal);
+        if (listRes.status !== "success") return null;
+        const items = Array.isArray(listRes.data["items"])
+          ? (listRes.data["items"] as Array<Record<string, unknown>>)
+          : [];
+        const active =
+          items.find(
+            (m) => m["state"] === "active" || m["state"] === "in_progress" || m["state"] === "ready",
+          ) ?? items[0];
+        matchId =
+          active && typeof active["id"] === "string" ? active["id"] : null;
+      }
       if (!matchId) return null;
       const gamesRes = await services.api.matchGames(
         bearer,
@@ -157,6 +177,11 @@ export function useConnectedMatch(
       const games = Array.isArray(gamesRes.data["items"])
         ? (gamesRes.data["items"] as Array<Record<string, unknown>>)
         : [];
+      // No playable context exists while the winner is choosing a starter.
+      if (
+        games.some((row) => row["state"] === "reserved") &&
+        !games.some((row) => row["state"] === "active")
+      ) return { matchId, reserved: true };
       const game =
         games.find(
           (g) => g["state"] === "active" && typeof g["contextId"] === "string",
@@ -184,14 +209,22 @@ export function useConnectedMatch(
         contextId: roomHandoff.data.game.contextId,
       };
     }
-    return latestMatch.data ?? null;
+    return latestMatch.data && "contextId" in latestMatch.data ? latestMatch.data : null;
   }, [directTarget, roomHandoff.data, latestMatch.data]);
   const [followed, setFollowed] = useState<ActiveGameTarget | null>(null);
   const target =
     followed && followed.matchId === arrived?.matchId ? followed : arrived;
 
-  const [seatPets, setSeatPets] = useState<ReadonlyMap<string, string>>(new Map());
+  const [seatAppearances, setSeatAppearances] = useState<ReadonlyMap<string, AppearanceSelection>>(new Map());
+  const seatPets = useMemo(() => {
+    const pets = new Map<string, string>();
+    for (const [seatId, appearance] of seatAppearances) {
+      if (appearance.petId) pets.set(seatId, appearance.petId);
+    }
+    return pets;
+  }, [seatAppearances]);
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
+  const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
   const [commandPending, setCommandPending] = useState(false);
@@ -296,7 +329,7 @@ export function useConnectedMatch(
     if (!started || !matchId) return;
     cursorRef.current = null;
     setSnapshot(null);
-    setSeatPets(new Map());
+    setSeatAppearances(new Map());
     setConnectionState("connecting");
     setFollowed({
       matchId,
@@ -403,6 +436,12 @@ export function useConnectedMatch(
     let stopped = false;
     setConnectionState("connecting");
 
+    const confirmActivity = () => {
+      if (stopped || abort.signal.aborted) return;
+      setLastServerSyncAtMs(Date.now());
+      setConnectionState("live");
+    };
+
     const runLoop = async () => {
       let attempt = 0;
       while (!stopped && !abort.signal.aborted) {
@@ -418,7 +457,7 @@ export function useConnectedMatch(
             if (stopped || abort.signal.aborted) return;
             if (view.status === "success") {
               setSnapshot(view.data);
-              setConnectionState("live");
+              confirmActivity();
               attempt = 0;
             }
           } else {
@@ -436,6 +475,7 @@ export function useConnectedMatch(
             );
             if (stopped || abort.signal.aborted) return;
             if (rec.status === "success") {
+              confirmActivity();
               if ("snapshot" in rec.data && rec.data.snapshot) {
                 setSnapshot(rec.data.snapshot);
               }
@@ -445,28 +485,26 @@ export function useConnectedMatch(
             }
           }
 
-          setConnectionState("live");
           const streamRes = await services.api.gameStream(
             bearer,
             target.gameId,
             target.contextId,
             cursorRef.current,
             (frame) => {
+              if (stopped || abort.signal.aborted) return;
+              confirmActivity();
               if (frame.kind === "snapshot") {
-                if (stopped || abort.signal.aborted) return;
-                const pets = new Map<string, string>();
-                for (const { seatId, appearance } of frame.presentation.seats) {
-                  if (appearance.petId) pets.set(seatId, appearance.petId);
-                }
-                setSeatPets(pets);
+                setSeatAppearances(new Map(
+                  frame.presentation.seats.map(({ seatId, appearance }) => [seatId, appearance]),
+                ));
                 setSnapshot(frame.snapshot);
                 cursorRef.current = frame.cursor;
-                setConnectionState("live");
               } else if (frame.kind === "gap") {
                 cursorRef.current = frame.cursor;
               }
             },
             abort.signal,
+            confirmActivity,
           );
           if (stopped || abort.signal.aborted) return;
           if (streamRes.status === "fail") {
@@ -490,6 +528,8 @@ export function useConnectedMatch(
       abort.abort();
     };
   }, [owner, services, target, finished]);
+
+  const formats = useDeckFormats();
 
   // Read match metadata once to determine competitive vs casual badge policy.
   const matchMetaQuery = useQuery({
@@ -578,7 +618,6 @@ export function useConnectedMatch(
       };
     };
     for (const raw of seatsQuery.data ?? []) {
-      if (raw["controllerKind"] !== "human") continue;
       const seatId =
         typeof raw["seatId"] === "string"
           ? raw["seatId"]
@@ -586,6 +625,15 @@ export function useConnectedMatch(
             ? raw["id"]
             : null;
       if (!seatId) continue;
+      if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
+        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
+        map.set(seatId, {
+          portrait: botPortraitForTier(tier),
+          sealId: DEFAULT_UNBADGED_SEAL_ID,
+        });
+        continue;
+      }
+      if (raw["controllerKind"] !== "human") continue;
       const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
       const artUrl = art.success
         ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)
@@ -622,12 +670,11 @@ export function useConnectedMatch(
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
     const players = snapshot?.players ?? [];
-    players.forEach((p, idx) => {
-      map.set(
-        p.seatId,
-        p.seatId === snapshot?.viewerSeatId ? "You" : `Player ${idx + 1}`,
-      );
-    });
+    for (const p of players) {
+      if (p.seatId === snapshot?.viewerSeatId) {
+        map.set(p.seatId, viewerName ?? "You");
+      }
+    }
     for (const raw of seatsQuery.data ?? []) {
       const seatId =
         typeof raw["seatId"] === "string"
@@ -636,19 +683,21 @@ export function useConnectedMatch(
             ? raw["id"]
             : null;
       if (!seatId) continue;
-      if (seatId === snapshot?.viewerSeatId) {
-        map.set(seatId, "You");
-      } else if (
-        typeof raw["username"] === "string" &&
-        raw["username"].trim()
-      ) {
-        map.set(seatId, raw["username"]);
+      const person = raw["person"] as { username?: unknown } | null;
+      const username = person?.username ?? raw["username"];
+      if (typeof username === "string" && username.trim()) {
+        map.set(seatId, username.trim());
       } else if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
-        map.set(seatId, "Spellwake Bot");
+        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
+        const rawName = typeof raw["username"] === "string" ? raw["username"] : null;
+        map.set(
+          seatId,
+          isGenericBotName(rawName) ? formatBotName(seatId, tier) : rawName!.trim(),
+        );
       }
     }
     return map;
-  }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data]);
+  }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data, viewerName]);
 
   // Resolve Scryfall artwork for all visible printings in the game.
   const printingIds = useMemo(() => {
@@ -942,18 +991,15 @@ export function useConnectedMatch(
             id: item["id"] as string,
             senderId,
             senderName: isMine
-              ? "You"
+              ? viewerName ?? "You"
               : typeof item["author"] === "string" && item["author"].length > 0
                 ? item["author"]
                 : typeof item["senderUsername"] === "string" &&
                     item["senderUsername"].length > 0
                   ? item["senderUsername"]
-                  : "Player",
+                  : "",
             body: item["body"] as string,
-            sentAt:
-              typeof item["sentAt"] === "string"
-                ? item["sentAt"]
-                : new Date().toISOString(),
+            sentAt: typeof item["sentAt"] === "string" ? item["sentAt"] : "",
             isMine,
           };
         })
@@ -996,8 +1042,22 @@ export function useConnectedMatch(
     }));
   }, [snapshot, autoTap]);
 
+  const developerCards = useCallback(
+    async (query: string, random: boolean, signal?: AbortSignal) => {
+      if (!import.meta.env.DEV || !owner || !services || !target) return null;
+      const reply = await services.api.developerCards(
+        await ownerBearer(services, owner),
+        target.gameId,
+        { contextId: target.contextId, query, random },
+        signal,
+      );
+      return reply.status === "success" ? reply.data.cards : null;
+    },
+    [owner, services, target],
+  );
+
   const sendAction = useCallback(
-    async (action: MatchActionCommand) => {
+    async (action: MatchActionCommand, onAccepted?: () => void) => {
       if (!owner || !services || !target || !snapshot || commandPending) return;
       setCommandPending(true);
       setCommandError(null);
@@ -1088,6 +1148,7 @@ export function useConnectedMatch(
         } else if (res.status === "error") {
           setCommandError("Couldn’t connect. Check your connection and try again.");
         } else {
+          onAccepted?.();
           // Immediately refresh view so responsiveness feels instant even between SSE frames.
           const fresh = await services.api.gameView(
             bearer,
@@ -1105,28 +1166,43 @@ export function useConnectedMatch(
     [owner, services, target, snapshot, commandPending],
   );
 
-  const chooseOpening = useCallback(
-    async (playFirst: boolean) => {
-      if (!owner || !services || !target) return;
-      setCommandPending(true);
-      setCommandError(null);
-      try {
-        const res = await services.api.gameOpeningChoice(
-          await ownerBearer(services, owner),
-          target.gameId,
-          { gameId: target.gameId, playFirst },
-        );
-        if (res.status !== "success") {
-          setCommandError("Couldn’t submit opening choice.");
-        }
-      } catch {
-        setCommandError("Couldn’t reach the game server.");
-      } finally {
-        setCommandPending(false);
-      }
+  const sessionMatch = target?.matchId ?? latestMatch.data?.matchId ?? explicitMatchId ??
+    (roomHandoff.data?.state === "admitted" ? roomHandoff.data.matchId : null);
+  const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
+    queryKey: ["match-active-session", owner?.accountId, sessionMatch, target?.gameId],
+    enabled: !!owner && !!services && !!sessionMatch,
+    refetchInterval: (query) => !target &&
+      query.state.data?.activeMatch?.matchId === sessionMatch &&
+      query.state.data?.activeMatch?.state === "ready" ? 1500 : false,
+    staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const res = await services.api.readMyActiveSession(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return res.status === "success" ? res.data : null;
     },
-    [owner, services, target],
-  );
+  });
+
+  const formatName = useMemo(() => {
+    const syncTitle = activeSessionQuery.data?.activeSyncEvent?.title?.trim();
+    const matchesCurrent =
+      !activeSessionQuery.data?.activeMatch?.matchId ||
+      activeSessionQuery.data.activeMatch.matchId === target?.matchId;
+    if (syncTitle && matchesCurrent) return syncTitle;
+    const formatId = matchMetaQuery.data?.formatId;
+    if (!formatId) return undefined;
+    return (formats.data?.pages ?? [])
+      .flatMap((page) => page.items)
+      .find((item) => item.id === formatId)?.name;
+  }, [
+    activeSessionQuery.data?.activeSyncEvent?.title,
+    activeSessionQuery.data?.activeMatch?.matchId,
+    target?.matchId,
+    formats.data?.pages,
+    matchMetaQuery.data?.formatId,
+  ]);
 
   if (state.status === "signed_out") return { status: "signed-out" };
   if (state.status === "loading") return { status: "loading" };
@@ -1134,20 +1210,36 @@ export function useConnectedMatch(
   if (state.session.state === "needs_registration")
     return { status: "unregistered" };
 
+  const sessionMatchData = activeSessionQuery.data?.activeMatch;
+  const opening = sessionMatchData && sessionMatchData.matchId === sessionMatch
+    ? sessionMatchData.opening : undefined;
   if (!target) {
-    if (roomHandoff.isPending || latestMatch.isPending)
+    if (opening && sessionMatchData?.state === "ready" && sessionMatchData.eventId) {
+      return { status: "opening", eventId: sessionMatchData.eventId };
+    }
+    if (roomHandoff.isLoading || latestMatch.isLoading || activeSessionQuery.isLoading ||
+        (latestMatch.data && "reserved" in latestMatch.data) ||
+        (roomHandoff.data?.state === "admitted" && !roomHandoff.data.game?.contextId))
       return { status: "loading" };
     return { status: "idle" };
   }
   if (!snapshot) return { status: "loading" };
 
+  const isSingleGame = matchMetaQuery.data
+    ? matchMetaQuery.data.structure === "bo1"
+    : undefined;
+
   return {
     status: "ready",
     matchId: target.matchId,
     gameId: target.gameId,
+    ...(formatName ? { formatName } : {}),
+    ...(isSingleGame !== undefined ? { isSingleGame } : {}),
     snapshot,
-    seatNames,
+    ...(opening?.gameId === target.gameId ? { opening } : {}),
     seatPets,
+    seatAppearances,
+    seatNames,
     ...(seatBadges.size > 0 ? { seatBadges } : {}),
     artByPrintingId: artQueries,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
@@ -1159,7 +1251,11 @@ export function useConnectedMatch(
     commandError,
     dismissCommandError: () => setCommandError(null),
     sendAction,
-    chooseOpening: snapshot.turn === null ? chooseOpening : null,
+    ...(import.meta.env.DEV ? { developerCards } : {}),
+    lastServerSyncAtMs,
+    // Play/draw belongs to the reserved game before a playable context exists.
+    // A live snapshot with no turn represents pre-turn decisions (e.g. mulligan).
+    chooseOpening: null,
     chat: {
       messages: chatQuery.data ?? [],
       send: target.matchId ? sendChat : null,

@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -15,7 +17,6 @@ import {
   ratingText,
   recordLong,
   recordShort,
-  seasonOf,
   standingSealId,
   STARTING_RATING,
   tierLabelOf,
@@ -34,9 +35,13 @@ import * as seasonCss from "./season.css";
 import * as s from "./standings.css";
 
 type Own = NonNullable<Standings["own"]>;
+const EMPTY_STANDINGS_FORMATS: readonly Extract<
+  LeagueSource,
+  { status: "ready" }
+>["formats"][number][] = [];
 
 /** One leaderboard row. Clicking the player opens their public profile dialog. */
-function StandingTableRow({
+const StandingTableRow = memo(function StandingTableRow({
   row,
   onProfile,
   rowRef,
@@ -114,7 +119,7 @@ function StandingTableRow({
       </span>
     </div>
   );
-}
+});
 
 function SkeletonRows({ count }: { count: number }): ReactElement {
   return (
@@ -163,7 +168,7 @@ export function StandingsPage({
 
   const ready = source.status === "ready" ? source : null;
   const standings = ready?.standings ?? null;
-  const formats = ready?.formats ?? [];
+  const formats = ready?.formats ?? EMPTY_STANDINGS_FORMATS;
 
   const ownRanksByFormat = useMemo(() => {
     const map = new Map<string, FormatRank>();
@@ -231,10 +236,19 @@ export function StandingsPage({
     return () => observer.disconnect();
   }, [canLoad, loadMore]);
 
-  const openProfile = (playerId: string) => void setPlayer(playerId);
-  const seasonEndAt = ready
-    ? (ready.season.endAt ?? seasonOf(new Date()).endAt)
-    : null;
+  const openProfile = useCallback(
+    (playerId: string) => void setPlayer(playerId),
+    [setPlayer],
+  );
+  const formatSelectOptions = useMemo(
+    () =>
+      formats.map((entry) => ({
+        value: entry.id,
+        label: entry.name,
+      })),
+    [formats],
+  );
+  const seasonEndAt = ready?.season?.endAt ?? null;
 
   const activeFormatName =
     standings?.format.name ??
@@ -355,7 +369,7 @@ export function StandingsPage({
     <section className={s.page} aria-label="Standings" role="region">
       <header className={seasonCss.seasonHeader}>
         <h1 className={seasonCss.seasonTitle}>
-          {ready ? `Season ${ready.season.label}` : "This Season"}
+          {ready?.season ? `Season ${ready.season.label}` : "This Season"}
         </h1>
         {seasonEndAt && (
           <div className={seasonCss.headerRight}>
@@ -369,10 +383,7 @@ export function StandingsPage({
           <SelectMenu
             label="Ranked format"
             value={format ?? formats[0]?.id ?? ""}
-            options={formats.map((entry) => ({
-              value: entry.id,
-              label: entry.name,
-            }))}
+            options={formatSelectOptions}
             onValueChange={onFormat}
           />
         </div>

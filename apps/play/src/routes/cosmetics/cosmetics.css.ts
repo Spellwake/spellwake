@@ -694,12 +694,23 @@ export const tick = style({
 globalStyle(`${tick} svg`, { width: "14px", height: "14px", strokeWidth: 2.8 });
 export const empty = style({
   flex: 1,
-  display: "grid",
-  placeItems: "center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   minHeight: "210px",
   margin: 0,
   font: `italic 18px/1.3 ${shellTokens.serif}`,
   color: "rgba(216, 205, 185, 0.72)",
+  selectors: {
+    "&::before": {
+      content: '""',
+      flex: "2 1 0",
+    },
+    "&::after": {
+      content: '""',
+      flex: "3 1 0",
+    },
+  },
 });
 
 /* How each kind of item is drawn, in a tile and in the preview. */

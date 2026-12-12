@@ -647,6 +647,10 @@ pub(super) fn input(
         basis: observed_basis,
         actor: value.actor.0,
         command: match &value.command {
+            #[cfg(debug_assertions)]
+            GameCommand::Developer(_) => {
+                return Err("ordinary predecessor projection excludes developer actions".into());
+            }
             GameCommand::ActivateWithCostObjects { .. }
             | GameCommand::ActivateEmblem { .. }
             | GameCommand::ActivatePermanentTargets { .. }
@@ -695,7 +699,9 @@ pub(super) fn input(
             }
             GameCommand::Ninjutsu { .. }
             | GameCommand::Transmute { .. }
-            | GameCommand::Cycle { .. } => {
+            | GameCommand::Augment { .. }
+            | GameCommand::Cycle { .. }
+            | GameCommand::CycleWithX { .. } => {
                 return Err("ordinary predecessor projection excludes cycling".into());
             }
             GameCommand::Concede => {
@@ -2354,7 +2360,7 @@ mod tests {
                                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                         spellwake_engine::program::ValueExpr::literal(1),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                                 },
                             ))
                         }

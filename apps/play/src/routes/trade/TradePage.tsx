@@ -27,7 +27,7 @@ import {
 } from "@spellwake/ui";
 import {
   classifyMtgjsonProductLine,
-  productLineToModelKind,
+  resolveSealedModelKind,
 } from "@spellwake/sealed-products";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { Portrait } from "../../account/Portrait";
@@ -54,13 +54,9 @@ import {
   type MessagingSource,
 } from "../../messaging/messaging-sources";
 import {
-  exactTimeOf,
-  formatRelativeStamp,
-  GROUP_GAP_MS,
-  MessageBubble,
-  MessageComposer,
+  MessageConversation,
   MessageSystemDivider,
-  STAMP_GAP_MS,
+  type ConversationMessage,
 } from "../messages/MessageThread";
 import * as msgCss from "../messages/messages.css";
 import {
@@ -131,7 +127,7 @@ function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
       undefined,
       asset.name,
     );
-    const modelKind = productLineToModelKind(productLine);
+    const modelKind = resolveSealedModelKind(productLine, asset.name);
     return (
       <span className={s.tilePack}>
         <SealedProductStill
@@ -576,96 +572,54 @@ function Room({
   };
 
   const conversationTabContent = (
-    <div className={msgCss.main}>
-      <div
-        ref={chatScroll}
-        className={msgCss.body}
-        role="log"
-        aria-label={`Conversation with ${partner.name}`}
-      >
-        {messaging?.status !== "ready" || !thread ? (
+    <MessageConversation
+      scrollRef={chatScroll}
+      ariaLabel={`Conversation with ${partner.name}`}
+      loading={Boolean(thread && thread.state === "loading")}
+      messages={
+        messaging?.status === "ready" && thread
+          ? thread.events
+              .filter((event) => event.kind === "message")
+              .map(
+                (event): ConversationMessage => ({
+                  id: event.id,
+                  body: event.body,
+                  createdAt: event.sentAt,
+                  senderKey: event.isMine ? "mine" : "partner",
+                  isMine: event.isMine,
+                }),
+              )
+          : []
+      }
+      beforeMessages={
+        messaging?.status === "ready" && thread?.hasOlder ? (
+          <p className={msgCss.quiet}>
+            <ActionButton
+              treatment="compact-form"
+              onClick={thread.loadOlder}
+            >
+              Earlier messages
+            </ActionButton>
+          </p>
+        ) : undefined
+      }
+      empty={
+        messaging?.status !== "ready" || !thread ? (
           <div className={msgCss.empty}>
             <EmptyState
               title={`Chat with ${partner.name}`}
               illustration="conversation"
             />
           </div>
-        ) : thread.state === "loading" ? (
-          <div className={msgCss.empty} role="status">
-            <span className={msgCss.spinner} aria-hidden="true" />
-          </div>
         ) : (
+          <MessageSystemDivider>
+            Trade room open with {partner.name}
+          </MessageSystemDivider>
+        )
+      }
+      afterMessages={
+        messaging?.status === "ready" && thread ? (
           <>
-            {thread.hasOlder && (
-              <p className={msgCss.quiet}>
-                <ActionButton
-                  treatment="compact-form"
-                  onClick={thread.loadOlder}
-                >
-                  Earlier messages
-                </ActionButton>
-              </p>
-            )}
-            {thread.events.length === 0 && (
-              <MessageSystemDivider>
-                Trade room open with {partner.name}
-              </MessageSystemDivider>
-            )}
-            {thread.events.map((event, idx) => {
-              if (event.kind !== "message") return null;
-              const prev = idx > 0 ? thread.events[idx - 1] : null;
-              const next =
-                idx + 1 < thread.events.length ? thread.events[idx + 1] : null;
-              const currMs = new Date(event.sentAt).getTime();
-              const prevMs = prev ? new Date(prev.sentAt).getTime() : null;
-              const nextMs = next ? new Date(next.sentAt).getTime() : null;
-              const showStamp =
-                prevMs === null || currMs - prevMs >= STAMP_GAP_MS;
-              const samePrev =
-                !showStamp &&
-                prev?.kind === "message" &&
-                prev.isMine === event.isMine &&
-                prevMs !== null &&
-                currMs - prevMs < GROUP_GAP_MS;
-              const sameNext =
-                next?.kind === "message" &&
-                next.isMine === event.isMine &&
-                nextMs !== null &&
-                nextMs - currMs < GROUP_GAP_MS;
-              const groupPos =
-                samePrev && sameNext
-                  ? "middle"
-                  : samePrev
-                    ? "last"
-                    : sameNext
-                      ? "first"
-                      : "solo";
-              return (
-                <div key={event.id}>
-                  {showStamp && (
-                    <MessageSystemDivider>
-                      {formatRelativeStamp(event.sentAt)}
-                    </MessageSystemDivider>
-                  )}
-                  <MessageBubble
-                    body={event.body}
-                    isMine={event.isMine}
-                    groupPos={groupPos}
-                    groupedWithNext={sameNext}
-                    title={exactTimeOf(event.sentAt)}
-                    avatar={
-                      !event.isMine && !sameNext ? (
-                        <Portrait
-                          portrait={partner.portrait}
-                          sealId={partner.sealId ?? undefined}
-                          diameter={30}
-                        />
-                      ) : undefined
-                    }
-                  />
-                </div>
-              );
-            })}
             {isCountingDown && (
               <MessageSystemDivider>
                 Both players ready ⸺ 5s countdown
@@ -677,29 +631,37 @@ function Room({
               </MessageSystemDivider>
             )}
           </>
-        )}
-      </div>
-
-      {messaging?.status === "ready" && (
-        <MessageComposer
-          label={`Message ${partner.name}`}
-          placeholder={
-            isComplete ? "Trade room closed" : `Message ${partner.name}…`
-          }
-          value={isComplete ? "" : messaging.draft}
-          maxLength={MESSAGE_LIMIT * 2}
-          disabled={isComplete || (thread ? !thread.person.canContact : false)}
-          canSubmit={
-            !isComplete &&
-            canSend(messaging.draft) &&
-            messaging.delivery.state !== "unconfirmed"
-          }
-          isSending={messaging.delivery.state === "sending"}
-          onChange={messaging.setDraft}
-          onSend={messaging.send}
+        ) : undefined
+      }
+      renderAvatar={() => (
+        <Portrait
+          portrait={partner.portrait}
+          sealId={partner.sealId ?? undefined}
+          diameter={30}
         />
       )}
-    </div>
+      composer={
+        messaging?.status === "ready"
+          ? {
+              label: `Message ${partner.name}`,
+              placeholder: isComplete
+                ? "Trade room closed"
+                : `Message ${partner.name}…`,
+              value: isComplete ? "" : messaging.draft,
+              maxLength: MESSAGE_LIMIT * 2,
+              disabled:
+                isComplete || (thread ? !thread.person.canContact : false),
+              canSubmit:
+                !isComplete &&
+                canSend(messaging.draft) &&
+                messaging.delivery.state !== "unconfirmed",
+              isSending: messaging.delivery.state === "sending",
+              onChange: messaging.setDraft,
+              onSend: messaging.send,
+            }
+          : null
+      }
+    />
   );
 
   const addItemsTabContent = (
@@ -816,7 +778,7 @@ function Room({
                       setName={item.setName ?? item.name}
                       title={item.name}
                       productLine={packLine}
-                      modelKind={productLineToModelKind(packLine)}
+                      modelKind={resolveSealedModelKind(packLine, item.name)}
                     />
                   ) : (
                     <ReceiptArtwork asset={item} />
@@ -1226,7 +1188,7 @@ function Room({
                     setName={zoomed.item.setName}
                     title={zoomed.item.product}
                     productLine={packLine}
-                    modelKind={productLineToModelKind(packLine)}
+                    modelKind={resolveSealedModelKind(packLine, zoomed.item.product)}
                     artUrl={zoomed.item.keyArtUrl ?? null}
                     size={zoomed.origin.width}
                     interactive

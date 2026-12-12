@@ -138,6 +138,26 @@ pub(crate) fn lower_zone_op(
     if matches!(actor, v2::PlayerRef::EnchantedPlayer) {
         ctx.attached_host_antecedent = true;
     }
+    if matches!(actor, v2::PlayerRef::DefendingPlayer)
+        || from
+            .iter()
+            .any(|z| matches!(z.owner, v2::ZoneOwner::DefendingPlayer))
+        || to.is_some_and(|d| matches!(d.owner, v2::ZoneOwner::DefendingPlayer))
+        || matches!(
+            subject,
+            v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z)
+                if matches!(z.owner, v2::ZoneOwner::DefendingPlayer)
+        )
+        || matches!(
+            subject,
+            v2::SubjectRef::HandOf(v2::PlayerRef::DefendingPlayer)
+                | v2::SubjectRef::Player(v2::PlayerRef::DefendingPlayer)
+        )
+    {
+        ctx.last_player_target = Some(ResolvingPlayer::DefendingPlayer);
+        ctx.bindings.that_player_selector =
+            Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer));
+    }
     if actor == v2::PlayerRef::AnyOpponent {
         effect::emit_choose_any_opponent(acc, ctx)?;
         let rewritten_subj =
@@ -612,31 +632,23 @@ pub(crate) fn lower_zone_op(
         return Ok(());
     }
 
-    match op {
-        v2::ZoneOpKind::Move => {
-            lower_move(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::Destroy { can_regenerate } => lower_destroy(
-            actor,
-            *can_regenerate,
-            subject,
-            from,
-            to,
-            modifiers,
-            except,
-            count,
-            acc,
-            ctx,
-        ),
-        v2::ZoneOpKind::Exile {
-            face_down,
-            counters,
-        } => {
-            let prev_len = acc.instructions.len();
-            lower_exile(
+    let prev_that_player = if !ctx.in_loop_player && actor == v2::PlayerRef::DefendingPlayer {
+        let prev = ctx.bindings.that_player_selector.clone();
+        ctx.bindings.that_player_selector =
+            Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer));
+        Some(prev)
+    } else {
+        None
+    };
+
+    let op_result = (|| -> Result<(), LoweringError> {
+        match op {
+            v2::ZoneOpKind::Move => {
+                lower_move(actor, subject, from, to, modifiers, except, count, acc, ctx)
+            }
+            v2::ZoneOpKind::Destroy { can_regenerate } => lower_destroy(
                 actor,
-                *face_down,
-                counters.as_ref(),
+                *can_regenerate,
                 subject,
                 from,
                 to,
@@ -645,210 +657,238 @@ pub(crate) fn lower_zone_op(
                 count,
                 acc,
                 ctx,
-            )?;
-            if modifiers.airbend {
-                let mut stamped = false;
-                for op in &mut acc.instructions[prev_len..] {
-                    if let Instruction::ZoneOp(spec) = op
-                        && matches!(spec.destination, EngineZoneDest::Exile { .. })
-                    {
-                        spec.post_exile_grant = Some(spellwake_engine::toolbox::PostExileGrant {
-                            owner_alt_cost: spellwake_engine::mana::ManaCost::generic(2.into()),
-                            keyword_action: Some(
-                                spellwake_engine::program::PlayerTriggerAction::Airbended,
-                            ),
-                        });
-                        stamped = true;
+            ),
+            v2::ZoneOpKind::Exile {
+                face_down,
+                counters,
+            } => {
+                let prev_len = acc.instructions.len();
+                lower_exile(
+                    actor,
+                    *face_down,
+                    counters.as_ref(),
+                    subject,
+                    from,
+                    to,
+                    modifiers,
+                    except,
+                    count,
+                    acc,
+                    ctx,
+                )?;
+                if modifiers.airbend {
+                    let mut stamped = false;
+                    for op in &mut acc.instructions[prev_len..] {
+                        if let Instruction::ZoneOp(spec) = op
+                            && matches!(spec.destination, EngineZoneDest::Exile { .. })
+                        {
+                            spec.post_exile_grant =
+                                Some(spellwake_engine::toolbox::PostExileGrant {
+                                    owner_alt_cost: spellwake_engine::mana::ManaCost::generic(
+                                        2.into(),
+                                    ),
+                                    keyword_action: Some(
+                                        spellwake_engine::program::PlayerTriggerAction::Airbended,
+                                    ),
+                                });
+                            stamped = true;
+                        }
+                    }
+                    if !stamped {
+                        return Err(LoweringError::Unsupported("v2:zone-op:airbend-exile"));
                     }
                 }
-                if !stamped {
-                    return Err(LoweringError::Unsupported("v2:zone-op:airbend-exile"));
-                }
+                Ok(())
             }
-            Ok(())
-        }
-        v2::ZoneOpKind::Sacrifice => {
-            lower_sacrifice(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::Discard { hand, random } => lower_discard(
-            actor, *hand, *random, subject, from, to, modifiers, except, count, acc, ctx,
-        ),
-        v2::ZoneOpKind::Draw => {
-            lower_draw(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::Mill => {
-            lower_mill(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::SearchLibrary {
-            reveal,
-            shuffle,
-            exact,
-        } => lower_search_library(
-            actor, *reveal, *shuffle, *exact, subject, from, to, modifiers, except, count, acc, ctx,
-        ),
-        v2::ZoneOpKind::Shuffle => {
-            lower_shuffle(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::LookTop { reveal } => lower_look_top(
-            actor, *reveal, subject, from, to, modifiers, except, count, acc, ctx,
-        ),
-        v2::ZoneOpKind::LookAt => {
-            lower_look_at(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::Reveal => {
-            lower_reveal(actor, subject, from, to, modifiers, except, count, acc, ctx)
-        }
-        v2::ZoneOpKind::CounterSpell { unless_pay } => lower_counter_spell(
-            actor,
-            unless_pay.as_deref(),
-            subject,
-            from,
-            to,
-            modifiers,
-            except,
-            count,
-            acc,
-            ctx,
-        ),
-        v2::ZoneOpKind::SeparateIntoPiles {
-            pile_count,
-            face_down_piles,
-        } => lower_separate_into_piles(
-            actor,
-            *pile_count,
-            *face_down_piles,
-            subject,
-            from,
-            to,
-            modifiers,
-            except,
-            count,
-            acc,
-            ctx,
-        ),
-        v2::ZoneOpKind::ChoosePile => lower_choose_pile(actor, subject, acc, ctx),
-        v2::ZoneOpKind::ExileUntilReveal {
-            filter: stop_filter,
-        } => lower_exile_until_reveal(
-            actor,
-            stop_filter,
-            subject,
-            from,
-            to,
-            modifiers,
-            except,
-            count,
-            acc,
-            ctx,
-        ),
-        v2::ZoneOpKind::MoveExact => {
-            let Some(cs) = count else {
-                return Err(LoweringError::Unsupported("v2:zone-op:move-exact"));
-            };
-            if cs.up_to || cs.any_number {
-                return Err(LoweringError::Unsupported("v2:zone-op:move-exact"));
+            v2::ZoneOpKind::Sacrifice => {
+                lower_sacrifice(actor, subject, from, to, modifiers, except, count, acc, ctx)
             }
-            let before = acc.instructions.len();
-            lower_move(actor, subject, from, to, modifiers, except, count, acc, ctx)?;
-            let mut marked = false;
-            for ins in &mut acc.instructions[before..] {
-                if let Instruction::ZoneOp(spec) = ins
-                    && matches!(spec.selection, ZoneSelection::Prompt { .. })
-                {
-                    spec.require_exact_min = true;
-                    marked = true;
-                }
+            v2::ZoneOpKind::Discard { hand, random } => lower_discard(
+                actor, *hand, *random, subject, from, to, modifiers, except, count, acc, ctx,
+            ),
+            v2::ZoneOpKind::Draw => {
+                lower_draw(actor, subject, from, to, modifiers, except, count, acc, ctx)
             }
-            if !marked {
-                return Err(LoweringError::Unsupported("v2:zone-op:move-exact"));
+            v2::ZoneOpKind::Mill => {
+                lower_mill(actor, subject, from, to, modifiers, except, count, acc, ctx)
             }
-            Ok(())
-        }
-        v2::ZoneOpKind::DiscardTotal { random } => {
-            reject_modifiers(modifiers, "v2:discard-with-modifiers")?;
-            let Some(cs) = count else {
-                return Err(LoweringError::Unsupported("v2:zone-op:discard-total"));
-            };
-            if cs.up_to || cs.any_number {
-                return Err(LoweringError::Unsupported("v2:zone-op:discard-total"));
+            v2::ZoneOpKind::SearchLibrary {
+                reveal,
+                shuffle,
+                exact,
+            } => lower_search_library(
+                actor, *reveal, *shuffle, *exact, subject, from, to, modifiers, except, count, acc,
+                ctx,
+            ),
+            v2::ZoneOpKind::Shuffle => {
+                lower_shuffle(actor, subject, from, to, modifiers, except, count, acc, ctx)
             }
-            let players = atoms::lower_player_ref(actor, acc, ctx)?;
-            let total_expr = value::lower_value_expr(&cs.count, ctx)?;
-            let src = ObjectQuery::zone(
-                QueryZone::Hand(Box::new(players.clone())),
-                EngineObjectFilter::any(),
-            );
-            let destination = EngineZoneDest::Graveyard {
-                semantics: GraveyardSemantics::Discard,
-            };
-            let selection = if *random {
-                ZoneSelection::Random {
-                    chooser: players,
-                    count: Box::new(total_expr),
-                }
-            } else {
-                ZoneSelection::Prompt {
-                    chooser: players,
-                    min: Box::new(total_expr.clone()),
-                    max: Box::new(total_expr),
-                    constraint: None,
-                    category: ChoiceCategory::Generic,
-                    hidden: false,
-                }
-            };
-            emit_zone_op(src, selection, destination, None, acc, ctx)
-        }
-        v2::ZoneOpKind::Ante => {
-            if let v2::SubjectRef::Counted { filter, count: cs } = subject
-                && let [zref] = filter.zones.as_slice()
-                && zref.zone == v2::ZoneKind::Library
-            {
-                let zone = atoms::lower_zone_ref(*zref, acc, ctx)?;
-                let mut stripped = (**filter).clone();
-                stripped.zones.clear();
-                let engine_flt = filter::lower_object_filter(&stripped, ctx)?;
-                let n = value::lower_value_expr(&cs.count, ctx)?;
-                let query = ObjectQuery::ZoneScan {
-                    zone,
-                    filter: Box::new(engine_flt),
-                    slice: QuerySlice::Top(Box::new(n)),
-                };
-                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                    query,
-                    EngineZoneDest::Ante,
-                ))));
-                return Ok(());
+            v2::ZoneOpKind::LookTop { reveal } => lower_look_top(
+                actor, *reveal, subject, from, to, modifiers, except, count, acc, ctx,
+            ),
+            v2::ZoneOpKind::LookAt => {
+                lower_look_at(actor, subject, from, to, modifiers, except, count, acc, ctx)
             }
-            let ante_dest = v2::ZoneDest {
-                zone: v2::ZoneKind::Ante,
-                owner: v2::ZoneOwner::Default,
-                library_position: None,
-                library_order: None,
-                under_control: None,
-            };
-            lower_move(
+            v2::ZoneOpKind::Reveal => {
+                lower_reveal(actor, subject, from, to, modifiers, except, count, acc, ctx)
+            }
+            v2::ZoneOpKind::CounterSpell { unless_pay } => lower_counter_spell(
                 actor,
+                unless_pay.as_deref(),
                 subject,
                 from,
-                Some(&ante_dest),
+                to,
                 modifiers,
                 except,
                 count,
                 acc,
                 ctx,
-            )
+            ),
+            v2::ZoneOpKind::SeparateIntoPiles {
+                pile_count,
+                face_down_piles,
+            } => lower_separate_into_piles(
+                actor,
+                *pile_count,
+                *face_down_piles,
+                subject,
+                from,
+                to,
+                modifiers,
+                except,
+                count,
+                acc,
+                ctx,
+            ),
+            v2::ZoneOpKind::ChoosePile => lower_choose_pile(actor, subject, acc, ctx),
+            v2::ZoneOpKind::ExileUntilReveal {
+                filter: stop_filter,
+            } => lower_exile_until_reveal(
+                actor,
+                stop_filter,
+                subject,
+                from,
+                to,
+                modifiers,
+                except,
+                count,
+                acc,
+                ctx,
+            ),
+            v2::ZoneOpKind::MoveExact => {
+                let Some(cs) = count else {
+                    return Err(LoweringError::Unsupported("v2:zone-op:move-exact"));
+                };
+                if cs.up_to || cs.any_number {
+                    return Err(LoweringError::Unsupported("v2:zone-op:move-exact"));
+                }
+                let before = acc.instructions.len();
+                lower_move(actor, subject, from, to, modifiers, except, count, acc, ctx)?;
+                let mut marked = false;
+                for ins in &mut acc.instructions[before..] {
+                    if let Instruction::ZoneOp(spec) = ins
+                        && matches!(spec.selection, ZoneSelection::Prompt { .. })
+                    {
+                        spec.require_exact_min = true;
+                        marked = true;
+                    }
+                }
+                if !marked {
+                    return Err(LoweringError::Unsupported("v2:zone-op:move-exact"));
+                }
+                Ok(())
+            }
+            v2::ZoneOpKind::DiscardTotal { random } => {
+                reject_modifiers(modifiers, "v2:discard-with-modifiers")?;
+                let Some(cs) = count else {
+                    return Err(LoweringError::Unsupported("v2:zone-op:discard-total"));
+                };
+                if cs.up_to || cs.any_number {
+                    return Err(LoweringError::Unsupported("v2:zone-op:discard-total"));
+                }
+                let players = atoms::lower_player_ref(actor, acc, ctx)?;
+                let total_expr = value::lower_value_expr(&cs.count, ctx)?;
+                let src = ObjectQuery::zone(
+                    QueryZone::Hand(Box::new(players.clone())),
+                    EngineObjectFilter::any(),
+                );
+                let destination = EngineZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Discard,
+                };
+                let selection = if *random {
+                    ZoneSelection::Random {
+                        chooser: players,
+                        count: Box::new(total_expr),
+                    }
+                } else {
+                    ZoneSelection::Prompt {
+                        chooser: players,
+                        min: Box::new(total_expr.clone()),
+                        max: Box::new(total_expr),
+                        constraint: None,
+                        category: ChoiceCategory::Generic,
+                        hidden: false,
+                    }
+                };
+                emit_zone_op(src, selection, destination, None, acc, ctx)
+            }
+            v2::ZoneOpKind::Ante => {
+                if let v2::SubjectRef::Counted { filter, count: cs } = subject
+                    && let [zref] = filter.zones.as_slice()
+                    && zref.zone == v2::ZoneKind::Library
+                {
+                    let zone = atoms::lower_zone_ref(*zref, acc, ctx)?;
+                    let mut stripped = (**filter).clone();
+                    stripped.zones.clear();
+                    let engine_flt = filter::lower_object_filter(&stripped, ctx)?;
+                    let n = value::lower_value_expr(&cs.count, ctx)?;
+                    let query = ObjectQuery::ZoneScan {
+                        zone,
+                        filter: Box::new(engine_flt),
+                        slice: QuerySlice::Top(Box::new(n)),
+                    };
+                    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                        query,
+                        EngineZoneDest::Ante,
+                    ))));
+                    Ok(())
+                } else {
+                    let ante_dest = v2::ZoneDest {
+                        zone: v2::ZoneKind::Ante,
+                        owner: v2::ZoneOwner::Default,
+                        library_position: None,
+                        library_order: None,
+                        under_control: None,
+                    };
+                    lower_move(
+                        actor,
+                        subject,
+                        from,
+                        Some(&ante_dest),
+                        modifiers,
+                        except,
+                        count,
+                        acc,
+                        ctx,
+                    )
+                }
+            }
+            v2::ZoneOpKind::ShuffleTransformed => {
+                let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    query,
+                    EngineZoneDest::Library {
+                        position: LibraryOrderPos::ShuffleIntoTransformed,
+                    },
+                ))));
+                Ok(())
+            }
         }
-        v2::ZoneOpKind::ShuffleTransformed => {
-            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
-            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                query,
-                EngineZoneDest::Library {
-                    position: LibraryOrderPos::ShuffleIntoTransformed,
-                },
-            ))));
-            Ok(())
-        }
+    })();
+    if let Some(prev) = prev_that_player {
+        ctx.bindings.that_player_selector = prev;
     }
+    op_result
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -867,6 +907,7 @@ fn lower_move(
     let Some(dest_ir) = to else {
         return Err(LoweringError::Unsupported("v2:zone-move-missing-dest"));
     };
+    let prev_moved_binding = ctx.last_moved_binding;
     let player_attach = if dest_ir.zone == v2::ZoneKind::Battlefield
         && let Some(ref host) = modifiers.attached_to
         && atoms::is_player_subject(host)
@@ -946,22 +987,40 @@ fn lower_move(
             hidden: false,
         };
     }
-    let eff_dest_ir;
-    let dest_ref = if dest_ir.zone == v2::ZoneKind::Battlefield
+    let mut destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    // CR 110.2a: If an effect instructs a player to put an object onto the battlefield,
+    // that object enters the battlefield under that player's control unless the effect
+    // states otherwise.
+    if dest_ir.zone == v2::ZoneKind::Battlefield
         && dest_ir.under_control.is_none()
         && dest_ir.owner == v2::ZoneOwner::Default
-        && actor == v2::PlayerRef::ThatPlayer
+        && actor != v2::PlayerRef::You
+        && let EngineZoneDest::Battlefield {
+            ref mut controller, ..
+        } = destination
     {
-        eff_dest_ir = v2::ZoneDest {
-            under_control: Some(v2::ZoneOwner::ThatPlayer),
-            ..*dest_ir
-        };
-        &eff_dest_ir
-    } else {
-        dest_ir
-    };
-    let destination = atoms::lower_zone_dest(dest_ref, mods_ref, acc, ctx)?;
+        if actor == v2::PlayerRef::ThatPlayer {
+            *controller = ZoneController::Player(Box::new(atoms::lower_player_ref(
+                v2::PlayerRef::ThatPlayer,
+                acc,
+                ctx,
+            )?));
+        } else if matches!(actor, v2::PlayerRef::Targeted { .. })
+            && let ZoneSelection::Prompt { ref chooser, .. } = built.selection
+        {
+            *controller = ZoneController::Player(Box::new(chooser.clone()));
+        } else if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
+            *controller = ZoneController::Player(Box::new(PlayerSelector::Resolving(rp)));
+        }
+    }
     emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
+    if matches!(
+        subject,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile)
+    ) && prev_moved_binding.is_some()
+    {
+        ctx.last_moved_binding = prev_moved_binding;
+    }
     if let Some(player) = player_attach {
         let moved_q = ctx
             .last_moved_binding
@@ -1963,6 +2022,7 @@ fn lower_draw(
         bind_drawn: Some(drawn_bind),
     }));
     ctx.last_moved_binding = Some(drawn_bind);
+    ctx.bindings.last_drawn_binding = Some(drawn_bind);
 
     if is_up_to_one {
         let chooser = atoms::lower_resolving_player(actor, acc, ctx)?;
@@ -2018,7 +2078,9 @@ fn lower_mill(
     let destination = EngineZoneDest::Graveyard {
         semantics: GraveyardSemantics::Mill,
     };
-    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)
+    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)?;
+    ctx.bindings.last_milled_binding = ctx.last_moved_binding;
+    Ok(())
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -3718,6 +3780,113 @@ fn build_source_and_selection(
         });
     }
     let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
+    if (count.is_none()
+        || matches!(
+            count,
+            Some(v2::CountSpec {
+                count: v2::ValueExpr::Const(1),
+                up_to: false,
+                any_number: false,
+            })
+        ))
+        && let v2::SubjectRef::CompoundChoice {
+            items: parts,
+            and_or: true,
+        } = subject
+        && parts.len() >= 2
+        && parts.iter().all(|p| {
+            matches!(
+                p,
+                v2::SubjectRef::Group(_)
+                    | v2::SubjectRef::Counted {
+                        count: v2::CountSpec {
+                            count: v2::ValueExpr::Const(1),
+                            ..
+                        },
+                        ..
+                    }
+            )
+        })
+    {
+        let part_filters: Vec<&v2::ObjectFilter> = parts
+            .iter()
+            .map(|p| match p {
+                v2::SubjectRef::Group(f) | v2::SubjectRef::Counted { filter: f, .. } => f.as_ref(),
+                _ => unreachable!(),
+            })
+            .collect();
+        let any_from_prior = part_filters.iter().any(|f| {
+            f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+        });
+        let prior_slot = if any_from_prior && from.is_empty() {
+            ctx.last_moved_binding
+        } else {
+            None
+        };
+        if !any_from_prior || prior_slot.is_some() {
+            let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+            let picked_slot = ctx.alloc_binding()?;
+            for (idx, raw_f) in part_filters.into_iter().enumerate() {
+                let (f_clean, _) = strip_among_prior_cards(raw_f);
+                effect::register_filter_player_targets(&f_clean, acc, ctx)?;
+                let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
+                let mut base_q = if let Some(src_slot) = prior_slot {
+                    ObjectQuery::BoundFiltered {
+                        binding: src_slot,
+                        filter: Box::new(ef),
+                    }
+                } else if !from.is_empty()
+                    && !(from.iter().all(|z| z.owner == v2::ZoneOwner::Default)
+                        && !f_clean.zones.is_empty())
+                {
+                    scan_zones_with_filter(from, ef, acc, ctx)?
+                } else {
+                    lower_group_with_clean_filter(&f_clean, ef, acc, ctx)?
+                };
+                if let Some(exc) = except {
+                    let exc_q = atoms::lower_subject_to_query(exc, acc, ctx)?;
+                    base_q = ObjectQuery::difference(base_q, exc_q);
+                }
+                let query = if idx == 0 {
+                    base_q
+                } else {
+                    ObjectQuery::difference(base_q, ObjectQuery::Bound(picked_slot))
+                };
+                let part_hidden = hidden_prompt
+                    || f_clean.zones.iter().any(|z| {
+                        matches!(z.zone, v2::ZoneKind::Hand | v2::ZoneKind::OutsideTheGame)
+                    });
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: chooser.clone(),
+                    domain: PromptDomain::Objects {
+                        query,
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: part_hidden,
+                        append_bindings: idx > 0,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: picked_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+            }
+            return Ok(BuiltZoneSource {
+                source: ObjectQuery::Bound(picked_slot),
+                selection: ZoneSelection::All,
+                prior_source_binding: prior_slot,
+                is_one_of_them: false,
+                max_total_power: None,
+            });
+        }
+    }
     if matches!(
         actor,
         v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
@@ -4170,6 +4339,11 @@ fn build_source_and_selection(
                             .stat_bounds
                             .retain(|b| !is_min_distinct_card_types_bound(b));
                     }
+                    Some(SelectionConstraint::MaxTotalManaValue(_)) => {
+                        f_clean
+                            .stat_bounds
+                            .retain(|b| !is_max_total_mana_value_bound(b));
+                    }
                     _ => {}
                 }
                 if let Some((cmp_op, bound_val)) =
@@ -4419,6 +4593,7 @@ fn build_source_and_selection(
         }
         if f.predicates
             .contains(&v2::FilterPredicate::OfChosenCreatureType)
+            && !ctx.has_chosen_creature_type_in_body
             && !acc.instructions.iter().any(|i| {
                 matches!(
                     i,
@@ -4433,6 +4608,7 @@ fn build_source_and_selection(
                 )
             })
         {
+            ctx.has_chosen_creature_type_in_body = true;
             let bind_to = ctx.alloc_binding()?;
             let slot = spellwake_engine::program::CreatureTypeSlot::new(
                 super::mutation::next_free_creature_type_slot_ordinal(acc),
@@ -5326,6 +5502,28 @@ fn extract_min_distinct_card_types(bounds: &[v2::StatBound]) -> Option<u8> {
     })
 }
 
+fn is_max_total_mana_value_bound(b: &v2::StatBound) -> bool {
+    b.total
+        && b.stat == ast::StatKind::ManaValue
+        && matches!(b.op, ast::CompareOp::Le | ast::CompareOp::Lt)
+        && value::lower_value_const(&b.value).is_some()
+}
+
+fn extract_max_total_mana_value(bounds: &[v2::StatBound]) -> Option<u16> {
+    bounds.iter().find_map(|b| {
+        if !b.total || b.stat != ast::StatKind::ManaValue {
+            return None;
+        }
+        let n = value::lower_value_const(&b.value)?;
+        let cap = match b.op {
+            ast::CompareOp::Le => n,
+            ast::CompareOp::Lt => n.saturating_sub(1),
+            _ => return None,
+        };
+        u16::try_from(cap).ok()
+    })
+}
+
 fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionConstraint> {
     if f.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
         Some(SelectionConstraint::DistinctNames)
@@ -5335,6 +5533,8 @@ fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionCon
         Some(SelectionConstraint::DistinctManaValues)
     } else if f.predicates.iter().any(is_distinct_card_types_pred) {
         Some(SelectionConstraint::DistinctCardTypes)
+    } else if let Some(cap) = extract_max_total_mana_value(&f.stat_bounds) {
+        Some(SelectionConstraint::MaxTotalManaValue(cap))
     } else {
         extract_min_distinct_card_types(&f.stat_bounds)
             .map(SelectionConstraint::MinDistinctCardTypes)
@@ -7433,7 +7633,7 @@ pub(crate) fn lower_exile_all_but_bottom(
         EngineZoneDest::Exile {
             face_down,
             viewer: None,
-            link_to_source: false,
+            link_to_source: ctx.link_exiles_to_source,
             delayed_return: None,
             link_group: None,
         },
@@ -7504,7 +7704,7 @@ pub(crate) fn lower_exile_or_reveal_until(
         EngineZoneDest::Exile {
             face_down: false,
             viewer: None,
-            link_to_source: false,
+            link_to_source: ctx.link_exiles_to_source,
             delayed_return: None,
             link_group: None,
         }

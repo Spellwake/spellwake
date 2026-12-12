@@ -8,6 +8,7 @@ import {
   EmptyState,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { StageEmpty } from "../../components/StageEmpty";
 import { DeckBox } from "@spellwake/deck-box";
 import {
   canStart,
@@ -88,13 +89,15 @@ export function LobbyPage({
             Opening lobby…
           </p>
         ) : (
-          <div className={s.gap} role="alert">
-            <h1 className={s.gapTitle}>{GAP_COPY[source.status].title}</h1>
-            <p className={s.gapText}>{GAP_COPY[source.status].text}</p>
-            <ActionButton emphasis="primary" onClick={onBack}>
-              Back
-            </ActionButton>
-          </div>
+          <StageEmpty>
+            <div className={s.gap} role="alert">
+              <h1 className={s.gapTitle}>{GAP_COPY[source.status].title}</h1>
+              <p className={s.gapText}>{GAP_COPY[source.status].text}</p>
+              <ActionButton emphasis="primary" onClick={onBack}>
+                Back
+              </ActionButton>
+            </div>
+          </StageEmpty>
         )}
       </section>
     );
@@ -202,11 +205,18 @@ export function LobbyPage({
                   : "Advanced Bot: Unlimited"
                 : `Advanced Bot: ${q.remainingToday ?? 0}/${q.dailyLimit ?? 0} remaining today · Resets 00:00 UTC`;
               return (
-                <p
-                  className={`${overLimit ? s.warning : s.passive} ${s.quotaLine}`}
-                >
-                  {label}
-                </p>
+                <>
+                  <p
+                    className={`${overLimit ? s.warning : s.passive} ${s.quotaLine}`}
+                  >
+                    {label}
+                  </p>
+                  {q.basicCooldown && (
+                    <p className={`${s.warning} ${s.quotaLine}`} role="status">
+                      Basic Bots are cooling down · Available tomorrow
+                    </p>
+                  )}
+                </>
               );
             })()}
           <ul className={s.seats} {...arrival.group}>

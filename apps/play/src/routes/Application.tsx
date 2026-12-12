@@ -1,92 +1,131 @@
-import type { ReactElement } from "react";
+import { Suspense, lazy, type ReactElement } from "react";
 import {
   createBrowserRouter,
   Navigate,
   RouterProvider,
-  type RouteObject,
 } from "react-router-dom";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v7";
 import { Toaster } from "@spellwake/ui";
 import { AppShell } from "../components/shell/AppShell";
+import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { DeletionRecovery } from "../account/DeletionRecovery";
 import { AccountProvider } from "../auth/AccountProvider";
-import { CardsRoute, PacksRoute } from "../collection/CollectionRoutes";
 import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
-import {
-  EventsRoute,
-  HistoryRoute,
-  ReplayRoute,
-  SeasonRoute,
-  StandingsRoute,
-} from "../league/LeagueRoutes";
-import { LobbyRoute } from "../lobby/LobbyRoutes";
-import {
-  ListingsRoute,
-  MyMarketRoute,
-  PredictionsRoute,
-  SupplyRoute,
-} from "../market/MarketRoutes";
-import { MatchRoute } from "../match/MatchRoutes";
-import { SpectatorRoute } from "./match/SpectatorRoute";
-import { TradeRoute } from "../trade/TradeRoutes";
 import {
   AccountGate,
   AuthCallbackRoute,
   EntryRoute,
 } from "./entry/EntryRoutes";
 import type { FrameHandle } from "./frame-mode";
-import { PatreonReturnRoute } from "./patreon/PatreonReturnRoute";
-import {
-  CustomCardBuilderRoute,
-  CustomCardsStudioRoute,
-} from "./custom-cards/CustomCardsStudioRoute";
-import { CubeBuilderRoute } from "./cubes/CubeBuilderRoute";
-import { CubeShelfRoute } from "./cubes/CubeShelfRoute";
-import { UnifiedEventLobbyRoute } from "./events/UnifiedEventLobbyRoute";
-import { EventDraftPage } from "./events/EventDraftPage";
-import { EventDeckbuildPage } from "./events/EventDeckbuildPage";
-import { TournamentHubPage } from "./events/TournamentHubPage";
-import { OnboardingRoute } from "./onboarding/OnboardingRoute";
-import { MilestonesPage } from "./league/MilestonesPage";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
+import { routeLoaders } from "./route-preload";
+
+const CardsRoute = lazy(() =>
+  routeLoaders.collection().then((m) => ({ default: m.CardsRoute })),
+);
+const PacksRoute = lazy(() =>
+  routeLoaders.collection().then((m) => ({ default: m.PacksRoute })),
+);
+const ListingsRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.ListingsRoute })),
+);
+const MyMarketRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.MyMarketRoute })),
+);
+const PredictionsRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.PredictionsRoute })),
+);
+const SupplyRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.SupplyRoute })),
+);
+const EventsRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.EventsRoute })),
+);
+const HistoryRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.HistoryRoute })),
+);
+const ReplayRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.ReplayRoute })),
+);
+const SeasonRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.SeasonRoute })),
+);
+const StandingsRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.StandingsRoute })),
+);
+const MilestonesPage = lazy(() =>
+  routeLoaders.milestones().then((m) => ({ default: m.MilestonesPage })),
+);
+const CubeShelfRoute = lazy(() =>
+  routeLoaders.cubesShelf().then((m) => ({ default: m.CubeShelfRoute })),
+);
+const CubeBuilderRoute = lazy(() =>
+  routeLoaders.cubesBuilder().then((m) => ({ default: m.CubeBuilderRoute })),
+);
+const CustomCardsStudioRoute = lazy(() =>
+  routeLoaders.customCards().then((m) => ({ default: m.CustomCardsStudioRoute })),
+);
+const CustomCardBuilderRoute = lazy(() =>
+  routeLoaders.customCards().then((m) => ({ default: m.CustomCardBuilderRoute })),
+);
+const LobbyRoute = lazy(() =>
+  routeLoaders.lobby().then((m) => ({ default: m.LobbyRoute })),
+);
+const UnifiedEventLobbyRoute = lazy(() =>
+  routeLoaders.eventsLobby().then((m) => ({ default: m.UnifiedEventLobbyRoute })),
+);
+const EventDraftPage = lazy(() =>
+  routeLoaders.eventsDraft().then((m) => ({ default: m.EventDraftPage })),
+);
+const EventDeckbuildPage = lazy(() =>
+  routeLoaders.eventsDeckbuild().then((m) => ({ default: m.EventDeckbuildPage })),
+);
+const TournamentHubPage = lazy(() =>
+  routeLoaders.eventsHub().then((m) => ({ default: m.TournamentHubPage })),
+);
+const TradeRoute = lazy(() =>
+  routeLoaders.trade().then((m) => ({ default: m.TradeRoute })),
+);
+const MatchRoute = lazy(() =>
+  routeLoaders.match().then((m) => ({ default: m.MatchRoute })),
+);
+const SpectatorRoute = lazy(() =>
+  routeLoaders.spectator().then((m) => ({ default: m.SpectatorRoute })),
+);
+const OnboardingRoute = lazy(() =>
+  routeLoaders.onboarding().then((m) => ({ default: m.OnboardingRoute })),
+);
+const PatreonReturnRoute = lazy(() =>
+  routeLoaders.patreonReturn().then((m) => ({ default: m.PatreonReturnRoute })),
+);
+
+/** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
+const lazyRoute = (element: ReactElement): ReactElement => (
+  <Suspense
+    fallback={
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <EmblemLoader label="Loading screen" />
+      </div>
+    }
+  >
+    {element}
+  </Suspense>
+);
 
 /** A screen of the signed-in app. In a configured build it waits behind account entry. */
 const gated = (element: ReactElement): ReactElement => (
-  <AccountGate>{element}</AccountGate>
+  <AccountGate>{lazyRoute(element)}</AccountGate>
 );
 const entry = { frame: "focus" } satisfies FrameHandle;
 const immersive = { frame: "immersive" } satisfies FrameHandle;
-
-/**
- * Development-only 3D tabletop game engine probes. A production build drops them.
- * DEMO_DATA_MUST_DELETE once live match wiring replaces local 3D engine harnesses.
- */
-const probes: RouteObject[] = import.meta.env.DEV
-  ? [
-      {
-        path: "probe/match",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/MatchProbe")).MatchProbe,
-        }),
-      },
-      {
-        path: "probe/table",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/MatchTableProbe")).MatchTableProbe,
-        }),
-      },
-      {
-        path: "probe/scene",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/SceneHarnessProbe"))
-            .SceneHarnessProbe,
-        }),
-      },
-    ]
-  : [];
 
 const router = createBrowserRouter(
   [
@@ -105,7 +144,7 @@ const router = createBrowserRouter(
         },
         {
           path: "open-play/cubes",
-          element: gated(<CubeShelfRoute mode="open" />),
+          element: gated(<CubeShelfRoute key="cubes-open" mode="open" />),
         },
         {
           path: "open-play/custom-cards",
@@ -123,15 +162,24 @@ const router = createBrowserRouter(
         },
         {
           path: "open-play/tables",
-          element: gated(<UnifiedEventLobbyRoute mode="open" />),
+          element: gated(
+            <UnifiedEventLobbyRoute key="tables-open" mode="open" />,
+          ),
         },
         {
           path: "collection/cubes",
-          element: gated(<CubeShelfRoute mode="collection" />),
+          element: gated(
+            <CubeShelfRoute key="cubes-collection" mode="collection" />,
+          ),
         },
         {
           path: "collection/tables",
-          element: gated(<UnifiedEventLobbyRoute mode="collection" />),
+          element: gated(
+            <UnifiedEventLobbyRoute
+              key="tables-collection"
+              mode="collection"
+            />,
+          ),
         },
         {
           path: "cubes",
@@ -162,10 +210,15 @@ const router = createBrowserRouter(
           handle: entry,
           element: gated(<TournamentHubPage />),
         },
-        { path: "open-play/lobby", element: gated(<LobbyRoute mode="open" />) },
+        {
+          path: "open-play/lobby",
+          element: gated(<LobbyRoute key="lobby-open" mode="open" />),
+        },
         {
           path: "collection/lobby",
-          element: gated(<LobbyRoute mode="collection" />),
+          element: gated(
+            <LobbyRoute key="lobby-collection" mode="collection" />,
+          ),
         },
         {
           path: "collection",
@@ -212,25 +265,33 @@ const router = createBrowserRouter(
         {
           path: "sign-in",
           handle: entry,
-          element: <EntryRoute mode="sign-in" />,
+          element: <EntryRoute key="sign-in" mode="sign-in" />,
         },
         {
           path: "sign-up",
           handle: entry,
-          element: <EntryRoute mode="sign-up" />,
+          element: <EntryRoute key="sign-up" mode="sign-up" />,
         },
         {
           path: "auth/callback",
           handle: entry,
           element: <AuthCallbackRoute />,
         },
-        { path: "username", handle: entry, element: <OnboardingRoute /> },
-        { path: "onboarding", handle: entry, element: <OnboardingRoute /> },
+        {
+          path: "username",
+          handle: entry,
+          element: lazyRoute(<OnboardingRoute />),
+        },
+        {
+          path: "onboarding",
+          handle: entry,
+          element: lazyRoute(<OnboardingRoute />),
+        },
         // Where Patreon returns a person. It only reopens Account settings.
         {
           path: "patreon/return",
           handle: entry,
-          element: <PatreonReturnRoute />,
+          element: lazyRoute(<PatreonReturnRoute />),
         },
         { path: "lobby", element: <Navigate to="/open-play/lobby" replace /> },
         { path: "match", handle: immersive, element: gated(<MatchRoute />) },
@@ -266,7 +327,6 @@ const router = createBrowserRouter(
           path: "account",
           element: <Navigate to="/collection/decks?account=profile" replace />,
         },
-        ...probes,
         { path: "*", element: <Navigate to="/collection/decks" replace /> },
       ],
     },

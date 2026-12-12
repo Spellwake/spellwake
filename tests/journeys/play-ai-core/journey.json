@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "slug": "play-ai-core",
+  "label": "Journey 1: Play & AI Match",
+  "summary": "Real Postgres 17 role/RLS/GRANT isolation + deck/event/room/AI-runner RPCs + start_room_match replay + active-match guards (trigger/room/queue) + native opening/access/view-immutability/win + post-open restore guard + silent Basic cooldown + Rust/Worker contracts.",
+  "requiresDb": true,
+  "requiresBrowser": false,
+  "liveOnly": false,
+  "steps": [
+    {
+      "kind": "postgres_sql",
+      "label": "Live Postgres 17 E2E: RLS/GRANT matrix, full AI match lifecycle, native play, and silent cooldown",
+      "path": "tests/journeys/play-ai-core/journey.sql",
+      "expectedMinPasses": 10
+    },
+    {
+      "kind": "cargo",
+      "label": "Rust contracts: NativeGameRuntime probe, player screenshot, and worker wire protocol",
+      "args": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "{APP_MANIFEST}",
+        "--lib",
+        "--",
+        "ai_runtime::quota",
+        "ai_runtime::worker_provider",
+        "ai_runtime::screenshot",
+        "api::native_ai_probe_routes"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 14
+    },
+    {
+      "kind": "bun",
+      "label": "Worker & UI contracts: Cloudflare Dynamic Worker Code Mode and AI quota/lineup",
+      "args": [
+        "bun",
+        "test",
+        "services/ai-worker/src/worker.test.ts",
+        "apps/play/src/data/ai-tier-quota.test.ts",
+        "apps/play/src/routes/events/table-lineup.test.ts"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 24
+    }
+  ]
+}

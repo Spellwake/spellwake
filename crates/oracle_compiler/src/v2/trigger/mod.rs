@@ -25,6 +25,7 @@ use crate::vocab::lookup_card_type;
 /// before the effect body, including compound triggers and optional `, if <cond>` intervening-if).
 pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
     let mut intervening_if: Option<ConditionExpr> = None;
+    let mut trigger_time_cond: Option<ConditionExpr> = None;
     let mut events = if ts.eat_any_phrase(&[
         &["at", "the", "beginning", "of"],
         &["at", "the", "start", "of"],
@@ -118,8 +119,8 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             ts.restore(wcp);
         }
         if ts.eat_phrase(&["while", "saddled"]) {
-            intervening_if = Some(merge_cond(
-                intervening_if,
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
                 ConditionExpr::SubjectState {
                     subject: Box::new(SubjectRef::SelfObject),
                     state: ObjectStateKind::Saddled,
@@ -132,7 +133,7 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             if ts.eat_word("while")
                 && let Ok(c) = try_parse(ts, parse_condition)
             {
-                intervening_if = Some(merge_cond(intervening_if, c));
+                trigger_time_cond = Some(merge_cond(trigger_time_cond, c));
                 continue;
             }
             ts.restore(wcp);
@@ -199,6 +200,7 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
     Ok(TriggerSpec {
         events,
         intervening_if,
+        trigger_time_cond,
     })
 }
 
@@ -821,6 +823,7 @@ fn parse_trigger_event_list_with_cond(
                 to: Some(ZoneKind::Graveyard),
                 subject: SubjectRef::Anaphora(AnaphoraRef::OneOfEnchantedObjects),
                 by_controller_spell_or_ability: false,
+                entered_tapped: None,
             }],
             None,
         ));
@@ -1644,7 +1647,12 @@ fn parse_trigger_event_list_with_cond(
                             filter: Box::new(cause),
                         };
                         return Ok((
-                            vec![TriggerEvent::LifeChanged { player, gained }],
+                            vec![TriggerEvent::LifeChanged {
+                                player,
+                                gained,
+                                exact_amount: None,
+                                one_or_more: false,
+                            }],
                             Some(source_cond),
                         ));
                     }
@@ -1657,13 +1665,16 @@ fn parse_trigger_event_list_with_cond(
                     let dest_owner_ok = if z.zone == ZoneKind::Graveyard {
                         let req_owner = match z.owner {
                             ZoneOwner::You => Some(Some(ControllerRelation::OwnerYou)),
-                            ZoneOwner::Opponent | ZoneOwner::Opponents => {
+                            ZoneOwner::Opponent
+                            | ZoneOwner::Opponents
+                            | ZoneOwner::SingleOpponent => {
                                 Some(Some(ControllerRelation::OwnerOpponent))
                             }
                             ZoneOwner::ThatPlayer => {
                                 Some(Some(ControllerRelation::OwnerThatPlayer))
                             }
                             ZoneOwner::Any
+                            | ZoneOwner::SinglePlayer
                             | ZoneOwner::All
                             | ZoneOwner::Default
                             | ZoneOwner::ItsOwner
@@ -1749,6 +1760,7 @@ fn parse_trigger_event_list_with_cond(
                                 to: Some(z.zone),
                                 subject,
                                 by_controller_spell_or_ability: false,
+                                entered_tapped: None,
                             }],
                             Some(source_cond),
                         ));
@@ -1866,16 +1878,11 @@ fn parse_trigger_event_list_with_cond(
         if ts.eat_phrase(&["one", "or", "more", "opponents"]) {
             let _ = ts.eat_word("each");
             if ts.eat_word("lose") {
-                let exact_cond = if ts.eat_word("exactly")
+                let exact_amount = if ts.eat_word("exactly")
                     && let Some(n) = ts.next_number(false)
+                    && let Ok(n16) = u16::try_from(n)
                 {
-                    Some(ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::PriorActionCount(
-                            crate::v2::ir::PriorActionKind::LifeLostThisWay,
-                        )),
-                        op: CompareOp::Eq,
-                        rhs: Box::new(ValueExpr::Const(n)),
-                    })
+                    Some(n16)
                 } else {
                     None
                 };
@@ -1884,8 +1891,10 @@ fn parse_trigger_event_list_with_cond(
                         vec![TriggerEvent::LifeChanged {
                             player: PlayerRef::EachOpponent,
                             gained: false,
+                            exact_amount,
+                            one_or_more: true,
                         }],
-                        exact_cond,
+                        None,
                     ));
                 }
             }
@@ -1966,6 +1975,7 @@ fn parse_trigger_event_list_with_cond(
                     to: Some(ZoneKind::Exile),
                     subject,
                     by_controller_spell_or_ability: true,
+                    entered_tapped: None,
                 }],
                 None,
             ));
@@ -1981,12 +1991,7 @@ fn parse_trigger_event_list_with_cond(
             if let Ok(mut subject) = try_parse(ts, parse_subject_ref)
                 && ts.eat_phrase(&["to", "be", "exiled"])
             {
-                if is_one_or_more {
-                    subject = match subject {
-                        SubjectRef::All(f) | SubjectRef::Each(f) => SubjectRef::Group(f),
-                        other => other,
-                    };
-                }
+                subject = apply_trigger_subject_grouping(subject, is_one_or_more);
                 let mut valid = true;
                 let mut from = None;
                 if ts.eat_word("from") {
@@ -2030,6 +2035,7 @@ fn parse_trigger_event_list_with_cond(
                             to: Some(ZoneKind::Exile),
                             subject,
                             by_controller_spell_or_ability: true,
+                            entered_tapped: None,
                         }],
                         None,
                     ));
@@ -2361,14 +2367,14 @@ fn parse_trigger_event_list_with_cond(
 
     // Subject-initiated events: support `one or more <flt>`, `fortified land`, compound `or`/`and/or` subjects,
     // comma-separated subject lists (`a Swamp, Mountain, black permanent, or red permanent`), and post-subject qualifiers.
-    let _ = ts.eat_phrase(&["one", "or", "more"]);
+    let is_one_or_more = ts.eat_phrase(&["one", "or", "more"]);
     let first_subj_res = if ts.eat_phrase(&["fortified", "land"]) {
         Ok(SubjectRef::Anaphora(AnaphoraRef::EnchantedPermanent))
     } else {
         parse_subject_ref(ts)
     };
     let first_subj = match first_subj_res {
-        Ok(s) => s,
+        Ok(s) => apply_trigger_subject_grouping(s, is_one_or_more),
         Err(err) => {
             if let Some(state_ev) = try_parse_state_trigger_fallback(ts, state_fallback_cp) {
                 return Ok((vec![state_ev], None));
@@ -2385,16 +2391,18 @@ fn parse_trigger_event_list_with_cond(
             let lcp = ts.checkpoint();
             if ts.eat_comma() {
                 if ts.eat_word("or") {
+                    let part_one_or_more = is_one_or_more || ts.eat_phrase(&["one", "or", "more"]);
                     if let Ok(last_s) = try_parse(ts, parse_subject_ref) {
-                        parts.push(last_s);
+                        parts.push(apply_trigger_subject_grouping(last_s, part_one_or_more));
                         list_ok = true;
                         break;
                     }
                     ts.restore(lcp);
                     break;
                 }
+                let part_one_or_more = is_one_or_more || ts.eat_phrase(&["one", "or", "more"]);
                 if let Ok(next_s) = try_parse(ts, parse_subject_ref) {
-                    parts.push(next_s);
+                    parts.push(apply_trigger_subject_grouping(next_s, part_one_or_more));
                     continue;
                 }
                 ts.restore(lcp);
@@ -2413,9 +2421,12 @@ fn parse_trigger_event_list_with_cond(
                 {
                     SubjectRef::BothPairedCreatures
                 } else {
-                    let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    let other_one_or_more = is_one_or_more || ts.eat_phrase(&["one", "or", "more"]);
                     if let Ok(other_subj) = try_parse(ts, parse_subject_ref) {
-                        SubjectRef::Compound(vec![first_subj, other_subj])
+                        SubjectRef::Compound(vec![
+                            first_subj,
+                            apply_trigger_subject_grouping(other_subj, other_one_or_more),
+                        ])
                     } else {
                         ts.restore(cp);
                         first_subj
@@ -2629,22 +2640,17 @@ fn try_parse_player_trigger_event_with_cond(
             && ts.eat_word("a")
             && let Some(v) = ts.next_number(false).and_then(|n| u8::try_from(n).ok())
         {
-            let or_higher = ts.eat_phrase(&["or", "higher"]);
+            let or_higher =
+                ts.eat_any_phrase(&[&["or", "higher"], &["or", "more"], &["or", "greater"]]);
             let on_die = ts.eat_phrase(&["on", "a", "die"]);
             if or_higher || on_die {
                 return Ok(Some((
-                    vec![TriggerEvent::RolledDie { player, value: v }],
-                    Some(ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::PriorActionCount(
-                            crate::v2::ir::PriorActionKind::DieRollResult,
-                        )),
-                        op: if or_higher {
-                            CompareOp::Ge
-                        } else {
-                            CompareOp::Eq
-                        },
-                        rhs: Box::new(ValueExpr::Const(i32::from(v))),
-                    }),
+                    vec![TriggerEvent::RolledDie {
+                        player,
+                        value: v,
+                        at_least: or_higher,
+                    }],
+                    None,
                 )));
             }
         }
@@ -3498,6 +3504,8 @@ fn try_parse_player_trigger_event(
                 return Ok(Some(vec![TriggerEvent::LifeChanged {
                     player,
                     gained: false,
+                    exact_amount: None,
+                    one_or_more: false,
                 }]));
             }
             if ts.eat_phrase(&["this", "cost"])
@@ -3562,17 +3570,29 @@ fn try_parse_player_trigger_event(
         }
         ts.restore(rcp);
         if (ts.eat_word("roll") || ts.eat_word("rolls")) && ts.eat_phrase(&["a", "die"]) {
-            return Ok(Some(vec![TriggerEvent::RolledDie { player, value: 0 }]));
+            return Ok(Some(vec![TriggerEvent::RolledDie {
+                player,
+                value: 0,
+                at_least: false,
+            }]));
         }
         ts.restore(rcp);
         if (ts.eat_word("roll") || ts.eat_word("rolls"))
             && ts.eat_word("a")
             && let Some(v) = ts.next_number(false).and_then(|n| u8::try_from(n).ok())
         {
-            let mut evs = vec![TriggerEvent::RolledDie { player, value: v }];
+            let mut evs = vec![TriggerEvent::RolledDie {
+                player,
+                value: v,
+                at_least: false,
+            }];
             while ts.eat_word("or") {
                 if let Some(v2) = ts.next_number(false).and_then(|n| u8::try_from(n).ok()) {
-                    evs.push(TriggerEvent::RolledDie { player, value: v2 });
+                    evs.push(TriggerEvent::RolledDie {
+                        player,
+                        value: v2,
+                        at_least: false,
+                    });
                 } else {
                     break;
                 }
@@ -3707,14 +3727,17 @@ fn try_parse_player_trigger_event(
             if ts.eat_word("damage") {
                 let by_cp = ts.checkpoint();
                 if ts.eat_word("by") {
-                    let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    let is_one_or_more_1 = ts.eat_phrase(&["one", "or", "more"]);
                     if let Ok(src1) = try_parse(ts, parse_subject_ref) {
-                        let mut source = src1;
+                        let mut source = apply_trigger_subject_grouping(src1, is_one_or_more_1);
                         let ocp = ts.checkpoint();
                         if ts.eat_phrase(&["or", "by"]) {
-                            let _ = ts.eat_phrase(&["one", "or", "more"]);
+                            let is_one_or_more_2 = ts.eat_phrase(&["one", "or", "more"]);
                             if let Ok(src2) = try_parse(ts, parse_subject_ref) {
-                                source = SubjectRef::Compound(vec![source, src2]);
+                                source = SubjectRef::Compound(vec![
+                                    source,
+                                    apply_trigger_subject_grouping(src2, is_one_or_more_2),
+                                ]);
                             } else {
                                 ts.restore(ocp);
                             }
@@ -3885,10 +3908,14 @@ fn try_parse_player_trigger_event(
             TriggerEvent::LifeChanged {
                 player,
                 gained: true,
+                exact_amount: None,
+                one_or_more: false,
             },
             TriggerEvent::LifeChanged {
                 player,
                 gained: false,
+                exact_amount: None,
+                one_or_more: false,
             },
         ]));
     }
@@ -4136,6 +4163,8 @@ fn try_parse_player_trigger_event(
         return Ok(Some(vec![TriggerEvent::LifeChanged {
             player,
             gained: true,
+            exact_amount: None,
+            one_or_more: false,
         }]));
     }
     if ts.eat_any_phrase(&[&["lose", "control", "of"], &["loses", "control", "of"]])
@@ -4177,6 +4206,8 @@ fn try_parse_player_trigger_event(
         return Ok(Some(vec![TriggerEvent::LifeChanged {
             player,
             gained: false,
+            exact_amount: None,
+            one_or_more: false,
         }]));
     }
     if ts.eat_any_word(&["play", "plays"]) {
@@ -4707,6 +4738,7 @@ fn try_parse_player_trigger_event(
                     to: Some(ZoneKind::Battlefield),
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 }]));
             }
         }
@@ -4730,6 +4762,7 @@ fn try_parse_player_trigger_event(
                     to: Some(ZoneKind::Exile),
                     subject,
                     by_controller_spell_or_ability: false,
+                    entered_tapped: None,
                 }]));
             }
         }
@@ -4968,17 +5001,35 @@ fn parse_player_cast_trigger(
         .as_ref()
         .is_some_and(|s| s.predicates.contains(&FilterPredicate::FromOutsideHand))
         || ts.eat_any_phrase(FROM_OUTSIDE_HAND);
-    let ate_each_turn = ts.eat_any_phrase(&[
-        &["each", "turn"],
-        &["in", "a", "turn"],
-        &["during", "each", "turn"],
+    let ate_your_turn = ts.eat_any_phrase(&[
         &["during", "each", "of", "your", "turns"],
-        &["during", "each", "of", "their", "turns"],
-        &["during", "each", "opponent's", "turn"],
         &["during", "your", "turn"],
-        &["during", "their", "turn"],
-        &["during", "an", "opponent's", "turn"],
     ]);
+    let ate_opp_turn = !ate_your_turn
+        && ts.eat_any_phrase(&[
+            &["during", "each", "opponent's", "turn"],
+            &["during", "an", "opponent's", "turn"],
+        ]);
+    let ate_each_turn = ate_your_turn
+        || ate_opp_turn
+        || ts.eat_any_phrase(&[
+            &["each", "turn"],
+            &["in", "a", "turn"],
+            &["during", "each", "turn"],
+            &["during", "each", "of", "their", "turns"],
+            &["during", "their", "turn"],
+        ]);
+    if ate_your_turn {
+        extra_cond = Some(merge_cond(
+            extra_cond,
+            ConditionExpr::Flag(ConditionFlag::IsYourTurn),
+        ));
+    } else if ate_opp_turn {
+        extra_cond = Some(merge_cond(
+            extra_cond,
+            ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+        ));
+    }
     // Support trailing `other than your/their first [<inner_flt>] spell ... (each|that) turn` after `during your turn`
     {
         let ocp = ts.checkpoint();
@@ -5236,4 +5287,93 @@ fn eat_to_cast_spell_and_refuse_tail(ts: &mut TokenStream<'_>) -> bool {
     }
     ts.restore(cp);
     false
+}
+
+/// CR 603.4: When a trigger body begins with a leading `if <cond>, <effect>` that was not already
+/// consumed by `parse_optional_intervening_if` (e.g. specialized sentence-level conditions in
+/// `sentence_ext.rs` such as `if this creature dealt damage to an opponent this turn`), and the
+/// parsed body consists of a single `BranchCondition` with empty `else_body` (plus optional
+/// trailing `Effect::Restriction` markers), hoist `condition` into `trigger.intervening_if`.
+///
+/// Trailing `if` clauses (where the body does NOT begin with `if`, e.g. `draw a card if ...`)
+/// are NOT intervening-if clauses under CR 603.4 and remain body-level `BranchCondition`.
+pub(crate) fn hoist_leading_intervening_if(
+    trigger: &mut TriggerSpec,
+    body: &mut Vec<crate::v2::ir::Effect>,
+    body_starts_with_if: bool,
+) {
+    if !body_starts_with_if {
+        return;
+    }
+    let non_restriction_count = body
+        .iter()
+        .filter(|e| !matches!(e, crate::v2::ir::Effect::Restriction(_)))
+        .count();
+    if non_restriction_count != 1 {
+        return;
+    }
+    let Some(idx) = body
+        .iter()
+        .position(|e| !matches!(e, crate::v2::ir::Effect::Restriction(_)))
+    else {
+        return;
+    };
+    let should_hoist = matches!(
+        &body[idx],
+        crate::v2::ir::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } if else_body.is_empty() && !then_body.is_empty()
+    );
+    if !should_hoist {
+        return;
+    }
+    let crate::v2::ir::Effect::BranchCondition {
+        condition,
+        then_body,
+        ..
+    } = body.remove(idx)
+    else {
+        unreachable!();
+    };
+    trigger.intervening_if = Some(match trigger.intervening_if.take() {
+        Some(existing) => ConditionExpr::And(Box::new(existing), Box::new(condition)),
+        None => condition,
+    });
+    for (offset, eff) in then_body.into_iter().enumerate() {
+        body.insert(idx + offset, eff);
+    }
+}
+
+/// Normalize a trigger-event subject to reflect CR 603.2c batching (`one or more` -> `Group`,
+/// singular/individual -> `Each`) so lowering distinguishes batched triggers from per-object ones.
+pub(super) fn apply_trigger_subject_grouping(
+    subject: SubjectRef,
+    is_one_or_more: bool,
+) -> SubjectRef {
+    match subject {
+        SubjectRef::Group(f) => {
+            if is_one_or_more {
+                SubjectRef::Group(f)
+            } else {
+                SubjectRef::Each(f)
+            }
+        }
+        SubjectRef::All(f) | SubjectRef::Each(f) if is_one_or_more => SubjectRef::Group(f),
+        SubjectRef::Compound(parts) => SubjectRef::Compound(
+            parts
+                .into_iter()
+                .map(|p| apply_trigger_subject_grouping(p, is_one_or_more))
+                .collect(),
+        ),
+        SubjectRef::CompoundChoice { items, and_or } => SubjectRef::CompoundChoice {
+            items: items
+                .into_iter()
+                .map(|p| apply_trigger_subject_grouping(p, is_one_or_more))
+                .collect(),
+            and_or,
+        },
+        other => other,
+    }
 }

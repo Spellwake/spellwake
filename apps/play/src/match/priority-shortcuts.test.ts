@@ -7,6 +7,7 @@ import {
   resolvePriorityShortcut,
   shouldAutoPassPriority,
   toggleAlwaysYieldSource,
+  togglePhaseStop,
 } from "./priority-shortcuts";
 
 describe("priority-shortcuts", () => {
@@ -96,6 +97,31 @@ describe("priority-shortcuts", () => {
         mandatoryChoicePending: false,
       }),
     ).toBe(false);
+    // Smart F6 pauses when the player has armed a stop on the current phase or combat step.
+    state = togglePhaseStop(state, "declare-blockers");
+    expect(
+      shouldAutoPassPriority(state, {
+        hasPriority: true,
+        stackTopSourceKey: null,
+        opponentActedOnStack: false,
+        blockersRequired: false,
+        mandatoryChoicePending: false,
+        currentPhaseKey: "combat",
+        currentStepKey: "declare-blockers",
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoPassPriority(state, {
+        hasPriority: true,
+        stackTopSourceKey: null,
+        opponentActedOnStack: false,
+        blockersRequired: false,
+        mandatoryChoicePending: false,
+        currentPhaseKey: "combat",
+        currentStepKey: "beginning-combat",
+      }),
+    ).toBe(true);
+    state = togglePhaseStop(state, "declare-blockers");
 
     // Hard Shift+F6 passes even when opponent acts, but still never skips blockers.
     state = applyPriorityShortcut(state, { kind: "toggle_hard_yield_eot" });

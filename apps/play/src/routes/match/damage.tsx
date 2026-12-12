@@ -117,7 +117,7 @@ export function useDamage(
       if (seat) seatMarks.set(target.seatId, "marked");
       else marks.set(target.handle, "gold");
       const name = seat
-        ? (seatNames.get(target.seatId) ?? "Player")
+        ? (seatNames.get(target.seatId) ?? "")
         : describe(target.handle).name;
       const press = (delta: 1 | -1) => () =>
         edit((current) =>
@@ -127,7 +127,7 @@ export function useDamage(
         key: `${active.source}>${targetKey(target)}`,
         anchor: seat ? `seat:${target.seatId}` : `card:${target.handle}`,
         name,
-        caption: seat ? name : null,
+        caption: seat && name ? name : null,
         amount: amounts[index] ?? 0,
         minus: !sending && canMinus(draft, active, index) ? press(-1) : null,
         plus: !sending && canPlus(draft, active, index) ? press(1) : null,

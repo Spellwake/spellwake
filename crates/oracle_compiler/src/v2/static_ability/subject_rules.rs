@@ -3031,32 +3031,36 @@ pub(super) fn parse_subject_static_ability(
                         condition,
                     });
                 }
+                if let Some(bonus) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+                    && bonus > 0
+                    && ts.eat_word("greater")
+                {
+                    return Ok(StaticAbility::SubjectRule {
+                        subject,
+                        rule: SubjectStaticRule::PowerBonusForAction {
+                            crew,
+                            saddle,
+                            station,
+                            station_spacecraft_only,
+                            bonus,
+                        },
+                        condition,
+                    });
+                }
             }
             ts.restore(vcp);
         }
         let saddle = eat_saddles_mounts_and(ts);
-        if ts.eat_phrase(&["crews", "vehicles"]) {
-            if ts.eat_phrase(&["as", "though"])
-                && (ts.eat_phrase(&["its", "power", "were"])
-                    || (ts.eat_tilde() && ts.eat_phrase(&["'s", "power", "were"])))
-                && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
-                && ts.eat_word("greater")
-            {
-                return Ok(StaticAbility::GlobalFlag(StaticFlagKind::CrewPowerBonus(
-                    i32::from(n),
-                )));
-            }
-            if eat_using_toughness_not_power(ts) {
-                return Ok(StaticAbility::SubjectRule {
-                    subject,
-                    rule: SubjectStaticRule::UseToughnessForAction {
-                        crew: true,
-                        saddle,
-                        station: false,
-                    },
-                    condition,
-                });
-            }
+        if ts.eat_phrase(&["crews", "vehicles"]) && eat_using_toughness_not_power(ts) {
+            return Ok(StaticAbility::SubjectRule {
+                subject,
+                rule: SubjectStaticRule::UseToughnessForAction {
+                    crew: true,
+                    saddle,
+                    station: false,
+                },
+                condition,
+            });
         }
         ts.restore(vcp);
     }

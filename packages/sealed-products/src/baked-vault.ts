@@ -7,6 +7,10 @@ import {
   loadBakedPackTemplates,
 } from "@spellwake/booster-pack/three";
 import type { SealedProductSkin } from "./product-spec";
+import {
+  replaceWithCosmeticD20,
+  type AttachedCosmeticD20,
+} from "./d20-attachment";
 
 /**
  * Baked 3D Collector Vault / Gift Bundle / Anthology Box (`collector_vault_box.glb`)
@@ -604,6 +608,8 @@ export async function createBakedVaultInstance(
   let promoNode: THREE.Object3D | null = null;
   let promoBasePos = new THREE.Vector3();
   let promoBaseScale = new THREE.Vector3(1, 1, 1);
+  let d20Placeholder: THREE.Object3D | null = null;
+  let d20Attached: AttachedCosmeticD20 | null = null;
   let d20Node: THREE.Object3D | null = null;
   let d20BasePos = new THREE.Vector3();
   const packNodes: Array<{
@@ -635,8 +641,7 @@ export async function createBakedVaultInstance(
       promoBasePos = node.position.clone();
       promoBaseScale = node.scale.clone();
     } else if (lower.startsWith("spindownd20_")) {
-      d20Node = node;
-      d20BasePos = node.position.clone();
+      d20Placeholder = node;
     } else if (lower.startsWith("vaultpack_")) {
       if (skin.hideInnerBoosterPacks) {
         node.visible = false;
@@ -658,6 +663,14 @@ export async function createBakedVaultInstance(
       }
     }
   });
+
+  if (d20Placeholder) {
+    d20Attached = replaceWithCosmeticD20(d20Placeholder, skin.diceId, 0.013);
+    if (d20Attached) {
+      d20Node = d20Attached.node;
+      d20BasePos = d20Attached.basePos.clone();
+    }
+  }
 
   const setOpenProgress = (progress: number): void => {
     const t = Number.isFinite(progress)
@@ -720,6 +733,7 @@ export async function createBakedVaultInstance(
       trimMat.dispose();
       metalMat.dispose();
       standardBlackD20Mat.dispose();
+      d20Attached?.dispose();
       promoCardMat.dispose();
     },
   };

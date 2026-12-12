@@ -36,6 +36,8 @@ export interface PortraitSeal3DProps {
   sway?: boolean | undefined;
   /** Optional normalized cursor hover vector `(-1..1)` from a parent card for crisp 3D tilt without CSS scaling. */
   hoverTilt?: { readonly x: number; readonly y: number } | null | undefined;
+  /** Optional callback fired once the first 3D seal frame has been rendered. */
+  onReady?: (() => void) | undefined;
   className?: string | undefined;
   ariaLabel?: string | undefined;
 }
@@ -50,12 +52,20 @@ const gltfLoader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Group>>();
 const portraitSourceCache = new Map<string, Promise<CanvasImageSource | null>>();
 
+type SharedPortraitTexEntry = {
+  texture: THREE.CanvasTexture;
+  refs: number;
+};
+const sharedPortraitTexCache = new Map<string, SharedPortraitTexEntry>();
+const sharedPortraitTexPending = new Map<string, Promise<THREE.CanvasTexture | null>>();
+
 type SharedRenderEntry = {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly getTargetCanvas: () => HTMLCanvasElement | null;
   readonly getPixelSize: () => number;
   readonly isLoaded: () => boolean;
+  readonly isVisible: () => boolean;
   readonly isDragging: () => boolean;
   readonly isAnimating: () => boolean;
   readonly consumeDirty: () => boolean;
@@ -82,7 +92,6 @@ class SharedSealRenderer {
   private entries = new Set<SharedRenderEntry>();
   private rafId = 0;
   private lastTime = 0;
-  private bufferSize = 0;
   private initFailed = false;
 
   private ensureInitialized(): boolean {
@@ -94,7 +103,6 @@ class SharedSealRenderer {
         this.initFailed = true;
         return false;
       }
-      this.bufferSize = 256;
       this.envTex = createEmblemStudioEnvironment(renderer);
       this.renderer = renderer;
       return true;
@@ -104,30 +112,19 @@ class SharedSealRenderer {
     }
   }
 
-  private ensureBufferCapacity(px: number): void {
-    if (!this.renderer) return;
-    const needed = Math.min(MAX_SHARED_BUFFER_PX, Math.max(256, px));
-    if (needed > this.bufferSize) {
-      this.renderer.setSize(needed, needed, false);
-      this.bufferSize = needed;
-    }
-  }
-
   private renderAndBlit(entry: SharedRenderEntry, dt: number, now: number): void {
     if (!this.renderer || !entry.isLoaded()) return;
     const target = entry.getTargetCanvas();
     if (!target) return;
 
     const px = entry.getPixelSize();
-    this.ensureBufferCapacity(px);
+    const renderPx = Math.min(MAX_SHARED_BUFFER_PX, Math.max(256, px));
+    const vp = sharedWebGLStudio.prepareViewport(renderPx, renderPx);
+    if (!vp) return;
 
     entry.tick(dt);
-    this.renderer.setPixelRatio(1);
-    this.renderer.setSize(this.bufferSize, this.bufferSize, false);
-    this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setClearColor(0x000000, 0);
-    this.renderer.clear();
-    this.renderer.render(entry.scene, entry.camera);
+    vp.renderer.toneMappingExposure = 1.12;
+    vp.renderer.render(entry.scene, entry.camera);
 
     if (target.width !== px || target.height !== px) {
       target.width = px;
@@ -139,11 +136,11 @@ class SharedSealRenderer {
       ctx.imageSmoothingQuality = "high";
       ctx.clearRect(0, 0, px, px);
       ctx.drawImage(
-        this.renderer.domElement,
+        vp.renderer.domElement,
         0,
-        0,
-        this.bufferSize,
-        this.bufferSize,
+        vp.srcY,
+        vp.pixelW,
+        vp.pixelH,
         0,
         0,
         px,
@@ -165,8 +162,22 @@ class SharedSealRenderer {
     this.renderAndBlit(entry, 0.001, performance.now());
   }
 
+  private visibilityBound = false;
+
+  private ensureVisibilityListener(): void {
+    if (this.visibilityBound || typeof document === "undefined") return;
+    this.visibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && this.entries.size > 0 && this.rafId === 0) {
+        this.lastTime = performance.now();
+        this.rafId = requestAnimationFrame(this.frame);
+      }
+    });
+  }
+
   subscribe(entry: SharedRenderEntry): boolean {
     if (!this.ensureInitialized()) return false;
+    this.ensureVisibilityListener();
     this.entries.add(entry);
     if (this.rafId === 0) {
       this.lastTime = performance.now();
@@ -183,12 +194,24 @@ class SharedSealRenderer {
     }
   }
 
+  wake(): void {
+    if (this.entries.size === 0 || !this.renderer) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (this.rafId === 0) {
+      this.lastTime = performance.now();
+      this.rafId = requestAnimationFrame(this.frame);
+    }
+  }
+
   private frame = (now: number): void => {
-    if (this.entries.size === 0 || !this.renderer) {
+    if (
+      this.entries.size === 0 ||
+      !this.renderer ||
+      (typeof document !== "undefined" && document.hidden)
+    ) {
       this.rafId = 0;
       return;
     }
-    this.rafId = requestAnimationFrame(this.frame);
     const frameDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
@@ -196,18 +219,20 @@ class SharedSealRenderer {
     // so synchronous WebGL->2D blits never starve initial modal reveal.
     let hasPendingLoads = false;
     for (const entry of this.entries) {
-      if (!entry.isLoaded()) {
+      if (!entry.isLoaded() && entry.isVisible()) {
         hasPendingLoads = true;
         break;
       }
     }
 
+    let anyActive = false;
     for (const entry of this.entries) {
-      if (!entry.isLoaded()) continue;
+      if (!entry.isLoaded() || !entry.isVisible()) continue;
       const dirty = entry.consumeDirty();
       const dragging = entry.isDragging();
       const animating = entry.isAnimating();
       if (!dirty && !dragging && !animating) continue;
+      if (dragging || animating) anyActive = true;
 
       if (!dirty && !dragging) {
         const minInterval = hasPendingLoads
@@ -223,6 +248,12 @@ class SharedSealRenderer {
           ? Math.min(0.1, Math.max(0.001, (now - entry.lastRenderedAt) / 1000))
           : frameDt;
       this.renderAndBlit(entry, dt, now);
+    }
+
+    if (anyActive || hasPendingLoads) {
+      this.rafId = requestAnimationFrame(this.frame);
+    } else {
+      this.rafId = 0;
     }
   };
 }
@@ -393,13 +424,61 @@ function buildCroppedPortraitTexture(
   return tex;
 }
 
-async function loadCroppedPortraitTexture(
+function portraitTextureCacheKey(
   url: string,
   crop: PortraitCropRect | null | undefined,
-): Promise<THREE.CanvasTexture | null> {
-  const source = await loadPortraitImageSource(url);
-  if (!source) return null;
-  return buildCroppedPortraitTexture(source, crop);
+): string {
+  const x = (crop?.x ?? 0.5).toFixed(4);
+  const y = (crop?.y ?? 0.5).toFixed(4);
+  const scale = Math.max(1, crop?.scale ?? 1).toFixed(4);
+  return `${url}|${x}|${y}|${scale}`;
+}
+
+async function acquireCroppedPortraitTexture(
+  url: string,
+  crop: PortraitCropRect | null | undefined,
+): Promise<{ key: string; texture: THREE.CanvasTexture } | null> {
+  const key = portraitTextureCacheKey(url, crop);
+  const existing = sharedPortraitTexCache.get(key);
+  if (existing) {
+    existing.refs += 1;
+    return { key, texture: existing.texture };
+  }
+  let pending = sharedPortraitTexPending.get(key);
+  if (!pending) {
+    pending = loadPortraitImageSource(url)
+      .then((source) => (source ? buildCroppedPortraitTexture(source, crop) : null))
+      .finally(() => {
+        sharedPortraitTexPending.delete(key);
+      });
+    sharedPortraitTexPending.set(key, pending);
+  }
+  const tex = await pending;
+  if (!tex) return null;
+  const raced = sharedPortraitTexCache.get(key);
+  if (raced) {
+    if (raced.texture !== tex) tex.dispose();
+    raced.refs += 1;
+    return { key, texture: raced.texture };
+  }
+  sharedPortraitTexCache.set(key, { texture: tex, refs: 1 });
+  return { key, texture: tex };
+}
+
+function releaseCroppedPortraitTexture(
+  held: { key: string; texture: THREE.CanvasTexture } | null,
+): void {
+  if (!held) return;
+  const entry = sharedPortraitTexCache.get(held.key);
+  if (!entry) {
+    held.texture.dispose();
+    return;
+  }
+  entry.refs -= 1;
+  if (entry.refs <= 0) {
+    sharedPortraitTexCache.delete(held.key);
+    entry.texture.dispose();
+  }
 }
 
 /**
@@ -418,32 +497,78 @@ export function PortraitSeal3D({
   interactive = true,
   sway = true,
   hoverTilt = null,
+  onReady,
   className,
   ariaLabel,
 }: PortraitSeal3DProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const visibleRef = useRef(true);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const pivotRef = useRef<THREE.Group | null>(null);
   const entryRef = useRef<SharedRenderEntry | null>(null);
   const apertureMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
-  const ownedPortraitTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const ownedPortraitTexRef = useRef<{ key: string; texture: THREE.CanvasTexture } | null>(null);
   const ownedMatsRef = useRef<THREE.Material[]>([]);
   const gemRef = useRef<DisposableGemAttachment | null>(null);
   const loadedRef = useRef(false);
   const dirtyRef = useRef(true);
+  const interactiveRef = useRef(interactive);
+  const swayRef = useRef(sway);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   const externalHoverRef = useRef<{ readonly x: number; readonly y: number } | null>(hoverTilt);
-  if (
-    externalHoverRef.current?.x !== hoverTilt?.x ||
-    externalHoverRef.current?.y !== hoverTilt?.y
-  ) {
+  const sizeRef = useRef(size);
+
+  useEffect(() => {
+    interactiveRef.current = interactive;
+    swayRef.current = sway;
+    dirtyRef.current = true;
+    sharedRenderer.wake();
+  }, [interactive, sway]);
+
+  useEffect(() => {
+    if (
+      externalHoverRef.current?.x === hoverTilt?.x &&
+      externalHoverRef.current?.y === hoverTilt?.y
+    ) {
+      return;
+    }
     externalHoverRef.current = hoverTilt;
     dirtyRef.current = true;
-  }
-  const sizeRef = useRef(size);
-  if (sizeRef.current !== size) {
+    sharedRenderer.wake();
+  }, [hoverTilt]);
+
+  useEffect(() => {
+    if (sizeRef.current === size) return;
     sizeRef.current = size;
     dirtyRef.current = true;
-  }
+    sharedRenderer.wake();
+  }, [size]);
+
+  // Track viewport visibility so offscreen seals skip rendering completely.
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const wasVisible = visibleRef.current;
+        visibleRef.current = entry.isIntersecting;
+        if (entry.isIntersecting && !wasVisible) {
+          dirtyRef.current = true;
+          if (entryRef.current && loadedRef.current) {
+            sharedRenderer.renderEntryNow(entryRef.current);
+          }
+          sharedRenderer.wake();
+        }
+      },
+      { rootMargin: "120px 120px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -496,22 +621,24 @@ export function PortraitSeal3D({
     let elapsed = 0;
 
     const onDown = (e: PointerEvent) => {
-      if (!interactive) return;
+      if (!interactiveRef.current) return;
       dragging = true;
       dirtyRef.current = true;
+      sharedRenderer.wake();
       prevX = e.clientX;
       prevY = e.clientY;
       canvas.style.cursor = "grabbing";
       canvas.setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
-      if (!interactive) return;
+      if (!interactiveRef.current) return;
       if (dragging) {
         rotY = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + (e.clientX - prevX) * 0.01));
         rotX = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, rotX + (e.clientY - prevY) * 0.008));
         prevX = e.clientX;
         prevY = e.clientY;
         dirtyRef.current = true;
+        sharedRenderer.wake();
         return;
       }
       if (reducedMotion) return;
@@ -523,26 +650,27 @@ export function PortraitSeal3D({
       hoverTargetY = Math.max(-0.24, Math.min(0.24, nx * 0.24));
       hoverTargetX = Math.max(-MAX_ROT_X, Math.min(MAX_ROT_X, REST_ROT_X + ny * 0.16));
       dirtyRef.current = true;
+      sharedRenderer.wake();
     };
     const onUp = () => {
       dragging = false;
       dirtyRef.current = true;
-      if (interactive) canvas.style.cursor = "grab";
+      sharedRenderer.wake();
+      if (interactiveRef.current) canvas.style.cursor = "grab";
     };
     const onLeave = () => {
       hovering = false;
       hoverTargetY = 0;
       hoverTargetX = REST_ROT_X;
       dirtyRef.current = true;
+      sharedRenderer.wake();
     };
 
-    if (interactive) {
-      canvas.addEventListener("pointerdown", onDown);
-      canvas.addEventListener("pointermove", onMove);
-      canvas.addEventListener("pointerup", onUp);
-      canvas.addEventListener("pointercancel", onUp);
-      canvas.addEventListener("pointerleave", onLeave);
-    }
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", onUp);
+    canvas.addEventListener("pointerleave", onLeave);
 
     const entry: SharedRenderEntry = {
       scene,
@@ -553,6 +681,7 @@ export function PortraitSeal3D({
         return Math.max(64, Math.round(sizeRef.current * dpr));
       },
       isLoaded: () => loadedRef.current,
+      isVisible: () => visibleRef.current,
       isDragging: () => dragging,
       isAnimating: () => {
         const ext = externalHoverRef.current;
@@ -560,10 +689,9 @@ export function PortraitSeal3D({
           return Math.abs(rotY) > 0.001 || Math.abs(rotX - REST_ROT_X) > 0.001;
         }
         return (
-          sway ||
+          swayRef.current ||
           hovering ||
           ext !== null ||
-          gemRef.current !== null ||
           Math.abs(rotY - hoverTargetY) > 0.001 ||
           Math.abs(rotX - hoverTargetX) > 0.001 ||
           Math.abs(camera.position.z - CAMERA_Z) > 0.002
@@ -592,7 +720,7 @@ export function PortraitSeal3D({
         }
         const zEase = 1 - Math.exp(-dt * 9);
         camera.position.z += (targetZ - camera.position.z) * zEase;
-        const allowSway = sway && !reducedMotion && !dragging && !isPointerHover;
+        const allowSway = swayRef.current && !reducedMotion && !dragging && !isPointerHover;
         const swayY = allowSway ? Math.sin(elapsed * 0.72) * 0.16 : 0;
         const swayX = allowSway ? Math.sin(elapsed * 0.45) * 0.035 : 0;
         pivot.rotation.y = Math.max(-MAX_ROT_Y, Math.min(MAX_ROT_Y, rotY + swayY));
@@ -617,21 +745,19 @@ export function PortraitSeal3D({
       apertureMatRef.current = null;
       sceneRef.current = null;
       pivotRef.current = null;
-      if (interactive) {
-        canvas.removeEventListener("pointerdown", onDown);
-        canvas.removeEventListener("pointermove", onMove);
-        canvas.removeEventListener("pointerup", onUp);
-        canvas.removeEventListener("pointercancel", onUp);
-        canvas.removeEventListener("pointerleave", onLeave);
-      }
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointercancel", onUp);
+      canvas.removeEventListener("pointerleave", onLeave);
       gemRef.current?.dispose();
       gemRef.current = null;
-      ownedPortraitTexRef.current?.dispose();
+      releaseCroppedPortraitTexture(ownedPortraitTexRef.current);
       ownedPortraitTexRef.current = null;
       for (const m of ownedMatsRef.current) m.dispose();
       ownedMatsRef.current = [];
     };
-  }, [interactive, sway]);
+  }, []);
 
   // Swap the 3D seal mesh in-place when sealId changes without dropping the WebGL context.
   useEffect(() => {
@@ -644,73 +770,107 @@ export function PortraitSeal3D({
     const glbUrl = `${normalizedBase}/${sealId}.glb`;
     const currentPortrait = latestPortraitRef.current;
 
-    void Promise.all([
+    void Promise.allSettled([
       loadSealTemplate(glbUrl),
       currentPortrait.url
-        ? loadCroppedPortraitTexture(currentPortrait.url, {
+        ? acquireCroppedPortraitTexture(currentPortrait.url, {
             x: currentPortrait.x,
             y: currentPortrait.y,
             scale: currentPortrait.scale,
           })
         : Promise.resolve(null),
-    ])
-      .then(([template, avatarTex]) => {
+    ]).then(async ([templateResult, avatarResult]) => {
+      let avatarHeld =
+        avatarResult.status === "fulfilled" ? avatarResult.value : null;
+      if (
+        cancelled ||
+        pivotRef.current !== pivot ||
+        templateResult.status !== "fulfilled"
+      ) {
+        releaseCroppedPortraitTexture(avatarHeld);
+        if (!cancelled && templateResult.status !== "fulfilled") {
+          setFailed(true);
+        }
+        return;
+      }
+
+      // If portraitUrl/crop changed while the GLB was loading, acquire the latest portrait.
+      const latest = latestPortraitRef.current;
+      const latestKey = latest.url
+        ? portraitTextureCacheKey(latest.url, {
+            x: latest.x,
+            y: latest.y,
+            scale: latest.scale,
+          })
+        : null;
+      if ((avatarHeld?.key ?? null) !== latestKey) {
+        releaseCroppedPortraitTexture(avatarHeld);
+        avatarHeld = latest.url
+          ? await acquireCroppedPortraitTexture(latest.url, {
+              x: latest.x,
+              y: latest.y,
+              scale: latest.scale,
+            })
+          : null;
         if (cancelled || pivotRef.current !== pivot) {
-          avatarTex?.dispose();
+          releaseCroppedPortraitTexture(avatarHeld);
           return;
         }
+      }
 
-        // Clean up the previous seal's children, gems, and aperture material atomically.
-        while (pivot.children.length > 0) {
-          const child = pivot.children[0];
-          if (child) pivot.remove(child);
-        }
-        gemRef.current?.dispose();
-        gemRef.current = null;
-        for (const m of ownedMatsRef.current) m.dispose();
-        ownedMatsRef.current = [];
-        ownedPortraitTexRef.current?.dispose();
-        ownedPortraitTexRef.current = avatarTex;
+      const template = templateResult.value;
+      const avatarTex = avatarHeld?.texture ?? null;
 
-        const cloned = template.clone(true);
-        let nextApertureMat: THREE.MeshBasicMaterial | null = null;
-        cloned.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            if (mesh.name === "PortraitAperture") {
-              // Render artwork unlit & un-tonemapped so the intense metallic studio rig
-              // illuminates the sculpted 3D bezel and gems without whitewashing the art.
-              const pMat = new THREE.MeshBasicMaterial({
-                color: avatarTex ? 0xffffff : 0x1b212d,
-                map: avatarTex ?? null,
-                toneMapped: false,
-                side: THREE.DoubleSide,
-              });
-              mesh.material = pMat;
-              nextApertureMat = pMat;
-              ownedMatsRef.current.push(pMat);
-            }
+      // Clean up the previous seal's children, gems, and aperture material atomically.
+      while (pivot.children.length > 0) {
+        const child = pivot.children[0];
+        if (child) pivot.remove(child);
+      }
+      gemRef.current?.dispose();
+      gemRef.current = null;
+      for (const m of ownedMatsRef.current) m.dispose();
+      ownedMatsRef.current = [];
+      releaseCroppedPortraitTexture(ownedPortraitTexRef.current);
+      ownedPortraitTexRef.current = avatarHeld;
+
+      const cloned = template.clone(true);
+      let nextApertureMat: THREE.MeshBasicMaterial | null = null;
+      cloned.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.name === "PortraitAperture") {
+            // Render artwork unlit & un-tonemapped so the intense metallic studio rig
+            // illuminates the sculpted 3D bezel and gems without whitewashing the art.
+            const pMat = new THREE.MeshBasicMaterial({
+              color: avatarTex ? 0xffffff : 0x1b212d,
+              map: avatarTex ?? null,
+              toneMapped: false,
+              side: THREE.DoubleSide,
+            });
+            mesh.material = pMat;
+            nextApertureMat = pMat;
+            ownedMatsRef.current.push(pMat);
           }
-        });
-        apertureMatRef.current = nextApertureMat;
-
-        const gems = buildSealGemOverlays(sealId);
-        if (gems) {
-          cloned.add(gems.group);
-          gemRef.current = gems;
         }
-
-        pivot.add(cloned);
-        loadedRef.current = true;
-        dirtyRef.current = true;
-        if (entryRef.current) {
-          sharedRenderer.renderEntryNow(entryRef.current);
-        }
-        setReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
       });
+      apertureMatRef.current = nextApertureMat;
+
+      const gems = buildSealGemOverlays(sealId);
+      if (gems) {
+        cloned.add(gems.group);
+        gemRef.current = gems;
+      }
+
+      pivot.add(cloned);
+      loadedRef.current = true;
+      dirtyRef.current = true;
+      if (entryRef.current && visibleRef.current) {
+        sharedRenderer.renderEntryNow(entryRef.current);
+      }
+      sharedRenderer.wake();
+      setReady(true);
+      onReadyRef.current?.();
+    });
 
     return () => {
       cancelled = true;
@@ -724,34 +884,45 @@ export function PortraitSeal3D({
     let cancelled = false;
 
     if (!portraitUrl) {
-      ownedPortraitTexRef.current?.dispose();
+      if (ownedPortraitTexRef.current === null && mat.map === null) return;
+      releaseCroppedPortraitTexture(ownedPortraitTexRef.current);
       ownedPortraitTexRef.current = null;
       mat.map = null;
       mat.color.setHex(0x1b212d);
       mat.needsUpdate = true;
       dirtyRef.current = true;
-      if (entryRef.current) {
+      if (entryRef.current && visibleRef.current) {
         sharedRenderer.renderEntryNow(entryRef.current);
       }
       return;
     }
 
-    void loadCroppedPortraitTexture(portraitUrl, {
+    const targetKey = portraitTextureCacheKey(portraitUrl, {
       x: cropX,
       y: cropY,
       scale: cropScale,
-    }).then((nextTex) => {
+    });
+    if (ownedPortraitTexRef.current?.key === targetKey && mat.map === ownedPortraitTexRef.current.texture) {
+      return;
+    }
+
+    void acquireCroppedPortraitTexture(portraitUrl, {
+      x: cropX,
+      y: cropY,
+      scale: cropScale,
+    }).then((nextHeld) => {
       if (cancelled || apertureMatRef.current !== mat) {
-        nextTex?.dispose();
+        releaseCroppedPortraitTexture(nextHeld);
         return;
       }
-      ownedPortraitTexRef.current?.dispose();
-      ownedPortraitTexRef.current = nextTex;
+      const nextTex = nextHeld?.texture ?? null;
+      releaseCroppedPortraitTexture(ownedPortraitTexRef.current);
+      ownedPortraitTexRef.current = nextHeld;
       mat.map = nextTex;
       mat.color.setHex(nextTex ? 0xffffff : 0x1b212d);
       mat.needsUpdate = true;
       dirtyRef.current = true;
-      if (entryRef.current) {
+      if (entryRef.current && visibleRef.current) {
         sharedRenderer.renderEntryNow(entryRef.current);
       }
     });
@@ -763,6 +934,7 @@ export function PortraitSeal3D({
 
   return (
     <div
+      ref={wrapperRef}
       className={className}
       role="img"
       aria-label={ariaLabel}

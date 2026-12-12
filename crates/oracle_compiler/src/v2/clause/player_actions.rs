@@ -687,6 +687,7 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
         source,
         target,
         duration,
+        one_shot: false,
     })
 }
 
@@ -933,6 +934,58 @@ pub(super) fn parse_keyword_action_verb(
             ));
         }
         ts.restore(ccp);
+    }
+    // Alchemy (`Intensity`): `[perpetually] (increase|decrease|set) <subj>'s intensity (by|to) <val>`
+    {
+        let icp = ts.checkpoint();
+        let _ = ts.eat_word("perpetually");
+        let op = if ts.eat_any_word(&["increase", "increases"]) {
+            Some(crate::v2::ir::IntensityOp::Increase)
+        } else if ts.eat_any_word(&["decrease", "decreases"]) {
+            Some(crate::v2::ir::IntensityOp::Decrease)
+        } else if ts.eat_any_word(&["set", "sets"]) {
+            Some(crate::v2::ir::IntensityOp::Set)
+        } else {
+            None
+        };
+        if let Some(op) = op {
+            let subj = if ts.eat_tilde() {
+                let _ = ts.eat_word("'s");
+                Some(SubjectRef::SelfObject)
+            } else if ts.eat_word("its") {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+            } else if ts.eat_phrase(&["that", "creature's"]) {
+                Some(SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatCreature,
+                ))
+            } else if ts.eat_phrase(&["that", "card's"]) {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCard))
+            } else if ts.eat_phrase(&["that", "permanent's"]) {
+                Some(SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatPermanent,
+                ))
+            } else if ts.eat_phrase(&["that", "spell's"]) {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell))
+            } else {
+                None
+            };
+            let prep = match op {
+                crate::v2::ir::IntensityOp::Set => "to",
+                crate::v2::ir::IntensityOp::Increase | crate::v2::ir::IntensityOp::Decrease => "by",
+            };
+            if let Some(subject) = subj
+                && ts.eat_word("intensity")
+                && ts.eat_word(prep)
+                && let Ok(amount) = try_parse(ts, parse_value_expr)
+            {
+                return Ok(Effect::AdjustIntensity {
+                    subject: Box::new(subject),
+                    op,
+                    amount,
+                });
+            }
+        }
+        ts.restore(icp);
     }
     // CR 702.179: `increase(s) (your|their) speed by <val>` (`Start Your Engines!`)
     {
@@ -1706,6 +1759,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -1734,6 +1788,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         from_outside_hand: false,
                     }],
                     intervening_if: None,
+                    trigger_time_cond: None,
                 }),
                 body: vec![Effect::CopyObject {
                     actor: PlayerRef::You,
@@ -1923,6 +1978,7 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                                 source: Some(src),
                                 target: tgt,
                                 duration: Duration::UntilEndOfTurn,
+                                one_shot: true,
                             }]);
                         }
                         if ts.eat_phrase(&["it", "deals", "double", "that", "damage"]) {
@@ -2545,6 +2601,7 @@ fn try_parse_next_time_event(
                     TriggerEvent::RolledDie {
                         player: p,
                         value: 0,
+                        at_least: false,
                     },
                 ));
             }
@@ -2571,6 +2628,7 @@ fn try_parse_next_time_event(
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
                             by_controller_spell_or_ability: false,
+                            entered_tapped: None,
                         },
                     ));
                 }

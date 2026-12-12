@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -17,7 +18,6 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs";
-import { AnimatePresence, motion } from "motion/react";
 import {
   Copy,
   MoreVertical,
@@ -78,7 +78,6 @@ import {
   useAuthenticatedCustomArt,
 } from "../../data/custom-art-cache";
 import { useShellLayout } from "../../lib/display-scale";
-import { motionLanguage as m } from "../../lib/motion";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { CardFace } from "../cards/CardFace";
 import { CardFilters } from "../cards/CardFilters";
@@ -104,7 +103,7 @@ import {
   hydrateImportedPrintingAndSet,
   isFlippableTwoFaceLayout,
   resolvePrintingFaceAccent,
-  useBakedCustomCardUrl,
+  useBakedCustomCardState,
   type CustomCardPrinting,
   type CustomSet,
 } from "./custom-sets-store";
@@ -142,7 +141,7 @@ const queryParsers = {
   printing: parseAsString,
 };
 
-function CustomGalleryTile({
+const CustomGalleryTile = memo(function CustomGalleryTile({
   card,
   printing,
   customSet,
@@ -151,8 +150,8 @@ function CustomGalleryTile({
   selected,
   isCompact,
   eager = false,
-  onSelect,
-  onOpen,
+  onSelectCard,
+  onOpenCard,
 }: {
   card: VaultCard;
   printing: CustomCardPrinting;
@@ -162,8 +161,8 @@ function CustomGalleryTile({
   selected: boolean;
   isCompact: boolean;
   eager?: boolean;
-  onSelect: () => void;
-  onOpen: () => void;
+  onSelectCard: (cardId: string) => void;
+  onOpenCard: (cardId: string) => void;
 }): ReactElement {
   const tileRef = useRef<HTMLLIElement | null>(null);
   const [nearViewport, setNearViewport] = useState(
@@ -184,13 +183,13 @@ function CustomGalleryTile({
           observer.disconnect();
         }
       },
-      { rootMargin: "360px 0px" },
+      { rootMargin: "160px 0px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
   }, [nearViewport]);
 
-  const previewUrl = useBakedCustomCardUrl({
+  const baked = useBakedCustomCardState({
     card,
     printing,
     customSet,
@@ -208,15 +207,16 @@ function CustomGalleryTile({
         data-card={card.id}
         {...(isCompact ? {} : { "aria-pressed": selected })}
         aria-label={card.currentRevision.name}
-        onClick={onSelect}
-        onDoubleClick={onOpen}
+        onClick={() => onSelectCard(card.id)}
+        onDoubleClick={() => onOpenCard(card.id)}
         {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.035 })}
       >
         <span className={cardsCss.tileFace}>
           <CardFace
-            url={previewUrl}
+            url={baked.url}
             name={card.currentRevision.name}
             finish={printing.finish}
+            pending={baked.isPending}
           />
           {!card.currentRevision.stage2Playable && (
             <span
@@ -234,7 +234,7 @@ function CustomGalleryTile({
       </button>
     </li>
   );
-}
+});
 
 function CustomCardInspector({
   card,
@@ -267,10 +267,9 @@ function CustomCardInspector({
   onExport: () => void;
   onDelete: () => void;
 }): ReactElement {
-  const [isBack, setIsBack] = useState(false);
-  useEffect(() => {
-    setIsBack(false);
-  }, [card.id, activePrinting.id]);
+  const currentFlipKey = `${card.id}:${activePrinting.id}`;
+  const [flippedKey, setFlippedKey] = useState<string | null>(null);
+  const isBack = flippedKey === currentFlipKey;
 
   const canFlip =
     card.currentRevision.faces.length > 1 &&
@@ -284,7 +283,7 @@ function CustomCardInspector({
     activeFaceIndex,
     card.currentRevision.faces[activeFaceIndex]?.typeLine ?? "",
   );
-  const previewUrl = useBakedCustomCardUrl({
+  const baked = useBakedCustomCardState({
     card,
     printing: activePrinting,
     customSet: activeSet,
@@ -312,9 +311,10 @@ function CustomCardInspector({
       )}
       <InspectorArtStage>
         <CardPreviewStage
-          url={previewUrl}
+          url={baked.url}
           name={card.currentRevision.name}
           finish={activePrinting.finish}
+          pending={baked.isPending}
           rotation={previewRotation}
           flipped={canFlip && isBack}
           size={inDialog ? "dialog" : "default"}
@@ -326,7 +326,11 @@ function CustomCardInspector({
           <ActionButton
             treatment="compact-form"
             icon={<RefreshCw />}
-            onClick={() => setIsBack((back) => !back)}
+            onClick={() =>
+              setFlippedKey((cur) =>
+                cur === currentFlipKey ? null : currentFlipKey,
+              )
+            }
           >
             Flip card
           </ActionButton>
@@ -472,10 +476,28 @@ export function CustomCardsGalleryPage({
     [source.cards],
   );
 
+  const defaultPrintingsByCard = useMemo(() => {
+    const map = new Map<string, CustomCardPrinting[]>();
+    for (const card of activeCards) {
+      if (printingsMap[card.id]?.length) continue;
+      map.set(card.id, [
+        createDefaultPrintingFromRevision({
+          cardId: card.id,
+          visualFrameAccents: card.currentRevision.visualFrameAccents,
+          flavorTexts: card.currentRevision.flavorTexts,
+          artist: card.currentRevision.art[0]?.artist ?? "",
+        }),
+      ]);
+    }
+    return map;
+  }, [activeCards, printingsMap]);
+
   const getCardPrintings = useCallback(
     (card: VaultCard): CustomCardPrinting[] => {
       const stored = printingsMap[card.id];
       if (stored && stored.length > 0) return stored;
+      const memoized = defaultPrintingsByCard.get(card.id);
+      if (memoized) return memoized;
       return [
         createDefaultPrintingFromRevision({
           cardId: card.id,
@@ -485,7 +507,22 @@ export function CustomCardsGalleryPage({
         }),
       ];
     },
-    [printingsMap],
+    [printingsMap, defaultPrintingsByCard],
+  );
+
+  const handleSelectTile = useCallback(
+    (cardId: string) => {
+      void setParams({ card: cardId, printing: null });
+      if (isCompact) setIsInspecting(true);
+    },
+    [setParams, isCompact],
+  );
+
+  const handleOpenTile = useCallback(
+    (cardId: string) => {
+      void navigate(`/open-play/custom-cards/${cardId}`);
+    },
+    [navigate],
   );
 
   const matches = useMemo(() => {
@@ -1265,14 +1302,9 @@ export function CustomCardsGalleryPage({
                     bearer={source.bearer}
                     selected={chosen?.id === card.id}
                     isCompact={isCompact}
-                    eager={index < 12}
-                    onSelect={() => {
-                      void setParams({ card: card.id, printing: null });
-                      if (isCompact) setIsInspecting(true);
-                    }}
-                    onOpen={() =>
-                      void navigate(`/open-play/custom-cards/${card.id}`)
-                    }
+                    eager={index < 6}
+                    onSelectCard={handleSelectTile}
+                    onOpenCard={handleOpenTile}
                   />
                 );
               })}
@@ -1311,33 +1343,23 @@ export function CustomCardsGalleryPage({
             selectionKey={chosen.id}
             covered={isFilterOpen}
           >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={chosen.id}
-                initial={{ opacity: 0.4, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0.4 }}
-                transition={{ duration: 0.14, ease: m.ease.arrive }}
-              >
-                <CustomCardInspector
-                  card={chosen}
-                  printings={chosenPrintings}
-                  activePrinting={chosenPrinting}
-                  customSets={customSets}
-                  apiOrigin={source.apiOrigin}
-                  bearer={source.bearer}
-                  compileReport={compileReport}
-                  isCompiling={isCompiling}
-                  onChoosePrinting={(p) => void setParams({ printing: p.id })}
-                  onEdit={() =>
-                    void navigate(`/open-play/custom-cards/${chosen.id}`)
-                  }
-                  onDuplicate={() => void handleDuplicate(chosen)}
-                  onExport={() => void handleExport(chosen, chosenPrinting)}
-                  onDelete={() => void handleDelete(chosen)}
-                />
-              </motion.div>
-            </AnimatePresence>
+            <CustomCardInspector
+              card={chosen}
+              printings={chosenPrintings}
+              activePrinting={chosenPrinting}
+              customSets={customSets}
+              apiOrigin={source.apiOrigin}
+              bearer={source.bearer}
+              compileReport={compileReport}
+              isCompiling={isCompiling}
+              onChoosePrinting={(p) => void setParams({ printing: p.id })}
+              onEdit={() =>
+                void navigate(`/open-play/custom-cards/${chosen.id}`)
+              }
+              onDuplicate={() => void handleDuplicate(chosen)}
+              onExport={() => void handleExport(chosen, chosenPrinting)}
+              onDelete={() => void handleDelete(chosen)}
+            />
           </InspectorStage>
         )}
       </div>

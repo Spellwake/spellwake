@@ -981,13 +981,20 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         if ts.eat_phrase(&[
             "you", "cast", "it", "from", "anywhere", "other", "than", "your", "hand",
         ]) {
-            return Ok(not_cond(ConditionExpr::CastFromZone {
-                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
-                zone: ZoneRef {
-                    zone: ZoneKind::Hand,
-                    owner: ZoneOwner::You,
-                },
-            }));
+            let it = SubjectRef::Anaphora(AnaphoraRef::It);
+            return Ok(ConditionExpr::And(
+                Box::new(ConditionExpr::SubjectCheck {
+                    subject: Box::new(it.clone()),
+                    kind: SubjectConditionKind::WasCast,
+                }),
+                Box::new(not_cond(ConditionExpr::CastFromZone {
+                    subject: Box::new(it),
+                    zone: ZoneRef {
+                        zone: ZoneKind::Hand,
+                        owner: ZoneOwner::You,
+                    },
+                })),
+            ));
         }
         ts.restore(pcp);
         if ts.eat_any_phrase(&[&["it's", "attacking"], &["it", "is", "attacking"]])
@@ -1448,7 +1455,12 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(lcp);
         if ts.eat_phrase(&["a", "creature", "died", "this", "turn"]) {
-            return Ok(ConditionExpr::Flag(ConditionFlag::PermanentDiedThisTurn));
+            return Ok(ConditionExpr::PlayerTurnEvent {
+                player: PlayerRef::AnyPlayer,
+                event: TurnEventKind::CreatureDied,
+                filter: None,
+                min_count: 1,
+            });
         }
         ts.restore(lcp);
     }
@@ -2078,7 +2090,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             if ts.eat_tilde() {
                 return Ok(ConditionExpr::SubjectCheck {
                     subject: Box::new(SubjectRef::SelfObject),
-                    kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
+                    kind: SubjectConditionKind::AttackedThisTurn,
                 });
             }
             if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
@@ -2293,7 +2305,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
                 } else {
                     SubjectRef::Anaphora(AnaphoraRef::It)
                 }),
-                kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
+                kind: SubjectConditionKind::AttackedThisTurn,
             });
         }
         ts.restore(acp);
@@ -2645,7 +2657,12 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         });
     }
     if ts.eat_phrase(&["a", "creature", "died", "this", "turn"]) {
-        return Ok(ConditionExpr::Flag(ConditionFlag::PermanentDiedThisTurn));
+        return Ok(ConditionExpr::PlayerTurnEvent {
+            player: PlayerRef::AnyPlayer,
+            event: TurnEventKind::CreatureDied,
+            filter: None,
+            min_count: 1,
+        });
     }
     // `<flt> [not named (<Name> | ~)] died this turn` (e.g. `another creature died this turn`, `a creature not named Ebondeath, Dracolich died this turn`)
     {
@@ -3059,7 +3076,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         if ts.eat_tilde() && ts.eat_phrase(&["attacked", "this", "turn"]) {
             return Ok(ConditionExpr::SubjectCheck {
                 subject: Box::new(SubjectRef::SelfObject),
-                kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
+                kind: SubjectConditionKind::AttackedThisTurn,
             });
         }
         ts.restore(lcp);

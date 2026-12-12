@@ -920,3 +920,109 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn weekly_limited_calendar_assigns_distinct_sets_per_slot() -> TestResult {
+    let mut c = connection().await?;
+    let tx = c.transaction().await?;
+
+    // Clear existing scheduled occurrences inside this rolled-back transaction and seed
+    // 10 flagship play_booster expansions so the 6 Fri/Sat core Limited slots draw from a full pool.
+    tx.batch_execute(
+        "DELETE FROM app.collection_scheduled_occurrence;
+         DELETE FROM app.automated_release_schedule;",
+    )
+    .await?;
+
+    for idx in 0..10_i32 {
+        let code = format!("DL{idx}");
+        let ext_ref = format!("scryfall-set-distinct-limited-{idx}-{}", Uuid::new_v4());
+        let set_id: Uuid = tx
+            .query_one(
+                "INSERT INTO app.card_set(external_set_ref,name,code,set_type,released_at)
+                 VALUES($1,$2,$3,'expansion',CURRENT_DATE - ($4::int * interval '15 days'))
+                 RETURNING id",
+                &[
+                    &ext_ref,
+                    &format!("Distinct Limited Set {idx}"),
+                    &code,
+                    &(idx + 1),
+                ],
+            )
+            .await?
+            .get(0);
+        tx.execute(
+            "INSERT INTO app.sealed_product(
+                sku_key,set_id,set_code,title,product_line,physical_model_kind,
+                msrp_usd_cents,base_price_coins,pack_equivalent_units,recipe_json,active,is_container
+             ) VALUES(
+                $1,$2,$3,$4,'play_booster','booster_pack',
+                549,500,1,'[{\"sheet\":\"common\",\"count\":14}]'::jsonb,true,false
+             )",
+            &[
+                &format!("dl{idx}-play-booster-{}", Uuid::new_v4().simple()),
+                &set_id,
+                &code,
+                &format!("Distinct Limited Set {idx} Play Booster"),
+            ],
+        )
+        .await?;
+    }
+
+    let inserted: i32 = tx
+        .query_one(
+            "SELECT app.materialize_collection_calendar_horizon(14)",
+            &[],
+        )
+        .await?
+        .get(0);
+    assert!(inserted >= 40, "expected full schedule, got {inserted}");
+
+    // Find the first complete Mon-Sun ISO week inside the 14-day horizon and confirm all 6
+    // core Fri/Sat Limited slots (3x Keeper Draft, 2x Phantom Draft, 1x Keeper Sealed) use
+    // 6 distinct sets.
+    let rows = tx
+        .query(
+            "WITH core_limited AS (
+               SELECT
+                 ((o.starts_at AT TIME ZONE 'America/New_York')::date - date '1970-01-05') / 7 AS week_idx,
+                 o.idempotency_key,
+                 upper(o.set_code) AS set_code
+               FROM app.collection_scheduled_occurrence o
+               WHERE o.event_kind IN ('friday_night_draft', 'sealed_challenge')
+                 AND o.schedule_id IS NOT NULL
+                 AND o.set_code IS NOT NULL
+             ),
+             full_week AS (
+               SELECT week_idx
+               FROM core_limited
+               GROUP BY week_idx
+               HAVING count(*) = 6
+               ORDER BY week_idx ASC
+               LIMIT 1
+             )
+             SELECT c.idempotency_key, c.set_code
+             FROM core_limited c
+             JOIN full_week fw ON fw.week_idx = c.week_idx
+             ORDER BY c.idempotency_key",
+            &[],
+        )
+        .await?;
+
+    assert_eq!(
+        rows.len(),
+        6,
+        "expected 6 core Limited slots in a full week"
+    );
+    let sets: Vec<String> = rows.iter().map(|r| r.get::<_, String>(1)).collect();
+    let unique: std::collections::BTreeSet<&str> = sets.iter().map(String::as_str).collect();
+    assert_eq!(
+        unique.len(),
+        6,
+        "expected 6 distinct sets across Fri/Sat core Limited events, got {sets:?}"
+    );
+
+    tx.rollback().await?;
+    Ok(())
+}

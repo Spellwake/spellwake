@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Per-seat AI quality tier.
-/// Normal AI is unlimited; Advanced AI consumes the host account's daily quota.
+/// Normal (Basic) AI has a silent internal daily cap; Advanced AI consumes the host account's daily quota.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", try_from = "String")]
 pub enum AiTier {
@@ -57,6 +57,8 @@ pub struct AiQuotaStatus {
     pub used_today: u32,
     pub remaining_today: Option<u32>,
     pub normal_unlimited: bool,
+    #[serde(default)]
+    pub basic_cooldown: bool,
     pub resets_at: String,
 }
 
@@ -122,6 +124,7 @@ mod tests {
             used_today: 1,
             remaining_today: Some(2),
             normal_unlimited: true,
+            basic_cooldown: false,
             resets_at: "2026-11-23T00:00:00.000000Z".into(),
         };
         assert!(finite.validate(owner).is_ok());
@@ -134,9 +137,16 @@ mod tests {
             used_today: 12,
             remaining_today: None,
             normal_unlimited: true,
+            basic_cooldown: false,
             resets_at: "2026-11-23T00:00:00.000000Z".into(),
         };
         assert!(benefactor.validate(owner).is_ok());
+
+        let basic_cooling = AiQuotaStatus {
+            basic_cooldown: true,
+            ..finite
+        };
+        assert!(basic_cooling.validate(owner).is_ok());
 
         let leaked_cap = AiQuotaStatus {
             daily_limit: Some(250),

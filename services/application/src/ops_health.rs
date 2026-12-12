@@ -277,25 +277,25 @@ pub(crate) fn run_daily_ops_digest(backend: &BackendClient) -> Result<Option<Str
 
     let activity_24h: Value = backend
         .rpc("read_platform_activity_report", &json!({ "p_days": 1 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_platform_activity_report(1d) failed: {err}"))?;
     let activity_7d: Value = backend
         .rpc("read_platform_activity_report", &json!({ "p_days": 7 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_platform_activity_report(7d) failed: {err}"))?;
     let attendance_24h: Value = backend
         .rpc("read_event_attendance_report", &json!({ "p_days": 1 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_event_attendance_report(1d) failed: {err}"))?;
     let attendance_7d: Value = backend
         .rpc("read_event_attendance_report", &json!({ "p_days": 7 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_event_attendance_report(7d) failed: {err}"))?;
     let economy_7d: Value = backend
         .rpc("read_economy_telemetry_report", &json!({ "p_days": 7 }))
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_economy_telemetry_report(7d) failed: {err}"))?;
     let log_feed_24h: Value = backend
         .rpc(
             "read_ops_log_feed",
             &json!({ "p_hours": 24, "p_limit": 20 }),
         )
-        .unwrap_or_else(|_| json!({}));
+        .map_err(|err| format!("read_ops_log_feed(24h) failed: {err}"))?;
 
     let (alert, html) = build_daily_digest_email(
         &date_utc,
@@ -350,12 +350,35 @@ pub fn build_daily_digest_email(
     let comp_matches_7d = u64_at(activity_7d, &["competitiveMatches"]);
 
     let fired_24h = u64_at(attendance_24h, &["summary", "firedCount"]);
+    let fired_organic_24h = u64_at(attendance_24h, &["summary", "firedOrganicCount"]);
+    let fired_ai_24h = u64_at(attendance_24h, &["summary", "firedWithAiFillCount"]);
+    let ai_bots_24h = u64_at(attendance_24h, &["summary", "totalSystemAiBotsFilled"]);
     let canceled_24h = u64_at(attendance_24h, &["summary", "canceledCount"]);
+    let failed_zero_24h = if attendance_24h
+        .pointer("/summary/failedZeroHumansCount")
+        .is_some()
+    {
+        u64_at(attendance_24h, &["summary", "failedZeroHumansCount"])
+    } else {
+        canceled_24h
+    };
     let entrants_24h = u64_at(attendance_24h, &["summary", "totalHumanEntrants"]);
     let uniques_24h = u64_at(attendance_24h, &["summary", "uniqueHumanAccounts"]);
 
     let fired_7d = u64_at(attendance_7d, &["summary", "firedCount"]);
+    let fired_organic_7d = u64_at(attendance_7d, &["summary", "firedOrganicCount"]);
+    let fired_ai_7d = u64_at(attendance_7d, &["summary", "firedWithAiFillCount"]);
+    let ai_bots_7d = u64_at(attendance_7d, &["summary", "totalSystemAiBotsFilled"]);
+    let kicked_7d = u64_at(attendance_7d, &["summary", "totalUnreadyKicked"]);
     let canceled_7d = u64_at(attendance_7d, &["summary", "canceledCount"]);
+    let failed_zero_7d = if attendance_7d
+        .pointer("/summary/failedZeroHumansCount")
+        .is_some()
+    {
+        u64_at(attendance_7d, &["summary", "failedZeroHumansCount"])
+    } else {
+        canceled_7d
+    };
     let entrants_7d = u64_at(attendance_7d, &["summary", "totalHumanEntrants"]);
     let uniques_7d = u64_at(attendance_7d, &["summary", "uniqueHumanAccounts"]);
     let avg_fired_7d = f64_at(attendance_7d, &["summary", "avgPlayersPerFired"]);
@@ -446,6 +469,47 @@ pub fn build_daily_digest_email(
         unfired_md.push_str("- Every scheduled slot fired cleanly in the last 7 days.\n");
         unfired_rows.push_str(
             "<tr><td colspan=\"4\" style=\"padding:12px 10px;color:#7bd88f;font-size:13px;\">Every scheduled slot fired cleanly in the last 7 days.</td></tr>",
+        );
+    }
+
+    let mut ai_fill_md = String::new();
+    let mut ai_fill_rows = String::new();
+    if let Some(filled_events) = attendance_7d
+        .get("aiFilledEvents")
+        .and_then(Value::as_array)
+    {
+        for ev in filled_events.iter().take(25) {
+            let title = ev
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("Scheduled Event");
+            let time_et = ev.get("timeEt").and_then(Value::as_str).unwrap_or("");
+            let humans = ev.get("humanEntrants").and_then(Value::as_u64).unwrap_or(0);
+            let min_seats = ev.get("minSeats").and_then(Value::as_u64).unwrap_or(0);
+            let bots = ev.get("aiBotsFilled").and_then(Value::as_u64).unwrap_or(0);
+            let kicked = ev.get("unreadyKicked").and_then(Value::as_u64).unwrap_or(0);
+            ai_fill_md.push_str(&format!(
+                "- {title} ({time_et}): {humans} human(s) + {bots} Advanced AI bot(s) to reach min {min_seats} ({kicked} unready booted)\n"
+            ));
+            let safe_title = escape_digest_html(title);
+            let safe_time = escape_digest_html(time_et);
+            ai_fill_rows.push_str(&format!(
+                "<tr>\
+                 <td style=\"padding:7px 10px;border-bottom:1px solid #262936;color:#f4f0e6;font-size:13px;\"><strong>{safe_title}</strong><br><span style=\"color:#9aa0b4;font-size:11px;\">{safe_time}</span></td>\
+                 <td style=\"padding:7px 10px;border-bottom:1px solid #262936;text-align:right;color:#e5dfd2;font-size:13px;font-variant-numeric:tabular-nums;\">{humans}</td>\
+                 <td style=\"padding:7px 10px;border-bottom:1px solid #262936;text-align:right;color:#9aa0b4;font-size:13px;font-variant-numeric:tabular-nums;\">{min_seats}</td>\
+                 <td style=\"padding:7px 10px;border-bottom:1px solid #262936;text-align:right;color:#f2c97d;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;\">{bots}</td>\
+                 <td style=\"padding:7px 10px;border-bottom:1px solid #262936;text-align:right;color:#c9c2b2;font-size:13px;font-variant-numeric:tabular-nums;\">{kicked}</td>\
+                 </tr>"
+            ));
+        }
+    }
+    if ai_fill_md.is_empty() {
+        ai_fill_md.push_str(
+            "- No system-hosted events required Advanced AI seat backfill in the last 7 days.\n",
+        );
+        ai_fill_rows.push_str(
+            "<tr><td colspan=\"5\" style=\"padding:12px 10px;color:#7bd88f;font-size:13px;\">No system events required Advanced AI backfill in the last 7 days.</td></tr>",
         );
     }
 
@@ -548,7 +612,7 @@ pub fn build_daily_digest_email(
                </tr>\
              </table>\
              <h2 style=\"margin:0 0 8px 0;font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#d6b36a;\">Scheduled Event Attendance</h2>\
-             <div style=\"margin-bottom:12px;font-size:13px;color:#c9c2b2;\">24h: <strong style=\"color:#f6f1e6;\">{entrants_24h}</strong> entrants ({uniques_24h} unique) &nbsp;&middot;&nbsp; 7d: <strong style=\"color:#f6f1e6;\">{entrants_7d}</strong> entrants ({uniques_7d} unique, avg <strong style=\"color:#f6f1e6;\">{avg_fired_7d:.1}</strong>/fired)</div>\
+             <div style=\"margin-bottom:12px;font-size:13px;color:#c9c2b2;\">24h: <strong style=\"color:#f6f1e6;\">{entrants_24h}</strong> entrants ({uniques_24h} unique) &middot; <strong style=\"color:#e07a7a;\">{failed_zero_24h}</strong> failed (0 humans) &middot; <strong style=\"color:#f2c97d;\">{fired_ai_24h}</strong> AI-filled ({ai_bots_24h} Advanced bots)<br>7d: <strong style=\"color:#f6f1e6;\">{entrants_7d}</strong> entrants ({uniques_7d} unique, avg <strong style=\"color:#f6f1e6;\">{avg_fired_7d:.1}</strong>/fired) &middot; {fired_organic_7d} organic / {fired_ai_7d} AI-filled ({ai_bots_7d} bots) / {failed_zero_7d} failed (0 humans)</div>\
              <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;background:#11131b;border:1px solid #262936;border-radius:8px;overflow:hidden;margin-bottom:18px;\">\
                <thead><tr style=\"background:#1b1e2a;\">\
                  <th align=\"left\" style=\"padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">Top Slots (7d)</th>\
@@ -559,7 +623,19 @@ pub fn build_daily_digest_email(
                </tr></thead>\
                <tbody>{top_slots_rows}</tbody>\
              </table>\
-             <h2 style=\"margin:0 0 8px 0;font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#e07a7a;\">Unfired / Canceled Slots (7d)</h2>\
+             <h2 style=\"margin:0 0 8px 0;font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#f2c97d;\">System Advanced AI Backfills (7d)</h2>\
+             <div style=\"margin-bottom:10px;font-size:12px;color:#9aa0b4;\">24h: <strong style=\"color:#f2c97d;\">{fired_ai_24h}</strong> events ({ai_bots_24h} Advanced bots) &middot; 7d: <strong style=\"color:#f2c97d;\">{fired_ai_7d}</strong> events ({ai_bots_7d} Advanced bots) &middot; Failed (0 humans): <strong style=\"color:#e07a7a;\">{failed_zero_24h}</strong> (24h) / <strong style=\"color:#e07a7a;\">{failed_zero_7d}</strong> (7d) &middot; Unready booted (7d): <strong style=\"color:#f6f1e6;\">{kicked_7d}</strong></div>\
+             <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;background:#11131b;border:1px solid #262936;border-radius:8px;overflow:hidden;margin-bottom:20px;\">\
+               <thead><tr style=\"background:#1b1e2a;\">\
+                 <th align=\"left\" style=\"padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">Event</th>\
+                 <th align=\"right\" style=\"padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">Humans</th>\
+                 <th align=\"right\" style=\"padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">Min</th>\
+                 <th align=\"right\" style=\"padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">AI Bots</th>\
+                 <th align=\"right\" style=\"padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">Booted</th>\
+               </tr></thead>\
+               <tbody>{ai_fill_rows}</tbody>\
+             </table>\
+             <h2 style=\"margin:0 0 8px 0;font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#e07a7a;\">Failed (0 Humans) / Canceled Slots (7d)</h2>\
              <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;background:#11131b;border:1px solid #262936;border-radius:8px;overflow:hidden;margin-bottom:20px;\">\
                <thead><tr style=\"background:#1b1e2a;\">\
                  <th align=\"left\" style=\"padding:7px 10px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:#8b90a3;\">Event</th>\
@@ -611,7 +687,7 @@ pub fn build_daily_digest_email(
         summary: format!(
             "Signups: {signups_24h} (24h) / {signups_7d} (7d); DAU/WAU: {dau}/{wau}; \
              Matches: {matches_24h} ({comp_matches_24h} ranked); \
-             Events: {fired_24h} fired / {canceled_24h} canceled ({entrants_24h} entrants); \
+             Events: {fired_24h} fired ({fired_organic_24h} organic, {fired_ai_24h} AI-filled with {ai_bots_24h} Advanced bots) / {failed_zero_24h} failed with 0 humans ({entrants_24h} entrants); \
              Economy flags (7d): {trade_funnels} trade, {thin_drains} thin-market, {pred_funnels} prediction; \
              Ops (24h): {critical_logs} critical, {bug_reports} bugs."
         ),
@@ -623,12 +699,14 @@ pub fn build_daily_digest_email(
              - **New signups:** {signups_24h} (24h) / {signups_7d} (7d)\n\
              - **Active accounts:** {dau} DAU / {wau} WAU\n\
              - **Completed matches:** {matches_24h} ({comp_matches_24h} ranked) in 24h / {matches_7d} ({comp_matches_7d} ranked) in 7d\n\n\
-             ### Scheduled Event Attendance\n\
-             - **Last 24h:** {fired_24h} fired, {canceled_24h} canceled, {entrants_24h} entrants ({uniques_24h} unique accounts)\n\
-             - **Last 7d:** {fired_7d} fired, {canceled_7d} canceled, {entrants_7d} entrants ({uniques_7d} unique accounts, avg {avg_fired_7d:.1}/fired)\n\n\
+             ### Scheduled Event Attendance & System AI Backfill\n\
+             - **Last 24h:** {fired_24h} fired ({fired_organic_24h} organic, {fired_ai_24h} with System AI fill using {ai_bots_24h} Advanced bots), {failed_zero_24h} failed with 0 humans ({canceled_24h} total canceled), {entrants_24h} entrants ({uniques_24h} unique accounts)\n\
+             - **Last 7d:** {fired_7d} fired ({fired_organic_7d} organic, {fired_ai_7d} with System AI fill using {ai_bots_7d} Advanced bots), {failed_zero_7d} failed with 0 humans ({canceled_7d} total canceled), {kicked_7d} unready booted, {entrants_7d} entrants ({uniques_7d} unique accounts, avg {avg_fired_7d:.1}/fired)\n\n\
+             **System Advanced AI Backfills (7d):**\n\
+             {ai_fill_md}\n\
              **Top Slots (7d):**\n\
              {top_slots_md}\n\
-             **Unfired / Canceled Slots (7d):**\n\
+             **Failed (0 Humans) / Canceled Slots (7d):**\n\
              {unfired_md}\n\
              ### Economy & Anti-Abuse Telemetry (7d)\n\
              - **Direct trade funnels flagged:** {trade_funnels}\n\
@@ -806,5 +884,89 @@ mod tests {
             "[Spellwake RECOVERED] Username LLM moderation failed"
         );
         assert!(recovered_alert.body_markdown.contains("healthy"));
+    }
+
+    #[test]
+    fn daily_digest_reports_zero_human_failures_and_system_ai_backfills() {
+        let activity = json!({
+            "totalActiveAccounts": 42,
+            "newSignups": 3,
+            "activeAccounts": 12,
+            "completedMatches": 18,
+            "competitiveMatches": 9
+        });
+        let attendance_24h = json!({
+            "summary": {
+                "firedCount": 3,
+                "firedOrganicCount": 1,
+                "firedWithAiFillCount": 2,
+                "totalSystemAiBotsFilled": 9,
+                "failedZeroHumansCount": 1,
+                "canceledCount": 1,
+                "totalHumanEntrants": 15,
+                "uniqueHumanAccounts": 10
+            }
+        });
+        let attendance_7d = json!({
+            "summary": {
+                "firedCount": 10,
+                "firedOrganicCount": 7,
+                "firedWithAiFillCount": 3,
+                "totalSystemAiBotsFilled": 14,
+                "totalUnreadyKicked": 4,
+                "failedZeroHumansCount": 2,
+                "canceledCount": 2,
+                "totalHumanEntrants": 64,
+                "uniqueHumanAccounts": 24,
+                "avgPlayersPerFired": 6.4
+            },
+            "aiFilledEvents": [
+                {
+                    "title": "Friday Night Draft",
+                    "timeEt": "Fri 7:00 PM ET",
+                    "humanEntrants": 1,
+                    "minSeats": 8,
+                    "aiBotsFilled": 7,
+                    "unreadyKicked": 0
+                },
+                {
+                    "title": "Modern Showcase",
+                    "timeEt": "Sat 2:00 PM ET",
+                    "humanEntrants": 6,
+                    "minSeats": 8,
+                    "aiBotsFilled": 2,
+                    "unreadyKicked": 4
+                }
+            ],
+            "bySlot": [],
+            "unfiredSlots": []
+        });
+        let economy = json!({ "counts": { "tradeFunnels": 0, "thinMarketDrains": 0, "predictionFunnels": 0 } });
+        let logs = json!({ "counts": { "critical": 0, "warning": 0, "cronFailures": 0, "bugReports": 0 }, "entries": [] });
+
+        let (alert, html) = build_daily_digest_email(
+            "2026-12-12",
+            "2026-12-12T13:00:00Z",
+            &activity,
+            &activity,
+            &attendance_24h,
+            &attendance_7d,
+            &economy,
+            &logs,
+        );
+
+        assert!(alert.summary.contains("2 AI-filled with 9 Advanced bots"));
+        assert!(alert.summary.contains("1 failed with 0 humans"));
+        assert!(alert.body_markdown.contains(
+            "Friday Night Draft (Fri 7:00 PM ET): 1 human(s) + 7 Advanced AI bot(s) to reach min 8"
+        ));
+        assert!(
+            alert
+                .body_markdown
+                .contains("Modern Showcase (Sat 2:00 PM ET): 6 human(s) + 2 Advanced AI bot(s) to reach min 8 (4 unready booted)")
+        );
+        assert!(html.contains("System Advanced AI Backfills (7d)"));
+        assert!(html.contains("Friday Night Draft"));
+        assert!(html.contains("Modern Showcase"));
     }
 }

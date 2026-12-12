@@ -9,16 +9,47 @@ use crate::{
 /// Compiled instruction stream, mode ranges, and bound target choices for a modal selection.
 type ResolvedModeSelection = (Vec<Instruction>, Vec<SelectedMode>, Vec<TargetChoice>);
 
+/// Announcement context needed to validate a `BodyTarget::MultiTarget` mode inside
+/// `compose_modes_with_wrap`.
+pub(super) struct ModalMultiTargetContext<'a> {
+    pub(super) actor: SeatId,
+    pub(super) source_ctx: TargetSourceContext<'a>,
+    pub(super) protection: super::protection::ProtectionSource,
+    pub(super) chosen_x: Option<&'a RulesInteger>,
+    pub(super) kicker_count: usize,
+    pub(super) kicker_counts: &'a BTreeMap<usize, usize>,
+    pub(super) target_division: &'a [u16],
+    pub(super) evaluated: &'a EvaluatedCharacteristics,
+    pub(super) excluding_stack_entry: Option<StackEntryId>,
+}
+
+/// Aggregated multi-target metadata captured across all `BodyTarget::MultiTarget` modes
+/// chosen for a single modal spell or ability.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ComposedModeMultiTargets {
+    pub(super) slot_bindings: Vec<(TargetClauseId, crate::toolbox::BindingId)>,
+    pub(super) slot_clauses: Vec<super::multi_target::ExpandedSlotClause>,
+    pub(super) slot_target_lki: BTreeMap<TargetId, super::multi_target::SlotTargetLki>,
+    pub(super) target_division: BTreeMap<TargetId, u16>,
+    pub(super) target_controllers: BTreeMap<TargetId, SeatId>,
+    pub(super) selected_at_random: bool,
+}
+
 /// The half-open instruction range belongs to one occurrence of one printed mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SelectedMode {
     pub printed: u8,
     reported: bool,
-    start: usize,
+    pub(super) start: usize,
     end: usize,
     pub target: Option<(TargetId, BodyTarget)>,
     extra_targets: Vec<(TargetId, BodyTarget)>,
     pub(super) clause: Option<TargetClause>,
+    pub(super) extra_clauses: Vec<TargetClause>,
+    pub(super) multi_target_clauses: Vec<TargetClauseId>,
+    pub(super) multi_target_slots:
+        Vec<(crate::toolbox::BindingId, crate::program::SingleTargetKind)>,
+    pub(super) multi_target_constraints: Vec<crate::program::TargetRelationConstraint>,
 }
 
 impl SelectedMode {
@@ -49,10 +80,17 @@ impl SelectedMode {
             target: targets.next(),
             extra_targets: targets.collect(),
             clause: None,
+            extra_clauses: Vec::new(),
+            multi_target_clauses: Vec::new(),
+            multi_target_slots: Vec::new(),
+            multi_target_constraints: Vec::new(),
         }
     }
     pub(super) fn targets(&self) -> impl Iterator<Item = (TargetId, BodyTarget)> + '_ {
         self.target.iter().chain(&self.extra_targets).cloned()
+    }
+    pub(super) fn clauses(&self) -> impl Iterator<Item = &TargetClause> + '_ {
+        self.clause.iter().chain(&self.extra_clauses)
     }
 }
 
@@ -95,11 +133,22 @@ impl EffectWindow {
         choices: &[CastMode],
         entwined: bool,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
+        chosen_x: Option<&RulesInteger>,
+        target_division: &[u16],
         current: &EvaluatedCharacteristics,
         source: &ObjectCharacteristics,
         actor: SeatId,
         bonus_max_modes: u8,
-    ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
+    ) -> Result<
+        (
+            ExecutableBody,
+            Vec<SelectedMode>,
+            Vec<TargetChoice>,
+            ComposedModeMultiTargets,
+        ),
+        EffectError,
+    > {
         let spec = definition
             .modes
             .as_ref()
@@ -301,13 +350,29 @@ impl EffectWindow {
         } else {
             (bounds, spec.allow_repeat)
         };
-        let (body, modes, targets) = self.compose_modes_with_wrap(
+        let multi_ctx = ModalMultiTargetContext {
+            actor,
+            source_ctx: TargetSourceContext {
+                id: Some(source.object),
+                names: Some(&source.current_names),
+                related_player: None,
+            },
+            protection: super::protection::ProtectionSource::from(source).with_controller(actor),
+            chosen_x,
+            kicker_count,
+            kicker_counts,
+            target_division,
+            evaluated: current,
+            excluding_stack_entry: None,
+        };
+        let (body, modes, targets, multi_targets) = self.compose_modes_with_wrap(
             &bodies,
             effective_choices,
             effective_bounds,
             effective_allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
+            Some(&multi_ctx),
             |_, body, target| {
                 !self.protected_target_in_window(
                     target,
@@ -339,7 +404,7 @@ impl EffectWindow {
                 }
             }
         }
-        Ok((body, modes, targets))
+        Ok((body, modes, targets, multi_targets))
     }
 
     /// Deterministically pick `count` mode indices uniformly at random from `available`
@@ -475,15 +540,17 @@ impl EffectWindow {
         } else {
             choices
         };
-        self.compose_modes_with_wrap(
+        let (body, modes, targets, _) = self.compose_modes_with_wrap(
             &bodies,
             effective_choices,
             bounds,
             spec.allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
+            None,
             legal,
-        )
+        )?;
+        Ok((body, modes, targets))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -495,8 +562,17 @@ impl EffectWindow {
         allow_repeat: bool,
         prefix: Option<&ExecutableBody>,
         suffix: Option<&ExecutableBody>,
+        multi_ctx: Option<&ModalMultiTargetContext<'_>>,
         legal: impl Fn(u8, &ExecutableBody, TargetRef) -> bool,
-    ) -> Result<(ExecutableBody, Vec<SelectedMode>, Vec<TargetChoice>), EffectError> {
+    ) -> Result<
+        (
+            ExecutableBody,
+            Vec<SelectedMode>,
+            Vec<TargetChoice>,
+            ComposedModeMultiTargets,
+        ),
+        EffectError,
+    > {
         if !(bounds.0..=bounds.1).contains(&choices.len()) {
             return Err(EffectError::InvalidCastResource);
         }
@@ -509,6 +585,9 @@ impl EffectWindow {
         let mut modes = Vec::new();
         let mut instructions = Vec::new();
         let mut targets = Vec::new();
+        let mut multi_targets = ComposedModeMultiTargets::default();
+        let mut next_clause_id: u32 = 0;
+        let mut next_spec_slot: u8 = 0;
         let append_shifted = |ops: &[Instruction], out: &mut Vec<Instruction>| {
             let start = out.len();
             for mut op in ops.iter().cloned() {
@@ -536,8 +615,6 @@ impl EffectWindow {
                 let base_offset = instructions.len();
                 let next_target_id =
                     u32::try_from(targets.len()).map_err(|_| EffectError::InconsistentProgram)?;
-                let next_clause_id =
-                    u32::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?;
                 let (expanded_ops, expanded_segments, expanded_targets) = self
                     .expand_fixed_clauses_rebased(
                         body,
@@ -549,12 +626,26 @@ impl EffectWindow {
                         true,
                         |clause, target| legal(choice.mode, clause, target),
                     )?;
+                let added_clauses = u32::try_from(
+                    expanded_segments
+                        .iter()
+                        .filter(|seg| seg.clause.is_some())
+                        .count(),
+                )
+                .map_err(|_| EffectError::InconsistentProgram)?;
+                next_clause_id = next_clause_id
+                    .checked_add(added_clauses)
+                    .ok_or(EffectError::InconsistentProgram)?;
                 instructions.extend(expanded_ops);
                 if expanded_segments.is_empty() {
                     modes.push(SelectedMode {
                         printed: choice.mode,
                         reported: true,
                         clause: None,
+                        extra_clauses: Vec::new(),
+                        multi_target_clauses: Vec::new(),
+                        multi_target_slots: Vec::new(),
+                        multi_target_constraints: Vec::new(),
                         extra_targets: Vec::new(),
                         start: base_offset,
                         end: instructions.len(),
@@ -564,6 +655,169 @@ impl EffectWindow {
                     modes.extend(expanded_segments);
                 }
                 targets.extend(expanded_targets);
+                continue;
+            }
+            if let BodyTarget::MultiTarget(multi_spec) = &body.target {
+                let ctx = multi_ctx.ok_or(EffectError::InconsistentProgram)?;
+                if choice.target.is_some() && !choice.targets.is_empty() {
+                    return Err(EffectError::UnexpectedTarget);
+                }
+                let flat_targets: Vec<TargetRef> = if let Some(single) = choice.target {
+                    vec![single]
+                } else {
+                    choice.targets
+                };
+                let per_slot_targets = self.partition_flat_multi_targets(
+                    multi_spec,
+                    &flat_targets,
+                    ctx.actor,
+                    ctx.source_ctx,
+                    &ctx.protection,
+                    ctx.chosen_x,
+                    ctx.kicker_count,
+                    ctx.kicker_counts,
+                    ctx.evaluated,
+                    ctx.excluding_stack_entry,
+                )?;
+                let mode_division = if multi_spec.division_slot.is_some() {
+                    ctx.target_division
+                } else {
+                    &[]
+                };
+                let captured = self.validate_and_capture_multi_targets(
+                    multi_spec,
+                    &per_slot_targets,
+                    mode_division,
+                    ctx.actor,
+                    ctx.source_ctx,
+                    &ctx.protection,
+                    ctx.chosen_x,
+                    ctx.kicker_count,
+                    ctx.kicker_counts,
+                    ctx.evaluated,
+                    ctx.excluding_stack_entry,
+                )?;
+                let base_target_id =
+                    u32::try_from(targets.len()).map_err(|_| EffectError::InconsistentProgram)?;
+                let base_clause_id = next_clause_id;
+                let base_spec_slot = next_spec_slot;
+
+                let added_clauses = u32::try_from(captured.clauses.len())
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                next_clause_id = next_clause_id
+                    .checked_add(added_clauses)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let added_spec_slots = u8::try_from(multi_spec.slots.len())
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                next_spec_slot = next_spec_slot
+                    .checked_add(added_spec_slots)
+                    .ok_or(EffectError::InconsistentProgram)?;
+
+                let mut rebased_clauses = Vec::with_capacity(captured.clauses.len());
+                let mut mode_clause_ids = Vec::with_capacity(captured.clauses.len());
+                for mut c in captured.clauses {
+                    c.id = TargetClauseId(
+                        base_clause_id
+                            .checked_add(c.id.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    mode_clause_ids.push(c.id);
+                    rebased_clauses.push(c);
+                }
+
+                let mut bound = Vec::with_capacity(captured.choices.len());
+                for mut ch in captured.choices {
+                    ch.id = TargetId(
+                        base_target_id
+                            .checked_add(ch.id.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    ch.clause = TargetClauseId(
+                        base_clause_id
+                            .checked_add(ch.clause.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    bound.push((ch.id, body.target.clone()));
+                    targets.push(ch);
+                }
+
+                for (cid, bind_to) in captured.slot_bindings {
+                    let rebased_cid = TargetClauseId(
+                        base_clause_id
+                            .checked_add(cid.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    multi_targets.slot_bindings.push((rebased_cid, bind_to));
+                }
+                for mut sc in captured.slot_clauses {
+                    sc.clause_id = TargetClauseId(
+                        base_clause_id
+                            .checked_add(sc.clause_id.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    sc.spec_slot_index = base_spec_slot
+                        .checked_add(sc.spec_slot_index)
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    for rel in &mut sc.relations {
+                        *rel = rel
+                            .checked_shift_slot(base_spec_slot)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                    }
+                    multi_targets.slot_clauses.push(sc);
+                }
+                for (tid, lki) in captured.slot_target_lki {
+                    let rebased_tid = TargetId(
+                        base_target_id
+                            .checked_add(tid.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    multi_targets.slot_target_lki.insert(rebased_tid, lki);
+                }
+                for (tid, share) in captured.target_division {
+                    let rebased_tid = TargetId(
+                        base_target_id
+                            .checked_add(tid.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    multi_targets.target_division.insert(rebased_tid, share);
+                }
+                for (tid, seat) in captured.target_controllers {
+                    let rebased_tid = TargetId(
+                        base_target_id
+                            .checked_add(tid.0)
+                            .ok_or(EffectError::InconsistentProgram)?,
+                    );
+                    multi_targets.target_controllers.insert(rebased_tid, seat);
+                }
+                if captured.selected_at_random {
+                    multi_targets.selected_at_random = true;
+                }
+
+                let mut clause_iter = rebased_clauses.into_iter();
+                let first_clause = clause_iter.next();
+                let extra_clauses: Vec<TargetClause> = clause_iter.collect();
+                let mut bound_iter = bound.into_iter();
+                let first_target = bound_iter.next();
+                let extra_targets: Vec<(TargetId, BodyTarget)> = bound_iter.collect();
+                let start = instructions.len();
+                append_shifted(&body.instructions, &mut instructions);
+                modes.push(SelectedMode {
+                    printed: choice.mode,
+                    reported: true,
+                    clause: first_clause,
+                    extra_clauses,
+                    multi_target_clauses: mode_clause_ids,
+                    multi_target_slots: multi_spec
+                        .slots
+                        .iter()
+                        .map(|s| (s.bind_to, s.kind))
+                        .collect(),
+                    multi_target_constraints: multi_spec.constraints.clone(),
+                    extra_targets,
+                    start,
+                    end: instructions.len(),
+                    target: first_target,
+                });
                 continue;
             }
             let mut bound = Vec::new();
@@ -594,13 +848,14 @@ impl EffectWindow {
                 {
                     return Err(EffectError::InvalidCastResource);
                 }
-                if body.targets_must_differ_in_controller || body.targets_must_share_card_type {
+                if body.has_multi_target_constraints() {
                     let evaluated = self.evaluated_characteristics()?;
                     self.validate_multi_target_constraints(body, &selections, &evaluated)?;
                 }
-                let clause_id = TargetClauseId(
-                    u32::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?,
-                );
+                let clause_id = TargetClauseId(next_clause_id);
+                next_clause_id = next_clause_id
+                    .checked_add(1)
+                    .ok_or(EffectError::InconsistentProgram)?;
                 clause = Some(TargetClause {
                     id: clause_id,
                     minimum,
@@ -630,6 +885,10 @@ impl EffectWindow {
                 printed: choice.mode,
                 reported: true,
                 clause,
+                extra_clauses: Vec::new(),
+                multi_target_clauses: Vec::new(),
+                multi_target_slots: Vec::new(),
+                multi_target_constraints: Vec::new(),
                 extra_targets: bound.collect(),
                 start,
                 end: instructions.len(),
@@ -643,6 +902,7 @@ impl EffectWindow {
             ExecutableBody::new(BodyTarget::None, instructions),
             modes,
             targets,
+            multi_targets,
         ))
     }
 
@@ -754,9 +1014,7 @@ impl EffectWindow {
                 if chosen_targets.is_empty() {
                     continue;
                 }
-                if bound_clause.targets_must_differ_in_controller
-                    || bound_clause.targets_must_share_card_type
-                {
+                if bound_clause.has_multi_target_constraints() {
                     let evaluated = self.evaluated_characteristics()?;
                     self.validate_multi_target_constraints(
                         &bound_clause,
@@ -824,6 +1082,10 @@ impl EffectWindow {
                         minimum: min,
                         maximum: max,
                     }),
+                    extra_clauses: Vec::new(),
+                    multi_target_clauses: Vec::new(),
+                    multi_target_slots: Vec::new(),
+                    multi_target_constraints: Vec::new(),
                     extra_targets,
                     start,
                     end: base_offset + instructions.len(),
@@ -901,11 +1163,17 @@ impl EffectWindow {
             0,
             false,
             |clause, target| {
+                let source_ctx = TargetSourceContext {
+                    id: Some(source.object),
+                    names: Some(&source.current_names),
+                    related_player: None,
+                };
                 !self.protected_target_in_window(
                     target,
                     &super::protection::ProtectionSource::from(source).with_controller(actor),
                     current,
-                ) && self.legal_body_target_in(clause, target, actor, current)
+                ) && self
+                    .legal_body_target_in_with_source(clause, target, actor, source_ctx, current)
             },
         )?;
         Ok((

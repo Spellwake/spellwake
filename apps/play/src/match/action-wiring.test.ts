@@ -380,6 +380,33 @@ describe("non-hand zone playability & casting", () => {
     );
     expect(cmdPlacement?.zone).toBe("command");
     expect(bfPlacement?.zone).toBe("battlefield");
+    expect(cmdPlacement!.x).toBeGreaterThan(bfPlacement!.x);
+    expect(cmdPlacement!.y).toBeGreaterThan(bfPlacement!.y);
+  });
+
+  test("partners share the near right, clear of each other, lands and the mirrored command zone", () => {
+    const creature = makeObject({ handle: "attacker", zone: "z:bf" });
+    const snapshot = makeSnapshot([
+      creature,
+      makeObject({
+        handle: "land", zone: "z:bf", tapped: true,
+        publicProperties: { ...creature.publicProperties!, cardTypes: ["land"] },
+      }),
+      ...["first", "second"].map((handle) => makeObject({ handle, zone: "z:cmd" })),
+      makeObject({ handle: "opponent", zone: "z:cmd", ownerSeatId: OPPONENT_SEAT }),
+      makeObject({ handle: "opening", zone: "z:hand:v" }),
+    ]);
+    for (const stage of [{ width: 1280, height: 720 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      const { placements } = layoutTable(
+        { ...snapshot, turn: null }, { kind: "seat", seatId: OPPONENT_SEAT }, stage,
+      );
+      const find = (key: string) => placements.find((p) => p.key === key)!;
+      expect(find("first").x - find("second").x).toBeGreaterThan(find("first").width);
+      expect(find("second").x - find("land").x).toBeGreaterThan(find("land").width * 1.2);
+      expect(find("opponent").x).toBeLessThan(stage.width / 2);
+      expect(find("opponent").y).toBeLessThan(find("attacker").y);
+      expect(find("opening").seatId).toBe(VIEWER_SEAT);
+    }
   });
 });
 
@@ -600,6 +627,14 @@ describe("activated ability classification & command construction", () => {
 
     expect(
       classifyAbility(walker, {
+        handle: "ab:2x",
+        kind: "cycling",
+        label: "Cycling {X}",
+      }),
+    ).toEqual({ kind: "cycle-x" });
+
+    expect(
+      classifyAbility(walker, {
         handle: "ab:3",
         kind: "transmute",
         label: "Transmute {1}{U}{U}",
@@ -680,6 +715,16 @@ describe("activated ability classification & command construction", () => {
     const actions = [
       buildActivateManaAction("obj:src", "ab:mana"),
       buildCycleAction("obj:src", "ab:cyc"),
+      buildCycleAction("obj:src", "ab:cycx", 3),
+      {
+        kind: "cast-with-resources",
+        source: "obj:gift",
+        target: null,
+        payment: null,
+        resources: [],
+        giftRecipientSeatId: OPPONENT_SEAT,
+        stickerKicker: true,
+      },
       buildTransmuteAction("obj:src", "ab:trans"),
       buildNinjutsuAction("obj:src", "ab:ninj", "obj:atk1"),
       buildActivateUntargetedAbilityAction("obj:src", "ab:untarg"),

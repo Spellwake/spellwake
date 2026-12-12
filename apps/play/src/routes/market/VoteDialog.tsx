@@ -369,10 +369,10 @@ export function VoteDialog({
                   <tr key={row.name}>
                     <td className={v.resultsTd}>{row.name}</td>
                     <td className={v.resultsTd}>
-                      {row.votes.toLocaleString()}
+                      {row.votes !== null ? row.votes.toLocaleString() : "—"}
                     </td>
                     <td className={v.resultsTd}>
-                      {row.packs.toLocaleString()}
+                      {row.packs !== null ? row.packs.toLocaleString() : "—"}
                     </td>
                   </tr>
                 ))}

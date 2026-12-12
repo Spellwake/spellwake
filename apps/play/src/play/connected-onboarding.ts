@@ -79,8 +79,8 @@ export function useConnectedOnboarding(): {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["onboarding"] }),
         queryClient.invalidateQueries({ queryKey: ["daily-quests"] }),
-        queryClient.invalidateQueries({ queryKey: ["decks"] }),
-        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["deck-library"] }),
+        queryClient.invalidateQueries({ queryKey: ["economy-inventory"] }),
       ]);
     },
   });

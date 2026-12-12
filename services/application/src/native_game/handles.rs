@@ -190,6 +190,7 @@ impl NativeScope<'_> {
                 .window()
                 .entries()
                 .iter()
+                .chain(self.source.execution().window().resolving())
                 .any(|entry| entry.id() == id),
         }
     }
@@ -237,6 +238,7 @@ impl NativeScope<'_> {
                 .window()
                 .entries()
                 .iter()
+                .chain(self.source.execution().window().resolving())
                 .any(|entry| entry.id() == id),
             NativeReference::GrantedAbility { source, .. }
             | NativeReference::ActivatedAbility { source, .. }
@@ -276,11 +278,29 @@ impl NativeScope<'_> {
                 matches!(self.frame()?,RuleFrame::ZoneReplacement(frame) if frame.reply_at(index).is_some())
             }
             NativeReference::MiracleReveal(_) => {
-                matches!(self.frame()?, RuleFrame::DrawReplacement(frame)
-                if matches!(frame.domain, spellwake_engine::effects::DrawReplacementDomain::Miracle { .. }))
+                matches!(
+                    self.frame()?,
+                    RuleFrame::DrawReplacement(frame)
+                        if matches!(
+                            frame.domain,
+                            spellwake_engine::effects::DrawReplacementDomain::Miracle { .. }
+                                | spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife { .. }
+                        )
+                )
             }
-            NativeReference::DrawLandKind(_) => {
-                matches!(self.frame()?,RuleFrame::DrawReplacement(frame) if matches!(frame.domain,spellwake_engine::effects::DrawReplacementDomain::LandKind))
+            NativeReference::DrawLandKind(kind) => {
+                matches!(
+                    self.frame()?,
+                    RuleFrame::DrawReplacement(frame)
+                        if matches!(
+                            frame.domain,
+                            spellwake_engine::effects::DrawReplacementDomain::LandKind
+                        ) || (kind.is_none()
+                            && matches!(
+                                frame.domain,
+                                spellwake_engine::effects::DrawReplacementDomain::Dredge(_)
+                            ))
+                )
             }
             NativeReference::PlaneswalkerType(_) => {
                 matches!(

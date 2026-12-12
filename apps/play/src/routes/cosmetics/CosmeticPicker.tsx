@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { motion } from "motion/react";
@@ -101,6 +102,41 @@ const WEAR_TILE_CACHE = new Map<string, string>();
 const SLEEVE_WEAR_BACK_CACHE = new Map<string, string>();
 const FALLBACK_SLEEVE_COLOR_HEX = 0x16181e;
 
+/**
+ * Latch true once a tile canvas approaches the viewport (140px margin) so
+ * off-screen cosmetic tiles do not queue GPU 3D renders on dialog open.
+ */
+function useTileNearViewport(
+  ref: RefObject<HTMLElement | null>,
+  disabled: boolean,
+): boolean {
+  const [near, setNear] = useState(
+    () => disabled || typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    if (disabled || near) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "140px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, disabled, near]);
+
+  return disabled || near;
+}
+
 function usePaintedSleeveDataUrl(
   spec: ReturnType<typeof resolveSleeve3DSpec>,
   magicBackUrl: string,
@@ -143,7 +179,6 @@ function usePaintedSleeveDataUrl(
       drawBorder: false,
       onReady: publish,
     });
-    publish();
     return () => {
       cancelled = true;
       cancel();
@@ -193,6 +228,7 @@ function WearLookCanvas({
   size: "tile" | "preview";
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
   const previewCtx = useContext(CosmeticPreviewContext);
   const { seedFor } = useWearSeeds();
   const equippedBackUrl = useCardBackUrl();
@@ -216,7 +252,7 @@ function WearLookCanvas({
   const sleeveBackUrl = usePaintedSleeveDataUrl(
     activeSleeve,
     magicBackUrl,
-    target === "sleeve",
+    target === "sleeve" && (size === "preview" || nearViewport),
   );
   const cardFaceUrl = previewCtx.cardFaceUrl || DEFAULT_PREVIEW_CARD_FACE_URL;
   const width = 200;
@@ -248,6 +284,10 @@ function WearLookCanvas({
       };
     }
 
+    if (!nearViewport) return;
+    if (target === "sleeve" && activeSleeve && !sleeveBackUrl) return;
+
+    const controller = new AbortController();
     const tileSpec =
       target === "card"
         ? ({
@@ -268,7 +308,12 @@ function WearLookCanvas({
             ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
           } as const);
 
-    void renderCosmeticEffectTile3D(tileSpec, width, height).then((rendered) => {
+    void renderCosmeticEffectTile3D(
+      tileSpec,
+      width,
+      height,
+      controller.signal,
+    ).then((rendered) => {
       if (cancelled || !rendered) return;
       WEAR_TILE_CACHE.set(cacheKey, rendered);
       paintDataUrl(rendered);
@@ -276,12 +321,14 @@ function WearLookCanvas({
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [
     target,
     tier,
     seed,
     size,
+    nearViewport,
     cacheKey,
     cardFaceUrl,
     magicBackUrl,
@@ -383,6 +430,7 @@ function PlaymatLookCanvas({
   size: "tile" | "preview";
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
   const spec = resolvePlaymat(playmatId);
   const width = 260;
   const height = 164;
@@ -413,6 +461,9 @@ function PlaymatLookCanvas({
       };
     }
 
+    if (!nearViewport) return;
+
+    const controller = new AbortController();
     let cancelFallback: (() => void) | undefined;
     void renderCosmeticPlaymatTile3D(
       {
@@ -422,6 +473,7 @@ function PlaymatLookCanvas({
       },
       width,
       height,
+      controller.signal,
     ).then((rendered) => {
       if (cancelled) return;
       if (rendered) {
@@ -436,9 +488,10 @@ function PlaymatLookCanvas({
 
     return () => {
       cancelled = true;
+      controller.abort();
       cancelFallback?.();
     };
-  }, [spec, playmatId, size, cacheKey]);
+  }, [spec, playmatId, size, nearViewport, cacheKey]);
 
   if (size === "preview") {
     return (
@@ -473,6 +526,7 @@ function PlaymatEffectLookCanvas({
   size: "tile" | "preview";
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
   const previewCtx = useContext(CosmeticPreviewContext);
   const equippedPlaymatId = useActivePlaymat();
   const { seedFor } = usePlaymatEffectSeeds();
@@ -512,6 +566,9 @@ function PlaymatEffectLookCanvas({
       };
     }
 
+    if (!nearViewport) return;
+
+    const controller = new AbortController();
     let cancelFallback: (() => void) | undefined;
     void renderCosmeticPlaymatTile3D(
       {
@@ -523,6 +580,7 @@ function PlaymatEffectLookCanvas({
       },
       width,
       height,
+      controller.signal,
     ).then((rendered) => {
       if (cancelled) return;
       if (rendered) {
@@ -538,9 +596,10 @@ function PlaymatEffectLookCanvas({
 
     return () => {
       cancelled = true;
+      controller.abort();
       cancelFallback?.();
     };
-  }, [baseSpec, resolvedPlaymatId, effectId, seed, size, cacheKey]);
+  }, [baseSpec, resolvedPlaymatId, effectId, seed, size, nearViewport, cacheKey]);
 
   if (size === "preview") {
     return (
@@ -579,6 +638,7 @@ function Sleeve3DLookCanvas({
   sleeveId: string;
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const nearViewport = useTileNearViewport(canvasRef, false);
   const previewCtx = useContext(CosmeticPreviewContext);
   const equippedBackStyle = useEquippedCardBackStyle();
   const spec = resolveSleeve3DSpec(sleeveId);
@@ -615,6 +675,9 @@ function Sleeve3DLookCanvas({
       };
     }
 
+    if (!nearViewport) return;
+
+    const controller = new AbortController();
     let cancelFallback: (() => void) | null = null;
     void renderCosmeticSleeveTile3D(spec, {
       cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
@@ -622,6 +685,7 @@ function Sleeve3DLookCanvas({
       cardBackStyle,
       width,
       height,
+      signal: controller.signal,
     }).then((rendered) => {
       if (cancelled) return;
       if (rendered) {
@@ -637,9 +701,10 @@ function Sleeve3DLookCanvas({
 
     return () => {
       cancelled = true;
+      controller.abort();
       cancelFallback?.();
     };
-  }, [spec, cardBackStyle, cacheKey]);
+  }, [spec, cardBackStyle, nearViewport, cacheKey]);
 
   return (
     <span className={s.sleeveTileFrame} aria-hidden="true">

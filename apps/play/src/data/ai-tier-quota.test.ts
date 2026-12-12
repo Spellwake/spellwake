@@ -35,6 +35,20 @@ describe("AI tier and daily quota contracts", () => {
     });
     expect(benefactor.displayUnlimited).toBe(true);
     expect(benefactor.dailyLimit).toBeNull();
+    expect(benefactor.basicCooldown).toBe(false);
+
+    const cooled = aiQuotaStatusSchema.parse({
+      accountId: UUID_1,
+      tierName: "Free",
+      displayUnlimited: false,
+      dailyLimit: 3,
+      usedToday: 3,
+      remainingToday: 0,
+      normalUnlimited: true,
+      basicCooldown: true,
+      resetsAt: "2026-11-23T00:00:00.000000Z",
+    });
+    expect(cooled.basicCooldown).toBe(true);
   });
 
   test("validates setAiTier request, disposition, and aiSlotStatus default tier", () => {

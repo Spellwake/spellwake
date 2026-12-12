@@ -434,30 +434,138 @@ export interface CardRichTextQuickInsert {
   apply: (currentValue: string) => string;
 }
 
-export function CardRichTextEditor({
-  id,
-  ariaLabel,
-  value,
-  placeholder,
-  defaultItalic = false,
-  compact = false,
-  toolbarRightExtra,
-  quickInserts,
-  onInsertTemplate,
-  onChange,
-  onFocus,
-}: {
+export interface CardRichTextEditorProps {
   id?: string;
   ariaLabel: string;
   value: string;
   placeholder: string;
   defaultItalic?: boolean;
   compact?: boolean;
+  /** Defer ProseMirror instantiation until user interaction or browser idle (great for below-the-fold editors). */
+  deferMount?: boolean;
   toolbarRightExtra?: ReactNode;
   quickInserts?: readonly CardRichTextQuickInsert[];
   onInsertTemplate?: () => void;
   onChange: (nextValue: string) => void;
   onFocus?: () => void;
+}
+
+export function CardRichTextEditor(
+  props: CardRichTextEditorProps,
+): ReactElement {
+  const { deferMount = false } = props;
+  const [mounted, setMounted] = useState(!deferMount);
+  const autoFocusOnMountRef = useRef(false);
+
+  useEffect(() => {
+    if (mounted) return;
+    let cancelled = false;
+    const activate = () => {
+      if (!cancelled) setMounted(true);
+    };
+    const ric = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      }
+    ).requestIdleCallback;
+    if (typeof ric === "function") {
+      const id = ric(activate, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        (
+          window as unknown as { cancelIdleCallback?: (id: number) => void }
+        ).cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(activate, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mounted]);
+
+  if (!mounted) {
+    const plainPreview = stripCardRichMarkup(props.value).trim();
+    return (
+      <div
+        className={s.richEditorShell}
+        onPointerEnter={() => setMounted(true)}
+        onMouseDown={() => {
+          autoFocusOnMountRef.current = true;
+          setMounted(true);
+        }}
+      >
+        <div
+          className={s.richEditorToolbar}
+          role="toolbar"
+          aria-label={`${props.ariaLabel} formatting`}
+        >
+          <div className={s.richToolbarGroup}>
+            <button type="button" className={s.richToolBtn} aria-label="Bold" disabled>
+              <Bold size={16} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            <button type="button" className={s.richToolBtn} aria-label="Italic" disabled>
+              <Italic size={16} strokeWidth={2.1} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div
+          id={props.id}
+          role="textbox"
+          aria-label={props.ariaLabel}
+          tabIndex={0}
+          className={[
+            s.richEditorContent,
+            props.compact ? s.richEditorContentCompact : "",
+            props.defaultItalic ? s.richEditorItalic : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          style={
+            plainPreview
+              ? { whiteSpace: "pre-wrap" }
+              : { opacity: 0.48, whiteSpace: "pre-wrap" }
+          }
+          onFocus={() => {
+            autoFocusOnMountRef.current = true;
+            setMounted(true);
+          }}
+        >
+          {plainPreview || props.placeholder}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <CardRichTextEditorMounted
+      {...props}
+      autoFocusOnMount={autoFocusOnMountRef.current}
+      onConsumeAutoFocus={() => {
+        autoFocusOnMountRef.current = false;
+      }}
+    />
+  );
+}
+
+function CardRichTextEditorMounted({
+  id,
+  ariaLabel,
+  value,
+  placeholder,
+  defaultItalic = false,
+  compact = false,
+  autoFocusOnMount = false,
+  onConsumeAutoFocus,
+  toolbarRightExtra,
+  quickInserts,
+  onInsertTemplate,
+  onChange,
+  onFocus,
+}: CardRichTextEditorProps & {
+  autoFocusOnMount?: boolean;
+  onConsumeAutoFocus?: () => void;
 }): ReactElement {
   const lastEmittedRef = useRef<string>(value);
   const placeholderRef = useRef<string>(placeholder);
@@ -521,6 +629,14 @@ export function CardRichTextEditor({
     if (!editor) return;
     editor.view.dispatch(editor.state.tr);
   }, [editor, placeholder]);
+
+  const didAutoFocusRef = useRef(false);
+  useEffect(() => {
+    if (!editor || !autoFocusOnMount || didAutoFocusRef.current) return;
+    didAutoFocusRef.current = true;
+    onConsumeAutoFocus?.();
+    editor.commands.focus("end");
+  }, [editor, autoFocusOnMount, onConsumeAutoFocus]);
 
   const insertSymbol = (token: string) => {
     if (!editor) return;

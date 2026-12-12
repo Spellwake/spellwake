@@ -2413,8 +2413,21 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                     duration,
                 )]);
             }
+            if ts.eat_phrase(&["the", "color", "or", "colors", "of", "your", "choice"]) {
+                let keep_existing_colors = ts.eat_any_phrase(&[
+                    &["in", "addition", "to", "its", "other", "colors"],
+                    &["in", "addition", "to", "their", "other", "colors"],
+                ]);
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                return Ok(vec![mutate_obj(
+                    subject,
+                    ObjectMutation::BecomeColorOrColorsOfChoice {
+                        keep_existing_colors,
+                    },
+                    duration,
+                )]);
+            }
             if ts.eat_any_phrase(&[
-                &["the", "color", "or", "colors", "of", "your", "choice"],
                 &["the", "color", "of", "your", "choice"],
                 &["the", "color", "of", "its", "controller's", "choice"],
                 &["the", "chosen", "color"],
@@ -2973,6 +2986,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             {
                 ts.next_word();
                 retained_type = Some(ct);
+                keep_existing_types = true;
             }
             if !subtypes.is_empty() || !add_types.is_empty() || base_pt.is_some() {
                 // `<subj> becomes a <Sub1> or a[n] <Sub2> [dur]` (`Tundra Kavu`)

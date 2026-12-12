@@ -14,11 +14,18 @@ export function colour(hex: string): { color: THREE.Color; alpha: number } {
   return { color, alpha };
 }
 
+const studioEnvCache = new WeakMap<THREE.WebGLRenderer, THREE.Texture>();
+const contextBoundRenderers = new WeakSet<THREE.WebGLRenderer>();
+
 /**
  * Balanced dark studio with softboxes calibrated for full-bleed printed foil
- * (crisp metallic sheen with zero white washout).
+ * (crisp metallic sheen with zero white washout). Cached per WebGLRenderer so
+ * PMREM cubemap generation runs once per WebGL context instead of per mount.
  */
 function studio(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const cached = studioEnvCache.get(renderer);
+  if (cached) return cached;
+
   const scene = new THREE.Scene();
   const room = new THREE.Mesh(
     new THREE.BoxGeometry(30, 30, 30),
@@ -59,10 +66,32 @@ function studio(renderer: THREE.WebGLRenderer): THREE.Texture {
       (object.material as THREE.Material).dispose();
     }
   });
+  if (!renderer.getContext().isContextLost()) {
+    studioEnvCache.set(renderer, target.texture);
+    if (!contextBoundRenderers.has(renderer)) {
+      contextBoundRenderers.add(renderer);
+      renderer.domElement.addEventListener("webglcontextlost", () => {
+        studioEnvCache.delete(renderer);
+      });
+    }
+  }
   return target.texture;
 }
 
-/** Light a scene with the studio and its key, rim and fill. Returns the environment to dispose. */
+/**
+ * Returns the cached PMREM dark studio environment texture for `renderer`
+ * without adding lights to a scene (useful on WebGL context restore).
+ */
+export function studioEnvironment(
+  renderer: THREE.WebGLRenderer,
+): THREE.Texture {
+  return studio(renderer);
+}
+
+/**
+ * Light a scene with the shared studio environment and its key, rim, and fill lights.
+ * The returned environment texture is cached per renderer and must not be disposed by callers.
+ */
 export function light(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,

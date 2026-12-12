@@ -529,7 +529,7 @@ fn lower_recover_trigger(
 
     let condition = TriggerSpec {
         event: TriggerEvent::Dies {
-            subject: ObjectFilter::creature().controlled(),
+            subject: ObjectFilter::creature().owned(),
             mode: DiesTriggerMode::Creature,
         },
         zone: TriggerZone::Graveyard,
@@ -701,10 +701,12 @@ fn scale_cost_by_age_counters(cost: &v2::Cost) -> Option<v2::Cost> {
             kind,
             count,
             subject,
+            all: false,
         } => Some(v2::Cost::RemoveCounters {
             kind: kind.clone(),
             count: scale_val(count)?,
             subject: subject.clone(),
+            all: false,
         }),
         v2::Cost::Mana(mc)
             if !mc.symbols.is_empty()
@@ -1075,6 +1077,11 @@ pub(crate) fn lower_granted_keywords(
                 out.ability_change
                     .granted_combat_keywords
                     .push(CombatTriggerKeyword::Melee);
+            }
+            (v2::KeywordKind::DoubleTeam, None) => {
+                out.ability_change
+                    .granted_combat_keywords
+                    .push(CombatTriggerKeyword::DoubleTeam);
             }
             (v2::KeywordKind::Dethrone, None) => {
                 out.ability_change
@@ -2455,7 +2462,11 @@ pub(crate) fn apply_face_keyword(
                     if x_symbols == 0 || !hybrids.is_empty() || snow != 0 {
                         return Err(LoweringError::Unsupported("v2:kw:suspend-cost"));
                     }
-                    ExileAction::SuspendX { price, x_symbols }
+                    ExileAction::SuspendX {
+                        price,
+                        x_symbols,
+                        x_non_zero: false,
+                    }
                 }
                 _ => return Err(LoweringError::Unsupported("v2:kw:suspend-param")),
             };
@@ -3131,6 +3142,16 @@ pub(crate) fn apply_face_keyword(
             push_combat_kw(program, ctx, CombatTriggerKeyword::Melee);
             Ok(())
         }
+        v2::KeywordKind::DoubleTeam if spec.param.is_none() => {
+            push_combat_kw(program, ctx, CombatTriggerKeyword::DoubleTeam);
+            Ok(())
+        }
+        v2::KeywordKind::Intensity => {
+            if let Some(v2::KeywordParam::Number(n)) = &spec.param {
+                program.starting_intensity = u32::from(*n);
+            }
+            Ok(())
+        }
         v2::KeywordKind::Dethrone if spec.param.is_none() => {
             push_combat_kw(program, ctx, CombatTriggerKeyword::Dethrone);
             Ok(())
@@ -3191,9 +3212,11 @@ pub(crate) fn apply_face_keyword(
                             colors: spellwake_oracle_compiler::ast::ColorMask::RED,
                             un_colors: Vec::new(),
                             card_types: spellwake_oracle_compiler::ast::CardTypeMask::CREATURE,
+                            supertypes: spellwake_oracle_compiler::ast::SupertypeMask::EMPTY,
                             subtypes: vec!["Warrior".to_owned()],
                             keywords: Vec::new(),
                             abilities: Vec::new(),
+                            name: None,
                             chosen_color: false,
                             chosen_creature_type: false,
                             name_choices: Vec::new(),
@@ -3657,11 +3680,11 @@ pub(crate) fn apply_face_keyword(
                 ),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
-                    BodyTarget::filtered_permanent(ObjectFilter::creature().opposing()),
+                    BodyTarget::filtered_permanent(ObjectFilter::creature().of_related_player()),
                     vec![
                         Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
-                            instructions: 1,
+                            instructions: 2,
                         },
                         Instruction::MutateObject(Box::new(MutateObjectSpec::all(
                             ObjectQuery::Targets,

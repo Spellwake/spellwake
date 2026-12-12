@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import {
@@ -31,7 +31,9 @@ const storeSchema = z.object({
   baselines: z
     .object({
       collectionPackCounts: z.record(z.string(), z.string()).optional(),
-      collectionCardCounts: z.record(z.string(), z.string()).optional(),
+      collectionCardSummary: z
+        .object({ total: z.string(), unique: z.number() })
+        .optional(),
       collectionDeckIds: z.array(z.string()).optional(),
       openPlayDeckIds: z.array(z.string()).optional(),
       supplyDropCodes: z.array(z.string()).optional(),
@@ -50,6 +52,8 @@ const EMPTY_STORE: ShellNotificationStore = {
   unseenDestinations: {},
   baselines: {},
 };
+const EMPTY_ACCOUNT_COMMAND_NOTIFICATIONS: Partial<Record<string, boolean>> =
+  {};
 
 const seasonItemSchema = z.object({
   id: identifierSchema,
@@ -202,24 +206,73 @@ export function useShellNotifications(
   const [store, setStore] = useState<ShellNotificationStore>(() =>
     readStore(accountId),
   );
+  const lastPersistedStoreRef = useRef<ShellNotificationStore>(store);
+  const pendingWriteRef = useRef<{
+    accountId: string;
+    store: ShellNotificationStore;
+  } | null>(null);
+  const writeTimerRef = useRef<number | null>(null);
+  const cardCountsRef = useRef<Record<string, string> | null>(null);
+
+  const flushWrite = useCallback(() => {
+    if (writeTimerRef.current !== null) {
+      window.clearTimeout(writeTimerRef.current);
+      writeTimerRef.current = null;
+    }
+    const pending = pendingWriteRef.current;
+    if (pending) {
+      pendingWriteRef.current = null;
+      writeStore(pending.accountId, pending.store);
+    }
+  }, []);
 
   useEffect(() => {
-    setStore(readStore(accountId));
-  }, [accountId]);
+    flushWrite();
+    cardCountsRef.current = null;
+    const hydrated = readStore(accountId);
+    lastPersistedStoreRef.current = hydrated;
+    setStore(hydrated);
+  }, [accountId, flushWrite]);
+
+  // Debounce localStorage persistence in an effect rather than inside setStore
+  // updaters so React state updaters remain pure under StrictMode.
+  useEffect(() => {
+    if (!accountId || store === lastPersistedStoreRef.current) return;
+    lastPersistedStoreRef.current = store;
+    pendingWriteRef.current = { accountId, store };
+    if (writeTimerRef.current !== null) {
+      window.clearTimeout(writeTimerRef.current);
+    }
+    writeTimerRef.current = window.setTimeout(() => {
+      writeTimerRef.current = null;
+      const pending = pendingWriteRef.current;
+      if (pending) {
+        pendingWriteRef.current = null;
+        writeStore(pending.accountId, pending.store);
+      }
+    }, 500);
+  }, [accountId, store]);
+
+  useEffect(() => {
+    window.addEventListener("pagehide", flushWrite);
+    return () => {
+      window.removeEventListener("pagehide", flushWrite);
+      flushWrite();
+    };
+  }, [flushWrite]);
 
   const mutateStore = useCallback(
     (
       updater: (current: ShellNotificationStore) => ShellNotificationStore,
     ): void => {
       if (!accountId) return;
-      setStore((current) => {
-        const next = updater(current);
-        if (next !== current) writeStore(accountId, next);
-        return next;
-      });
+      setStore(updater);
     },
     [accountId],
   );
+
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
 
   // Clear the visited destination dot immediately when entering that destination,
   // and clear the visited section dot when opening that section.
@@ -272,12 +325,12 @@ export function useShellNotifications(
       const detail = (event as CustomEvent<{ sectionPath?: string }>).detail;
       if (!detail?.sectionPath) return;
       mutateStore((current) =>
-        markSectionIfUnseen(current, detail.sectionPath!, pathname),
+        markSectionIfUnseen(current, detail.sectionPath!, pathnameRef.current),
       );
     };
     window.addEventListener(NOTIFY_EVENT, onNotify);
     return () => window.removeEventListener(NOTIFY_EVENT, onNotify);
-  }, [accountId, pathname, mutateStore]);
+  }, [accountId, mutateStore]);
 
   // 1. Decks (Collection & Open Play)
   const deckLibrary = useDeckLibrary();
@@ -311,36 +364,58 @@ export function useShellNotifications(
         },
       };
       if (prevCol && hasAddedId(prevCol, collectionDeckIds)) {
-        next = markSectionIfUnseen(next, "/collection/decks", pathname);
+        next = markSectionIfUnseen(next, "/collection/decks", pathnameRef.current);
       }
       if (prevOpen && hasAddedId(prevOpen, openPlayDeckIds)) {
-        next = markSectionIfUnseen(next, "/open-play/decks", pathname);
+        next = markSectionIfUnseen(next, "/open-play/decks", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, deckLibrary.data, pathname, mutateStore]);
+  }, [accountId, deckLibrary.data, mutateStore]);
 
   // 2. Inventory (Collection Packs & Cards)
+  // Keep full per-card map in memory only and persist a compact total/unique summary
+  // so large collections never stall localStorage JSON/Zod parsing on every load.
   const inventory = useEconomicInventory(Boolean(owner));
   useEffect(() => {
     if (!accountId || !inventory.data) return;
     const items = inventory.data.pages.flatMap((page) => page.items);
     const packCounts: Record<string, string> = {};
     const cardCounts: Record<string, string> = {};
+    let totalCards = 0n;
+    let uniqueCards = 0;
     for (const item of items) {
       if (item.asset.kind === "pack" || item.asset.kind === "sealed_product") {
         packCounts[item.assetId] = item.owned;
       } else if (item.asset.kind === "card") {
         cardCounts[item.assetId] = item.owned;
+        uniqueCards += 1;
+        try {
+          totalCards += BigInt(item.owned);
+        } catch {
+          // Ignore malformed quantity strings.
+        }
       }
     }
+    const nextCardSummary = {
+      total: totalCards.toString(),
+      unique: uniqueCards,
+    };
+    const prevMemoryCards = cardCountsRef.current;
+    const addedCardInSession =
+      prevMemoryCards !== null && hasAddedQuantity(prevMemoryCards, cardCounts);
+    cardCountsRef.current = cardCounts;
 
     mutateStore((current) => {
       const prevPacks = current.baselines.collectionPackCounts;
-      const prevCards = current.baselines.collectionCardCounts;
+      const prevCardSummary = current.baselines.collectionCardSummary;
+      const summaryUnchanged =
+        prevCardSummary?.total === nextCardSummary.total &&
+        prevCardSummary?.unique === nextCardSummary.unique;
       if (
         sameRecord(prevPacks, packCounts) &&
-        sameRecord(prevCards, cardCounts)
+        summaryUnchanged &&
+        !addedCardInSession
       ) {
         return current;
       }
@@ -349,18 +424,28 @@ export function useShellNotifications(
         baselines: {
           ...current.baselines,
           collectionPackCounts: packCounts,
-          collectionCardCounts: cardCounts,
+          collectionCardSummary: nextCardSummary,
         },
       };
       if (prevPacks && hasAddedQuantity(prevPacks, packCounts)) {
-        next = markSectionIfUnseen(next, "/collection/packs", pathname);
+        next = markSectionIfUnseen(next, "/collection/packs", pathnameRef.current);
       }
-      if (prevCards && hasAddedQuantity(prevCards, cardCounts)) {
-        next = markSectionIfUnseen(next, "/collection/cards", pathname);
+      let addedAcrossSession = false;
+      if (prevCardSummary) {
+        try {
+          addedAcrossSession =
+            BigInt(nextCardSummary.total) > BigInt(prevCardSummary.total) ||
+            nextCardSummary.unique > prevCardSummary.unique;
+        } catch {
+          addedAcrossSession = nextCardSummary.unique > prevCardSummary.unique;
+        }
+      }
+      if (addedCardInSession || addedAcrossSession) {
+        next = markSectionIfUnseen(next, "/collection/cards", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, inventory.data, pathname, mutateStore]);
+  }, [accountId, inventory.data, mutateStore]);
 
   // 3. Market Supply (new supply drop or new voting window opened)
   const supplyShop = useQuery({
@@ -393,14 +478,15 @@ export function useShellNotifications(
         baselines: { ...current.baselines, supplyDropCodes: dropCodes },
       };
       if (prevCodes && hasAddedId(prevCodes, dropCodes)) {
-        next = markSectionIfUnseen(next, "/market/supply", pathname);
+        next = markSectionIfUnseen(next, "/market/supply", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, supplyShop.data, pathname, mutateStore]);
+  }, [accountId, supplyShop.data, mutateStore]);
 
-  const supplyBallot = useQuery({
-    queryKey: ["shell-supply-ballot", owner?.accountId, owner?.sessionId],
+  // Shared seasons list for supply ballot + league rank queries (avoids double fetch).
+  const shellSeasons = useQuery({
+    queryKey: ["shell-seasons", owner?.accountId, owner?.sessionId],
     enabled: Boolean(owner && services),
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
@@ -411,8 +497,23 @@ export function useShellNotifications(
       const parsedSeasons = z
         .object({ items: z.array(seasonItemSchema) })
         .safeParse(seasonsRes.data);
-      if (!parsedSeasons.success) return null;
-      const ordered = [...parsedSeasons.data.items].sort((a, b) => {
+      return parsedSeasons.success ? parsedSeasons.data.items : null;
+    },
+  });
+
+  const supplyBallot = useQuery({
+    queryKey: [
+      "shell-supply-ballot",
+      owner?.accountId,
+      owner?.sessionId,
+      shellSeasons.data?.map((s) => `${s.id}:${s.state}`).join(",") ?? "",
+    ],
+    enabled: Boolean(owner && services && shellSeasons.data),
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !shellSeasons.data) return null;
+      const bearer = await ownerBearer(services, owner);
+      const ordered = [...shellSeasons.data].sort((a, b) => {
         const rank = (state: string) =>
           state === "scheduled" ? 0 : state === "active" ? 1 : 2;
         return rank(a.state) - rank(b.state);
@@ -444,30 +545,42 @@ export function useShellNotifications(
         baselines: { ...current.baselines, supplyBallotCutoff: cutoff },
       };
       if (prevCutoff !== undefined && cutoff !== null && cutoff !== prevCutoff) {
-        next = markSectionIfUnseen(next, "/market/supply", pathname);
+        next = markSectionIfUnseen(next, "/market/supply", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, supplyBallot.data, pathname, mutateStore]);
+  }, [accountId, supplyBallot.data, mutateStore]);
 
-  // 4. My listings activity & Table invites from live updates feed
+  // 4. My listings activity & Table invites from live updates feed.
+  // Union-merge seen IDs (capped at 500) and only fire dots for unread (`isNew`)
+  // items so expanding Messages from 1 page to 5 pages never re-notifies old items.
   useEffect(() => {
     if (!accountId || updates.status !== "ready") return;
-    const listingIds = updates.items
+    const allListingIds = updates.items
       .filter((item) => item.kind === "sold")
-      .map((item) => item.id)
-      .sort();
-    const inviteIds = updates.items
+      .map((item) => item.id);
+    const newListingIds = updates.items
+      .filter((item) => item.kind === "sold" && item.isNew)
+      .map((item) => item.id);
+    const allInviteIds = updates.items
       .filter((item) => item.kind === "game-invite")
-      .map((item) => item.id)
-      .sort();
+      .map((item) => item.id);
+    const newInviteIds = updates.items
+      .filter((item) => item.kind === "game-invite" && item.isNew)
+      .map((item) => item.id);
 
     mutateStore((current) => {
       const prevListings = current.baselines.seenListingUpdateIds;
       const prevInvites = current.baselines.seenTableInviteIds;
+      const mergedListings = Array.from(
+        new Set([...(prevListings ?? []), ...allListingIds]),
+      ).slice(-500);
+      const mergedInvites = Array.from(
+        new Set([...(prevInvites ?? []), ...allInviteIds]),
+      ).slice(-500);
       if (
-        sameList(prevListings, listingIds) &&
-        sameList(prevInvites, inviteIds)
+        sameList(prevListings, mergedListings) &&
+        sameList(prevInvites, mergedInvites)
       ) {
         return current;
       }
@@ -475,41 +588,42 @@ export function useShellNotifications(
         ...current,
         baselines: {
           ...current.baselines,
-          seenListingUpdateIds: listingIds,
-          seenTableInviteIds: inviteIds,
+          seenListingUpdateIds: mergedListings,
+          seenTableInviteIds: mergedInvites,
         },
       };
-      if (prevListings && hasAddedId(prevListings, listingIds)) {
-        next = markSectionIfUnseen(next, "/market/my-market", pathname);
+      if (prevListings && hasAddedId(prevListings, newListingIds)) {
+        next = markSectionIfUnseen(next, "/market/my-market", pathnameRef.current);
       }
-      if (prevInvites && hasAddedId(prevInvites, inviteIds)) {
-        next = markSectionIfUnseen(next, "/open-play/tables", pathname);
+      if (prevInvites && hasAddedId(prevInvites, newInviteIds)) {
+        next = markSectionIfUnseen(next, "/open-play/tables", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, updates, pathname, mutateStore]);
+  }, [accountId, updates, mutateStore]);
 
   // 5. League rank updates
+  const activeSeasonId = useMemo(() => {
+    const items = shellSeasons.data;
+    if (!items || items.length === 0) return null;
+    return (items.find((s) => s.state === "active") ?? items[0])?.id ?? null;
+  }, [shellSeasons.data]);
+
   const leagueRankSignature = useQuery({
-    queryKey: ["shell-league-ranks", owner?.accountId, owner?.sessionId],
-    enabled: Boolean(owner && services),
+    queryKey: [
+      "shell-league-ranks",
+      owner?.accountId,
+      owner?.sessionId,
+      activeSeasonId,
+    ],
+    enabled: Boolean(owner && services && activeSeasonId),
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
-      if (!owner || !services) return null;
+      if (!owner || !services || !activeSeasonId) return null;
       const bearer = await ownerBearer(services, owner);
-      const seasonsRes = await services.api.seasons(bearer, null, 20, signal);
-      if (seasonsRes.status !== "success") return null;
-      const parsedSeasons = z
-        .object({ items: z.array(seasonItemSchema) })
-        .safeParse(seasonsRes.data);
-      if (!parsedSeasons.success) return null;
-      const active =
-        parsedSeasons.data.items.find((s) => s.state === "active") ??
-        parsedSeasons.data.items[0];
-      if (!active) return null;
       const rankRes = await services.api.ranks(
         bearer,
-        { seasonId: active.id, limit: 100 },
+        { seasonId: activeSeasonId, limit: 100 },
         signal,
       );
       if (rankRes.status !== "success") return null;
@@ -537,18 +651,18 @@ export function useShellNotifications(
         baselines: { ...current.baselines, leagueRankSignature: signature },
       };
       if (prevSignature !== undefined && signature !== prevSignature) {
-        next = markSectionIfUnseen(next, "/league/season", pathname);
+        next = markSectionIfUnseen(next, "/league/season", pathnameRef.current);
       }
       return next;
     });
-  }, [accountId, leagueRankSignature.data, pathname, mutateStore]);
+  }, [accountId, leagueRankSignature.data, mutateStore]);
 
   return useMemo(
     () => ({
       destinationNotifications: store.unseenDestinations,
       sectionNotifications: store.unseenSections,
       hasAccountNotification: false,
-      accountCommandNotifications: {},
+      accountCommandNotifications: EMPTY_ACCOUNT_COMMAND_NOTIFICATIONS,
     }),
     [store.unseenDestinations, store.unseenSections],
   );

@@ -186,6 +186,8 @@ pub enum OrientationOp {
         enters_tapped: bool,
         enters_attacking: bool,
     },
+    /// Unstable Augment: combine the source augment card from hand with the targeted host creature.
+    Augment,
 }
 
 /// Attachment mutations executed by [`ObjectMutation::Attach`].
@@ -347,6 +349,14 @@ pub enum GraveyardGrantedKeyword {
 }
 
 /// Object state-marker mutations executed by [`ObjectMutation::StateMarker`].
+/// Operation applied to an object's persistent Alchemy intensity value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntensityAdjustment {
+    Increase,
+    Decrease,
+    Set,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObjectStateMarkerOp {
     /// Grant flashback (equal to mana cost) until end of turn to each selected graveyard instant/sorcery.
@@ -370,6 +380,12 @@ pub enum ObjectStateMarkerOp {
     Harness,
     /// Mark each selected battlefield permanent motivated (`Lazier Goblin`).
     Motivate,
+    /// Perpetually adjust (increase, decrease, or set) each selected object's Alchemy intensity,
+    /// clamped at 0. Persists across zone changes by physical card identity.
+    AdjustIntensity {
+        op: IntensityAdjustment,
+        amount: Box<ValueExpr>,
+    },
     /// Mark each selected permanent saddled until cleanup (CR 702.171).
     BecomeSaddled,
     /// Clear the prepared state on each selected permanent.
@@ -665,7 +681,10 @@ impl ObjectMutation {
             Self::StateMarker(ObjectStateMarkerOp::PutSticker {
                 max_ticket_cost: Some(expr),
                 ..
-            }) => expr.uses_target(),
+            })
+            | Self::StateMarker(ObjectStateMarkerOp::AdjustIntensity { amount: expr, .. }) => {
+                expr.uses_target()
+            }
             Self::StateMarker(ObjectStateMarkerOp::PutSticker {
                 max_ticket_cost: None,
                 ..
@@ -1074,6 +1093,9 @@ impl ObjectMutation {
             ) => Ok(()),
             Self::StateMarker(ObjectStateMarkerOp::ExileHaunting { target }) => {
                 target.validate_vocabulary(vocabulary)
+            }
+            Self::StateMarker(ObjectStateMarkerOp::AdjustIntensity { amount, .. }) => {
+                amount.validate_vocabulary(vocabulary)
             }
             Self::StateMarker(ObjectStateMarkerOp::SwitchHandWithBattlefield {
                 battlefield_object,

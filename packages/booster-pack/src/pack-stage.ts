@@ -153,7 +153,7 @@ export async function mountPackStage(
   host.append(canvas);
 
   const scene = new THREE.Scene();
-  const environment = light(scene, renderer);
+  light(scene, renderer);
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 1, 30);
   camera.position.set(0, 0, CAMERA.distance);
 
@@ -171,7 +171,6 @@ export async function mountPackStage(
   });
   if (options.signal?.aborted) {
     bakedPack.dispose();
-    environment.dispose();
     canvas.remove();
     options.signal.throwIfAborted();
   }
@@ -1074,7 +1073,6 @@ export async function mountPackStage(
     canvas.removeEventListener("webglcontextlost", contextLost);
     for (const value of disposables) value.dispose();
     fleckMesh.dispose();
-    environment.dispose();
     canvas.remove();
     settle?.();
     settle = null;

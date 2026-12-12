@@ -218,6 +218,49 @@ pub fn evaluate_deterministic_floor(cards: &[BracketDeckCard]) -> DeterministicB
     evaluate_deterministic_floor_with_manifest(cards, None)
 }
 
+/// Normalize card names consistently across Rust bracket/pool logic and SQL
+/// (`app.normalize_card_lookup_name`): trims, normalizes curly apostrophes, folds common
+/// Latin diacritics after full Unicode lowercasing, expands single-slash split cards
+/// (`Fire/Ice` -> `fire // ice`), and collapses whitespace.
+#[must_use]
+pub(crate) fn normalize_card_lookup_name(raw: &str) -> String {
+    let mut folded = String::with_capacity(raw.len());
+    for ch in raw.trim().chars() {
+        match ch {
+            '\u{2018}' | '\u{2019}' => folded.push('\''),
+            _ => {
+                for lower in ch.to_lowercase() {
+                    let mapped = match lower {
+                        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+                        'é' | 'è' | 'ê' | 'ë' => 'e',
+                        'í' | 'ì' | 'î' | 'ï' => 'i',
+                        'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+                        'ú' | 'ù' | 'û' | 'ü' => 'u',
+                        'ý' | 'ÿ' => 'y',
+                        'ñ' => 'n',
+                        'ç' => 'c',
+                        other => other,
+                    };
+                    folded.push(mapped);
+                }
+            }
+        }
+    }
+    let slash_normalized = if !folded.contains(" // ")
+        && folded.matches('/').count() == 1
+        && !folded.starts_with('/')
+        && !folded.ends_with('/')
+    {
+        folded.replace('/', " // ")
+    } else {
+        folded
+    };
+    slash_normalized
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Compute Layer 1 synchronous deterministic bracket floor in O(N) with zero LLM cost,
 /// preferring a live synced Scryfall `oracle_tags` + Commander Spellbook manifest when present.
 #[must_use]
@@ -225,35 +268,37 @@ pub fn evaluate_deterministic_floor_with_manifest(
     cards: &[BracketDeckCard],
     manifest: Option<&CommanderBracketManifest>,
 ) -> DeterministicBracketFloor {
-    let normalize = |raw: &str| {
-        raw.trim()
-            .replace(['\u{2018}', '\u{2019}'], "'")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_ascii_lowercase()
-    };
     let mld_set: BTreeSet<String> = match manifest {
-        Some(m) => m.mld_card_names.iter().map(|s| normalize(s)).collect(),
-        None => MLD_CARDS.iter().map(|s| (*s).to_owned()).collect(),
+        Some(m) => m
+            .mld_card_names
+            .iter()
+            .map(|s| normalize_card_lookup_name(s))
+            .collect(),
+        None => MLD_CARDS
+            .iter()
+            .map(|s| normalize_card_lookup_name(s))
+            .collect(),
     };
     let extra_turn_set: BTreeSet<String> = match manifest {
         Some(m) => m
             .extra_turn_card_names
             .iter()
-            .map(|s| normalize(s))
+            .map(|s| normalize_card_lookup_name(s))
             .collect(),
-        None => EXTRA_TURN_CARDS.iter().map(|s| (*s).to_owned()).collect(),
+        None => EXTRA_TURN_CARDS
+            .iter()
+            .map(|s| normalize_card_lookup_name(s))
+            .collect(),
     };
     let tutor_set: BTreeSet<String> = match manifest {
         Some(m) => m
             .nonland_tutor_card_names
             .iter()
-            .map(|s| normalize(s))
+            .map(|s| normalize_card_lookup_name(s))
             .collect(),
         None => NONLAND_TUTOR_CARDS
             .iter()
-            .map(|s| (*s).to_owned())
+            .map(|s| normalize_card_lookup_name(s))
             .collect(),
     };
 
@@ -268,33 +313,46 @@ pub fn evaluate_deterministic_floor_with_manifest(
         if card.quantity == 0 || card.section == "considering" {
             continue;
         }
-        let name = normalize(&card.canonical_name);
+        let name = normalize_card_lookup_name(&card.canonical_name);
+        let front = name.split_once(" // ").map(|(f, _)| f.trim().to_owned());
+        let matches_set = |set: &BTreeSet<String>| {
+            set.contains(&name) || front.as_ref().is_some_and(|f| set.contains(f))
+        };
         if card.is_game_changer {
             game_changer_count = game_changer_count.saturating_add(card.quantity);
         }
         if card.is_universes_beyond {
             includes_ub = true;
         }
-        if mld_set.contains(&name) {
+        if matches_set(&mld_set) {
             mld_count = mld_count.saturating_add(card.quantity);
         }
-        if extra_turn_set.contains(&name) {
+        if matches_set(&extra_turn_set) {
             extra_turn_count = extra_turn_count.saturating_add(card.quantity);
         }
-        if tutor_set.contains(&name) {
+        if matches_set(&tutor_set) {
             tutor_count = tutor_count.saturating_add(card.quantity);
         }
         normalized_names.insert(name);
+        if let Some(f) = front {
+            normalized_names.insert(f);
+        }
     }
 
     let mut early_two_card_combos_found = 0u32;
     let mut late_two_card_combos_found = 0u32;
+    let has_combo_card = |raw: &str| {
+        let norm = normalize_card_lookup_name(raw);
+        if normalized_names.contains(&norm) {
+            return true;
+        }
+        norm.split_once(" // ")
+            .is_some_and(|(f, _)| normalized_names.contains(f.trim()))
+    };
     match manifest {
         Some(m) => {
             for combo in &m.two_card_combos {
-                let a = normalize(&combo.card_a);
-                let b = normalize(&combo.card_b);
-                if normalized_names.contains(&a) && normalized_names.contains(&b) {
+                if has_combo_card(&combo.card_a) && has_combo_card(&combo.card_b) {
                     if combo.early_game {
                         early_two_card_combos_found += 1;
                     } else {
@@ -305,7 +363,7 @@ pub fn evaluate_deterministic_floor_with_manifest(
         }
         None => {
             for &(a, b, early_game) in TWO_CARD_COMBO_PAIRS {
-                if normalized_names.contains(a) && normalized_names.contains(b) {
+                if has_combo_card(a) && has_combo_card(b) {
                     if early_game {
                         early_two_card_combos_found += 1;
                     } else {
@@ -674,5 +732,53 @@ mod tests {
             finalize_bracket_assessment_with_manifest(&deck, false, None, Some(2), Some(&manifest));
         assert_eq!(finalized.public_badge.estimated_bracket, Some(4));
         assert_eq!(finalized.public_badge.declared_bracket, Some(4));
+    }
+
+    #[test]
+    fn normalizes_diacritics_smart_quotes_single_slash_and_dfc_front_faces() {
+        assert_eq!(
+            normalize_card_lookup_name("Lim-D\u{00fb}l\u{2019}s Vault"),
+            "lim-dul's vault"
+        );
+        assert_eq!(normalize_card_lookup_name("Fire/Ice"), "fire // ice");
+        assert_eq!(
+            normalize_card_lookup_name("  L\u{00f3}rien   Revealed "),
+            "lorien revealed"
+        );
+
+        let manifest = CommanderBracketManifest {
+            source_digest:
+                "sha256:2222222222222222222222222222222222222222222222222222222222222222".to_owned(),
+            mld_card_names: vec![],
+            extra_turn_card_names: vec![],
+            nonland_tutor_card_names: vec![
+                "Lim-D\u{00fb}l's Vault".to_owned(),
+                "Demonic Tutor".to_owned(),
+                "Vampiric Tutor".to_owned(),
+            ],
+            two_card_combos: vec![SyncedTwoCardCombo {
+                card_a: "Birgi, God of Storytelling".to_owned(),
+                card_b: "Grinning Ignus".to_owned(),
+                early_game: true,
+            }],
+        };
+
+        // Deck uses ASCII "Lim-Dul's Vault" and full DFC name "Birgi // Harnfel".
+        let deck = vec![
+            card("o1", "Lim-Dul's Vault", false, false),
+            card("o2", "Demonic Tutor", false, false),
+            card("o3", "Vampiric Tutor", false, false),
+            card(
+                "o4",
+                "Birgi, God of Storytelling // Harnfel, Horn of Bounty",
+                false,
+                false,
+            ),
+            card("o5", "Grinning Ignus", false, false),
+        ];
+        let floor = evaluate_deterministic_floor_with_manifest(&deck, Some(&manifest));
+        assert_eq!(floor.tutor_count, 3);
+        assert_eq!(floor.two_card_combos_found, 1);
+        assert_eq!(floor.floor_bracket, 4);
     }
 }

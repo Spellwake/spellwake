@@ -3526,6 +3526,9 @@ fn parse_static_core_inner(
                     };
                     let free = mc.symbols.len() == 1
                         && matches!(mc.symbols[0], crate::v2::ir::ManaSymbol::Generic(0));
+                    let turn_cond = your_turn_only.then_some(ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    ));
                     return Ok(StaticAbility::ZoneCastPermission {
                         player: PlayerRef::You,
                         filter: Some(filter),
@@ -3539,7 +3542,7 @@ fn parse_static_core_inner(
                                 Some(vec![crate::v2::ir::Cost::Mana(mc)])
                             },
                         },
-                        condition,
+                        condition: merge_cond(condition, turn_cond),
                     });
                 }
             }
@@ -3658,7 +3661,10 @@ fn parse_static_core_inner(
                         } else {
                             None
                         };
-                        let merged = merge_cond(condition, extra_cond);
+                        let turn_cond = your_turn_only.then_some(ConditionExpr::Flag(
+                            crate::v2::ir::ConditionFlag::IsYourTurn,
+                        ));
+                        let merged = merge_cond(merge_cond(condition, turn_cond), extra_cond);
                         let spend_as_any_color = eat_spend_any_color_to_cast_tail(ts);
                         let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
                         return Ok(StaticAbility::ZoneCastPermissionExt {
@@ -4288,6 +4294,7 @@ fn parse_static_core_inner(
                             op,
                             value: Box::new(val),
                             total: false,
+                            base: false,
                         });
                         return Ok(StaticAbility::CantCastSpellsMatching {
                             player,
@@ -4833,7 +4840,11 @@ fn parse_static_core_inner(
     // 1z. `Spells and abilities can't be countered`
     if ts.eat_phrase(&["spells", "and", "abilities", "can't", "be", "countered"]) {
         return Ok(StaticAbility::RuleRestriction {
-            subject: None,
+            subject: Some(SubjectRef::All(Box::new(ObjectFilter {
+                any_spell: true,
+                is_ability: true,
+                ..Default::default()
+            }))),
             rule: RuleRestrictionKind::CantBeCountered,
             condition,
         });
@@ -4843,10 +4854,18 @@ fn parse_static_core_inner(
     //    `[The first ]<filter> [<caster> cast(s)] [each turn] cost(s) {M} more/less to cast [for each <expr>] [and can't be countered]`
     if let Ok(cm) = try_parse(ts, |s| parse_cost_modifier(s, condition.clone())) {
         if ts.eat_phrase(&["and", "can't", "be", "countered"]) {
+            let cant_be_countered_subject = match &cm {
+                StaticAbility::CostModifier {
+                    subject,
+                    self_spell: false,
+                    ..
+                } => Some(SubjectRef::All(Box::new(subject.clone()))),
+                _ => None,
+            };
             return Ok(StaticAbility::Compound(vec![
                 cm,
                 StaticAbility::RuleRestriction {
-                    subject: None,
+                    subject: cant_be_countered_subject,
                     rule: RuleRestrictionKind::CantBeCountered,
                     condition,
                 },

@@ -172,6 +172,8 @@ pub enum ZoneOptionalAnswer {
 pub enum ZoneReplacementReply {
     Devour(Option<ObjectId>),
     DevourGraveyardOrder(ObjectId),
+    /// Choose a card in hand sharing a creature type to reveal for amplify, or `None` when done.
+    Amplify(Option<ObjectId>),
     /// Controller selected for a permanent whose own entry effect precedes other replacements.
     EntryController(SeatId),
     /// Choose a donor without targeting it, or decline this copy replacement.
@@ -197,6 +199,11 @@ pub enum ZoneReplacementRequest {
         choices: Vec<ObjectId>,
     },
     DevourGraveyardOrder {
+        choices: Vec<ObjectId>,
+    },
+    /// Choose a card in hand sharing a creature type to reveal for Amplify (CR 702.38a).
+    Amplify {
+        entrant: EntryCopySubject,
         choices: Vec<ObjectId>,
     },
     /// Choose the opponent who will control an entering permanent (CR 616.1b).
@@ -281,6 +288,16 @@ impl ZoneReplacementFrame {
                 .get(index)
                 .copied()
                 .map(ZoneReplacementReply::DevourGraveyardOrder),
+            ZoneReplacementRequest::Amplify { choices, .. } => {
+                if index == 0 {
+                    Some(ZoneReplacementReply::Amplify(None))
+                } else {
+                    choices
+                        .get(index - 1)
+                        .copied()
+                        .map(|id| ZoneReplacementReply::Amplify(Some(id)))
+                }
+            }
             ZoneReplacementRequest::EntryCopy {
                 donors,
                 battlefield_donors,
@@ -427,6 +444,8 @@ pub struct ZoneReplacementBatch {
     history: Vec<ZoneReplacementStep>,
     stage: u64,
     phase: ZoneReplacementPhase,
+    /// When `true`, destruction in this batch cannot be regenerated (CR 701.19a).
+    prohibit_regenerate: bool,
 }
 struct PendingEntryCopy {
     object: ObjectId,
@@ -436,6 +455,9 @@ struct PendingEntryCopy {
 }
 
 impl ZoneReplacementBatch {
+    pub(super) fn set_prohibit_regenerate(&mut self, prohibit: bool) {
+        self.prohibit_regenerate = prohibit;
+    }
     #[cfg(test)]
     pub(crate) fn qualification_exhaust_stage(&mut self) {
         self.stage = u64::MAX;
@@ -797,6 +819,14 @@ impl ZoneReplacementBatch {
             } else {
                 self.devour.rules.remove(&subject);
             }
+            let amplify_specs = devour::amplify_specs(&copy.definition, None);
+            if !amplify_specs.is_empty() {
+                self.devour
+                    .amplify_rules
+                    .insert(subject, (controller, amplify_specs));
+            } else {
+                self.devour.amplify_rules.remove(&subject);
+            }
             self.copies.insert(object, copy);
         }
 
@@ -878,13 +908,15 @@ impl ZoneReplacementBatch {
                             ..
                         }
                 )
-            ) && self
-                .evaluated
-                .get(candidate.before.id())
-                .is_some_and(|view| {
-                    view.blocking_restrictions
-                        .contains(&crate::characteristics::BlockingRestriction::CannotBeRegenerated)
-                });
+            ) && (self.prohibit_regenerate
+                || self
+                    .evaluated
+                    .get(candidate.before.id())
+                    .is_some_and(|view| {
+                        view.blocking_restrictions.contains(
+                            &crate::characteristics::BlockingRestriction::CannotBeRegenerated,
+                        )
+                    }));
             if prohibited || !destroyed {
                 return false;
             }
@@ -1203,7 +1235,8 @@ impl ZoneReplacementBatch {
         match (&frame.request, reply) {
             (
                 ZoneReplacementRequest::Devour { .. }
-                | ZoneReplacementRequest::DevourGraveyardOrder { .. },
+                | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+                | ZoneReplacementRequest::Amplify { .. },
                 reply,
             ) => self.select_devour(reply)?,
 
@@ -2265,10 +2298,12 @@ impl EffectWindow {
             (
                 EventCause::ResolutionCompleted { entry, .. },
                 ZoneActionKind::ResolutionExit | ZoneActionKind::Countered,
-            ) if self
-                .window
-                .resolving()
-                .is_some_and(|actual| actual.id() == *entry) => {}
+            ) if matches!(
+                self.window.phase(),
+                crate::stack_window::WindowPhase::Resolving(actual)
+                    | crate::stack_window::WindowPhase::AllTargetsIllegal(actual)
+                    if actual == *entry
+            ) => {}
             (
                 EventCause::ActivatedAbilityCost { entry, .. },
                 ZoneActionKind::MillCost
@@ -2646,12 +2681,38 @@ impl EffectWindow {
                 ))
             })
             .collect::<BTreeMap<_, _>>();
+        let amplify_rules = candidates
+            .values()
+            .filter(|c| {
+                c.entering_controller.is_some() && self.face_down_entry_for(c.before.id()).is_none()
+            })
+            .filter_map(|c| {
+                let face = self.prospective_entry_face(c.before.id())?;
+                let evaluated_subtypes = evaluated
+                    .get(c.before.id())
+                    .map(|obj| &obj.current_creature_subtypes);
+                let specs = devour::amplify_specs(face, evaluated_subtypes);
+                if specs.is_empty() {
+                    return None;
+                }
+                Some((
+                    EntryCopySubject::Card(c.before.id()),
+                    (c.entering_controller?, specs),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
         let may_devour = !devour_rules.is_empty()
             || ((!copy_rules.is_empty() || !eligible_nontoken_creatures.is_empty())
                 && self.window.cards().iter().any(|card| {
                     self.copiable_program(card.id())
                         .and_then(devour::multiplier)
                         .is_some()
+                }));
+        let may_amplify = !amplify_rules.is_empty()
+            || ((!copy_rules.is_empty() || !eligible_nontoken_creatures.is_empty())
+                && self.window.cards().iter().any(|card| {
+                    self.copiable_program(card.id())
+                        .is_some_and(|p| !devour::amplify_multipliers(p).is_empty())
                 }));
         let effect_controller = match &input.cause {
             EventCause::Instruction { entry, .. } => self
@@ -2771,7 +2832,7 @@ impl EffectWindow {
                                 entry_view.current_supertypes = face.supertypes.clone();
                                 entry_view.current_creature_subtypes =
                                     face.creature_subtypes.clone();
-                                entry_view.current_colors = face.defined_colors();
+                                entry_view.current_colors = face.effective_base_colors();
                             }
                             adjusted_view = entry_view;
                             &adjusted_view
@@ -3007,9 +3068,13 @@ impl EffectWindow {
             history: vec![],
             stage: 0,
             phase: ZoneReplacementPhase::Selecting,
+            prohibit_regenerate: false,
         };
         if may_devour {
             batch.enable_devour(self, devour_rules);
+        }
+        if may_amplify {
+            batch.enable_amplify(self, amplify_rules);
         }
         Ok(batch)
     }

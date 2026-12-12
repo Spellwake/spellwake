@@ -22,7 +22,7 @@
     "play:dev": "bun run --cwd apps/play dev",
     "play:build": "bun run --cwd apps/play build",
     "play:check": "bun run --cwd apps/play check",
-    "play:test": "bun test ./benchmarks/browser-rendering/src/*.test.ts ./packages/card-renderer/src/*.test.ts ./packages/game-scene/src/*.test.ts ./packages/rank-emblem/src/__tests__/*.test.ts ./packages/application-contracts/src/*.test.ts ./apps/play/src/cosmetics/*.test.ts ./apps/play/src/custom-cards/*.test.ts ./apps/play/src/routes/custom-cards/*.test.ts ./apps/play/src/routes/packs/*.test.ts ./apps/play/src/collection/data/*.test.ts ./apps/play/src/data/*.test.ts ./apps/play/src/league/*.test.ts ./apps/play/src/lobby/*.test.ts ./apps/play/src/match/*.test.ts ./apps/play/src/messaging/*.test.ts ./apps/play/src/play/*.test.ts ./packages/deck-box/src/*.test.ts ./packages/booster-pack/src/*.test.ts ./packages/sealed-products/src/*.test.ts ./scripts/automation-sync.test.ts",
+    "play:test": "bun test ./benchmarks/browser-rendering/src/*.test.ts ./packages/card-renderer/src/*.test.ts ./packages/game-scene/src/*.test.ts ./packages/rank-emblem/src/__tests__/*.test.ts ./packages/application-contracts/src/*.test.ts ./apps/play/src/components/builder/*.test.ts ./apps/play/src/cosmetics/*.test.ts ./apps/play/src/custom-cards/*.test.ts ./apps/play/src/routes/custom-cards/*.test.ts ./apps/play/src/routes/packs/*.test.ts ./apps/play/src/collection/data/*.test.ts ./apps/play/src/data/*.test.ts ./apps/play/src/league/*.test.ts ./apps/play/src/lobby/*.test.ts ./apps/play/src/match/*.test.ts ./apps/play/src/messaging/*.test.ts ./apps/play/src/play/*.test.ts ./packages/deck-box/src/*.test.ts ./packages/booster-pack/src/*.test.ts ./packages/sealed-products/src/*.test.ts ./scripts/automation-sync.test.ts ./scripts/dev-local.test.ts",
     "play:verify": "bun run play:check && bun run play:test && bun run play:build",
     "play:qualify-frame": "bun apps/play/scripts/qualify-frame.ts",
     "play:qualify-account": "bun apps/play/scripts/qualify-account.ts",
@@ -65,6 +65,7 @@
     "eslint-config-prettier": "10.1.8",
     "prettier": "latest",
     "typescript": "^5.9.3",
-    "typescript-eslint": "8.72.1"
+    "typescript-eslint": "8.72.1",
+    "zod": "4.6.7"
   }
 }

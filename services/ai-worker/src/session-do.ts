@@ -14,6 +14,7 @@ import {
   type AiWorkerDecisionResponse,
 } from "../../../packages/application-contracts/src/ai-worker.ts";
 import type { DurableObjectState, Env } from "./cf-env.ts";
+import { runCodeModeDecision } from "./code-mode.ts";
 import {
   LlmClientError,
   decideWithLlm,
@@ -294,11 +295,18 @@ export class SeatSessionDO {
         llmOptions.now = this.now;
       }
 
-      const llmOutput = await decideWithLlm(
-        effectiveRequest,
-        this.env,
-        llmOptions,
-      );
+      const useCodeMode =
+        this.env.LOADER !== undefined &&
+        this.env.AI_CODE_MODE?.trim().toLowerCase() !== "off";
+
+      const llmOutput = useCodeMode
+        ? await runCodeModeDecision(
+            effectiveRequest,
+            this.env,
+            this.env.LOADER!,
+            llmOptions,
+          )
+        : await decideWithLlm(effectiveRequest, this.env, llmOptions);
 
       const responsePayload: AiWorkerDecisionResponse = {
         protocolVersion: AI_WORKER_PROTOCOL_VERSION,

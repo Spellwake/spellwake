@@ -103,6 +103,22 @@ impl NativeGameRuntime {
             disclosure: NativeDisclosure::LiveParticipant,
         };
         let issued = authority.issue(repository, &self.store, &recovered, &metadata, &display)?;
+        #[cfg(debug_assertions)]
+        if matches!(
+            original.action,
+            crate::player_wire::PlayerAction::Developer { .. }
+        ) {
+            let snapshot = issued.view().snapshot();
+            if !matches!(authority, NativePlayerAuthority::Human(..))
+                || !snapshot.decisions.is_empty()
+                || !snapshot
+                    .turn
+                    .as_ref()
+                    .is_some_and(|turn| turn.priority_seat_ids.contains(&snapshot.viewer_seat_id))
+            {
+                return Ok(refusal("action", "not permitted"));
+            }
+        }
         let proposal = match issued.view().scope().propose(original) {
             Ok(proposal) => proposal,
             Err(error) => {

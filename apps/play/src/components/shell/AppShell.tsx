@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
 import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { OverlayPresentation, toast } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
@@ -16,10 +16,7 @@ import {
   useIsAccountRestricted,
   useIsEnteringAccount,
 } from "../../routes/entry/EntryRoutes";
-import {
-  destinationFor,
-  pageTitleFor,
-} from "../../routes/navigation";
+import { destinationFor, pageTitleFor } from "../../routes/navigation";
 import {
   AccountOverlays,
   useOpenAccountSettings,
@@ -31,6 +28,7 @@ import {
   installBugDiagnostics,
   recordBugRoute,
 } from "../../lib/bug-diagnostics";
+import { GlobalUtilities } from "./GlobalUtilityCluster";
 import { AppHeader } from "./AppHeader";
 import { ActiveSessionBar } from "./ActiveSessionBar";
 import {
@@ -79,7 +77,8 @@ export function AppShell(): ReactElement {
   const accountButton = useRef<HTMLButtonElement>(null);
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
-  const updates = useUpdates();
+  const isMessagesOpen = Boolean(messages);
+  const updates = useUpdates(isMessagesOpen);
   const newUpdates = useMessagingUnreadCount(updates);
   const shellNotifications = useShellNotifications(
     location.pathname,
@@ -100,17 +99,36 @@ export function AppShell(): ReactElement {
         : pageTitleFor(location.pathname);
   }, [location.pathname, isEntering]);
 
-  // Warm the shared 3D deck box and cube box models + leather PBR maps immediately
-  // so opening or switching back to Decks/Cubes feels instantaneous.
+  // Warm the shared 3D deck box and cube box models + leather PBR maps during
+  // idle time once signed in so Decks/Cubes open fast without competing with
+  // initial route render or entry screens.
   useEffect(() => {
-    const base = import.meta.env.BASE_URL;
-    void preloadDeckBoxAssets(`${base}models/deck-box-leather.glb?bend=1`, base).catch(
-      () => undefined,
-    );
-    void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
-      () => undefined,
-    );
-  }, []);
+    if (isEntering || isRestricted) return;
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      const base = import.meta.env.BASE_URL;
+      void preloadDeckBoxAssets(
+        `${base}models/deck-box-leather.glb?bend=1`,
+        base,
+      ).catch(() => undefined);
+      void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
+        () => undefined,
+      );
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const idleId = window.requestIdleCallback(warm, { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(idleId);
+      };
+    }
+    const timer = window.setTimeout(warm, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isEntering, isRestricted]);
   const isCompact = useShellLayout() === "compact";
   // On a phone every dialog rises from the bottom edge as a drawer.
   const overlays = useDeviceClass() === "phone" ? "drawer" : "dialog";
@@ -134,112 +152,132 @@ export function AppShell(): ReactElement {
     : null;
   const randomBackdrop = useRandomNonbasicBackdrop(backdropArt === null);
   const activeBackdrop = backdropArt ?? randomBackdrop;
+  const onToggleMessages = useCallback(
+    () => void setMessages(isMessagesOpen ? null : "open"),
+    [isMessagesOpen, setMessages],
+  );
+  const utilities = useMemo(
+    () => ({
+      username: account.username,
+      identity: account.identity,
+      accountRef: accountButton,
+      messagesRef: messagesButton,
+      onViewProfile: openAccountSettings,
+      onOpenCosmetics: openCosmetics,
+      onOpenPolicy: openPolicy,
+      onOpenReportBug: openReportBug,
+      onToggleMessages,
+      isMessagesOpen,
+      newUpdates,
+      hasAccountNotification: shellNotifications.hasAccountNotification,
+      accountCommandNotifications:
+        shellNotifications.accountCommandNotifications,
+    }),
+    [
+      account.username,
+      account.identity,
+      openAccountSettings,
+      openCosmetics,
+      openPolicy,
+      openReportBug,
+      onToggleMessages,
+      isMessagesOpen,
+      newUpdates,
+      shellNotifications.hasAccountNotification,
+      shellNotifications.accountCommandNotifications,
+    ],
+  );
   return (
-    <MotionConfig reducedMotion="user">
-      <OverlayPresentation value={overlays}>
-        <div className={s.scene} data-frame-mode={frame}>
-          <NativeAuthReturn />
-          {frame !== "immersive" && <Backdrop art={activeBackdrop} />}
-          {hasChrome && (
-            <div style={{ position: "relative", zIndex: 2 }}>
-              <AppHeader
-                current={destination}
-                coins={account.coins}
-                username={account.username}
-                identity={account.identity}
-                accountRef={accountButton}
-                onViewProfile={openAccountSettings}
-                onOpenCosmetics={openCosmetics}
-                onOpenPolicy={openPolicy}
-                onOpenReportBug={openReportBug}
-                onToggleMessages={() =>
-                  void setMessages(messages ? null : "open")
-                }
-                isMessagesOpen={!!messages}
-                newUpdates={newUpdates}
-                messagesRef={messagesButton}
-                destinationNotifications={
-                  shellNotifications.destinationNotifications
-                }
-                activeSystemEvent={activeSystemEvent}
-                hasAccountNotification={
-                  shellNotifications.hasAccountNotification
-                }
-                accountCommandNotifications={
-                  shellNotifications.accountCommandNotifications
-                }
-                onSignOut={onSignOut}
-                hasDestinations={!isCompact}
-              >
-                {isCompact && sectionPlacement === "inline" && (
+    <GlobalUtilities.Provider value={utilities}>
+      <MotionConfig reducedMotion="user">
+        <OverlayPresentation value={overlays}>
+          <div className={s.scene} data-frame-mode={frame}>
+            <NativeAuthReturn />
+            {frame !== "immersive" && <Backdrop art={activeBackdrop} />}
+            {hasChrome && (
+              <div style={{ position: "relative", zIndex: 2 }}>
+                <AppHeader
+                  current={destination}
+                  coins={account.coins}
+                  destinationNotifications={
+                    shellNotifications.destinationNotifications
+                  }
+                  activeSystemEvent={activeSystemEvent}
+                  onSignOut={onSignOut}
+                  hasDestinations={!isCompact}
+                >
+                  {isCompact && sectionPlacement === "inline" && (
+                    <CompactSections
+                      current={destination}
+                      placement="inline"
+                      sectionNotifications={
+                        shellNotifications.sectionNotifications
+                      }
+                    />
+                  )}
+                </AppHeader>
+                {isCompact && sectionPlacement === "below" && (
                   <CompactSections
                     current={destination}
-                    placement="inline"
+                    placement="below"
                     sectionNotifications={
                       shellNotifications.sectionNotifications
                     }
                   />
                 )}
-              </AppHeader>
-              {isCompact && sectionPlacement === "below" && (
-                <CompactSections
-                  current={destination}
-                  placement="below"
-                  sectionNotifications={shellNotifications.sectionNotifications}
-                />
-              )}
-              <ActiveSessionBar />
-            </div>
-          )}
-          <div className={s.workspace}>
-            {/*
+                <ActiveSessionBar signOut={signOut} />
+              </div>
+            )}
+            <div className={s.workspace}>
+              {/*
               One rail stays mounted while any destination has one. Leaving
               browse mode for a focused builder removes the rail on the same
               frame as the route swap so the builder never mounts squeezed by
               260px and snaps left after an exit fade.
             */}
-            {hasRail && destination && (
-              <div className={s.railSlot} data-frame="rail">
-                <div key={destination.id} className={s.railSections}>
-                  <SectionRail
-                    destination={destination}
-                    sectionNotifications={
-                      shellNotifications.sectionNotifications
-                    }
-                  />
+              {hasRail && destination && (
+                <div className={s.railSlot} data-frame="rail">
+                  <div className={s.railSections}>
+                    <SectionRail
+                      destination={destination}
+                      sectionNotifications={
+                        shellNotifications.sectionNotifications
+                      }
+                    />
+                  </div>
                 </div>
-              </div>
-            )}
-            <main
-              className={hasDock ? `${s.stage} ${s.stageBesideDock}` : s.stage}
-            >
-              {/*
+              )}
+              <main
+                className={
+                  hasDock ? `${s.stage} ${s.stageBesideDock}` : s.stage
+                }
+              >
+                {/*
                 Avoid ancestor opacity/transform animations on s.page: any
                 ancestor with opacity < 1 or transform creates a CSS Backdrop
                 Root that blocks child backdrop-filter: blur(...) from sampling
                 <Backdrop /> until the transition finishes (causing glass panes
                 to flash transparent and then snap into blur).
               */}
-              <div key={location.pathname} className={s.page}>
-                {outlet}
-              </div>
-            </main>
+                <div className={s.page}>{outlet}</div>
+              </main>
+            </div>
+            {hasDock && (
+              <CompactNavigation
+                current={destination}
+                destinationNotifications={
+                  shellNotifications.destinationNotifications
+                }
+              />
+            )}
+            {/* Account settings and profiles belong to the signed-in app, not to account entry. */}
+            {!isEntering && <AccountOverlays accountButton={accountButton} />}
+            {!isEntering && (
+              <MessagesOverlay trigger={messagesButton} updates={updates} />
+            )}
           </div>
-          {hasDock && (
-            <CompactNavigation
-              current={destination}
-              destinationNotifications={
-                shellNotifications.destinationNotifications
-              }
-            />
-          )}
-          {/* Account settings and profiles belong to the signed-in app, not to account entry. */}
-          {!isEntering && <AccountOverlays accountButton={accountButton} />}
-          {!isEntering && (
-            <MessagesOverlay trigger={messagesButton} updates={updates} />
-          )}
-        </div>
-      </OverlayPresentation>
-    </MotionConfig>
+        </OverlayPresentation>
+      </MotionConfig>
+    </GlobalUtilities.Provider>
   );
 }

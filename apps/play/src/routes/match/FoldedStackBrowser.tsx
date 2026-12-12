@@ -9,13 +9,20 @@ export interface StackBrowserCard {
   id: string;
   object: PlayerObject | null;
   faceUp: boolean;
+  /** Optional display title for face-up stack abilities without a visible card object. */
+  fallbackTitle?: string | undefined;
+  /** Optional subtitle for face-up stack abilities without a visible card object. */
+  fallbackSubtitle?: string | undefined;
 }
 
 function labelForCard(card: StackBrowserCard, index: number): string {
-  if (!card.faceUp || !card.object || card.object.identity.kind !== "known") {
-    return `Face-down card ${index + 1}`;
+  if (card.faceUp && card.object && card.object.identity.kind === "known") {
+    return card.object.identity.characteristics.name;
   }
-  return card.object.identity.characteristics.name;
+  if (card.faceUp && card.fallbackTitle) {
+    return card.fallbackTitle;
+  }
+  return `Face-down card ${index + 1}`;
 }
 
 /**
@@ -155,12 +162,13 @@ export function FoldedStackBrowser({
               const pose = poses[index];
               if (!pose) return null;
               const isFocused = index === Math.round(focus);
-              const known =
+              const knownObject =
                 card.faceUp &&
                 card.object !== null &&
                 card.object.identity.kind === "known";
+              const known = knownObject || Boolean(card.faceUp && card.fallbackTitle);
               const artUrl =
-                known && card.object ? faceOf(card.object) : undefined;
+                knownObject && card.object ? faceOf(card.object) : undefined;
               const translateX = pose.x * 112;
               const translateY = -pose.y * 92 + (isFocused ? -26 : 0);
               const rotateDeg = (pose.angle * 180) / Math.PI;
@@ -186,7 +194,7 @@ export function FoldedStackBrowser({
                       setFocus(index);
                       return;
                     }
-                    if (known && card.object) {
+                    if (knownObject && card.object) {
                       onSelectCard(card.object);
                     }
                   }}
@@ -206,9 +214,11 @@ export function FoldedStackBrowser({
                   ) : (
                     <div className={s.fanCardFallback}>
                       <strong>{labelForCard(card, index)}</strong>
-                      {card.object?.identity.kind === "known" && (
+                      {card.object?.identity.kind === "known" ? (
                         <span>{card.object.identity.characteristics.typeLine}</span>
-                      )}
+                      ) : card.fallbackSubtitle ? (
+                        <span>{card.fallbackSubtitle}</span>
+                      ) : null}
                     </div>
                   )}
                 </button>

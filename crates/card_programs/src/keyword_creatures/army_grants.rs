@@ -19,7 +19,17 @@ pub(super) fn compile(
     if card.layout != "normal" || card.name != face.name {
         return None;
     }
+    let types = face.type_line.as_deref()?;
+    // Class, Case, and Leveler cards gate abilities behind structural section headers
+    // (`{cost}: Level N`, `Solved —`, `LEVEL N-M`), so stripping lines out of order would drop
+    // their level/status conditions. Let `v2_lowering` handle them intact.
+    if types.contains("Class") || types.contains("Case") {
+        return None;
+    }
     let text = without_reminder(face.oracle_text.as_deref()?)?;
+    if text.lines().any(|l| l.trim().starts_with("LEVEL ")) {
+        return None;
+    }
     let mut grants = Vec::new();
     let mut remaining = Vec::new();
     for line in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
@@ -59,7 +69,6 @@ pub(super) fn compile(
     if grants.is_empty() {
         return None;
     }
-    let types = face.type_line.as_deref()?;
     let mut base = if remaining.is_empty() && matches!(types, "Enchantment" | "Artifact") {
         let cost = Some(fixed_cost(face.mana_cost.as_deref()?)?);
         if types == "Artifact" {

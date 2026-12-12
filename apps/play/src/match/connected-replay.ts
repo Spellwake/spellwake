@@ -193,7 +193,11 @@ export function useConnectedReplay(
           seat.id,
           seat.id === ownSeat
             ? "You"
-            : (seat.person?.username ?? "Spellwake Bot"),
+            : seat.person?.username
+              ? seat.person.username
+              : seat.controllerKind === "ai"
+                ? "Spellwake Bot"
+                : "",
         ]),
       ),
     [match.data, ownSeat],
@@ -220,6 +224,8 @@ export function useConnectedReplay(
         signal,
       );
       if (result.status !== "success") return null;
+      // matchEntropyRevealSchema returns commitment, masterSeed, and optional openingRoll
+      // without per-draw tape records; ReplayPage checks draws.length before displaying tape counts.
       return {
         gameId: result.data.gameId,
         algorithm: result.data.algorithm,
@@ -243,13 +249,22 @@ export function useConnectedReplay(
     null;
   const others = match.data.seats
     .filter((seat) => seat.id !== ownSeat)
-    .map((seat) => seat.person?.username ?? "Spellwake Bot");
+    .map((seat) =>
+      seat.person?.username
+        ? seat.person.username
+        : seat.controllerKind === "ai"
+          ? "Spellwake Bot"
+          : "",
+    )
+    .filter((name) => name.length > 0);
   const last = Math.max(0, line.steps.length - 1);
+  const opponentsLabel = opponentsLine(others);
   return {
     status: "ready",
-    title: [`vs ${opponentsLine(others)}`, ...(format ? [format] : [])].join(
-      " · ",
-    ),
+    title: [
+      ...(opponentsLabel ? [`vs ${opponentsLabel}`] : []),
+      ...(format ? [format] : []),
+    ].join(" · "),
     games: match.data.games.map((entry, index) => ({
       id: entry.id,
       label: `Game ${index + 1}`,

@@ -173,8 +173,11 @@ pub fn strip_reminder(text: &str) -> String {
     out
 }
 
-/// Returns byte ranges of `named <Token Name>` spans that must not have card names
-/// replaced with `~` (e.g. `Kobold creature token named Kobolds of Kher Keep.`).
+/// Returns sorted, non-overlapping byte ranges of `named <Token Name>` and
+/// `create[s] <Token Name>, a[n] legendary` spans (plus quoted occurrences of those
+/// created token names) that must not have card names replaced with `~`
+/// (e.g. `Kobold creature token named Kobolds of Kher Keep.`,
+/// `create Volo's Journal, a legendary ...`).
 fn named_token_spans(text: &str) -> Vec<(usize, usize)> {
     const STOP_KEYWORDS: &[&str] = &[
         " with ",
@@ -213,6 +216,86 @@ fn named_token_spans(text: &str) -> Vec<(usize, usize)> {
             spans.push((start, end));
         }
         i = end.max(start);
+    }
+
+    // Protect leading named legendary tokens: `create[s] <Name>, a[n] legendary ...`
+    // (e.g. `create Volo's Journal, a legendary colorless Book artifact token ...`,
+    // `create Stangg Twin, a legendary ...`, `create Tuktuk the Returned, a legendary ...`).
+    let mut created_names: Vec<&str> = Vec::new();
+    for verb in ["create ", "creates "] {
+        let mut vi = 0;
+        while let Some(rel) = lower[vi..].find(verb) {
+            let pos = vi + rel;
+            let preceded_by_word =
+                pos > 0 && (bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+            let start = pos + verb.len();
+            if !preceded_by_word
+                && text
+                    .as_bytes()
+                    .get(start)
+                    .is_some_and(u8::is_ascii_uppercase)
+            {
+                let rest = &lower[start..];
+                let limit = rest.find(['.', ';', '"', '\n', ':']).unwrap_or(rest.len());
+                let window = &rest[..limit];
+                let marker = window
+                    .find(", a legendary")
+                    .or_else(|| window.find(", an legendary"));
+                if let Some(m) = marker
+                    && m > 0
+                {
+                    let end = start + m;
+                    spans.push((start, end));
+                    let tok_name = &text[start..end];
+                    if tok_name.len() >= 2 && !created_names.contains(&tok_name) {
+                        created_names.push(tok_name);
+                    }
+                    vi = end;
+                    continue;
+                }
+            }
+            vi = start;
+        }
+    }
+
+    // Also protect exact occurrences of created legendary token names inside quoted abilities
+    // (e.g. Volo's Journal's `"Whenever you cast a creature spell, ... for Volo's Journal."`)
+    // so `compile_quoted_face` can normalize the token's own self-references to `~`.
+    if !created_names.is_empty() {
+        let mut q_start: Option<usize> = None;
+        for (idx, b) in text.bytes().enumerate() {
+            if b == b'"' {
+                if let Some(qs) = q_start.take() {
+                    let quoted = &text[qs + 1..idx];
+                    for tok_name in &created_names {
+                        let mut qi = 0;
+                        while let Some(rel) = quoted[qi..].find(tok_name) {
+                            let abs_s = qs + 1 + qi + rel;
+                            let abs_e = abs_s + tok_name.len();
+                            spans.push((abs_s, abs_e));
+                            qi += rel + tok_name.len();
+                        }
+                    }
+                } else {
+                    q_start = Some(idx);
+                }
+            }
+        }
+    }
+
+    if spans.len() > 1 {
+        spans.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+        for (s, e) in spans {
+            if let Some(last) = merged.last_mut()
+                && s <= last.1
+            {
+                last.1 = last.1.max(e);
+            } else {
+                merged.push((s, e));
+            }
+        }
+        return merged;
     }
     spans
 }
@@ -738,6 +821,9 @@ pub fn strip_ability_word(norm: &str) -> (Option<String>, &str) {
     // always strip the em-dash label as an ability word so the cost parser receives the actual cost.
     if tail.contains(':') {
         return (Some(head.to_string()), tail.trim());
+    }
+    if hlow.ends_with("cycling") && hlow.len() > "cycling".len() {
+        return (None, norm);
     }
     for dkw in DASH_COST_KEYWORDS {
         if hlow == *dkw || hlow.starts_with(&format!("{dkw} ")) {

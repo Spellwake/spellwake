@@ -3771,12 +3771,13 @@ fn lower_zone_owner_selector(
         v2::ZoneOwner::Default | v2::ZoneOwner::You => {
             Ok(PlayerSelector::Resolving(ResolvingPlayer::Controller))
         }
-        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::SingleOpponent => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent))
         }
-        v2::ZoneOwner::EachPlayer | v2::ZoneOwner::Any | v2::ZoneOwner::All => {
-            Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer))
-        }
+        v2::ZoneOwner::EachPlayer
+        | v2::ZoneOwner::Any
+        | v2::ZoneOwner::SinglePlayer
+        | v2::ZoneOwner::All => Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
         v2::ZoneOwner::TargetOpponent => {
             acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
             Ok(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
@@ -3858,11 +3859,13 @@ pub(crate) fn lower_zone_ref(
         v2::ZoneKind::Stack => match zone.owner {
             v2::ZoneOwner::Default
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Stack),
             v2::ZoneOwner::You
             | v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -3890,10 +3893,12 @@ pub(crate) fn lower_zone_ref(
             v2::ZoneOwner::Default
             | v2::ZoneOwner::You
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Command),
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -3941,12 +3946,13 @@ pub(crate) fn lower_world_query_zone(
             v2::ZoneOwner::Default | v2::ZoneOwner::You => {
                 Ok(PlayerSelector::Resolving(ResolvingPlayer::Controller))
             }
-            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::SingleOpponent => {
                 Ok(PlayerSelector::Group(AffectedPlayers::EachOpponent))
             }
-            v2::ZoneOwner::EachPlayer | v2::ZoneOwner::Any | v2::ZoneOwner::All => {
-                Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer))
-            }
+            v2::ZoneOwner::EachPlayer
+            | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
+            | v2::ZoneOwner::All => Ok(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
             v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::UpToOneTargetOpponent => {
@@ -4010,11 +4016,13 @@ pub(crate) fn lower_world_query_zone(
         v2::ZoneKind::Stack => match zone.owner {
             v2::ZoneOwner::Default
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Stack),
             v2::ZoneOwner::You
             | v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -4042,10 +4050,12 @@ pub(crate) fn lower_world_query_zone(
             v2::ZoneOwner::Default
             | v2::ZoneOwner::You
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Command),
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::TargetOpponent
             | v2::ZoneOwner::TargetPlayer
             | v2::ZoneOwner::DefendingPlayer
@@ -4106,8 +4116,10 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             }
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::SingleOpponent
             | v2::ZoneOwner::EachPlayer
             | v2::ZoneOwner::Any
+            | v2::ZoneOwner::SinglePlayer
             | v2::ZoneOwner::All => {
                 Err(LoweringError::Unsupported("v2:value-zone:ambiguous-owner"))
             }
@@ -4332,8 +4344,10 @@ pub(crate) fn lower_zone_dest(
                     )))
                 }
                 v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::SingleOpponent
                 | v2::ZoneOwner::EachPlayer
                 | v2::ZoneOwner::Any
+                | v2::ZoneOwner::SinglePlayer
                 | v2::ZoneOwner::All => {
                     return Err(LoweringError::Unsupported(
                         "v2:zone-dest:ambiguous-bf-controller",
@@ -4430,7 +4444,7 @@ pub(crate) fn lower_zone_dest(
             Ok(EngineZoneDest::Exile {
                 face_down: mods.face_down,
                 viewer: None,
-                link_to_source: false,
+                link_to_source: ctx.link_exiles_to_source,
                 delayed_return: None,
                 link_group: None,
             })
@@ -5285,12 +5299,8 @@ fn lower_target_object_filter(
                 source_filter,
             }));
         }
-        if source_filter.is_none() && !single_target_only {
-            match controller {
-                ControllerFilter::Any => return Ok(BodyTarget::SINGLE_STACK_ENTRY),
-                ControllerFilter::You => return Ok(BodyTarget::controlled_ability(false)),
-                _ => {}
-            }
+        if source_filter.is_none() && !single_target_only && controller == ControllerFilter::You {
+            return Ok(BodyTarget::controlled_ability(false));
         }
         return Ok(BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
             activated_only: false,
@@ -5445,6 +5455,12 @@ fn lower_target_object_filter(
                     v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, true))
                     }
+                    v2::ZoneOwner::SinglePlayer => {
+                        Ok(BodyTarget::filtered_single_graveyard(obj, false))
+                    }
+                    v2::ZoneOwner::SingleOpponent => {
+                        Ok(BodyTarget::filtered_single_graveyard(obj, true))
+                    }
                     v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, false))
                     }
@@ -5505,12 +5521,15 @@ fn lower_target_object_filter(
                 match zone.owner {
                     v2::ZoneOwner::Default
                     | v2::ZoneOwner::Any
+                    | v2::ZoneOwner::SinglePlayer
                     | v2::ZoneOwner::All
                     | v2::ZoneOwner::EachPlayer => {}
                     v2::ZoneOwner::You => {
                         obj = obj.with_owner(ControllerFilter::OwnerYou);
                     }
-                    v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                    v2::ZoneOwner::Opponent
+                    | v2::ZoneOwner::Opponents
+                    | v2::ZoneOwner::SingleOpponent => {
                         obj = obj.with_owner(ControllerFilter::OwnerOpponent);
                     }
                     v2::ZoneOwner::EnchantedPlayer => {
@@ -5623,10 +5642,13 @@ fn apply_zone_owner_to_bf_filter(
     let rel = match owner {
         v2::ZoneOwner::Default
         | v2::ZoneOwner::Any
+        | v2::ZoneOwner::SinglePlayer
         | v2::ZoneOwner::All
         | v2::ZoneOwner::EachPlayer => return Ok(()),
         v2::ZoneOwner::You => ast::ControllerRelation::You,
-        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => ast::ControllerRelation::Opponent,
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::SingleOpponent => {
+            ast::ControllerRelation::Opponent
+        }
         v2::ZoneOwner::TargetOpponent => ast::ControllerRelation::TargetOpponent,
         v2::ZoneOwner::TargetPlayer => ast::ControllerRelation::TargetPlayer,
         v2::ZoneOwner::DefendingPlayer => ast::ControllerRelation::DefendingPlayer,
@@ -5823,7 +5845,8 @@ pub(crate) fn lower_compound_target(
                     if matches!(
                         zone,
                         TargetZone::AnyGraveyard {
-                            opponents_only: false
+                            opponents_only: false,
+                            ..
                         }
                     ) && t == tc =>
                 {
@@ -5832,6 +5855,7 @@ pub(crate) fn lower_compound_target(
                 (
                     Some(TargetZone::AnyGraveyard {
                         opponents_only: false,
+                        ..
                     }),
                     Some(t),
                 ) if zone == TargetZone::Battlefield && t == tc => {
@@ -5842,7 +5866,8 @@ pub(crate) fn lower_compound_target(
                         || matches!(
                             zone,
                             TargetZone::AnyGraveyard {
-                                opponents_only: false
+                                opponents_only: false,
+                                ..
                             }
                         ))
                         && t == tc => {}
@@ -6319,6 +6344,25 @@ pub(crate) fn lower_subject_to_query(
                 })();
                 ctx.self_antecedent = prev_self_ant;
                 rest_res?;
+            } else if matches!(
+                parts.first(),
+                Some(v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                ))
+            ) {
+                queries.push(lower_subject_to_query(&parts[0], acc, ctx)?);
+                let prev_host_ant = ctx.attached_host_antecedent;
+                ctx.attached_host_antecedent = true;
+                let rest_res: LowerResult<()> = (|| {
+                    for part in &parts[1..] {
+                        queries.push(lower_subject_to_query(part, acc, ctx)?);
+                    }
+                    Ok(())
+                })();
+                ctx.attached_host_antecedent = prev_host_ant;
+                rest_res?;
             } else {
                 for part in parts {
                     queries.push(lower_subject_to_query(part, acc, ctx)?);
@@ -6430,6 +6474,45 @@ pub(crate) fn lower_subject_to_query(
     }
 }
 
+fn binding_origin_is_draw(instructions: &[Instruction], binding: BindingId) -> bool {
+    instructions.iter().any(|ins| match ins {
+        Instruction::DrawCards(spec) => spec.bind_drawn == Some(binding),
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+            binding_origin_is_draw(&body.instructions, binding)
+        }
+        Instruction::RepeatLoop(spec) => binding_origin_is_draw(&spec.body.instructions, binding),
+        _ => false,
+    })
+}
+
+fn binding_origin_is_battlefield_object_choice(
+    instructions: &[Instruction],
+    binding: BindingId,
+) -> bool {
+    instructions.iter().any(|ins| match ins {
+        Instruction::PromptChoice(spec) => {
+            spec.bind_to == binding
+                && matches!(
+                    &spec.domain,
+                    PromptDomain::Objects {
+                        query: ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            ..
+                        },
+                        ..
+                    }
+                )
+        }
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+            binding_origin_is_battlefield_object_choice(&body.instructions, binding)
+        }
+        Instruction::RepeatLoop(spec) => {
+            binding_origin_is_battlefield_object_choice(&spec.body.instructions, binding)
+        }
+        _ => false,
+    })
+}
+
 fn binding_origin_is_mill(instructions: &[Instruction], binding: BindingId) -> bool {
     instructions.iter().any(|ins| match ins {
         Instruction::ZoneOp(spec) => {
@@ -6468,10 +6551,23 @@ fn immediately_preceded_by_create_tokens(instructions: &[Instruction]) -> bool {
     for ins in instructions.iter().rev() {
         match ins {
             Instruction::CreateTokens { .. } => return true,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::ObjectMutation::TokenAttach(
+                        spellwake_engine::toolbox::TokenAttachOp::CreateCopy(_)
+                    )
+                ) =>
+            {
+                return true;
+            }
             Instruction::ApplyContinuous(spec)
                 if matches!(spec.selector, Some(ObjectQuery::CreatedTokens)) => {}
             Instruction::MutateObject(spec)
                 if matches!(spec.source, ObjectQuery::CreatedTokens) => {}
+            Instruction::SetObjectTag { query, .. }
+                if matches!(&**query, ObjectQuery::CreatedTokens) => {}
+            Instruction::ScheduleDelayedStepTrigger { .. } => {}
             _ => return false,
         }
     }
@@ -6546,6 +6642,23 @@ pub(crate) fn lower_anaphora_to_query(
                 return Ok(ObjectQuery::Targets);
             }
             if let Some(binding) = ctx.last_moved_binding {
+                if binding_origin_is_draw(&acc.instructions, binding)
+                    && let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding
+                    && (matches!(
+                        anaph,
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::ThosePermanents
+                    ) || (matches!(anaph, v2::AnaphoraRef::Them | v2::AnaphoraRef::It)
+                        && binding_origin_is_battlefield_object_choice(
+                            &acc.instructions,
+                            chosen_slot,
+                        )))
+                {
+                    return Ok(ObjectQuery::Bound(chosen_slot));
+                }
                 if has_obj_target
                     && matches!(
                         anaph,
@@ -6608,6 +6721,19 @@ pub(crate) fn lower_anaphora_to_query(
                 )
             {
                 return Ok(ObjectQuery::Source);
+            }
+            if ctx.attached_host_antecedent
+                && ctx.self_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::AttachedHost);
             }
             if ctx.in_trigger && ctx.trigger_has_object_subject {
                 return Ok(ObjectQuery::TriggerSubject);
@@ -6834,7 +6960,16 @@ pub(crate) fn lower_anaphora_to_query(
             } else if has_obj_target {
                 Ok(ObjectQuery::Targets)
             } else if let Some(binding) = ctx.last_moved_binding {
-                Ok(ObjectQuery::Bound(binding))
+                if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding
+                    && (binding_origin_is_draw(&acc.instructions, binding)
+                        || binding_origin_is_mill(&acc.instructions, binding))
+                {
+                    Ok(ObjectQuery::Bound(chosen_slot))
+                } else {
+                    Ok(ObjectQuery::Bound(binding))
+                }
+            } else if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding {
+                Ok(ObjectQuery::Bound(chosen_slot))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 Ok(ObjectQuery::Tagged {
                     key: tag_key.clone(),
@@ -6884,17 +7019,37 @@ pub(crate) fn lower_anaphora_to_query(
             }
         }
         v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject => {
-            if let Some(binding) = ctx.last_moved_binding {
-                if let Some((other_key, other_zone)) = &ctx.delayed_other_tag_key {
-                    Ok(ObjectQuery::Tagged {
-                        key: other_key.clone(),
-                        value: Some(spellwake_engine::toolbox::TagValue::Unit),
-                        zone: other_zone.clone(),
-                        filter: None,
-                    })
-                } else {
-                    Ok(ObjectQuery::Bound(binding))
-                }
+            let has_exile_in_body = acc.instructions.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::Exile { .. }
+                        )
+                )
+            });
+            if let Some((other_key, other_zone)) = &ctx.delayed_other_tag_key
+                && ctx.last_moved_binding.is_some()
+            {
+                Ok(ObjectQuery::Tagged {
+                    key: other_key.clone(),
+                    value: Some(spellwake_engine::toolbox::TagValue::Unit),
+                    zone: other_zone.clone(),
+                    filter: None,
+                })
+            } else if ctx.link_exiles_to_source
+                && !ctx.last_exiled_cost
+                && !has_exile_in_body
+                && ctx.delayed_tag_key.is_none()
+            {
+                // CR 607.2a / 702.75a: When a linked-exile permanent's ability (e.g. Hideaway)
+                // references "the exiled card" without having exiled a card in this same ability
+                // body, resolve via `LinkedExile` even if an earlier non-exile move (e.g. mill)
+                // set `last_moved_binding`.
+                Ok(ObjectQuery::LinkedExile { group: None })
+            } else if let Some(binding) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(binding))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 Ok(ObjectQuery::Tagged {
                     key: tag_key.clone(),
@@ -6942,7 +7097,9 @@ pub(crate) fn lower_anaphora_to_query(
         v2::AnaphoraRef::BlightedCreature => Ok(ObjectQuery::LastMoved),
         v2::AnaphoraRef::ThatDamage => Err(LoweringError::Unsupported("v2:subject:that-damage")),
         v2::AnaphoraRef::ChosenObject => {
-            if let Some(binding) = ctx.last_moved_binding
+            if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding {
+                Ok(ObjectQuery::Bound(chosen_slot))
+            } else if let Some(binding) = ctx.last_moved_binding
                 && binding_origin_is_object_choice(&acc.instructions, binding)
             {
                 Ok(ObjectQuery::Bound(binding))
@@ -7357,9 +7514,19 @@ fn lower_group_filter_to_query(
                     )
                 }
             }
-            v2::PriorActionKind::MilledThisWay
-            | v2::PriorActionKind::DrawnThisWay
-            | v2::PriorActionKind::DiscardedThisWay
+            v2::PriorActionKind::MilledThisWay => Some(
+                ctx.bindings
+                    .last_milled_binding
+                    .or(ctx.last_moved_binding)
+                    .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+            ),
+            v2::PriorActionKind::DrawnThisWay => Some(
+                ctx.bindings
+                    .last_drawn_binding
+                    .or(ctx.last_moved_binding)
+                    .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+            ),
+            v2::PriorActionKind::DiscardedThisWay
             | v2::PriorActionKind::SacrificedThisWay
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::SearchedThisWay
@@ -7368,7 +7535,11 @@ fn lower_group_filter_to_query(
                 ctx.last_moved_binding
                     .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
             ),
-            v2::PriorActionKind::ChosenThisWay => ctx.last_moved_binding.map(ObjectQuery::Bound),
+            v2::PriorActionKind::ChosenThisWay => ctx
+                .bindings
+                .last_player_chosen_object_binding
+                .or(ctx.last_moved_binding)
+                .map(ObjectQuery::Bound),
             v2::PriorActionKind::NotChosenThisWay => {
                 if let Some(unchosen) = ctx.last_unchosen_binding {
                     Some(ObjectQuery::Bound(unchosen))

@@ -31,6 +31,8 @@ pub enum ActivationRestriction {
     OnlyOpponents,
     /// CR 113.6m: Activate only while this card is in exile owned by the activator (e.g. Torrent Elemental).
     OnlyFromExile,
+    /// CR 113.6m: Activate only while this card is in the activator's hand (e.g. Urban Retreat, Red Herring).
+    OnlyFromHand,
     /// Activate while this card is in any zone (e.g. Shellephant).
     AnyZone,
     /// Tabletop Honor System: activate only during daytime (sunrise to sunset) or nighttime (sunset to sunrise) (e.g. Syr Cadian, Knight Owl).
@@ -196,6 +198,16 @@ impl ActivationRestriction {
         match self {
             Self::OnlyFromExile => true,
             Self::All(items) => items.iter().any(Self::is_only_from_exile),
+            _ => false,
+        }
+    }
+
+    /// Whether this ability can only be activated while its source card is in the activator's hand (CR 113.6m).
+    #[must_use]
+    pub fn is_only_from_hand(&self) -> bool {
+        match self {
+            Self::OnlyFromHand => true,
+            Self::All(items) => items.iter().any(Self::is_only_from_hand),
             _ => false,
         }
     }
@@ -919,6 +931,13 @@ pub struct ActivatedAbility {
     pub body: ExecutableBody,
 }
 impl ActivatedAbility {
+    /// CR 605.1a: An activated ability is a mana ability if it doesn't require a target,
+    /// could add mana to a player's mana pool when it resolves, and isn't a loyalty ability.
+    #[must_use]
+    pub fn is_mana_ability(&self, is_loyalty: bool) -> bool {
+        !is_loyalty && !self.body.requires_target() && self.body.could_add_mana()
+    }
+
     /// Construct the native crew or saddle ability (CR 702.122 and CR 702.171).
     pub fn tap_for_power(id: ActivatedAbilityId, kind: PowerAbility, minimum: u64) -> Self {
         Self {

@@ -14,7 +14,7 @@ tests/
     matchmaking/suite.json         # Active: intents, formats, lobbies, rooms, invitations
     predictions/suite.json         # Active: price ingestion, orders, publication, resolution
     market/suite.json              # Active: listings, trades, pack shop, inventory
-    cosmetics/suite.json           # Active (partial): card-backs, sleeves, dice, playmats; pets unqualified
+    cosmetics/suite.json           # Active: card backs, sleeves, dice, playmats and pets
     account-auth/suite.json        # Active: sign-in-and-sessions, onboarding-and-profile, account-deletion
     decks-collection/suite.json    # Active: deck-shelf-and-builder, deck-import, card-collection, pack-opening
     custom-cards/suite.json        # Active: compiler-and-ast, studio-and-vault, export-and-import, patron-play-gate
@@ -23,7 +23,7 @@ tests/
     rendering/suite.json           # Active: 3d-tabletop (WebGL2 benchmark), ui-responsive (12x3), component-gallery
     oracle-parser/suite.json       # Automated daily Scryfall polling + real-card semantic suite
     rules-engine/
-      suite.json                   # Hold full suite until engine completes; regression checks + benchmarks
+      suite.json                   # Active: unit/layer tests, Stage 3 E2E suites, soak fuzz, and interaction benchmarks
       benchmarks/
         schema.json                # JSON Schema for declarative MTG rules interaction benchmarks
         casting-and-costs/
@@ -135,7 +135,7 @@ tests/
 Honesty invariants enforced across all suites and badges:
 
 1. A command that runs zero tests never reports green; it degrades to `unknown`.
-2. Unqualified domains or subdomains (such as `cosmetics` -> `pets`) never render green; domains with an unqualified subdomain degrade to `local-partial` (yellow) while surfacing the exact gap in `unqualifiedSubdomains`.
+2. Unqualified domains or subdomains never render green; domains with an unqualified subdomain degrade to `local-partial` (yellow) while surfacing the exact gap in `unqualifiedSubdomains`.
 3. Preemptive rules benchmarks with `execution_status: "pending-engine"` are validated strictly against `schema.json`, counted honestly as pending, and never marked `passing` without an execution receipt.
 
 ## Common Commands
@@ -175,6 +175,27 @@ Run the suite/registry/benchmark validator unit tests:
 ```sh
 python3 -m unittest discover -s tests/catalogue -p 'test_*.py'
 ```
+
+## AI Deck Pool Ingestion, Reconciliation & Lending Edge-Case Suites
+
+Dynamic AI deck ingestion (`EDHREC`, `MTGJSON v5`, `MTGTop8`, `MTGGoldfish`, and `Archidekt`), deterministic Commander bracket floors, legality pruning/reconciliation, multi-format pool querying (`select_ai_pool_deck`), and host-to-AI deck lending are covered across both Rust unit tests and transactional Postgres 17 SQL suites (registered in `tests/domains/ai/suite.json`):
+
+```sh
+# Rust parser, bracket floor, and pool selector unit tests
+cargo test --locked --manifest-path services/application/Cargo.toml --lib automation_sync::ai_pool
+cargo test --locked --manifest-path services/application/Cargo.toml --lib ai_system_pool
+cargo test --locked --manifest-path services/application/Cargo.toml --lib commander_brackets
+
+# Postgres 17 transactional SQL edge-case suites (rolled back automatically)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f services/application/supabase/tests/ai_deck_pool_edge_cases.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f services/application/supabase/tests/event_bot_lending.sql
+```
+
+Coverage includes:
+- Malformed JSONB cast safety (`import_ai_pool_deck_v2`, `select_ai_pool_deck`) and SQL privilege / `SECURITY DEFINER` `search_path` checks.
+- Card-name normalization (diacritics, smart quotes, single-slash split cards, exact-name vs. DFC front-face priority, trailing backslash safety).
+- Commander, Partner, Background, Planeswalker, DFC front-face, Pauper Commander rarity, Oathbreaker Planeswalker-only color identity, Tiny Leaders Reborn MV<=3 (fail-closed on `NULL`), Canadian Highlander 10-point manifest enforcement and points-revision pruning, Vintage restricted 1-of, and Oracle copy-limit exceptions.
+- Deterministic Commander bracket floor clamping (Game Changers, MLD, extra turns, tutors, 2-card combos), pinned Commander legality reconciliation (`reconcile_ai_system_pool_legality`), `stage2_playable` deactivation, colorless `colorIdentity: []` filtering, UB toggles, Collection Welcome tier guards, and multi-bot host deck lending precedence without commander collisions.
 
 ## Adding a New Rules Engine Interaction Benchmark
 

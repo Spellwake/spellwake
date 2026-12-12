@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "slug": "supporter-entitlements",
+  "label": "Journey 4: Supporter & Custom Cards",
+  "summary": "Real Postgres 17 Patreon OAuth link/refresh/tier walk (Free -> Rank 1..5 -> Downgrade) + silent Basic & visible Advanced AI cap scaling + cumulative tier cosmetic grants & reversal + Custom Card studio vault, RLS isolation & Open Play Patron play-gate + Rust & frontend Patreon/Custom Cards contracts.",
+  "liveOnly": false,
+  "hostedCredentials": [],
+  "steps": [
+    {
+      "kind": "postgres_sql",
+      "label": "Live Postgres 17 E2E: Patreon tier walk, AI cap scaling, cosmetic grants, and custom card Patron gate",
+      "path": "tests/journeys/supporter-entitlements/journey.sql",
+      "expectedMinPasses": 5
+    },
+    {
+      "kind": "cargo",
+      "label": "Rust contracts: Patreon OAuth, webhooks, refresh, and custom card compiler tests",
+      "args": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "services/application/Cargo.toml",
+        "--lib",
+        "--",
+        "patreon",
+        "custom_cards",
+        "custom_card_routes"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 40
+    },
+    {
+      "kind": "bun",
+      "label": "Frontend contracts: Patreon account status and Custom Cards studio/codec/frame tests",
+      "args": [
+        "bun",
+        "test",
+        "apps/play/src/data/patreon-association-api.test.ts",
+        "apps/play/src/data/patreon-link.test.ts",
+        "apps/play/src/data/patreon-account-status.test.ts",
+        "apps/play/src/data/ai-tier-quota.test.ts",
+        "packages/application-contracts/src/custom-cards.test.ts",
+        "apps/play/src/custom-cards/baked-card-cache.test.ts",
+        "apps/play/src/custom-cards/card-frame.test.ts",
+        "apps/play/src/custom-cards/card-printing.test.ts",
+        "apps/play/src/custom-cards/codec.test.ts",
+        "apps/play/src/custom-cards/custom-art-cache.test.ts",
+        "apps/play/src/custom-cards/set-plugin-utils.test.ts",
+        "apps/play/src/custom-cards/type-line.test.ts",
+        "apps/play/src/routes/custom-cards/layout-guides.test.ts",
+        "apps/play/src/routes/custom-cards/mana-symbol-parsing.test.ts"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 30
+    }
+  ]
+}

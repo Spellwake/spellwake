@@ -28,10 +28,11 @@ const COMPILER_WORKER_STACK_BYTES: usize = 64 * 1024 * 1024;
 /// Bounded request queue depth so abusive traffic fails closed with 503.
 const MAX_QUEUED_JOBS: usize = 64;
 
-/// Embedded CR-20260925 creature vocabulary used only as a studio fallback when
+/// Latest verified minimum vocabulary used as a studio fallback when
 /// `SPELLWAKE_CREATURE_VOCABULARY_INPUT` is not configured in local dev or tests.
-const EMBEDDED_STUDIO_CREATURE_VOCABULARY: &[u8] =
-    include_bytes!("../../../../crates/content/tests/fixtures/creature-vocabulary.input.json");
+pub(crate) const EMBEDDED_STUDIO_CREATURE_VOCABULARY: &[u8] = include_bytes!(
+    "../../../../tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json"
+);
 
 /// Safe typed failures for the custom card compiler worker pool and vocabulary loader.
 #[derive(Debug)]
@@ -107,6 +108,12 @@ impl CustomCardCompilerPool {
     /// malformed file, or if worker threads cannot be spawned.
     pub fn from_env() -> Result<Self, CompilerPoolError> {
         let vocabulary = load_custom_card_vocabulary_from_env()?;
+        Self::with_configured_workers(vocabulary)
+    }
+
+    pub(crate) fn with_configured_workers(
+        vocabulary: Arc<CreatureTypeVocabulary>,
+    ) -> Result<Self, CompilerPoolError> {
         let workers = std::env::var("SPELLWAKE_CUSTOM_COMPILER_WORKERS")
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
@@ -226,7 +233,7 @@ struct FixtureVocabularyInput {
 ///
 /// Prefers `SPELLWAKE_CREATURE_VOCABULARY_INPUT` (failing closed if explicitly configured
 /// with an invalid path or file), then `SPELLWAKE_CUSTOM_CARD_VOCABULARY_INPUT`, and falls back
-/// to the embedded CR-20260925 creature vocabulary fixture when neither env var is set.
+/// to the verified minimum creature vocabulary when neither env var is set.
 ///
 /// # Errors
 /// Returns `CompilerPoolError::Configuration` if an explicitly configured file cannot be read or
@@ -311,7 +318,7 @@ mod tests {
     #[test]
     fn compiler_pool_compiles_and_standardizes_on_16mib_worker() {
         let vocab = load_vocabulary_from_bytes(EMBEDDED_STUDIO_CREATURE_VOCABULARY)
-            .expect("embedded CR-20260925 creature vocabulary decodes cleanly");
+            .expect("embedded creature vocabulary decodes cleanly");
         assert!(vocab.resolve_label("Human").is_some());
         assert!(vocab.resolve_label("Artificer").is_some());
 

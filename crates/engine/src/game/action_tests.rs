@@ -13,6 +13,9 @@ use crate::{
 const A: SeatId = SeatId(0);
 const B: SeatId = SeatId(1);
 
+#[cfg(debug_assertions)]
+mod developer;
+
 fn fixture() -> GameState {
     let mut cards: Vec<_> = (1..=2)
         .map(|id| SeedCard {
@@ -43,7 +46,7 @@ fn fixture() -> GameState {
                         amount: crate::program::DamageAmountSpec::Expr(
                             crate::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),

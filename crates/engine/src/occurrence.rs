@@ -106,6 +106,10 @@ pub struct SupportedAppearance {
     pub attached_to: Option<crate::targets::TargetRef>,
     /// This exact permanent has resolved a saddle ability this turn.
     pub saddled: bool,
+    /// Whether this permanent was attacking at the captured cut (LKI for LTB triggers).
+    pub attacking: bool,
+    /// Whether this permanent was blocking at the captured cut (LKI for LTB triggers).
+    pub blocking: bool,
     /// Physical owner if this object is a commander in this game.
     pub commander_owner: Option<SeatId>,
     pub object: GameObject,
@@ -152,6 +156,8 @@ pub struct SupportedAppearance {
     pub prepared: bool,
     /// This exact permanent was exerted this turn (CR 701.39).
     pub exerted: bool,
+    /// Persistent Alchemy intensity value at this appearance.
+    pub intensity: u32,
     /// This object's copiable definition has an Adventure alternative face (CR 715).
     pub has_adventure: bool,
     pub has_x_in_cost: bool,
@@ -181,6 +187,8 @@ pub struct SupportedAppearance {
     pub battlefield_marked_damage: Option<RulesInteger>,
     /// Current numeric values in this appearance's exact zone (CR 208.3).
     pub current_power_toughness: Option<PowerToughness>,
+    /// Current mana value of this object in its zone (including chosen X on the stack; CR 202.3).
+    pub mana_value: RulesInteger,
 }
 /// Owned before/after values from the same complete operation boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +211,8 @@ impl SupportedAppearance {
             kicker_choices: BTreeMap::new(),
             attached_to: None,
             saddled: false,
+            attacking: false,
+            blocking: false,
             commander_owner: None,
             object: GameObject::synthetic_emblem(controller),
             copiable_names: spellwake_contracts::names::ObjectNames::nameless(),
@@ -238,6 +248,7 @@ impl SupportedAppearance {
             solved: false,
             prepared: false,
             exerted: false,
+            intensity: 0,
             has_adventure: false,
             has_x_in_cost: false,
             has_phyrexian_in_cost: false,
@@ -255,6 +266,7 @@ impl SupportedAppearance {
             battlefield_total_counters: None,
             battlefield_marked_damage: None,
             current_power_toughness: None,
+            mana_value: 0.into(),
         }
     }
     /// CR 702.30a checks acquisition since the start of the controller's previous upkeep.
@@ -580,6 +592,7 @@ pub enum TriggerRelated {
         amount: RulesInteger,
     },
     DamageToOpponent {
+        source: ObjectId,
         player: SeatId,
         attempt: DamageAttemptId,
         amount: RulesInteger,
@@ -918,6 +931,7 @@ pub enum RulesOccurrence {
         body: Box<ExecutableBody>,
         chosen_x: Option<RulesInteger>,
         subject: Option<ObjectId>,
+        related_player: Option<SeatId>,
     },
     CommanderTypeManaSpent {
         source: Box<SupportedAppearance>,
@@ -1670,6 +1684,9 @@ pub struct WaitingInstance {
     pub mana_produced: Option<RulesInteger>,
     /// Per-instance snapshotted object bindings for linked delayed triggers (CR 603.7 / CR 607).
     pub bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
+    /// True when this triggered ability is a CR 605.1b triggered mana ability that resolves
+    /// immediately without using the stack (CR 605.4a).
+    pub is_mana_ability: bool,
 }
 /// Execution keeps no duplicate controller; the real StackEntry controls the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2085,8 +2102,7 @@ impl RulesView<'_> {
                     .is_none()
             {
                 physical
-                    .card_id()
-                    .and_then(|id| self.programs.get(&id))
+                    .front_program(self.programs)
                     .map(crate::program::Program::mana_value)
             } else {
                 self.characteristics
@@ -2158,10 +2174,12 @@ impl RulesView<'_> {
             .evaluated
             .get(*object)
             .ok_or(TriggerError::InvalidWorld)?;
-        let spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
+        let mut spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
+        spell.mana_value = mana_value.clone();
+        let is_cast_spell_copy = spell.object.is_spell_copy();
         if spell.object.zone() != ObjectZone::Stack
             || spell.object.controller() != Some(controller)
-            || spell.object.card_id().is_none()
+            || (spell.object.card_id().is_none() && !is_cast_spell_copy)
             || current.object != *object
             || current.controller != Some(controller)
             || current.abilities.source != *object
@@ -2217,9 +2235,21 @@ impl RulesView<'_> {
         })
     }
     pub(crate) fn appearance(&self, object: ObjectId) -> Option<SupportedAppearance> {
+        self.appearance_with_lki(object, None)
+    }
+    pub(crate) fn appearance_with_lki(
+        &self,
+        object: ObjectId,
+        lki: Option<&crate::characteristics::ObjectCharacteristics>,
+    ) -> Option<SupportedAppearance> {
         let physical = self.cards.get(object)?;
-        let current = self.evaluated.get(object)?;
-        let battlefield = physical.zone() == ObjectZone::Battlefield;
+        let use_lki = physical.zone() != ObjectZone::Battlefield && lki.is_some();
+        let current = if use_lki {
+            lki?
+        } else {
+            self.evaluated.get(object)?
+        };
+        let battlefield = physical.zone() == ObjectZone::Battlefield || use_lki;
         let stack_spell = (physical.zone() == ObjectZone::Stack)
             .then(|| {
                 self.window
@@ -2275,6 +2305,12 @@ impl RulesView<'_> {
             abilities: current.abilities.clone(),
             printed_text: current.printed_text.clone(),
             saddled: current.saddled,
+            attacking: self
+                .combat
+                .is_some_and(|combat| combat.attacker(object).is_some()),
+            blocking: self
+                .combat
+                .is_some_and(|combat| combat.blocker(object).is_some()),
             attached_to: current.attached_to,
             keywords: current.keywords.clone(),
             time_counters: self.characteristics.time_counters.get(&object).cloned(),
@@ -2311,6 +2347,7 @@ impl RulesView<'_> {
                 .characteristics
                 .exerted_objects_this_turn
                 .contains(&object),
+            intensity: current.intensity,
             has_adventure: current.defined.has_adventure,
             has_x_in_cost: current.defined.has_x_in_cost,
             has_phyrexian_in_cost: current.defined.has_phyrexian_in_cost,
@@ -2337,6 +2374,7 @@ impl RulesView<'_> {
                 .power_toughness
                 .as_ref()
                 .map(|pt| pt.derived.clone()),
+            mana_value: current.defined.mana_value.clone(),
         })
     }
 }
@@ -2447,6 +2485,7 @@ struct DelayedEventTrigger {
     controller: SeatId,
     trigger: crate::program::TriggerSpec,
     extra_triggers: Vec<crate::program::TriggerSpec>,
+    grouping: TriggerGrouping,
     body: ExecutableBody,
     expires: crate::characteristics::ResolvedDuration,
     once: bool,
@@ -2666,6 +2705,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -2905,11 +2945,43 @@ impl TriggerState {
         bound_regen_entry: Option<StackEntryId>,
         bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
     ) {
+        self.delay_event_trigger_grouped(
+            source,
+            controller,
+            trigger,
+            extra_triggers,
+            TriggerGrouping::EachOccurrence,
+            body,
+            expires,
+            once,
+            bound_target,
+            bound_player,
+            bound_regen_entry,
+            bound_env_objects,
+        );
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn delay_event_trigger_grouped(
+        &mut self,
+        source: SupportedAppearance,
+        controller: SeatId,
+        trigger: crate::program::TriggerSpec,
+        extra_triggers: Vec<crate::program::TriggerSpec>,
+        grouping: TriggerGrouping,
+        body: ExecutableBody,
+        expires: crate::characteristics::ResolvedDuration,
+        once: bool,
+        bound_target: Option<ObjectId>,
+        bound_player: Option<SeatId>,
+        bound_regen_entry: Option<StackEntryId>,
+        bound_env_objects: Vec<(crate::toolbox::BindingId, Vec<ObjectId>)>,
+    ) {
         self.delayed_event_triggers.push(DelayedEventTrigger {
             source,
             controller,
             trigger,
             extra_triggers,
+            grouping,
             body,
             expires,
             once,
@@ -3702,6 +3774,7 @@ impl TriggerState {
                         },
                         mana_produced: mana_produced_from_causes(&causes, &event.occurrences),
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: ability.is_mana_ability(),
                     };
                     self.next_instance = self
                         .next_instance
@@ -3829,7 +3902,7 @@ impl TriggerState {
                     let synth_ability = crate::program::TriggeredAbility {
                         id: TriggeredAbilityId(0),
                         condition: spec.clone(),
-                        grouping: TriggerGrouping::EachOccurrence,
+                        grouping: delay.grouping,
                         body: delay.body.clone(),
                     };
                     let bound_is_damage_source = delay.bound_target.is_some()
@@ -3887,29 +3960,37 @@ impl TriggerState {
                         }
                     }
                     if !spec_members.is_empty() {
-                        if delay.once {
-                            spec_members.truncate(1);
-                        }
                         let recheck = spec
                             .recheck_on_resolution
                             .then_some(spec.intervening_if.as_ref())
                             .flatten();
-                        matched_batches.push((spec_members, recheck));
-                        if delay.once {
+                        if delay.grouping != crate::program::TriggerGrouping::EachOccurrence
+                            && let Some((existing_members, _)) = matched_batches
+                                .iter_mut()
+                                .find(|(_, existing_recheck)| *existing_recheck == recheck)
+                        {
+                            existing_members.extend(spec_members);
+                        } else {
+                            matched_batches.push((spec_members, recheck));
+                        }
+                        if delay.once
+                            && delay.grouping == crate::program::TriggerGrouping::EachOccurrence
+                        {
                             break;
                         }
                     }
                 }
                 let fired = !matched_batches.is_empty();
                 if fired {
-                    for (members, recheck_cond) in matched_batches {
-                        for causes in
-                            causes::group_matches(id, TriggerGrouping::EachOccurrence, members)?
-                        {
+                    'emit_delay: for (members, recheck_cond) in matched_batches {
+                        for causes in causes::group_matches(id, delay.grouping, members)? {
                             let mut delayed_body = delay.body.clone();
                             if let Some(cond) = recheck_cond {
                                 prepend_intervening_if_recheck(&mut delayed_body, cond);
                             }
+                            let is_mana_ability = !delayed_body.requires_target()
+                                && delayed_body.could_add_mana()
+                                && delay.trigger.event.triggers_from_mana_ability();
                             let instance = WaitingInstance {
                                 id: TriggerInstanceId(self.next_instance),
                                 definition: TriggeredAbilityId(0),
@@ -3921,6 +4002,7 @@ impl TriggerState {
                                 upkeep_keyword: None,
                                 mana_produced: None,
                                 bound_env_objects: delay.bound_env_objects.clone(),
+                                is_mana_ability,
                             };
                             self.next_instance = self
                                 .next_instance
@@ -3928,6 +4010,9 @@ impl TriggerState {
                                 .ok_or(TriggerError::InstanceIdentityExhausted)?;
                             self.waiting.insert(instance.id, instance.clone());
                             discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                            if delay.once {
+                                break 'emit_delay;
+                            }
                         }
                     }
                 }
@@ -3975,6 +4060,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4049,6 +4135,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4097,6 +4184,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4154,6 +4242,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4212,6 +4301,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4226,14 +4316,16 @@ impl TriggerState {
                 body,
                 chosen_x,
                 subject,
+                related_player,
             } = &occurrence.value
             {
+                let effective_related_player = related_player.or(Some(*controller));
                 let causes = TriggerCauseSet::new(
                     id,
                     TriggerCauseKey::Occurrence(occurrence.id),
                     vec![TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(*controller),
+                        related_player: effective_related_player,
                         related: TriggerRelated::ReflexiveTrigger {
                             chosen_x: chosen_x.clone(),
                             subject: *subject,
@@ -4242,6 +4334,26 @@ impl TriggerState {
                 )?;
                 let mut instance_body = body.as_ref().clone();
                 instance_body.target = instance_body.target.with_ability_source(source.object.id());
+                if let Some(player) = effective_related_player {
+                    match &mut instance_body.target {
+                        crate::program::BodyTarget::Object { filter, .. }
+                            if filter.has_related_player() =>
+                        {
+                            *filter = filter.bind_related_player(player);
+                        }
+                        crate::program::BodyTarget::MultiTarget(spec) => {
+                            for slot in &mut spec.slots {
+                                if let crate::program::SingleTargetKind::Object { filter, .. } =
+                                    &mut slot.kind
+                                    && filter.has_related_player()
+                                {
+                                    *filter = filter.bind_related_player(player);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 let instance = WaitingInstance {
                     id: TriggerInstanceId(self.next_instance),
                     definition: TriggeredAbilityId(0),
@@ -4253,6 +4365,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4296,13 +4409,14 @@ impl TriggerState {
                                 amount: crate::program::DamageAmountSpec::Expr(
                                     crate::program::ValueExpr::Literal(amount.clone()),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                     ),
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4344,6 +4458,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4402,6 +4517,7 @@ impl TriggerState {
                                         upkeep_keyword: None,
                                         mana_produced: None,
                                         bound_env_objects: Vec::new(),
+                                        is_mana_ability: false,
                                     };
                                     self.next_instance = self
                                         .next_instance
@@ -4459,6 +4575,7 @@ impl TriggerState {
                     upkeep_keyword: None,
                     mana_produced: None,
                     bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4661,6 +4778,7 @@ impl TriggerState {
                         upkeep_keyword: None,
                         mana_produced: None,
                         bound_env_objects: Vec::new(),
+                        is_mana_ability: false,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4782,7 +4900,7 @@ impl TriggerState {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(amount.clone()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),
@@ -4899,7 +5017,7 @@ impl TriggerState {
                                     amount: crate::program::DamageAmountSpec::Expr(
                                         crate::program::ValueExpr::Literal(amount.clone()),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),

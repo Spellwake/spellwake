@@ -40,6 +40,30 @@ export interface LlmDecisionOutput {
   telemetry: AiWorkerTelemetry;
 }
 
+export type LlmInputPart =
+  | { type: "input_text"; text: string }
+  | { type: "output_text"; text: string }
+  | { type: "input_image"; image_url: string };
+
+export interface LlmInputMessage {
+  role: "system" | "user" | "assistant";
+  content: LlmInputPart[];
+}
+
+export interface ResponsesJsonCallParams {
+  tier: AiWorkerTier;
+  system: string;
+  messages: LlmInputMessage[];
+  promptCacheKey: string;
+  schemaName: string;
+  schema: Record<string, unknown>;
+}
+
+export interface ResponsesJsonCallResult {
+  parsed: Record<string, unknown>;
+  telemetry: AiWorkerTelemetry;
+}
+
 export interface ChatGptOAuthTokens {
   accessToken: string;
   refreshToken?: string;
@@ -123,10 +147,15 @@ function asNonNegativeInt(value: unknown): number | undefined {
   return undefined;
 }
 
-function hasValidPlanShape(plan: Record<string, unknown>): boolean {
+export function hasValidPlanShape(plan: Record<string, unknown>): boolean {
   const hasActionObj = isPlainRecord(plan.action);
   const hasKindStr = typeof plan.kind === "string" && plan.kind.length > 0;
-  return hasActionObj || hasKindStr;
+  const hasLimitedShape =
+    Array.isArray(plan.pickItemIds) ||
+    typeof plan.pickIndex === "number" ||
+    Array.isArray(plan.mainboard) ||
+    typeof plan.keepDeck === "boolean";
+  return hasActionObj || hasKindStr || hasLimitedShape;
 }
 
 function extractResponsesOutputText(payload: unknown): string | null {
@@ -680,17 +709,15 @@ async function parseUpstreamResponsePayload(response: Response): Promise<unknown
 }
 
 /**
- * Invoke the upstream Responses API with `request.responseSchema` enforced
- * verbatim under `strict: true` JSON schema output.
- *
- * Uses ChatGPT OAuth (`SPELLWAKE_AI_CHATGPT_AUTH_JSON`) when configured,
- * falling back to `OPENAI_API_KEY`.
+ * Invoke the upstream Responses API (ChatGPT OAuth Codex or direct OpenAI API)
+ * with multimodal `input_text` + `input_image` messages and strict JSON Schema
+ * structured output.
  */
-export async function decideWithLlm(
-  request: AiWorkerDecisionRequest,
+export async function invokeResponsesJson(
+  params: ResponsesJsonCallParams,
   env: Env,
   options?: LlmClientOptions,
-): Promise<LlmDecisionOutput> {
+): Promise<ResponsesJsonCallResult> {
   const chatgptAuthRaw = env.SPELLWAKE_AI_CHATGPT_AUTH_JSON?.trim();
   const apiKey = env.OPENAI_API_KEY?.trim();
 
@@ -703,8 +730,7 @@ export async function decideWithLlm(
     );
   }
 
-  const selection = selectTierConfig(request.tier, env);
-  const promptCacheKey = derivePromptCacheKey(request);
+  const selection = selectTierConfig(params.tier, env);
   const now = options?.now ?? Date.now;
   const fetchImpl = options?.fetchImpl ?? fetch;
   const startedAt = now();
@@ -751,23 +777,18 @@ export async function decideWithLlm(
     const endpoint = `${codexBaseUrl}/responses`;
     const body = {
       model: selection.model,
-      instructions: request.prompt.system,
-      input: [
-        {
-          role: "user",
-          content: [{ type: "input_text", text: request.prompt.user }],
-        },
-      ],
+      instructions: params.system,
+      input: params.messages.filter((m) => m.role !== "system"),
       store: false,
       stream: true,
       reasoning: { effort: selection.effort },
-      prompt_cache_key: promptCacheKey,
+      prompt_cache_key: params.promptCacheKey,
       text: {
         format: {
           type: "json_schema",
-          name: "spellwake_compact_reply",
+          name: params.schemaName,
           strict: true,
-          schema: request.responseSchema,
+          schema: params.schema,
         },
       },
     };
@@ -842,23 +863,20 @@ export async function decideWithLlm(
     const body = {
       model: selection.model,
       reasoning: { effort: selection.effort },
-      prompt_cache_key: promptCacheKey,
+      prompt_cache_key: params.promptCacheKey,
       input: [
         {
           role: "system",
-          content: [{ type: "input_text", text: request.prompt.system }],
+          content: [{ type: "input_text", text: params.system }],
         },
-        {
-          role: "user",
-          content: [{ type: "input_text", text: request.prompt.user }],
-        },
+        ...params.messages.filter((m) => m.role !== "system"),
       ],
       text: {
         format: {
           type: "json_schema",
-          name: "spellwake_compact_reply",
+          name: params.schemaName,
           strict: true,
-          schema: request.responseSchema,
+          schema: params.schema,
         },
       },
     };
@@ -919,8 +937,6 @@ export async function decideWithLlm(
     );
   }
 
-  const scheduling = extractScheduling(parsedOutput);
-  const plan = extractPlan(parsedOutput);
   const latencyMs = Math.max(0, now() - startedAt);
   const telemetry = extractTelemetry(
     payload,
@@ -928,6 +944,43 @@ export async function decideWithLlm(
     latencyMs,
     options?.workerIsolateId,
   );
+
+  return { parsed: parsedOutput, telemetry };
+}
+
+/**
+ * Invoke the upstream Responses API with `request.responseSchema` enforced
+ * verbatim under `strict: true` JSON schema output.
+ *
+ * Uses ChatGPT OAuth (`SPELLWAKE_AI_CHATGPT_AUTH_JSON`) when configured,
+ * falling back to `OPENAI_API_KEY`.
+ */
+export async function decideWithLlm(
+  request: AiWorkerDecisionRequest,
+  env: Env,
+  options?: LlmClientOptions,
+): Promise<LlmDecisionOutput> {
+  const promptCacheKey = derivePromptCacheKey(request);
+  const { parsed: parsedOutput, telemetry } = await invokeResponsesJson(
+    {
+      tier: request.tier,
+      system: request.prompt.system,
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "input_text", text: request.prompt.user }],
+        },
+      ],
+      promptCacheKey,
+      schemaName: "spellwake_compact_reply",
+      schema: request.responseSchema,
+    },
+    env,
+    options,
+  );
+
+  const scheduling = extractScheduling(parsedOutput);
+  const plan = extractPlan(parsedOutput);
 
   const result: LlmDecisionOutput = {
     plan,

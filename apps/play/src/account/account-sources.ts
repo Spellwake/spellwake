@@ -137,7 +137,8 @@ export type RankRow = {
   /** Null for a format with a rating and no placed tier yet. */
   tier: { name: string; emblemUrl: string } | null;
   rating: number;
-  record: { wins: number; losses: number; draws: number };
+  /** Per-format record when supplied by the server, or null when only aggregate record is available. */
+  record: { wins: number; losses: number; draws: number } | null;
 };
 
 export type PublicProfileSource =
@@ -160,6 +161,8 @@ export type PublicProfileSource =
        * matches. Null is ranks that could not be read, which is not the same.
        */
       ranks: readonly RankRow[] | null;
+      /** Aggregate ranked record across formats when returned by the server. */
+      overallRecord?: { wins: number; losses: number; draws: number } | null;
       /** True when a later refresh failed and this is the last good read. */
       isStale: boolean;
       /**

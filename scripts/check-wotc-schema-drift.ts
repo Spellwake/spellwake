@@ -4,7 +4,7 @@
  *
  * Compares live Scryfall `/catalog/*` + `/symbology` and MTGJSON v5 `EnumValues.json`
  * against Spellwake's checked-in repo vocabularies:
- * - Trivial additions (new creature subtypes or mana symbols): reported for auto-PR refresh.
+ * - Creature types still missing after the rules refresh trigger a drift alert.
  * - Engineering-required drift (new keyword abilities, unseen foil promoTypes,
  *   or unseen card layouts): opens a deduplicated `wotc-drift` GitHub Issue AND sends
  *   a single Resend email via `scripts/automation-alerts.ts`.
@@ -13,7 +13,12 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { dispatchDeduplicatedAlert, type OperatorAlertPayload } from "./automation-alerts.ts";
+import { z } from "zod";
+import {
+  closeAlertsForPrefix,
+  dispatchDeduplicatedAlert,
+  type OperatorAlertPayload,
+} from "./automation-alerts.ts";
 
 export interface RepoVocabularySnapshot {
   readonly creatureTypes: ReadonlySet<string>;
@@ -126,11 +131,105 @@ function fingerprintHash(prefix: string, items: readonly string[]): string {
   return `${prefix}:${hex}`;
 }
 
+const CARD_TYPES = new Set([
+  "artifact",
+  "battle",
+  "creature",
+  "enchantment",
+  "instant",
+  "kindred",
+  "land",
+  "planeswalker",
+  "sorcery",
+  "tribal",
+]);
+
+const SUPERTYPES = new Set(["basic", "legendary", "snow", "world"]);
+
+const BASIC_LAND_TYPES = new Set(["plains", "island", "swamp", "mountain", "forest"]);
+
+/** Parameterized keyword prefixes whose base keyword already handles `<base> <param>` in `keywords.rs`. */
+const PARAMETERIZED_KEYWORD_BASES: ReadonlyArray<readonly [string, string]> = [
+  ["hexproof from", "hexproof"],
+  ["partner with", "partner"],
+  ["protection from", "protection"],
+  ["affinity for", "affinity"],
+  ["craft with", "craft"],
+  ["splice onto", "splice"],
+];
+
+/**
+ * Returns true if `rawKeyword` is covered either verbatim in `repoKeywords` or by one of
+ * Spellwake's general parameterized keyword families (`*cycling`, `*walk`, `* offering`,
+ * `Hexproof from`, `Partner with`, etc.).
+ */
+export function isKeywordSupported(
+  rawKeyword: string,
+  repoKeywords: ReadonlySet<string>,
+  repoCreatures: ReadonlySet<string>,
+): boolean {
+  const norm = rawKeyword.trim().toLowerCase();
+  if (!norm) return true;
+  if (repoKeywords.has(norm)) return true;
+
+  for (const [alias, base] of PARAMETERIZED_KEYWORD_BASES) {
+    if ((norm === alias || norm.startsWith(`${alias} `)) && repoKeywords.has(base)) {
+      return true;
+    }
+  }
+
+  // General `*cycling` family (`Typecycling`, `<type|supertype|subtype|keyword>cycling`,
+  // and multi-word `<type|supertype> <type>cycling` like `Basic landcycling` / `Artifact landcycling`).
+  if (repoKeywords.has("cycling")) {
+    if (norm === "typecycling") return true;
+    if (norm.endsWith("cycling") && norm.length > "cycling".length) {
+      const stem = norm.slice(0, -"cycling".length).trim();
+      const parts = stem.split(/\s+/);
+      const last = parts[parts.length - 1] ?? "";
+      const modsOk = parts
+        .slice(0, -1)
+        .every((m) => CARD_TYPES.has(m) || SUPERTYPES.has(m));
+      const targetOk =
+        CARD_TYPES.has(last) ||
+        SUPERTYPES.has(last) ||
+        BASIC_LAND_TYPES.has(last) ||
+        repoCreatures.has(last) ||
+        repoKeywords.has(last);
+      if (modsOk && targetOk) return true;
+    }
+  }
+
+  // General `*walk` family (`Desertwalk`, `Nonbasic landwalk`, `Legendary landwalk`, etc.).
+  if (repoKeywords.has("landwalk") && norm.endsWith("walk") && norm.length > "walk".length) {
+    const stem = norm.slice(0, -"walk".length).trim();
+    const parts = stem.split(/\s+/);
+    const last = parts[parts.length - 1] ?? "";
+    if (
+      CARD_TYPES.has(last) ||
+      BASIC_LAND_TYPES.has(last) ||
+      repoCreatures.has(last) ||
+      repoKeywords.has(last)
+    ) {
+      return true;
+    }
+  }
+
+  // General `<type|subtype> offering` family (`Fox offering`, `Rat offering`, etc.).
+  if (repoKeywords.has("offering") && norm.endsWith(" offering")) {
+    const stem = norm.slice(0, -" offering".length).trim();
+    if (CARD_TYPES.has(stem) || repoCreatures.has(stem)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function diffWotcSnapshots(
   repo: RepoVocabularySnapshot,
   upstream: UpstreamWotcSnapshot,
 ): WotcDriftReport {
-  const norm = (s: string) => s.trim().toLowerCase();
+  const norm = (s: string) => s.trim().replaceAll("’", "'").toLowerCase();
   const repoCreatures = new Set(Array.from(repo.creatureTypes, norm));
   const repoKeywords = new Set(Array.from(repo.keywords, norm));
   const repoSymbols = new Set(Array.from(repo.manaSymbols, (s) => s.trim().toUpperCase()));
@@ -150,7 +249,9 @@ export function diffWotcSnapshots(
   // Compare keyword abilities (keyword actions live across effect lowering and are audited separately).
   const newKeywords = Array.from(
     new Set(
-      upstream.keywordAbilities.filter((k) => k.trim() && !repoKeywords.has(norm(k))),
+      upstream.keywordAbilities.filter(
+        (k) => k.trim() && !isKeywordSupported(k, repoKeywords, repoCreatures),
+      ),
     ),
   ).sort();
 
@@ -173,17 +274,30 @@ export function diffWotcSnapshots(
     newFoilPromoTypes,
     newLayouts,
     requiresEngineeringAction:
-      newKeywords.length > 0 || newFoilPromoTypes.length > 0 || newLayouts.length > 0,
-    requiresTrivialPr: newCreatureTypes.length > 0 || newManaSymbols.length > 0,
+      newCreatureTypes.length > 0 || newKeywords.length > 0 || newFoilPromoTypes.length > 0 || newLayouts.length > 0,
+    requiresTrivialPr: newManaSymbols.length > 0,
   };
 }
 
 export function buildWotcDriftAlerts(report: WotcDriftReport): OperatorAlertPayload[] {
   const alerts: OperatorAlertPayload[] = [];
 
+  if (report.newCreatureTypes.length > 0) {
+    alerts.push({
+      fingerprint: fingerprintHash("wotc-drift:creatures", report.newCreatureTypes),
+      supersedesPrefix: "wotc-drift:creatures:",
+      kind: "wotc_drift",
+      severity: "warning",
+      title: "Scryfall creature types absent from the effective rules",
+      summary: "Check the next Wizards rules publication and the live creature type refresh.",
+      bodyMarkdown: report.newCreatureTypes.map((name) => "- " + name).join("\n"),
+    });
+  }
+
   if (report.newKeywords.length > 0) {
     alerts.push({
       fingerprint: fingerprintHash("wotc-drift:keywords", report.newKeywords),
+      supersedesPrefix: "wotc-drift:keywords:",
       kind: "wotc_drift",
       severity: "warning",
       title: `[WotC Drift] ${report.newKeywords.length} new keyword mechanic(s) spoiled: ${report.newKeywords.slice(0, 4).join(", ")}`,
@@ -204,6 +318,7 @@ export function buildWotcDriftAlerts(report: WotcDriftReport): OperatorAlertPayl
   if (report.newFoilPromoTypes.length > 0) {
     alerts.push({
       fingerprint: fingerprintHash("wotc-drift:foils", report.newFoilPromoTypes),
+      supersedesPrefix: "wotc-drift:foils:",
       kind: "wotc_drift",
       severity: "info",
       title: `[WotC Drift] New specialty foil promoType(s): ${report.newFoilPromoTypes.slice(0, 4).join(", ")}`,
@@ -222,6 +337,7 @@ export function buildWotcDriftAlerts(report: WotcDriftReport): OperatorAlertPayl
   if (report.newLayouts.length > 0) {
     alerts.push({
       fingerprint: fingerprintHash("wotc-drift:layouts", report.newLayouts),
+      supersedesPrefix: "wotc-drift:layouts:",
       kind: "wotc_drift",
       severity: "warning",
       title: `[WotC Drift] New card layout(s) detected: ${report.newLayouts.join(", ")}`,
@@ -258,25 +374,23 @@ export function extractRustKeywords(sourceText: string): Set<string> {
 }
 
 async function loadRepoSnapshot(repoRoot: string): Promise<RepoVocabularySnapshot> {
-  const creatureRaw = JSON.parse(
-    await readFile(
-      resolve(repoRoot, "crates/content/tests/fixtures/creature-vocabulary.input.json"),
-      "utf8",
-    ),
-  ) as { entries?: Array<{ canonical_label: string }> };
-  const creatureTypes = new Set((creatureRaw.entries ?? []).map((e) => e.canonical_label));
+  const vocabulary = process.env["SPELLWAKE_CREATURE_VOCABULARY_INPUT"] ??
+    resolve(repoRoot, "tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json");
+  const creatureRaw = z.object({ members: z.array(z.string().min(1)).nonempty() })
+    .parse(JSON.parse(await readFile(vocabulary, "utf8")));
+  const creatureTypes = new Set(creatureRaw.members);
 
-  const keywordsRs = await readFile(
-    resolve(repoRoot, "crates/oracle_compiler/src/v2/keywords.rs"),
-    "utf8",
-  );
-  const vocabRs = await readFile(
-    resolve(repoRoot, "crates/oracle_compiler/src/vocab.rs"),
-    "utf8",
-  );
+  const [keywordsRs, vocabRs, cardRs, preprocessRs] = await Promise.all([
+    readFile(resolve(repoRoot, "crates/oracle_compiler/src/v2/keywords.rs"), "utf8"),
+    readFile(resolve(repoRoot, "crates/oracle_compiler/src/vocab.rs"), "utf8"),
+    readFile(resolve(repoRoot, "crates/oracle_compiler/src/v2/card.rs"), "utf8"),
+    readFile(resolve(repoRoot, "crates/oracle_compiler/src/preprocess.rs"), "utf8"),
+  ]);
   const keywords = new Set<string>([
     ...extractRustKeywords(keywordsRs),
     ...extractRustKeywords(vocabRs),
+    ...extractRustKeywords(cardRs),
+    ...extractRustKeywords(preprocessRs),
   ]);
 
   const manaTs = await readFile(resolve(repoRoot, "packages/card-renderer/src/mana-symbols.ts"), "utf8");
@@ -330,13 +444,31 @@ if (import.meta.main) {
 
   console.log(JSON.stringify(report, null, 2));
 
-  if (dispatchAlerts && report.requiresEngineeringAction) {
+  if (dispatchAlerts) {
     const alerts = buildWotcDriftAlerts(report);
     for (const alert of alerts) {
       const result = await dispatchDeduplicatedAlert(alert);
       console.log(
-        `Dispatched ${alert.fingerprint}: issue=#${result.githubIssueNumber ?? "none"} created=${result.githubIssueCreated} email=${result.resendEmailId ?? "skipped"}`,
+        `Dispatched ${alert.fingerprint}: issue=#${result.githubIssueNumber ?? "none"} created=${result.githubIssueCreated} closedSuperseded=[${(result.closedSupersededIssueNumbers ?? []).join(",")}] email=${result.resendEmailId ?? "skipped"}`,
       );
+    }
+    const resolvedCategories: Array<readonly [string, number]> = [
+      ["wotc-drift:creatures:", report.newCreatureTypes.length],
+      ["wotc-drift:keywords:", report.newKeywords.length],
+      ["wotc-drift:foils:", report.newFoilPromoTypes.length],
+      ["wotc-drift:layouts:", report.newLayouts.length],
+    ];
+    for (const [prefix, remainingCount] of resolvedCategories) {
+      if (remainingCount === 0) {
+        const closed = await closeAlertsForPrefix(
+          "wotc_drift",
+          prefix,
+          `Resolved: WotC schema drift detector now reports 0 remaining drift items for \`${prefix}\`.`,
+        );
+        if (closed.length > 0) {
+          console.log(`Closed resolved ${prefix} issues: [${closed.join(",")}]`);
+        }
+      }
     }
   }
 }

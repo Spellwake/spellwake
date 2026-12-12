@@ -3,6 +3,8 @@ import {
   CLASSIC_GOLD_HEX,
   computeCoverCropRect,
   extractArtPaletteFromPixels,
+  findArtAlignment,
+  leatherDye,
 } from "./cube-art-palette";
 
 describe("cube-art-palette", () => {
@@ -63,5 +65,83 @@ describe("cube-art-palette", () => {
     expect(wideCrop.sh).toBe(800);
     expect(wideCrop.sw).toBeCloseTo(1600, 3);
     expect(wideCrop.sx).toBeCloseTo(400, 3);
+  });
+});
+
+describe("Cube showcase framing", () => {
+  const width = 112;
+  const height = 80;
+
+  // A bright, isolated subject against a low-detail background.
+  function subject(x: number, y: number) {
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+    for (let row = y; row < y + 8; row++) {
+      for (let column = x; column < x + 8; column++) {
+        pixels.set([255, 255, 255, 255], (row * width + column) * 4);
+      }
+    }
+    return pixels;
+  }
+
+  test("frames detail at either end of a portrait or a panorama", () => {
+    expect(findArtAlignment(subject(50, 7), width, height, 1)).toBeLessThan(
+      0.2,
+    );
+    expect(findArtAlignment(subject(50, 65), width, height, 1)).toBeGreaterThan(
+      0.8,
+    );
+    expect(findArtAlignment(subject(8, 30), width, height, 4)).toBeLessThan(
+      0.2,
+    );
+    expect(findArtAlignment(subject(96, 30), width, height, 4)).toBeGreaterThan(
+      0.8,
+    );
+    expect(computeCoverCropRect(400, 100, 1024, 512, 1).sx).toBe(200);
+    expect(computeCoverCropRect(100, 100, 1024, 512, 0).sy).toBe(0);
+  });
+
+  test("a long high-contrast edge does not displace detail on a deck flap", () => {
+    const pixels = subject(9, 31);
+    for (let row = 0; row < height; row++) {
+      for (let col = width - 9; col < width; col++) {
+        pixels.set([255, 255, 255, 255], (row * width + col) * 4);
+      }
+    }
+    const aspect = 1.6 / 1.384;
+    const alignment = findArtAlignment(
+      pixels,
+      width,
+      height,
+      626 / 457,
+      aspect,
+    );
+    const crop = computeCoverCropRect(626, 457, 1.6, 1.384, alignment);
+    expect(crop.sx).toBeLessThan(22);
+    expect(crop.sw / crop.sh).toBeCloseTo(aspect);
+  });
+
+  test("falls back to a stable crop and charcoal for a neutral image", () => {
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+    expect(findArtAlignment(pixels, width, height, 1.4)).toBe(0.38);
+    expect(findArtAlignment(pixels, width, height, 3)).toBe(0.5);
+    expect(leatherDye(pixels).getHex()).toBe(0x383943);
+  });
+
+  test("dyes the leather from recurring color and keeps the same trim", () => {
+    for (const [r, b] of [
+      [185, 32],
+      [32, 185],
+    ] as const) {
+      const pixels = new Uint8ClampedArray(4 * 80);
+      for (let i = 0; i < pixels.length; i += 4) pixels.set([r, 30, b, 255], i);
+      pixels.set([0, 255, 0, 255], 0);
+      const dye = leatherDye(pixels);
+      expect(dye.r > dye.b).toBe(r > b);
+      expect(dye.g).toBeLessThan(Math.max(dye.r, dye.b));
+      expect(extractArtPaletteFromPixels(pixels).gold.getHexString()).toBe(
+        CLASSIC_GOLD_HEX.slice(1),
+      );
+    }
   });
 });

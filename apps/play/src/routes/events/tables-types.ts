@@ -9,9 +9,12 @@ import type {
   EventVisibility,
 } from "@spellwake/application-contracts";
 
+import { formatBotName, isGenericBotName } from "../../lib/bot-names";
+
 export interface TableParticipantPreview {
   id: string;
   seatIndex: number;
+  podIndex?: number | null;
   controllerKind: "human" | "ai";
   aiTier: "normal" | "advanced" | null;
   teamRef: string | null;
@@ -130,15 +133,25 @@ export interface TableSummary {
   prizeSlotCount?: number;
   prizePoolCoins?: number;
   state: EventState;
+  activeMatchId?: string | null;
   startsAt: string | null;
   lobbyExpiresAt: string | null;
   countdownEndsAt?: string | null;
   createdAt: string;
   filledSeats: number;
+  allReady?: boolean;
+  occupiedSeats?: readonly number[];
+  ownPodSeats?: readonly number[];
   isHost: boolean;
   isMember: boolean;
   hasFriendInLobby: boolean;
   participantsPreview: TableParticipantPreview[];
+}
+
+function seatIndices(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < 128)
+    : [];
 }
 
 function str(v: unknown, fallback = ""): string {
@@ -163,6 +176,8 @@ function bool(v: unknown, fallback = false): boolean {
 }
 
 export function parseParticipant(raw: Record<string, unknown>): TableParticipantPreview {
+  const id = str(raw.id);
+  const seatIndex = num(raw.seat_index, 0);
   const controllerKind = raw.controller_kind === "ai" ? "ai" : "human";
   const aiTier =
     raw.ai_tier === "advanced"
@@ -170,26 +185,30 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
       : raw.ai_tier === "normal"
         ? "normal"
         : null;
-  const fallbackName =
+  const rawUsername = typeof raw.username === "string" ? raw.username : null;
+  const username =
     controllerKind === "ai"
-      ? aiTier === "advanced"
-        ? "Advanced Bot"
-        : "Bot"
-      : "Player";
+      ? isGenericBotName(rawUsername)
+        ? formatBotName(id || `seat-${seatIndex}`, aiTier)
+        : rawUsername!.trim()
+      : str(raw.username);
 
   return {
-    id: str(raw.id),
-    seatIndex: num(raw.seat_index, 0),
+    id,
+    seatIndex,
+    podIndex: typeof raw.pod_index === "number" ? raw.pod_index : null,
     controllerKind,
     aiTier,
     teamRef: nullableStr(raw.team_ref),
     accountId: nullableStr(raw.account_id),
-    username: str(raw.username, fallbackName),
+    username,
     isSelf: bool(raw.is_self, false),
     deckSubmitted:
-      typeof raw.deckSubmitted === "boolean"
-        ? raw.deckSubmitted
-        : raw.deck_revision_id != null,
+      typeof raw.deck_submitted === "boolean"
+        ? raw.deck_submitted
+        : typeof raw.deckSubmitted === "boolean"
+          ? raw.deckSubmitted
+          : raw.deck_revision_id != null,
     deckRevisionId: nullableStr(raw.deck_revision_id),
     isReady:
       controllerKind === "ai" ? true : bool(raw.is_ready, false),
@@ -243,7 +262,7 @@ export function parsePrizeSlot(raw: Record<string, unknown>): TablePrizeSlot {
       sourceKind,
       quantity: Math.max(1, num(raw.quantity, 1)),
       assetKind: "card",
-      label: str(defObj?.name, "Card prize"),
+      label: str(defObj?.name),
       setCode: nullableStr(setObj?.code)?.toUpperCase() ?? null,
       setName: nullableStr(setObj?.name),
       productLine: null,
@@ -268,7 +287,7 @@ export function parsePrizeSlot(raw: Record<string, unknown>): TablePrizeSlot {
       sourceKind,
       quantity: Math.max(1, num(raw.quantity, 1)),
       assetKind: "sealed_product",
-      label: str(sealed.title, "Sealed prize"),
+      label: str(sealed.title),
       setCode: nullableStr(sealed.set_code)?.toUpperCase() ?? null,
       setName: nullableStr(setObj?.name),
       productLine: nullableStr(sealed.product_line),
@@ -288,7 +307,7 @@ export function parsePrizeSlot(raw: Record<string, unknown>): TablePrizeSlot {
     sourceKind,
     quantity: Math.max(1, num(raw.quantity, 1)),
     assetKind: "coin",
-    label: "Coin prize",
+    label: "",
     setCode: null,
     setName: null,
     productLine: null,
@@ -313,7 +332,7 @@ export function parseLentDeck(raw: Record<string, unknown>): TableLentDeck {
     participantId: str(raw.participant_id),
     deckId: str(raw.deck_id),
     deckRevisionId: str(raw.deck_revision_id),
-    deckName: str(deckObj?.name, str(raw.deck_name, "Lent deck")),
+    deckName: str(deckObj?.name, str(raw.deck_name)),
   };
 }
 
@@ -323,7 +342,7 @@ export function parseChatMessage(raw: Record<string, unknown>): TableChatMessage
     senderAccountId: nullableStr(raw.sender_account_id),
     kind: raw.kind === "system" ? "system" : "message",
     body: str(raw.body),
-    createdAt: str(raw.created_at, new Date().toISOString()),
+    createdAt: str(raw.created_at),
   };
 }
 
@@ -340,10 +359,10 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     origin: (str(raw.origin, "player") as EventOrigin),
     hostAccountId: nullableStr(raw.host_account_id),
     hostIsSpectator: bool(raw.host_is_spectator, false),
-    hostUsername: str(raw.host_username, raw.origin === "player" ? "Host" : "Spellwake"),
+    hostUsername: str(raw.host_username, raw.origin === "player" ? "" : "Spellwake"),
     playMode: raw.play_mode === "open" ? "open" : "collection",
     visibility: (str(raw.visibility, "open") as EventVisibility),
-    title: str(raw.title, "Untitled Table"),
+    title: str(raw.title),
     flightLabel: nullableStr(raw.flight_label),
     cardSource: (str(raw.card_source, "constructed") as EventCardSource),
     tournamentStructure: (str(raw.tournament_structure, "single_match") as EventTournamentStructure),
@@ -379,7 +398,7 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
             sealedProductId: str(item.sealedProductId ?? item.sealed_product_id, ""),
             setCode: str(item.setCode ?? item.set_code, "").toUpperCase(),
             setName: nullableStr(item.setName ?? item.set_name),
-            title: str(item.title, "Booster Pack"),
+            title: str(item.title),
             quantity: Math.max(1, num(item.quantity, 1)),
             productLine: nullableStr(item.productLine ?? item.product_line),
             physicalModelKind: nullableStr(item.physicalModelKind ?? item.physical_model_kind),
@@ -414,11 +433,15 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
       ? { prizePoolCoins: num(raw.prize_pool_coins, 0) }
       : {}),
     state: (str(raw.state, "lobby") as EventState),
+    activeMatchId: nullableStr(raw.active_match_id),
     startsAt: nullableStr(raw.starts_at),
     lobbyExpiresAt: nullableStr(raw.lobby_expires_at),
     countdownEndsAt: nullableStr(raw.countdown_ends_at),
-    createdAt: str(raw.created_at, new Date().toISOString()),
+    createdAt: str(raw.created_at),
     filledSeats: num(raw.filled_seats, participantsPreview.length),
+    ...(typeof raw.allReady === "boolean" ? { allReady: raw.allReady } : {}),
+    occupiedSeats: seatIndices(raw.occupiedSeats),
+    ownPodSeats: seatIndices(raw.ownPodSeats),
     isHost: bool(raw.is_host, false),
     isMember: bool(raw.is_member, false),
     hasFriendInLobby: bool(raw.has_friend_in_lobby, false),
@@ -486,7 +509,7 @@ export function tableProfileLabel(key: string | null): string {
           .replace(/_/g, " ")
           .replace(/\b\w/g, (c) => c.toUpperCase());
       }
-      return "Standard Table";
+      return "";
   }
 }
 
@@ -833,10 +856,6 @@ export function lobbyExpiryMs(table: TableSummary): number | null {
   if (table.lobbyExpiresAt) {
     const parsed = Date.parse(table.lobbyExpiresAt);
     if (Number.isFinite(parsed)) return parsed;
-  }
-  if (table.state === "lobby" && table.createdAt) {
-    const created = Date.parse(table.createdAt);
-    if (Number.isFinite(created)) return created + 30 * 60 * 1000;
   }
   return null;
 }

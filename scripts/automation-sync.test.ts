@@ -1,5 +1,27 @@
 import { describe, expect, test } from "bun:test";
+import { supportAlert } from "./catalog-support-alerts.ts";
+
+test("catalog blockers are actionable and stable across runs", () => {
+  const cards = [
+    { oracleId: "id1", name: "Gwyndala", reason: "unsupported-subtype" },
+    { oracleId: "id2", name: "Example", reason: "unsupported-keyword" },
+  ];
+  const report = (items: typeof cards) => ({
+    honestCardSupport: {
+      requiredBaseFormatCards: 3,
+      stage2EngineBound: 3 - items.length,
+      unsupportedCards: items,
+    },
+  });
+  const first = supportAlert(report(cards));
+  expect(first?.bodyMarkdown).toContain("Gwyndala");
+  expect(first?.fingerprint).toBe(supportAlert(report([...cards].reverse()))?.fingerprint);
+  expect(first?.fingerprint).not.toBe(supportAlert(report(cards.slice(1)))?.fingerprint);
+  expect(supportAlert(report([]))).toBeNull();
+  expect(() => supportAlert({})).toThrow();
+});
 import {
+  closeAlertsForPrefix,
   dispatchDeduplicatedAlert,
   renderAlertHtml,
   resendIdempotencyKey,
@@ -11,15 +33,10 @@ import {
   parseSpellbookTwoCardCombos,
 } from "./sync-commander-brackets.ts";
 import {
-  classifyMtgjsonDeck,
-  gateAiDeckCandidate,
-  parseEdhrecAverageDeck,
-  parsePlaintextCompetitiveDeck,
-} from "./sync-ai-system-pool.ts";
-import {
   buildWotcDriftAlerts,
   diffWotcSnapshots,
   extractRustKeywords,
+  isKeywordSupported,
   KNOWN_CARD_LAYOUTS,
   KNOWN_FOIL_PROMO_TYPES,
 } from "./check-wotc-schema-drift.ts";
@@ -125,6 +142,96 @@ describe("Resend & GitHub deduplicated alerting", () => {
     expect(resendCalls).toBe(1);
   });
 
+  test("dispatchDeduplicatedAlert closes superseded open issues under the same prefix and closeAlertsForPrefix closes resolved ones", async () => {
+    const openIssues: Array<{ number: number; html_url: string; body: string; state: string }> = [
+      {
+        number: 330,
+        html_url: "https://github.com/Spellwake/spellwake/issues/330",
+        body: "Old alert\n\n<!-- spellwake-alert:wotc-drift:keywords:oldhash123 -->\n",
+        state: "open",
+      },
+      {
+        number: 400,
+        html_url: "https://github.com/Spellwake/spellwake/issues/400",
+        body: "Unrelated foil alert\n\n<!-- spellwake-alert:wotc-drift:foils:otherhash -->\n",
+        state: "open",
+      },
+    ];
+    const closedComments: Array<{ issue: number; body: string }> = [];
+
+    const fakeFetch = async (url: string, init?: RequestInit) => {
+      if (url.includes("/issues?state=open") && init?.method === "GET") {
+        return new Response(
+          JSON.stringify(openIssues.filter((i) => i.state === "open")),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/issues") && init?.method === "POST") {
+        const payload = JSON.parse(String(init.body)) as { body: string };
+        const created = {
+          number: 548,
+          html_url: "https://github.com/Spellwake/spellwake/issues/548",
+          body: payload.body,
+          state: "open",
+        };
+        openIssues.push(created);
+        return new Response(JSON.stringify(created), { status: 201 });
+      }
+      const commentMatch = url.match(/\/issues\/(\d+)\/comments$/);
+      if (commentMatch && init?.method === "POST") {
+        const payload = JSON.parse(String(init.body)) as { body: string };
+        closedComments.push({ issue: Number(commentMatch[1]), body: payload.body });
+        return new Response(JSON.stringify({ id: 1 }), { status: 201 });
+      }
+      const patchMatch = url.match(/\/issues\/(\d+)$/);
+      if (patchMatch && init?.method === "PATCH") {
+        const issue = openIssues.find((i) => i.number === Number(patchMatch[1]));
+        if (issue) issue.state = "closed";
+        return new Response(JSON.stringify(issue ?? {}), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const env = {
+      GITHUB_TOKEN: "ghp_test",
+      GITHUB_REPOSITORY: "Spellwake/spellwake",
+    };
+
+    const result = await dispatchDeduplicatedAlert(
+      {
+        fingerprint: "wotc-drift:keywords:newhash456",
+        supersedesPrefix: "wotc-drift:keywords:",
+        kind: "wotc_drift",
+        severity: "warning",
+        title: "[WotC Drift] 1 new keyword mechanic(s) spoiled: Warp",
+        summary: "Warp",
+        bodyMarkdown: "New keyword: `Warp`",
+      },
+      env,
+      fakeFetch,
+    );
+
+    expect(result.githubIssueNumber).toBe(548);
+    expect(result.githubIssueCreated).toBe(true);
+    expect(result.closedSupersededIssueNumbers).toEqual([330]);
+    expect(openIssues.find((i) => i.number === 330)?.state).toBe("closed");
+    // Unrelated category (`foils`) must NOT be touched.
+    expect(openIssues.find((i) => i.number === 400)?.state).toBe("open");
+    expect(closedComments.some((c) => c.issue === 330 && c.body.includes("#548"))).toBe(true);
+
+    // Once keyword drift drops to 0, closeAlertsForPrefix closes #548 while leaving #400 open.
+    const resolvedClosed = await closeAlertsForPrefix(
+      "wotc_drift",
+      "wotc-drift:keywords:",
+      "Resolved: 0 remaining keyword drift items.",
+      env,
+      fakeFetch,
+    );
+    expect(resolvedClosed).toEqual([548]);
+    expect(openIssues.find((i) => i.number === 548)?.state).toBe("closed");
+    expect(openIssues.find((i) => i.number === 400)?.state).toBe("open");
+  });
+
   test("renderAlertHtml escapes untrusted error strings", () => {
     const html = renderAlertHtml(
       {
@@ -214,87 +321,18 @@ describe("Commander Brackets live sync (Scryfall oracle_tags + Commander Spellbo
   });
 });
 
-describe("AI hidden system_pool 3-source sync & fail-closed admission gate", () => {
-  test("classifies playable MTGJSON decks and filters out Secret Lairs & land packs", () => {
-    expect(classifyMtgjsonDeck({ type: "Secret Lair Drop", name: "SLD" })).toBeNull();
-    expect(classifyMtgjsonDeck({ type: "Bundle Land Pack", name: "FDN" })).toBeNull();
-    expect(classifyMtgjsonDeck({ type: "Commander Deck", name: "Veloci-Ramp-Tor" })).toEqual({
-      formatKey: "commander",
-      tier: "starter",
-      commanderBracket: 2,
-    });
-    expect(classifyMtgjsonDeck({ type: "Arena Starter Deck", name: "Starter" })).toEqual({
-      formatKey: "standard",
-      tier: "starter",
-      commanderBracket: null,
-    });
-  });
-
-  test("parses EDHREC bracket JSON & MTGGoldfish plaintext decks and rejects banned/uncompiled cards", () => {
-    const edhDeck = parseEdhrecAverageDeck(
-      "Atraxa, Praetors' Voice",
-      3,
-      "competitive",
-      "edhrec:atraxa:upgraded",
-      {
-        creature: Array.from({ length: 30 }, (_, i) => ({ name: `Creature ${i}`, quantity: 1 })),
-        land: Array.from({ length: 35 }, (_, i) => ({ name: `Land ${i}`, quantity: 1 })),
-      },
-    );
-    expect(edhDeck).not.toBeNull();
-    expect(edhDeck!.commanderBracket).toBe(3);
-
-    const sixty = parsePlaintextCompetitiveDeck(
-      "mtggoldfish",
-      "goldfish:std:boros",
-      "Boros Burn",
-      "standard",
-      ["4 Lightning Strike", "56 Mountain", "", "Sideboard", "4 Abrade"].join("\n"),
-    );
-    expect(sixty).not.toBeNull();
-
-    // Reject banned card
-    const illegalOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: (_fmt, name) => name !== "Abrade",
-      isStage2Compiled: () => true,
-    });
-    expect(illegalOutcome.admitted).toBe(false);
-    if (!illegalOutcome.admitted) {
-      expect(illegalOutcome.reason).toBe("illegal_cards");
-      expect(illegalOutcome.offendingCards).toEqual(["Abrade"]);
-    }
-
-    // Reject uncompiled spoiler mechanic
-    const uncompiledOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: () => true,
-      isStage2Compiled: (name) => name !== "Lightning Strike",
-    });
-    expect(uncompiledOutcome.admitted).toBe(false);
-    if (!uncompiledOutcome.admitted) {
-      expect(uncompiledOutcome.reason).toBe("unsupported_cards");
-    }
-
-    // Admit 100% legal + 100% Stage 2 compiled deck
-    const okOutcome = gateAiDeckCandidate(sixty!, {
-      isFormatLegal: () => true,
-      isStage2Compiled: () => true,
-    });
-    expect(okOutcome.admitted).toBe(true);
-  });
-});
-
 describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
   test("separates trivial PR drift from engineering action alerts including unseen foil promoTypes", () => {
     const report = diffWotcSnapshots(
       {
-        creatureTypes: new Set(["Goblin", "Elf"]),
+        creatureTypes: new Set(["Goblin", "Elf", "Vau-N’Akat"]),
         keywords: new Set(["flying", "haste", "cumulative upkeep"]),
         manaSymbols: new Set(["{W}", "{U}"]),
         knownFoilPromoTypes: KNOWN_FOIL_PROMO_TYPES,
         knownLayouts: KNOWN_CARD_LAYOUTS,
       },
       {
-        creatureTypes: ["Goblin", "Elf", "Capybara"],
+        creatureTypes: ["Goblin", "Elf", "Capybara", "Vau-N'Akat"],
         keywordAbilities: ["Flying", "Cumulative Upkeep", "Warp"],
         keywordActions: [],
         manaSymbols: ["{W}", "{U}", "{P}"],
@@ -318,10 +356,61 @@ describe("WotC schema drift detector & zero-upkeep frontend helpers", () => {
     expect(extracted.has("start your engines!")).toBe(true);
 
     const alerts = buildWotcDriftAlerts(report);
-    expect(alerts.length).toBe(3);
+    expect(alerts.length).toBe(4);
+    expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:creatures:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:keywords:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:foils:"))).toBe(true);
     expect(alerts.some((a) => a.fingerprint.startsWith("wotc-drift:layouts:"))).toBe(true);
+  });
+
+  test("recognizes parameterized keyword families (*cycling, Hexproof from, Partner with, *walk, * offering) without false positives", () => {
+    const repoKeywords = new Set([
+      "cycling",
+      "affinity",
+      "hexproof",
+      "partner",
+      "landwalk",
+      "offering",
+      "double team",
+      "intensity",
+      "forecast",
+      "max speed",
+      "solved",
+      "power-up",
+      "specialize",
+    ]);
+    const repoCreatures = new Set(["halfling", "sliver", "wizard", "fox"]);
+
+    for (const supported of [
+      "Typecycling",
+      "Forestcycling",
+      "Plainscycling",
+      "Islandcycling",
+      "Mountaincycling",
+      "Swampcycling",
+      "Slivercycling",
+      "Wizardcycling",
+      "Halflingcycling",
+      "Affinitycycling",
+      "Legendarycycling",
+      "Artifact landcycling",
+      "Hexproof from",
+      "Partner with",
+      "Fox offering",
+      "Double team",
+      "Intensity",
+      "Forecast",
+      "Max speed",
+      "Solved",
+      "Power-up",
+      "Specialize",
+    ]) {
+      expect(isKeywordSupported(supported, repoKeywords, repoCreatures)).toBe(true);
+    }
+
+    // Genuinely unsupported / unknown keywords still trigger drift.
+    expect(isKeywordSupported("Warp", repoKeywords, repoCreatures)).toBe(false);
+    expect(isKeywordSupported("Foozlebopcycling", repoKeywords, repoCreatures)).toBe(false);
   });
 
   test("CanLander fail-closed sync validates anchors and rejects truncated payloads", () => {

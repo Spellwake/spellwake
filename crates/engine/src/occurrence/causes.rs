@@ -33,7 +33,9 @@ impl TriggerCauseMember {
             | TriggerRelated::LeftGame(id) => Some(*id),
             TriggerRelated::CardDrawn { card, .. } => Some(*card),
             TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
-            TriggerRelated::CombatDamageToPlayer { source, .. } => Some(*source),
+            TriggerRelated::DamageReceived { permanent, .. } => *permanent,
+            TriggerRelated::CombatDamageToPlayer { source, .. }
+            | TriggerRelated::DamageToOpponent { source, .. } => Some(*source),
             TriggerRelated::CombatDamageToPlaneswalker { planeswalker, .. } => Some(*planeswalker),
             TriggerRelated::SubtypeCombatDamage { creature, .. }
             | TriggerRelated::AttachedCreatureDamaged { creature, .. } => Some(*creature),
@@ -207,6 +209,30 @@ pub(super) fn group_matches(
                     index
                 });
                 let partition = &mut partitions[index].1;
+                // Multiple attackers declared in a single `DeclareAttackers` occurrence share
+                // the same `OccurrenceId`; coalesce them into one `AttackGroup` member so
+                // `OneOrMoreByPlayer` produces a single trigger per defended player (CR 508.3a).
+                if let TriggerRelated::Combatant(attacker) = member.related
+                    && let Some(existing) = partition
+                        .iter_mut()
+                        .find(|m| m.occurrence == member.occurrence)
+                {
+                    match &mut existing.related {
+                        TriggerRelated::Combatant(first) => {
+                            let first_id = *first;
+                            existing.related = TriggerRelated::AttackGroup {
+                                attacked: crate::targets::TargetRef::Player(player),
+                                creatures: vec![first_id, attacker],
+                            };
+                            continue;
+                        }
+                        TriggerRelated::AttackGroup { creatures, .. } => {
+                            creatures.push(attacker);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
                 partition
                     .try_reserve(1)
                     .map_err(|_| TriggerError::TriggerCauseCapacity)?;

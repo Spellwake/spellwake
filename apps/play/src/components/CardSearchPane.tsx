@@ -104,7 +104,7 @@ export function CardSearchPane<T extends CardSearchItem>({
   searchListRef: RefObject<HTMLDivElement | null>;
   addLabel: (card: T) => string;
   addBlock?: (card: T) => string | null;
-  onSelect: (card: T) => void;
+  onSelect: (card: T, fromArrow?: boolean) => void;
   onAdd: (card: T) => void;
   onClear?: () => void;
 }): ReactElement {
@@ -169,7 +169,7 @@ export function CardSearchPane<T extends CardSearchItem>({
           setHighlightedIdx(nextIdx);
           scrollResultIntoView(nextIdx);
           const nextCard = results[nextIdx];
-          if (nextCard) onSelect(nextCard);
+          if (nextCard) onSelect(nextCard, true);
         } else if (event.key === "Enter") {
           if (event.nativeEvent.isComposing) return;
           if (target?.closest("button")) return;
@@ -303,7 +303,7 @@ export function CardSearchPane<T extends CardSearchItem>({
                   aria-pressed={isSelected}
                   onClick={() => {
                     setHighlightedIdx(index);
-                    onSelect(card);
+                    onSelect(card, false);
                   }}
                 />
                 {thumbUrl ? (
@@ -311,7 +311,7 @@ export function CardSearchPane<T extends CardSearchItem>({
                     className={s.resultArt}
                     src={thumbUrl}
                     alt=""
-                    loading="eager"
+                    loading={index < 8 ? "eager" : "lazy"}
                     fetchPriority={index < 8 ? "high" : "auto"}
                     decoding="async"
                   />

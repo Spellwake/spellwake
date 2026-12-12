@@ -381,12 +381,75 @@ function createPatternFoilTexture(
   return tex;
 }
 
+interface BakedCpuMaps {
+  frameConfidence: THREE.Vector2;
+  focalPoint: THREE.Vector2;
+  albedoCanvas: HTMLCanvasElement;
+  maskBytes: Uint8Array;
+  normalBytes: Uint8Array;
+  w: number;
+  h: number;
+}
+
+const MAX_BAKED_CPU_CACHE = 32;
+const bakedCpuCache = new Map<string, BakedCpuMaps>();
+
+function buildTexturesFromCpuMaps(
+  cpu: BakedCpuMaps,
+  maxAnisotropy: number,
+): BakedCardMaps {
+  const cardTex = new THREE.CanvasTexture(cpu.albedoCanvas);
+  // Keep raw sRGB bytes and linearize explicitly in FOIL_FRAGMENT_SHADER.
+  cardTex.colorSpace = THREE.NoColorSpace;
+  cardTex.anisotropy = Math.min(8, maxAnisotropy);
+  cardTex.minFilter = THREE.LinearMipmapLinearFilter;
+  cardTex.magFilter = THREE.LinearFilter;
+  cardTex.needsUpdate = true;
+
+  const maskTex = new THREE.DataTexture(
+    cpu.maskBytes,
+    cpu.w,
+    cpu.h,
+    THREE.RGBAFormat,
+  );
+  maskTex.minFilter = THREE.LinearFilter;
+  maskTex.magFilter = THREE.LinearFilter;
+  maskTex.needsUpdate = true;
+
+  const normalTex = new THREE.DataTexture(
+    cpu.normalBytes,
+    cpu.w,
+    cpu.h,
+    THREE.RGBAFormat,
+  );
+  normalTex.minFilter = THREE.LinearFilter;
+  normalTex.magFilter = THREE.LinearFilter;
+  normalTex.needsUpdate = true;
+
+  return {
+    cardTex,
+    maskTex,
+    normalTex,
+    frameConfidence: cpu.frameConfidence,
+    focalPoint: cpu.focalPoint,
+  };
+}
+
 function buildCardTextures(
   img: HTMLImageElement,
   maxAnisotropy: number,
   borderColor: CardBorderColor,
   serialNumber: string | null | undefined,
+  cacheKey?: string,
 ): BakedCardMaps {
+  if (cacheKey) {
+    const cached = bakedCpuCache.get(cacheKey);
+    if (cached) {
+      bakedCpuCache.delete(cacheKey);
+      bakedCpuCache.set(cacheKey, cached);
+      return buildTexturesFromCpuMaps(cached, maxAnisotropy);
+    }
+  }
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
   const scale = Math.min(1, 520 / Math.max(1, srcH));
@@ -417,14 +480,6 @@ function buildCardTextures(
       drawSerialPlaque(aCtx, srcW, srcH, serialNumber);
     }
   }
-  const cardTex = new THREE.CanvasTexture(albedoCanvas);
-  // Keep raw sRGB bytes and linearize explicitly in FOIL_FRAGMENT_SHADER.
-  cardTex.colorSpace = THREE.NoColorSpace;
-  cardTex.anisotropy = Math.min(maxAnisotropy, 8);
-  cardTex.minFilter = THREE.LinearMipmapLinearFilter;
-  cardTex.magFilter = THREE.LinearFilter;
-  cardTex.needsUpdate = true;
-
   const work = document.createElement("canvas");
   work.width = w;
   work.height = h;
@@ -567,17 +622,24 @@ function buildCardTextures(
       ? new THREE.Vector2(focusX / weight, focusY / weight)
       : new THREE.Vector2(0.5, 0.245);
 
-  const maskTex = new THREE.DataTexture(maskBytes, w, h, THREE.RGBAFormat);
-  maskTex.minFilter = THREE.LinearFilter;
-  maskTex.magFilter = THREE.LinearFilter;
-  maskTex.needsUpdate = true;
-
-  const normalTex = new THREE.DataTexture(normalBytes, w, h, THREE.RGBAFormat);
-  normalTex.minFilter = THREE.LinearFilter;
-  normalTex.magFilter = THREE.LinearFilter;
-  normalTex.needsUpdate = true;
-
-  return { cardTex, maskTex, normalTex, frameConfidence, focalPoint };
+  const cpu: BakedCpuMaps = {
+    albedoCanvas,
+    maskBytes,
+    normalBytes,
+    w,
+    h,
+    frameConfidence,
+    focalPoint,
+  };
+  if (cacheKey) {
+    if (bakedCpuCache.size >= MAX_BAKED_CPU_CACHE) {
+      const oldest = bakedCpuCache.keys().next().value;
+      // A live texture may still reference the canvas when its cache entry expires.
+      if (oldest !== undefined) bakedCpuCache.delete(oldest);
+    }
+    bakedCpuCache.set(cacheKey, cpu);
+  }
+  return buildTexturesFromCpuMaps(cpu, maxAnisotropy);
 }
 
 export type FoilCardHandle = {
@@ -752,23 +814,44 @@ export function mountFoilCardStage(
   let curY = 0;
   let maps: FoilMaps | null = null;
 
+  let settling = false;
+  let lastRenderMs = start;
+  const IDLE_FOIL_FRAME_INTERVAL_MS = 30;
+
   const renderFrame = (now: number): void => {
-    if (disposed || !baked) return;
+    if (disposed || !baked || !compiled || !finishReady) return;
+    const dtSec = Math.min(Math.max((now - lastRenderMs) * 0.001, 0.001), 0.1);
+    lastRenderMs = now;
     const t = (now - start) * 0.001;
-    const idleX = reducedMotion ? 0 : Math.sin(t * 0.85) * 0.14;
-    const idleY = reducedMotion ? 0 : Math.cos(t * 0.65) * 0.22;
+    const isNonfoil = !maps;
+    const idleX = reducedMotion || isNonfoil ? 0 : Math.sin(t * 0.85) * 0.14;
+    const idleY = reducedMotion || isNonfoil ? 0 : Math.cos(t * 0.65) * 0.22;
     const desiredX = hovering ? targetX : idleX;
     const desiredY = hovering ? targetY : idleY;
-    curX += (desiredX - curX) * (reducedMotion ? 0.5 : 0.12);
-    curY += (desiredY - curY) * (reducedMotion ? 0.5 : 0.12);
 
+    const damp = reducedMotion ? 0.5 : 1 - Math.exp(-7.5 * dtSec);
+
+    curX += (desiredX - curX) * damp;
+    curY += (desiredY - curY) * damp;
+
+    if (
+      isNonfoil &&
+      Math.abs(desiredX - curX) < 0.0015 &&
+      Math.abs(desiredY - curY) < 0.0015
+    ) {
+      curX = desiredX;
+      curY = desiredY;
+
+      settling = false;
+    }
     mesh.rotation.x = curX * 0.22;
     mesh.rotation.y = curY * 0.28;
     uniforms.uTiltX.value = curX;
     uniforms.uTiltY.value = curY;
-    const sweep = reducedMotion
-      ? curY * 1.2 + 0.2
-      : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
+    const sweep =
+      reducedMotion || isNonfoil
+        ? curY * 1.2 + 0.2
+        : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
     uniforms.uLight1.value.set(
       Math.sin(sweep * 1.1) * 2.2 + 0.8,
       2.1 + curX * 1.2,
@@ -786,10 +869,21 @@ export function mountFoilCardStage(
   };
 
   let hasNotifiedReady = false;
+  let compiled = typeof sharedRenderer.compileAsync !== "function";
+  let finishReady = false;
+
   const unregisterLive = sharedWebGLStudio.registerLive({
     id: `foil-card:${Math.random().toString(36).slice(2)}`,
-    isActive: () => !disposed && hasNotifiedReady && !reducedMotion,
+    isActive: () =>
+      !disposed &&
+      compiled &&
+      finishReady &&
+      hasNotifiedReady &&
+      !reducedMotion &&
+      (maps !== null || settling),
     render: (_renderer, now) => {
+      if (maps && !hovering && now - lastRenderMs < IDLE_FOIL_FRAME_INTERVAL_MS)
+        return;
       renderFrame(now);
     },
   });
@@ -804,24 +898,33 @@ export function mountFoilCardStage(
       curHeight = Math.round(rect.height);
       camera.aspect = curWidth / curHeight;
       camera.updateProjectionMatrix();
-      if (reducedMotion && baked) renderFrame(performance.now());
-      else sharedWebGLStudio.wake();
+      if (baked && compiled) renderFrame(performance.now());
+      if (!reducedMotion) sharedWebGLStudio.wake();
     });
     resizeObserver.observe(host);
   }
 
-  // Keep the existing still visible until both inputs for the first draw
-  // have settled. A failed material download falls back to the paper shader.
-  let finishReady = false;
+  // Wait for the scan, material and parallel shader compilation in any order.
+  // A failed field download leaves a usable paper card.
   const present = () => {
-    if (!baked || !finishReady || disposed) return;
+    if (!baked || !compiled || !finishReady || disposed) return;
+    settling = true;
     renderFrame(performance.now());
     if (!hasNotifiedReady) {
       hasNotifiedReady = true;
       options.onReady?.();
-      if (!reducedMotion) sharedWebGLStudio.wake();
     }
+    if (!reducedMotion) sharedWebGLStudio.wake();
   };
+  if (!compiled) {
+    const finishCompile = () => {
+      compiled = true;
+      present();
+    };
+    void sharedRenderer
+      .compileAsync(scene, camera)
+      .then(finishCompile, finishCompile);
+  }
 
   let finishGen = 0;
   const updateFinish = async () => {
@@ -844,13 +947,38 @@ export function mountFoilCardStage(
 
   let loadGen = 0;
   let activeImg: HTMLImageElement | null = null;
+  let loadedUrl = "";
+
+  const applyBakedMaps = (nextBaked: BakedCardMaps): void => {
+    const prevBaked = baked;
+    baked = nextBaked;
+    bindCard(uniforms, baked, borderColor, options.serialNumber);
+    prevBaked?.cardTex.dispose();
+    prevBaked?.maskTex.dispose();
+    prevBaked?.normalTex.dispose();
+    present();
+  };
 
   const loadTextureUrl = (nextUrl: string): void => {
-    if (disposed || !nextUrl) return;
+    if (disposed || !nextUrl || nextUrl === loadedUrl) return;
+    loadedUrl = nextUrl;
     const gen = ++loadGen;
     if (activeImg) {
       activeImg.onload = null;
       activeImg.onerror = null;
+    }
+    const cacheKey = `${nextUrl}|${borderColor}|${options.serialNumber ?? ""}`;
+    const cached = bakedCpuCache.get(cacheKey);
+    if (cached) {
+      bakedCpuCache.delete(cacheKey);
+      bakedCpuCache.set(cacheKey, cached);
+      applyBakedMaps(
+        buildTexturesFromCpuMaps(
+          cached,
+          sharedRenderer.capabilities.getMaxAnisotropy(),
+        ),
+      );
+      return;
     }
     const img = new Image();
     activeImg = img;
@@ -864,14 +992,9 @@ export function mountFoilCardStage(
           sharedRenderer.capabilities.getMaxAnisotropy(),
           borderColor,
           options.serialNumber,
+          cacheKey,
         );
-        const prevBaked = baked;
-        baked = nextBaked;
-        bindCard(uniforms, baked, borderColor, options.serialNumber);
-        prevBaked?.cardTex.dispose();
-        prevBaked?.maskTex.dispose();
-        prevBaked?.normalTex.dispose();
-        present();
+        applyBakedMaps(nextBaked);
       } catch {
         // Cross-origin canvas read blocked; caller keeps CSS fallback visible.
       }
@@ -907,6 +1030,7 @@ export function mountFoilCardStage(
       targetX = x;
       targetY = y;
       hovering = isHovering;
+      settling = true;
       if (reducedMotion && baked && !disposed) {
         renderFrame(performance.now());
       } else {
@@ -954,6 +1078,8 @@ type SharedStillRenderer = {
   roundMesh: THREE.Mesh;
   squareMesh: THREE.Mesh;
   uniforms: Uniforms;
+  compilePromise: Promise<void>;
+  compiled: boolean;
 };
 
 const STILL_W = 315;
@@ -965,13 +1091,18 @@ let sharedStillFailed = false;
 const stillCache = new Map<string, string>();
 const stillInFlight = new Map<string, Promise<string | null>>();
 
+sharedWebGLStudio.onContextRestored(() => {
+  sharedStill = null;
+  sharedStillFailed = false;
+});
+
 function getSharedStillRenderer(): SharedStillRenderer | null {
   if (sharedStill) return sharedStill;
   if (sharedStillFailed) return null;
   try {
     const renderer = sharedWebGLStudio.getRenderer();
     if (!renderer) {
-      sharedStillFailed = true;
+      // Renderer may be transiently unavailable during context loss; do not permanently latch failure.
       return null;
     }
 
@@ -1002,14 +1133,28 @@ function getSharedStillRenderer(): SharedStillRenderer | null {
     scene.add(roundMesh);
     scene.add(squareMesh);
 
-    sharedStill = {
+    const state: SharedStillRenderer = {
       renderer,
       scene,
       camera,
       roundMesh,
       squareMesh,
       uniforms,
+      compilePromise: Promise.resolve(),
+      compiled: typeof renderer.compileAsync !== "function",
     };
+    if (!state.compiled) {
+      state.compilePromise = renderer.compileAsync(scene, camera).then(
+        () => {
+          state.compiled = true;
+        },
+        () => {
+          state.compiled = true;
+        },
+      );
+    }
+
+    sharedStill = state;
     return sharedStill;
   } catch {
     sharedStillFailed = true;
@@ -1056,56 +1201,88 @@ export function renderFoilCardStill(
   if (pending) return pending;
 
   const task = (async (): Promise<string | null> => {
-    const img = await loadImageCors(options.url);
-    if (!img) return null;
-    const ctx = getSharedStillRenderer();
-    if (!ctx) return null;
-
+    const prewarm = getSharedStillRenderer();
+    if (!prewarm) return null;
     const neon = options.neonColor ?? "pink";
     const pattern = options.patternKind ?? "mana_foil";
     const border = options.borderColor ?? "black";
-    let maps: FoilMaps | null = null;
-    let baked: BakedCardMaps | null = null;
-    try {
-      // Finish all async work before touching the shared still renderer.
-      maps = await loadFinish(options.finish, pattern);
-      baked = buildCardTextures(
-        img,
-        ctx.renderer.capabilities.getMaxAnisotropy(),
-        border,
-        options.serialNumber,
-      );
-      bindCard(ctx.uniforms, baked, border, options.serialNumber);
-      bindFinish(ctx.uniforms, maps, options.finish, neon, pattern);
-
-      ctx.roundMesh.visible = !options.squareCorners;
-      ctx.squareMesh.visible = Boolean(options.squareCorners);
-      ctx.renderer.setPixelRatio(1);
-      ctx.renderer.setSize(STILL_W, STILL_H, false);
-      ctx.renderer.toneMappingExposure = 1.0;
-      ctx.renderer.render(ctx.scene, ctx.camera);
-
-      const dataUrl = ctx.renderer.domElement.toDataURL("image/webp", 0.92);
-      if (stillCache.size >= STILL_CACHE_MAX) {
-        const oldestKey = stillCache.keys().next().value;
-        if (oldestKey !== undefined) stillCache.delete(oldestKey);
-      }
-      stillCache.set(key, dataUrl);
-      return dataUrl;
-    } catch {
-      return null;
-    } finally {
-      baked?.cardTex.dispose();
-      baked?.maskTex.dispose();
-      baked?.normalTex.dispose();
+    const cpuCacheKey = `${options.url}|${border}|${options.serialNumber ?? ""}`;
+    // Keep the draw queue synchronous. Fetch maps and image during compilation.
+    const [img, maps] = await Promise.all([
+      loadImageCors(options.url),
+      loadFinish(options.finish, pattern)?.catch(() => null) ?? null,
+      prewarm.compilePromise,
+    ]);
+    if (!img || (!maps && options.finish !== "nonfoil")) {
       maps?.release();
-      ctx.uniforms.uField.value = null;
-      ctx.uniforms.uSpectrum.value = null;
-      ctx.uniforms.uPatternTex.value = null;
-      ctx.uniforms.uCardTex.value = null;
-      ctx.uniforms.uMaskTex.value = null;
-      ctx.uniforms.uNormalTex.value = null;
+      return null;
     }
+    return new Promise<string | null>((resolve) => {
+      const enqueueDraw = (): void => {
+        sharedWebGLStudio.enqueueStill(() => {
+          const ctx = getSharedStillRenderer();
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          if (!ctx.compiled) {
+            void ctx.compilePromise.then(enqueueDraw);
+            return;
+          }
+          let baked: BakedCardMaps | null = null;
+          try {
+            baked = buildCardTextures(
+              img,
+              ctx.renderer.capabilities.getMaxAnisotropy(),
+              border,
+              options.serialNumber,
+              cpuCacheKey,
+            );
+            bindCard(ctx.uniforms, baked, border, options.serialNumber);
+            bindFinish(ctx.uniforms, maps, options.finish, neon, pattern);
+            ctx.roundMesh.visible = !options.squareCorners;
+            ctx.squareMesh.visible = Boolean(options.squareCorners);
+            const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
+            if (!vp) {
+              resolve(null);
+              return;
+            }
+            vp.renderer.toneMappingExposure = 1.0;
+            vp.renderer.render(ctx.scene, ctx.camera);
+
+            const dataUrl = sharedWebGLStudio.captureRegionDataUrl(
+              vp.pixelW,
+              vp.pixelH,
+              vp.srcY,
+              "image/png",
+            );
+            if (!dataUrl) {
+              resolve(null);
+              return;
+            }
+            if (stillCache.size >= STILL_CACHE_MAX) {
+              const oldestKey = stillCache.keys().next().value;
+              if (oldestKey !== undefined) stillCache.delete(oldestKey);
+            }
+            stillCache.set(key, dataUrl);
+            resolve(dataUrl);
+          } catch {
+            resolve(null);
+          } finally {
+            baked?.cardTex.dispose();
+            baked?.maskTex.dispose();
+            baked?.normalTex.dispose();
+            ctx.uniforms.uCardTex.value = null;
+            ctx.uniforms.uMaskTex.value = null;
+            ctx.uniforms.uNormalTex.value = null;
+            ctx.uniforms.uField.value = null;
+            ctx.uniforms.uSpectrum.value = null;
+            ctx.uniforms.uPatternTex.value = null;
+          }
+        });
+      };
+      enqueueDraw();
+    }).finally(() => maps?.release());
   })().finally(() => {
     stillInFlight.delete(key);
   });

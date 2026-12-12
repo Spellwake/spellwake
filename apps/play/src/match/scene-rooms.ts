@@ -71,22 +71,78 @@ export function useRoomCatalog(): {
   return { catalog, assetBaseUrl, isLoading };
 }
 
-/** Resolve a user's `roomId` preference ("auto" or explicit ID) into a concrete RoomMountRequest. */
+/** Options that guide automatic/random 3D room selection for a match. */
+export interface RoomResolveOptions {
+  /**
+   * Stable per-match or per-game identifier (e.g. `matchId ?? gameId`).
+   * When present and multiple baked rooms exist, `"auto"` / `"random"`
+   * deterministically selects one room for every player and spectator at
+   * the same table without requiring a server round-trip.
+   */
+  seed?: string | null | undefined;
+  /** Number of seated players at the table (filters out rooms with smaller `maxSeats`). */
+  seatCount?: number | undefined;
+}
+
+/** Deterministic 32-bit FNV-1a hash for stable per-match room selection across clients. */
+function hashRoomSeed(seed: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/** Return baked (non-procedural) rooms from the catalog that have a valid manifest path. */
+function listBakedRooms(catalog: RoomCatalog): readonly RoomCatalogEntry[] {
+  return catalog.rooms.filter(
+    (room) => room.id !== PROCEDURAL_FELT_ROOM_ID && room.manifestPath.length > 0,
+  );
+}
+
+/**
+ * Resolve a user's `roomId` preference ("auto", "random", or explicit ID)
+ * into a concrete RoomMountRequest.
+ *
+ * When the catalog contains multiple baked rooms and `preferredRoomId` is
+ * `"auto"` or `"random"`, a room is deterministically chosen from `options.seed`
+ * (filtered by `options.seatCount` when provided) so all players and spectators
+ * at the same table land in the same random 3D room.
+ */
 export function resolveRoomMountRequest(
   preferredRoomId: string,
   catalog: RoomCatalog,
   assetBaseUrl: string,
+  options?: RoomResolveOptions,
 ): RoomMountRequest {
-  const effectiveId =
-    preferredRoomId === "auto"
-      ? (catalog.defaultRoomId ??
-        catalog.rooms[0]?.id ??
-        PROCEDURAL_FELT_ROOM_ID)
-      : preferredRoomId;
+  let entry: RoomCatalogEntry | undefined;
 
-  const entry: RoomCatalogEntry | undefined = catalog.rooms.find(
-    (room) => room.id === effectiveId,
-  );
+  if (preferredRoomId === "auto" || preferredRoomId === "random") {
+    const baked = listBakedRooms(catalog);
+    const seatCount = options?.seatCount;
+    const seatEligible =
+      seatCount && seatCount > 0
+        ? baked.filter((room) => room.maxSeats >= seatCount)
+        : baked;
+    const pool = seatEligible.length > 0 ? seatEligible : baked;
+
+    if (pool.length > 1 && options?.seed && options.seed.trim().length > 0) {
+      const index = hashRoomSeed(options.seed.trim()) % pool.length;
+      entry = pool[index];
+    } else if (pool.length === 1) {
+      entry = pool[0];
+    } else {
+      const defaultId = catalog.defaultRoomId ?? catalog.rooms[0]?.id;
+      entry =
+        pool.find((room) => room.id === defaultId) ??
+        pool[0] ??
+        catalog.rooms.find((room) => room.id === defaultId);
+    }
+  } else {
+    entry = catalog.rooms.find((room) => room.id === preferredRoomId);
+  }
+
   if (!entry || entry.id === PROCEDURAL_FELT_ROOM_ID || !entry.manifestPath) {
     return { roomId: PROCEDURAL_FELT_ROOM_ID };
   }

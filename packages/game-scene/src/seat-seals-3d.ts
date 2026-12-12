@@ -44,13 +44,20 @@ export interface SeatSealWorldAnchor {
 }
 
 const gltfLoader = new GLTFLoader();
+const MAX_SEAL_TEMPLATE_CACHE = 16;
+const MAX_PORTRAIT_SOURCE_CACHE = 32;
 const sealTemplateCache = new Map<string, Promise<THREE.Group>>();
 const portraitSourceCache = new Map<string, Promise<CanvasImageSource | null>>();
 
 function loadSealTemplate(glbBaseUrl: string, sealId: string): Promise<THREE.Group> {
   const url = `${glbBaseUrl.replace(/\/+$/, "")}/${sealId}.glb`;
   const cached = sealTemplateCache.get(url);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh LRU order.
+    sealTemplateCache.delete(url);
+    sealTemplateCache.set(url, cached);
+    return cached;
+  }
   const pending = gltfLoader.loadAsync(url).then((gltf) => {
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -65,6 +72,10 @@ function loadSealTemplate(glbBaseUrl: string, sealId: string): Promise<THREE.Gro
     });
     return gltf.scene;
   });
+  if (sealTemplateCache.size >= MAX_SEAL_TEMPLATE_CACHE) {
+    const oldestKey = sealTemplateCache.keys().next().value;
+    if (oldestKey !== undefined) sealTemplateCache.delete(oldestKey);
+  }
   sealTemplateCache.set(url, pending);
   pending.catch(() => {
     sealTemplateCache.delete(url);
@@ -88,7 +99,11 @@ function loadImageViaElement(url: string): Promise<HTMLImageElement | null> {
  */
 function loadPortraitImageSource(url: string): Promise<CanvasImageSource | null> {
   const cached = portraitSourceCache.get(url);
-  if (cached) return cached;
+  if (cached) {
+    portraitSourceCache.delete(url);
+    portraitSourceCache.set(url, cached);
+    return cached;
+  }
 
   const promise = (async (): Promise<CanvasImageSource | null> => {
     try {
@@ -112,6 +127,18 @@ function loadPortraitImageSource(url: string): Promise<CanvasImageSource | null>
     return loadImageViaElement(url);
   })();
 
+  if (portraitSourceCache.size >= MAX_PORTRAIT_SOURCE_CACHE) {
+    const oldestKey = portraitSourceCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const evicted = portraitSourceCache.get(oldestKey);
+      portraitSourceCache.delete(oldestKey);
+      void evicted?.then((src) => {
+        if (src && typeof ImageBitmap !== "undefined" && src instanceof ImageBitmap) {
+          src.close();
+        }
+      });
+    }
+  }
   portraitSourceCache.set(url, promise);
   void promise.then((source) => {
     if (source === null) {
@@ -333,7 +360,11 @@ export class SeatSeals3DRig {
         mat.cz < 0
           ? mat.cz - mat.mh * 0.5 - scale * 1.18 - 0.36
           : mat.cz + mat.mh * 0.5 + scale * 1.18 + 0.36;
-      if (mat.isViewer && !isOverview) {
+      if (isOverview && playmats.length === 2) {
+        // The duel lanes leave a clear end of each mat for its owner. Keep
+        // the seal off the chair, the top navigation and the fanned hand.
+        posZ = mat.cz + mat.mh * (mat.cz < 0 ? -0.29 : 0.205);
+      } else if (mat.isViewer && !isOverview) {
         posX = mat.cx - mat.mw * 0.5 - scale * 0.92 - 0.25;
         posZ = mat.cz + mat.mh * 0.28;
       }
@@ -410,18 +441,17 @@ export class SeatSeals3DRig {
     }
   }
 
-  /** Returns true while live gem shimmer or targeting pulse requires continued frames. */
+  /** Returns true only while a live targeting pulse requires continued frames. */
   update(t: number, reducedMotion: boolean): boolean {
     let animating = false;
     for (const entry of this.mounted.values()) {
       if (!reducedMotion && entry.gemAttachment) {
+        // Update gem shimmer opportunistically on active frames without forcing idle 60/120fps burn.
         entry.gemAttachment.update(t);
-        animating = true;
       }
       if (entry.targeted) {
         entry.targetMat.color.setHex(0x7fe9e0);
         entry.targetMat.opacity = 0.86;
-        animating = !reducedMotion;
       } else if (entry.targetable) {
         entry.targetMat.color.setHex(0x5ec7c4);
         entry.targetMat.opacity = reducedMotion

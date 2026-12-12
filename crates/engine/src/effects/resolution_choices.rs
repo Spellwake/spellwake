@@ -285,7 +285,9 @@ impl EffectWindow {
             PendingWork::LibraryTop(_) => PendingWorkKind::LibraryTop,
             PendingWork::LookTop(_) => PendingWorkKind::LookTop,
             PendingWork::ResolutionSelection(_) => PendingWorkKind::ResolutionSelection,
-            PendingWork::Resolution(_) => PendingWorkKind::Resolution,
+            PendingWork::Resolution(_)
+            | PendingWork::AsEntersBody(_)
+            | PendingWork::ResolutionExit(_) => PendingWorkKind::Resolution,
             PendingWork::OptionalEffect(_) => PendingWorkKind::OptionalEffect,
             PendingWork::ResolutionPayment(_) => PendingWorkKind::ResolutionPayment,
             PendingWork::ManaColor(_) => PendingWorkKind::ManaColor,
@@ -367,6 +369,16 @@ impl EffectWindow {
                     token_offer: work.cursor.tempting_token_offer.clone(),
                 }))
             }
+            Some(PendingWork::AsEntersBody(work)) => {
+                work.pending_prompt.clone().map(|mut frame| {
+                    frame.revision = self.revision;
+                    EffectDecision::PromptChoice(frame)
+                })
+            }
+            Some(PendingWork::ResolutionExit(work)) => work
+                .batch
+                .frame(self.revision)
+                .map(EffectDecision::ZoneReplacement),
             Some(PendingWork::ResolutionPayment(work)) => {
                 Some(EffectDecision::ResolutionPayment(work.frame(self.revision)))
             }
@@ -428,6 +440,8 @@ impl EffectWindow {
                 | PendingWork::Checks(_)
                 | PendingWork::Combat(_)
                 | PendingWork::Damage(_)
+                | PendingWork::AsEntersBody(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::Resolution(_),
             ) => return None,
         };
@@ -751,13 +765,30 @@ impl EffectWindow {
                 .characteristics
                 .tabletop_external_chooser_seat
                 .unwrap_or_else(|| entry.controller()),
+            ResolvingPlayer::GiftRecipient => entry
+                .cast_summary()
+                .gift_recipient
+                .or_else(|| {
+                    let src = match entry.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        StackKind::TriggeredAbility { source }
+                        | StackKind::ActivatedAbility { source } => Some(source.id()),
+                        StackKind::SpellCopy { .. } => self.window.spell_object(entry),
+                        _ => None,
+                    }?;
+                    self.characteristics
+                        .cast_summaries
+                        .get(&src)
+                        .and_then(|s| s.gift_recipient)
+                })
+                .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::EnchantedPlayer => {
                 let src = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 }
@@ -768,7 +799,7 @@ impl EffectWindow {
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     Some(TargetRef::Object(host)) => self
                         .evaluated_characteristics()?
@@ -1921,47 +1952,62 @@ impl EffectWindow {
                         .window
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
-                    Ok(match self.instruction_target(entry)?.choice().target {
-                        TargetRef::Object(card) => {
-                            if matches!(
-                                spec.op,
-                                crate::toolbox::ObjectMutation::Combat(
-                                    crate::toolbox::ObjectCombatOp::RemoveFromCombat
-                                )
-                            ) {
-                                self.combat.as_ref().is_some_and(|combat| {
-                                    combat.attacker(card).is_some()
-                                        || combat.blocker(card).is_some()
-                                })
-                            } else if let crate::toolbox::ObjectMutation::Counters(
-                                crate::toolbox::CounterOp::Remove {
-                                    kind: Some(kind),
-                                    amount,
-                                }
-                                | crate::toolbox::CounterOp::RemoveExact {
-                                    kind: Some(kind),
-                                    amount,
-                                },
-                            ) = &spec.op
-                            {
-                                let needed = self
-                                    .resolve_value_expr(entry.controller(), amount)?
-                                    .max(0.into());
-                                self.window
-                                    .cards()
-                                    .get(card)
-                                    .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
-                                    && (!needed.is_positive()
-                                        || self.counters_of_kind(card, *kind) >= needed)
-                            } else {
-                                self.window
-                                    .cards()
-                                    .get(card)
-                                    .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                    let targets = self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        &spec.source,
+                        self.resolution_cursor(),
+                    )?;
+                    if targets.is_empty() {
+                        return Ok(entry
+                            .targets()
+                            .targets()
+                            .iter()
+                            .any(|b| !matches!(b.choice().target, TargetRef::Object(_))));
+                    }
+                    let mut any_work = false;
+                    for card in targets {
+                        let card_ok = if matches!(
+                            spec.op,
+                            crate::toolbox::ObjectMutation::Combat(
+                                crate::toolbox::ObjectCombatOp::RemoveFromCombat
+                            )
+                        ) {
+                            self.combat.as_ref().is_some_and(|combat| {
+                                combat.attacker(card).is_some() || combat.blocker(card).is_some()
+                            })
+                        } else if let crate::toolbox::ObjectMutation::Counters(
+                            crate::toolbox::CounterOp::Remove {
+                                kind: Some(kind),
+                                amount,
                             }
+                            | crate::toolbox::CounterOp::RemoveExact {
+                                kind: Some(kind),
+                                amount,
+                            },
+                        ) = &spec.op
+                        {
+                            let needed = self
+                                .resolve_value_expr(entry.controller(), amount)?
+                                .max(0.into());
+                            self.window
+                                .cards()
+                                .get(card)
+                                .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                                && (!needed.is_positive()
+                                    || self.counters_of_kind(card, *kind) >= needed)
+                        } else {
+                            self.window
+                                .cards()
+                                .get(card)
+                                .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                        };
+                        if card_ok {
+                            any_work = true;
+                            break;
                         }
-                        _ => true,
-                    })
+                    }
+                    Ok(any_work)
                 } else if matches!(spec.source, crate::toolbox::ObjectQuery::Source) {
                     let entry = self
                         .window

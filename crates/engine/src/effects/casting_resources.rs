@@ -619,6 +619,12 @@ impl EffectWindow {
                             matches!(
                                 p.conditional_flash,
                                 Some(crate::program::SelfFlashPermission::PayExtraCost(_))
+                            ) || matches!(
+                                &p.kind,
+                                ProgramKind::Spell(s)
+                                    if s.modes
+                                        .as_ref()
+                                        .is_some_and(|m| !m.escalate_extra_costs.is_empty())
                             )
                         })
                         || !spell.printed_text.flashback_extra_costs.is_empty()
@@ -759,6 +765,7 @@ impl EffectWindow {
         resources: &[CastResource],
         entry: StackEntryId,
         turn: Option<&TurnScheduler>,
+        reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<Vec<CastResource>, EffectError> {
         // One printed tap cost creates one event involving all of the chosen permanents.
@@ -1160,7 +1167,7 @@ impl EffectWindow {
                 return if self.linked_return_work.is_some() {
                     Ok(remaining)
                 } else {
-                    self.pay_cast_resources(&remaining, entry, turn, append)
+                    self.pay_cast_resources(&remaining, entry, turn, reserved_unrestricted, append)
                 };
             }
             if let CastResource::RemoveCounterForReduction { permanent, count } = resource {
@@ -1356,13 +1363,14 @@ impl EffectWindow {
                         _ => None,
                     });
                 if matches!(resource, CastResource::Emerge(_))
-                    && let Some(pt) = stats
                     && let Some(spell_obj) = spell_obj
                 {
-                    self.characteristics.emerge_sacrificed_pt.insert(
-                        spell_obj,
-                        (pt.derived.power.clone(), pt.derived.toughness.clone()),
-                    );
+                    let emerge_pt = stats
+                        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()))
+                        .unwrap_or_else(|| (0.into(), 0.into()));
+                    self.characteristics
+                        .emerge_sacrificed_pt
+                        .insert(spell_obj, emerge_pt);
                 }
                 if matches!(resource, CastResource::Casualty(_))
                     && let Some(spell_obj) = spell_obj
@@ -1476,7 +1484,13 @@ impl EffectWindow {
                 ));
             }
         }
-        self.pay_supplementary_cast_extra_costs(resources, entry, turn, append)?;
+        self.pay_supplementary_cast_extra_costs(
+            resources,
+            entry,
+            turn,
+            reserved_unrestricted,
+            append,
+        )?;
         Ok(Vec::new())
     }
 
@@ -1498,6 +1512,7 @@ impl EffectWindow {
         resources: &[CastResource],
         entry: StackEntryId,
         turn: Option<&TurnScheduler>,
+        reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let Some(stack_entry) = self
@@ -1560,13 +1575,18 @@ impl EffectWindow {
         if let ProgramKind::Spell(spell) = &program.kind
             && let Some(modes) = &spell.modes
             && let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)
-            && payload.modes.len() > usize::from(modes.maximum)
         {
-            for cost in &program.additional_cast_costs {
-                if let crate::program::AdditionalCastCost::EntwineExtra { extra, .. } = cost {
-                    supplementary.extend(extra.iter().cloned());
+            if payload.modes.len() > usize::from(modes.maximum) {
+                for cost in &program.additional_cast_costs {
+                    if let crate::program::AdditionalCastCost::EntwineExtra { extra, .. } = cost {
+                        supplementary.extend(extra.iter().cloned());
+                    }
                 }
             }
+            supplementary.extend(Self::escalate_extra_costs_for_modes(
+                modes,
+                payload.modes.len(),
+            ));
         }
         if stack_entry.bought_back() {
             for cost in &program.additional_cast_costs {
@@ -1612,8 +1632,16 @@ impl EffectWindow {
                         | crate::program::ConditionalCastCost::Harmonize(_)
                 )
             );
+        let evaluated_for_static = self.evaluated_characteristics()?;
+        let spell_view_for_static = self
+            .window
+            .spell_object(&stack_entry)
+            .and_then(|obj| evaluated_for_static.get(obj));
+        let effective_gy_self_cast = spell_view_for_static
+            .and_then(|v| v.printed_text.graveyard_self_cast.as_ref())
+            .or(program.graveyard_self_cast.as_ref());
         let gy_alt_exiles_self = matches!(
-            &program.graveyard_self_cast,
+            effective_gy_self_cast,
             Some(
                 crate::program::GraveyardSelfCast::WithAlternativeCost {
                     exile_if_graveyard: true,
@@ -1645,16 +1673,11 @@ impl EffectWindow {
                 crate::program::GraveyardSelfCast::WithExtraCost(extra)
                 | crate::program::GraveyardSelfCast::WithAlternativeCost { extra, .. }
                 | crate::program::GraveyardSelfCast::ConditionalAlternative { extra, .. },
-            ) = &program.graveyard_self_cast
+            ) = effective_gy_self_cast
         {
             supplementary.extend(extra.iter().cloned());
         }
-        let evaluated_for_static = self.evaluated_characteristics()?;
-        if let Some(spell_view) = self
-            .window
-            .spell_object(&stack_entry)
-            .and_then(|obj| evaluated_for_static.get(obj))
-        {
+        if let Some(spell_view) = spell_view_for_static {
             let target_count = i64::try_from(stack_entry.targets().targets().len()).unwrap_or(0);
             supplementary.extend(self.collect_static_spell_extra_costs(
                 &evaluated_for_static,
@@ -1690,6 +1713,7 @@ impl EffectWindow {
             selected_objects,
             stack_entry.chosen_x(),
             turn,
+            reserved_unrestricted,
             append,
         )
     }

@@ -56,6 +56,7 @@ impl EffectWindow {
             ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
                 self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
             )),
+            ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(live.intensity))),
             ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.times_attacked_this_turn(id),
             ))),
@@ -190,6 +191,7 @@ impl EffectWindow {
             ObjectStatKind::UniqueVowelsInName => Some(RulesInteger::from_usize(
                 crate::program::count_unique_vowels_in_names(&lki.current_names),
             )),
+            ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(lki.intensity))),
             ObjectStatKind::MutatedCount
             | ObjectStatKind::TimesAttackedThisTurn
             | ObjectStatKind::EntryChosenNumber
@@ -308,6 +310,7 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(app.colors.len())),
+            ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(app.intensity))),
             ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
                 self.window
                     .cards()
@@ -960,6 +963,25 @@ impl EffectWindow {
         explicit_source: Option<ObjectId>,
         step_override: Option<crate::turn::Step>,
     ) -> Result<RulesInteger, EffectError> {
+        self.resolve_value_expr_with_entry(
+            controller,
+            expr,
+            cursor,
+            explicit_source,
+            step_override,
+            None,
+        )
+    }
+
+    pub(super) fn resolve_value_expr_with_entry(
+        &self,
+        controller: SeatId,
+        expr: &crate::program::ValueExpr,
+        cursor: Option<&ResolutionCursor>,
+        explicit_source: Option<ObjectId>,
+        step_override: Option<crate::turn::Step>,
+        explicit_entry: Option<&crate::stack_window::StackEntry>,
+    ) -> Result<RulesInteger, EffectError> {
         use crate::program::{
             AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
             PlayerStatExpr, SourceStateExpr, SubtypeFilter, ValueExpr, ValueObjectRef, ValueZone,
@@ -994,72 +1016,80 @@ impl EffectWindow {
         match expr {
             ValueExpr::Literal(value) => Ok(value.clone()),
             ValueExpr::Scale { expr, factor } => Ok(self
-                .resolve_value_expr_with_source_and_step(
+                .resolve_value_expr_with_entry(
                     controller,
                     expr,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?
                 .times(factor)),
             ValueExpr::UnaryMath { expr, op } => {
-                let value = self.resolve_value_expr_with_source_and_step(
+                let value = self.resolve_value_expr_with_entry(
                     controller,
                     expr,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 op.evaluate(value).ok_or(EffectError::InconsistentProgram)
             }
             ValueExpr::Add(a, b) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     a,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     b,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 Ok(lhs.plus(&rhs))
             }
             ValueExpr::Mul(a, b) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     a,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     b,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 Ok(lhs.times(&rhs))
             }
             ValueExpr::Sub(a, b) => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     a,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     b,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 Ok(lhs.minus(&rhs))
             }
@@ -1129,7 +1159,8 @@ impl EffectWindow {
                 )
             }
             ValueExpr::OpponentMaxCount { zone, filter }
-            | ValueExpr::OpponentMinCount { zone, filter } => {
+            | ValueExpr::OpponentMinCount { zone, filter }
+            | ValueExpr::AnyPlayerMaxCount { zone, filter } => {
                 let mut bound_filter = **filter;
                 if let Some(slot) = bound_filter.chosen_type_slot() {
                     let selected = cursor
@@ -1146,16 +1177,19 @@ impl EffectWindow {
                 } else {
                     resolve_ability_source()
                 };
-                let bound_expr = if matches!(expr, ValueExpr::OpponentMinCount { .. }) {
-                    ValueExpr::OpponentMinCount {
+                let bound_expr = match expr {
+                    ValueExpr::OpponentMinCount { .. } => ValueExpr::OpponentMinCount {
                         zone: *zone,
                         filter: Box::new(bound_filter),
-                    }
-                } else {
-                    ValueExpr::OpponentMaxCount {
+                    },
+                    ValueExpr::AnyPlayerMaxCount { .. } => ValueExpr::AnyPlayerMaxCount {
                         zone: *zone,
                         filter: Box::new(bound_filter),
-                    }
+                    },
+                    _ => ValueExpr::OpponentMaxCount {
+                        zone: *zone,
+                        filter: Box::new(bound_filter),
+                    },
                 };
                 self.eval_via_world_at(controller, &bound_expr, ability_source, step_override)
             }
@@ -1206,35 +1240,39 @@ impl EffectWindow {
                 then_value,
                 else_value,
             } => {
-                let lhs = self.resolve_value_expr_with_source_and_step(
+                let lhs = self.resolve_value_expr_with_entry(
                     controller,
                     left,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
-                let rhs = self.resolve_value_expr_with_source_and_step(
+                let rhs = self.resolve_value_expr_with_entry(
                     controller,
                     right,
                     cursor,
                     explicit_source,
                     step_override,
+                    explicit_entry,
                 )?;
                 if comparison.evaluate(&lhs, &rhs) {
-                    self.resolve_value_expr_with_source_and_step(
+                    self.resolve_value_expr_with_entry(
                         controller,
                         then_value,
                         cursor,
                         explicit_source,
                         step_override,
+                        explicit_entry,
                     )
                 } else {
-                    self.resolve_value_expr_with_source_and_step(
+                    self.resolve_value_expr_with_entry(
                         controller,
                         else_value,
                         cursor,
                         explicit_source,
                         step_override,
+                        explicit_entry,
                     )
                 }
             }
@@ -1246,25 +1284,65 @@ impl EffectWindow {
                 };
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
-                let Some(cursor) = self.resolution_cursor() else {
+                if let Some(target_entry) = explicit_entry
+                    && cursor.is_none()
+                {
+                    let matched = matches!(
+                        self.payloads.get(&target_entry.id()),
+                        Some(StackPayload::Instructions(payload))
+                            if payload.revealed_cost_card.as_ref().is_some_and(|revealed| {
+                                evaluated.get(revealed.object).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        **filter,
+                                        view,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                            })
+                    );
+                    return Ok(RulesInteger::from(i64::from(matched)));
+                }
+                let Some(active_cursor) = cursor.or_else(|| self.resolution_cursor()) else {
                     return Ok(0.into());
                 };
-                let count = cursor
-                    .results
-                    .last_action_lki
-                    .iter()
-                    .filter(|o| {
-                        self.matches_object_filter(
-                            **filter,
-                            o,
-                            controller,
-                            ability_source,
-                            &excluded,
-                            &evaluated,
-                        )
-                    })
-                    .count();
-                Ok(RulesInteger::from_usize(count))
+                if !active_cursor.results.last_action_lki.is_empty() {
+                    let count = active_cursor
+                        .results
+                        .last_action_lki
+                        .iter()
+                        .filter(|o| {
+                            self.matches_object_filter(
+                                **filter,
+                                o,
+                                controller,
+                                ability_source,
+                                &excluded,
+                                &evaluated,
+                            )
+                        })
+                        .count();
+                    return Ok(RulesInteger::from_usize(count));
+                }
+                let matched = matches!(
+                    self.payloads.get(&active_cursor.entry),
+                    Some(StackPayload::Instructions(payload))
+                        if payload.revealed_cost_card.as_ref().is_some_and(|revealed| {
+                            evaluated.get(revealed.object).is_some_and(|view| {
+                                self.matches_object_filter(
+                                    **filter,
+                                    view,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            })
+                        })
+                );
+                Ok(RulesInteger::from(i64::from(matched)))
             }
             ValueExpr::DistinctManaValuesInGraveyard(role) => {
                 let seat = if *role == crate::program::ResolvingPlayer::Controller {
@@ -2030,10 +2108,67 @@ impl EffectWindow {
                 (ValueObjectRef::AbilitySource, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    Ok(self
+                    let live = self
                         .current_characteristics(source_id)?
-                        .and_then(|v| self.read_live_object_stat(source_id, &v, *stat))
-                        .unwrap_or_else(|| match stat {
+                        .and_then(|v| self.read_live_object_stat(source_id, &v, *stat));
+                    let lki = if live.is_none() {
+                        if let Some(val) = self
+                            .resolving_source_lki(source_id)
+                            .and_then(|v| self.read_live_object_stat(source_id, v, *stat))
+                        {
+                            Some(val)
+                        } else {
+                            // CR 608.2h / 113.7a: when a triggered ability's source has left the
+                            // battlefield (e.g., dies triggers referencing its power/toughness),
+                            // use its last-known battlefield appearance.
+                            let appearance_lki = self
+                                .departed_reflexive_sources
+                                .get(&source_id)
+                                .map(|app| (app, None))
+                                .or_else(|| {
+                                    self.growth_last_known
+                                        .get(&source_id)
+                                        .map(|app| (app, None))
+                                })
+                                .or_else(|| {
+                                    let trigger = cursor
+                                        .and_then(|c| self.execution_bindings(c.entry))
+                                        .or_else(|| {
+                                            self.window
+                                                .resolving()
+                                                .or_else(|| self.window.checking_targets())
+                                                .and_then(|e| self.execution_bindings(e.id()))
+                                        })
+                                        .and_then(|b| b.trigger.as_ref())?;
+                                    trigger
+                                        .causes
+                                        .members()
+                                        .iter()
+                                        .find_map(|member| match &member.related {
+                                            crate::occurrence::TriggerRelated::ZoneChange {
+                                                before,
+                                                after,
+                                            } if before.object.id() == source_id => {
+                                                Some((before, Some(after.object.id())))
+                                            }
+                                            _ => None,
+                                        })
+                                        .or_else(|| {
+                                            (trigger.source.object.id() == source_id)
+                                                .then_some((&trigger.source, None))
+                                        })
+                                });
+                            if let Some((app, fallback_id)) = appearance_lki {
+                                let evaluated = self.evaluated_characteristics()?;
+                                self.read_appearance_stat(app, fallback_id, None, *stat, &evaluated)
+                            } else {
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    Ok(live.or(lki).unwrap_or_else(|| match stat {
                             ObjectStatKind::ManaValue => self
                                 .permanent_mana_value(source_id)
                                 .or_else(|| {
@@ -2049,6 +2184,23 @@ impl EffectWindow {
                                     .get(source_id)
                                     .map_or(0, |c| c.times_mutated()),
                             ),
+                            ObjectStatKind::Intensity => {
+                                let intensity = self
+                                    .window
+                                    .cards()
+                                    .get(source_id)
+                                    .map_or(0, |obj| {
+                                        let starting = self
+                                            .copiable_program(source_id)
+                                            .map_or(0, |p| p.starting_intensity);
+                                        self.characteristics.intensity_for(
+                                            obj.origin(),
+                                            source_id,
+                                            starting,
+                                        )
+                                    });
+                                RulesInteger::from(i64::from(intensity))
+                            }
                             ObjectStatKind::ModesChosen => RulesInteger::from_usize(
                                 self.characteristics
                                     .spell_chosen_mode_counts
@@ -2166,9 +2318,53 @@ impl EffectWindow {
                 (ValueObjectRef::AttachedHost, stat) => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    let Some(TargetRef::Object(host_id)) = self.attached_to(source_id) else {
+                    let resolving_trigger = self.window.resolving().and_then(|e| {
+                        let StackPayload::Instructions(payload) = self.payloads.get(&e.id())?
+                        else {
+                            return None;
+                        };
+                        payload.bindings.trigger.as_ref()
+                    });
+                    let host_id = match self.attachment_host_for_ability(source_id) {
+                        Some(TargetRef::Object(id)) => Some(id),
+                        _ => resolving_trigger.and_then(|trig| {
+                            trig.causes.members().iter().find_map(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::ZoneChange {
+                                    before, ..
+                                } => Some(before.object.id()),
+                                _ => None,
+                            })
+                        }),
+                    };
+                    let Some(host_id) = host_id else {
                         return Ok(0.into());
                     };
+                    if let Some(v) = self
+                        .current_characteristics(host_id)?
+                        .filter(|c| c.zone == ObjectZone::Battlefield)
+                        && let Some(val) = self.read_live_object_stat(host_id, &v, *stat)
+                    {
+                        return Ok(val);
+                    }
+                    // LKI fallback when the attached host has already left the battlefield (CR 608.2h).
+                    if let Some(trigger) = resolving_trigger {
+                        let evaluated = self.evaluated_characteristics()?;
+                        for member in trigger.causes.members() {
+                            if let crate::occurrence::TriggerRelated::ZoneChange { before, .. } =
+                                &member.related
+                                && before.object.id() == host_id
+                                && let Some(val) = self.read_appearance_stat(
+                                    before,
+                                    Some(host_id),
+                                    None,
+                                    *stat,
+                                    &evaluated,
+                                )
+                            {
+                                return Ok(val);
+                            }
+                        }
+                    }
                     Ok(self
                         .current_characteristics(host_id)?
                         .and_then(|v| self.read_live_object_stat(host_id, &v, *stat))
@@ -2265,6 +2461,18 @@ impl EffectWindow {
                             .count();
                         return Ok(RulesInteger::from_usize(shared));
                     }
+                    if let crate::occurrence::TriggerRelated::ZoneChange { before, after } =
+                        &member.related
+                        && before.object.zone() == ObjectZone::Battlefield
+                        && after.object.zone() != ObjectZone::Battlefield
+                    {
+                        let shared = before
+                            .colors
+                            .iter()
+                            .filter(|c| chosen_mask.contains(**c))
+                            .count();
+                        return Ok(RulesInteger::from_usize(shared));
+                    }
                     if let Some(id) = member.subject_object_id()
                         && let Some(v) = self.current_characteristics(id)?
                     {
@@ -2285,6 +2493,35 @@ impl EffectWindow {
                     let Some(member) = binding.causes.members().first() else {
                         return Ok(0.into());
                     };
+                    // CR 603.10a / CR 608.2h: when a leaves-the-battlefield / dies trigger
+                    // inspects the triggering object's characteristics, use its last-known
+                    // battlefield information (`before`) rather than the new object in its
+                    // destination zone (e.g. graveyard printed power/toughness).
+                    if let crate::occurrence::TriggerRelated::ZoneChange { before, after } =
+                        &member.related
+                        && before.object.zone() == ObjectZone::Battlefield
+                        && after.object.zone() != ObjectZone::Battlefield
+                    {
+                        let evaluated = self.evaluated_characteristics()?;
+                        if let Some(val) = self.read_appearance_stat(
+                            before,
+                            Some(after.object.id()),
+                            None,
+                            *stat,
+                            &evaluated,
+                        ) {
+                            return Ok(val);
+                        }
+                        if matches!(
+                            stat,
+                            ObjectStatKind::Power
+                                | ObjectStatKind::BasePower
+                                | ObjectStatKind::Toughness
+                                | ObjectStatKind::BaseToughness
+                        ) {
+                            return Ok(0.into());
+                        }
+                    }
                     let Some(id) = member.subject_object_id() else {
                         return Ok(0.into());
                     };
@@ -2339,6 +2576,16 @@ impl EffectWindow {
                         ObjectStatKind::MutatedCount => Ok(RulesInteger::from_usize(
                             self.window.cards().get(id).map_or(0, |c| c.times_mutated()),
                         )),
+                        ObjectStatKind::Intensity => {
+                            let intensity = self.window.cards().get(id).map_or(0, |obj| {
+                                let starting = self
+                                    .copiable_program(id)
+                                    .map_or(0, |p| p.starting_intensity);
+                                self.characteristics
+                                    .intensity_for(obj.origin(), id, starting)
+                            });
+                            Ok(RulesInteger::from(i64::from(intensity)))
+                        }
                         ObjectStatKind::TimesAttackedThisTurn => Ok(RulesInteger::from(i64::from(
                             self.characteristics.times_attacked_this_turn(id),
                         ))),
@@ -2769,6 +3016,9 @@ impl EffectWindow {
                                 |(ch, n)| crate::program::count_letter_occurrences_in_names(n, ch),
                             )))
                         }
+                        ObjectStatKind::TriggeredAbilityCount => Ok(RulesInteger::from_usize(
+                            live.map_or(0, |o| o.printed_text.triggered.len()),
+                        )),
                         other => {
                             let meta = crate::characteristics::world_eval::printing_metadata_for(
                                 target_id,
@@ -3189,27 +3439,44 @@ impl EffectWindow {
             ValueExpr::CounterCount { subject, kind } => match subject {
                 CounterSubjectRef::AbilitySource => {
                     if let Some(source_id) = explicit_source {
+                        if self.window.cards().get(source_id).is_some() {
+                            return Ok(match kind {
+                                Some(k) => self.counters_of_kind(source_id, *k),
+                                None => self.characteristics.total_permanent_counters(source_id),
+                            });
+                        }
+                        if let Some(app) = self.departed_reflexive_sources.get(&source_id) {
+                            return Ok(match kind {
+                                Some(CounterKind::PlusOne) => app
+                                    .battlefield_counters
+                                    .as_ref()
+                                    .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                                Some(other) => app
+                                    .battlefield_all_counters
+                                    .as_ref()
+                                    .and_then(|map| map.get(other))
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()),
+                                None => app
+                                    .battlefield_total_counters
+                                    .clone()
+                                    .unwrap_or_else(|| 0.into()),
+                            });
+                        }
+                        if let Some(res_entry) = explicit_entry.or_else(|| self.window.resolving())
+                            && self.entry_source_object(Some(res_entry)) == Some(source_id)
+                        {
+                            return self.source_counter_value_at_resolution(res_entry, *kind);
+                        }
                         return Ok(match kind {
                             Some(k) => self.counters_of_kind(source_id, *k),
                             None => self.characteristics.total_permanent_counters(source_id),
                         });
                     }
-                    let entry = self
-                        .window
-                        .resolving()
+                    let entry = explicit_entry
+                        .or_else(|| self.window.resolving())
                         .ok_or(EffectError::WrongResolutionFrame)?;
-                    match kind {
-                        Some(k) => self.source_counter_value_at_resolution(entry, *k),
-                        None => {
-                            let source_id = match entry.kind() {
-                                StackKind::CardSpell(source) => *source,
-                                StackKind::ActivatedAbility { source }
-                                | StackKind::TriggeredAbility { source } => source.id(),
-                                _ => return Err(EffectError::InconsistentProgram),
-                            };
-                            Ok(self.characteristics.total_permanent_counters(source_id))
-                        }
-                    }
+                    self.source_counter_value_at_resolution(entry, *kind)
                 }
                 CounterSubjectRef::TargetObject => {
                     let entry = self
@@ -3314,7 +3581,9 @@ impl EffectWindow {
                 CounterSubjectRef::AttachedHost => {
                     let source_id =
                         resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
-                    let Some(TargetRef::Object(host_id)) = self.attached_to(source_id) else {
+                    let Some(TargetRef::Object(host_id)) =
+                        self.attachment_host_for_ability(source_id)
+                    else {
                         return Ok(0.into());
                     };
                     Ok(match kind {
@@ -3438,7 +3707,7 @@ impl EffectWindow {
                     let host_id = match host {
                         ValueObjectRef::AbilitySource => source_id,
                         ValueObjectRef::AttachedHost => {
-                            source_id.and_then(|sid| match self.attached_to(sid) {
+                            source_id.and_then(|sid| match self.attachment_host_for_ability(sid) {
                                 Some(TargetRef::Object(hid)) => Some(hid),
                                 _ => None,
                             })
@@ -4434,12 +4703,12 @@ impl EffectWindow {
                             .and_then(|b| b.trigger.as_ref())
                             .map(|t| t.source.object.id())
                             .or_else(resolve_ability_source),
-                        ValueObjectRef::AttachedHost => {
-                            resolve_ability_source().and_then(|src| match self.attached_to(src) {
+                        ValueObjectRef::AttachedHost => resolve_ability_source().and_then(|src| {
+                            match self.attachment_host_for_ability(src) {
                                 Some(TargetRef::Object(host)) => Some(host),
                                 _ => None,
-                            })
-                        }
+                            }
+                        }),
                         ValueObjectRef::TargetObject => self
                             .window
                             .resolving()
@@ -4548,12 +4817,12 @@ impl EffectWindow {
                             .and_then(|b| b.trigger.as_ref())
                             .map(|t| t.source.object.id())
                             .or_else(resolve_ability_source),
-                        ValueObjectRef::AttachedHost => {
-                            resolve_ability_source().and_then(|src| match self.attached_to(src) {
+                        ValueObjectRef::AttachedHost => resolve_ability_source().and_then(|src| {
+                            match self.attachment_host_for_ability(src) {
                                 Some(TargetRef::Object(host)) => Some(host),
                                 _ => None,
-                            })
-                        }
+                            }
+                        }),
                         ValueObjectRef::TargetObject => self
                             .window
                             .resolving()
@@ -6628,16 +6897,19 @@ impl EffectWindow {
                             resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
-                        evaluated.get(source_id).is_some_and(|permanent| {
-                            self.matches_object_filter(
-                                **filter,
-                                permanent,
-                                controller,
-                                Some(source_id),
-                                &excluded,
-                                &evaluated,
-                            )
-                        })
+                        evaluated
+                            .get(source_id)
+                            .or_else(|| self.resolving_source_lki(source_id))
+                            .is_some_and(|permanent| {
+                                self.matches_object_filter(
+                                    **filter,
+                                    permanent,
+                                    controller,
+                                    Some(source_id),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            })
                     }
                     MatchObjectRef::TargetObject => {
                         let entry = self
@@ -6717,38 +6989,85 @@ impl EffectWindow {
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
                         let source_id = resolve_ability_source();
-                        binding
-                            .causes
-                            .members()
-                            .first()
-                            .and_then(|m| m.subject_object_id())
-                            .and_then(|id| evaluated.get(id))
-                            .is_some_and(|permanent| {
-                                self.matches_object_filter(
-                                    **filter, permanent, controller, source_id, &excluded,
-                                    &evaluated,
-                                )
-                            })
+                        let first_member = binding.causes.members().first();
+                        // CR 603.10 / 608.2h: for leaves-the-battlefield triggers checking
+                        // battlefield-only states (attacking, blocking, tapped, counters, etc.),
+                        // evaluate against the pre-departure LKI appearance.
+                        if let Some(crate::occurrence::TriggerRelated::ZoneChange { before, after }) =
+                            first_member.map(|m| &m.related)
+                            && before.object.zone() == ObjectZone::Battlefield
+                            && after.object.zone() != ObjectZone::Battlefield
+                        {
+                            let snap = self.snapshot_from_appearance(before);
+                            self.snapshot_matches_filter(&snap, **filter, controller, source_id)
+                        } else {
+                            first_member
+                                .and_then(|m| m.subject_object_id())
+                                .and_then(|id| evaluated.get(id))
+                                .is_some_and(|permanent| {
+                                    self.matches_object_filter(
+                                        **filter, permanent, controller, source_id, &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                        }
                     }
                     MatchObjectRef::AttachedHost => {
                         let source_id =
                             resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
-                        match self.attached_to(source_id) {
-                            Some(TargetRef::Object(host)) => {
-                                evaluated.get(host).is_some_and(|permanent| {
-                                    self.matches_object_filter(
-                                        **filter,
-                                        permanent,
-                                        controller,
-                                        Some(source_id),
-                                        &excluded,
-                                        &evaluated,
-                                    )
+                        let host_opt = self.attachment_host_for_ability(source_id);
+                        if let Some(TargetRef::Object(host)) = host_opt
+                            && let Some(permanent) = evaluated.get(host)
+                        {
+                            self.matches_object_filter(
+                                **filter,
+                                permanent,
+                                controller,
+                                Some(source_id),
+                                &excluded,
+                                &evaluated,
+                            )
+                        } else {
+                            // LKI fallback (CR 603.10a / 608.2h): when the attached host has
+                            // already left the battlefield (e.g. a dies trigger's intervening-if
+                            // re-checked on resolution), match against the pre-departure
+                            // SupportedAppearance recorded in the trigger cause.
+                            let trigger_before = cursor
+                                .and_then(|c| self.execution_bindings(c.entry))
+                                .or_else(|| {
+                                    self.window
+                                        .resolving()
+                                        .and_then(|entry| self.execution_bindings(entry.id()))
                                 })
-                            }
-                            _ => false,
+                                .and_then(|b| b.trigger.as_ref())
+                                .and_then(|t| {
+                                    let expected_host = host_opt.or(t.source.attached_to);
+                                    t.causes.members().iter().find_map(|m| match &m.related {
+                                        crate::occurrence::TriggerRelated::ZoneChange {
+                                            before,
+                                            ..
+                                        } if expected_host
+                                            == Some(TargetRef::Object(before.object.id())) =>
+                                        {
+                                            Some(before)
+                                        }
+                                        _ => None,
+                                    })
+                                });
+                            trigger_before.is_some_and(|before| {
+                                let snap = self.snapshot_from_appearance(before);
+                                self.object_or_lki_passes_filter(
+                                    Some(before.object.id()),
+                                    None,
+                                    Some(&snap),
+                                    **filter,
+                                    controller,
+                                    Some(source_id),
+                                    &evaluated,
+                                )
+                            })
                         }
                     }
                     MatchObjectRef::LastAffected
@@ -6860,11 +7179,11 @@ impl EffectWindow {
                     Ok(amount)
                 }
                 EventValueKind::ChosenX => {
-                    let Some(entry) = self
-                        .window
-                        .resolving()
-                        .filter(|entry| cursor.is_none_or(|c| c.entry == entry.id()))
-                    else {
+                    let Some(entry) = explicit_entry.or_else(|| {
+                        self.window
+                            .resolving()
+                            .filter(|entry| cursor.is_none_or(|c| c.entry == entry.id()))
+                    }) else {
                         return Ok(explicit_source
                             .and_then(|id| self.characteristics.cast_summaries.get(&id))
                             .and_then(|s| s.chosen_x.clone())
@@ -6876,54 +7195,94 @@ impl EffectWindow {
                     if let Some(binding) = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
-                        && let [member] = binding.causes.members()
                     {
-                        match &member.related {
-                            crate::occurrence::TriggerRelated::ZoneChange { before, .. } => {
-                                return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
-                            }
-                            crate::occurrence::TriggerRelated::SpellCast(cast) => {
-                                let x = cast
-                                    .spell()
-                                    .spell_x
-                                    .clone()
-                                    .or_else(|| {
-                                        self.characteristics
-                                            .cast_summaries
-                                            .get(&cast.spell().object.id())
-                                            .and_then(|s| s.chosen_x.clone())
-                                    })
-                                    .or_else(|| {
-                                        self.window
-                                            .entries()
-                                            .iter()
-                                            .find(|e| e.id() == cast.entry())
-                                            .and_then(|e| e.chosen_x().cloned())
-                                    });
-                                return Ok(x.unwrap_or_else(|| 0.into()));
-                            }
-                            crate::occurrence::TriggerRelated::ReflexiveTrigger {
-                                chosen_x: Some(x),
-                                ..
-                            } => {
-                                return Ok(x.clone());
-                            }
-                            crate::occurrence::TriggerRelated::StatusChange(sc) => {
-                                if let Some(x) = self
-                                    .characteristics
-                                    .cast_summaries
-                                    .get(&sc.after.id())
-                                    .and_then(|s| s.chosen_x.clone())
-                                {
-                                    return Ok(x);
+                        if let [member] = binding.causes.members() {
+                            match &member.related {
+                                crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
+                                    if let Some(x) = before
+                                        .spell_x
+                                        .clone()
+                                        .or_else(|| {
+                                            self.characteristics
+                                                .cast_summaries
+                                                .get(&after.object.id())
+                                                .and_then(|s| s.chosen_x.clone())
+                                        })
+                                        .or_else(|| {
+                                            self.characteristics
+                                                .cast_summaries
+                                                .get(&before.object.id())
+                                                .and_then(|s| s.chosen_x.clone())
+                                        })
+                                    {
+                                        return Ok(x);
+                                    }
+                                    return Ok(0.into());
                                 }
-                            }
-                            crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
-                                if let Some(x) = self.characteristics.monstrous_x.get(obj) {
+                                crate::occurrence::TriggerRelated::Discard { before, .. } => {
+                                    return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
+                                }
+                                crate::occurrence::TriggerRelated::TokenCreated {
+                                    after, ..
+                                } => {
+                                    return Ok(self
+                                        .characteristics
+                                        .cast_summaries
+                                        .get(&after.object.id())
+                                        .and_then(|s| s.chosen_x.clone())
+                                        .unwrap_or_else(|| 0.into()));
+                                }
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    let x = cast
+                                        .spell()
+                                        .spell_x
+                                        .clone()
+                                        .or_else(|| {
+                                            self.characteristics
+                                                .cast_summaries
+                                                .get(&cast.spell().object.id())
+                                                .and_then(|s| s.chosen_x.clone())
+                                        })
+                                        .or_else(|| {
+                                            self.window
+                                                .entries()
+                                                .iter()
+                                                .find(|e| e.id() == cast.entry())
+                                                .and_then(|e| e.chosen_x().cloned())
+                                        });
+                                    return Ok(x.unwrap_or_else(|| 0.into()));
+                                }
+                                crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                                    chosen_x: Some(x),
+                                    ..
+                                } => {
                                     return Ok(x.clone());
                                 }
+                                crate::occurrence::TriggerRelated::StatusChange(sc) => {
+                                    if let Some(x) = self
+                                        .characteristics
+                                        .cast_summaries
+                                        .get(&sc.after.id())
+                                        .and_then(|s| s.chosen_x.clone())
+                                    {
+                                        return Ok(x);
+                                    }
+                                }
+                                crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
+                                    if let Some(x) = self.characteristics.monstrous_x.get(obj) {
+                                        return Ok(x.clone());
+                                    }
+                                }
+                                _ => {}
                             }
-                            _ => {}
+                        }
+                        if let Some(x) = self
+                            .characteristics
+                            .cast_summaries
+                            .get(&binding.source.object.id())
+                            .and_then(|s| s.chosen_x.clone())
+                        {
+                            return Ok(x);
                         }
                     }
                     Ok(0.into())
@@ -6963,13 +7322,58 @@ impl EffectWindow {
                         .unwrap_or_else(|| 0.into()))
                 }
                 EventValueKind::KickerCount(index) => {
-                    if let Some(entry) = self.window.resolving() {
-                        Ok(entry
-                            .kicker_choices()
-                            .get(index)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into()))
-                    } else if let Some(src_id) = explicit_source {
+                    if let Some(entry) = explicit_entry.or_else(|| self.window.resolving()) {
+                        match entry.kind() {
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                return Ok(entry
+                                    .kicker_choices()
+                                    .get(index)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()));
+                            }
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => {
+                                let src_id = explicit_source.unwrap_or_else(|| source.id());
+                                if let Some(count) = self
+                                    .characteristics
+                                    .kicker_counts
+                                    .get(&src_id)
+                                    .and_then(|m| m.get(index))
+                                {
+                                    return Ok(count.clone());
+                                }
+                                if let Some(count) = cursor
+                                    .and_then(|c| self.execution_bindings(c.entry))
+                                    .and_then(|b| b.trigger.as_ref())
+                                    .and_then(|binding| {
+                                        let [member] = binding.causes.members() else {
+                                            return None;
+                                        };
+                                        let crate::occurrence::TriggerRelated::ZoneChange {
+                                            before,
+                                            ..
+                                        } = &member.related
+                                        else {
+                                            return None;
+                                        };
+                                        before.kicker_choices.get(index)
+                                    })
+                                {
+                                    return Ok(count.clone());
+                                }
+                                return Ok(
+                                    if *index == 0 && self.characteristics.kicked.contains(&src_id)
+                                    {
+                                        1.into()
+                                    } else {
+                                        0.into()
+                                    },
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(src_id) = explicit_source {
                         Ok(self
                             .characteristics
                             .kicker_counts
@@ -7009,34 +7413,98 @@ impl EffectWindow {
                     Ok(i64::from(paid).into())
                 }
                 EventValueKind::Bargained => {
-                    let bargained = self
-                        .window
-                        .resolving()
-                        .is_some_and(crate::stack_window::StackEntry::bargained);
+                    let bargained = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
+                                entry.bargained() || entry.cast_summary().bargained
+                            }
+                            _ => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.bargained),
+                        }
+                    } else {
+                        self.window
+                            .resolving()
+                            .is_some_and(|entry| match entry.kind() {
+                                StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                    entry.bargained() || entry.cast_summary().bargained
+                                }
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&source.id())
+                                    .is_some_and(|s| s.bargained),
+                                _ => false,
+                            })
+                    };
                     Ok(i64::from(bargained).into())
                 }
                 EventValueKind::CastDuringOwnMain => {
-                    let during_main = self.window.resolving().is_some_and(
-                        crate::stack_window::StackEntry::controller_cast_during_own_main,
-                    );
+                    let during_main = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
+                                entry.controller_cast_during_own_main()
+                                    || entry.cast_summary().cast_during_own_main
+                            }
+                            _ => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.cast_during_own_main),
+                        }
+                    } else {
+                        self.window
+                            .resolving()
+                            .is_some_and(|entry| match entry.kind() {
+                                StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                    entry.controller_cast_during_own_main()
+                                        || entry.cast_summary().cast_during_own_main
+                                }
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&source.id())
+                                    .is_some_and(|s| s.cast_during_own_main),
+                                _ => false,
+                            })
+                    };
                     Ok(i64::from(during_main).into())
                 }
                 EventValueKind::CastFromGraveyard => {
-                    let entry = self
-                        .window
-                        .resolving()
-                        .ok_or(EffectError::WrongResolutionFrame)?;
-                    let v = match entry.kind() {
-                        StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
-                            entry.cast_from_graveyard || entry.cast_summary().cast_from_graveyard
+                    let v = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
+                                entry.cast_from_graveyard
+                                    || entry.cast_summary().cast_from_graveyard
+                            }
+                            _ => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.cast_from_graveyard),
                         }
-                        StackKind::ActivatedAbility { source }
-                        | StackKind::TriggeredAbility { source } => self
-                            .characteristics
-                            .cast_summaries
-                            .get(&source.id())
-                            .is_some_and(|s| s.cast_from_graveyard),
-                        _ => false,
+                    } else {
+                        let entry = self
+                            .window
+                            .resolving()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        match entry.kind() {
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                entry.cast_from_graveyard
+                                    || entry.cast_summary().cast_from_graveyard
+                            }
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&source.id())
+                                .is_some_and(|s| s.cast_from_graveyard),
+                            _ => false,
+                        }
                     };
                     Ok(i64::from(v).into())
                 }
@@ -7053,19 +7521,27 @@ impl EffectWindow {
                 | EventValueKind::Cleaved
                 | EventValueKind::EvidenceCollected
                 | EventValueKind::AdditionalCostPaid => {
-                    let summary = self
-                        .window
-                        .resolving()
-                        .and_then(|entry| match entry.kind() {
-                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                    let summary = if let Some(id) = explicit_source {
+                        match self.window.resolving() {
+                            Some(entry) if matches!(entry.kind(), StackKind::CardSpell(s) if *s == id) => {
                                 Some(entry.cast_summary())
                             }
-                            StackKind::ActivatedAbility { source }
-                            | StackKind::TriggeredAbility { source } => {
-                                self.characteristics.cast_summaries.get(&source.id())
-                            }
-                            _ => None,
-                        });
+                            _ => self.characteristics.cast_summaries.get(&id),
+                        }
+                    } else {
+                        self.window
+                            .resolving()
+                            .and_then(|entry| match entry.kind() {
+                                StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                    Some(entry.cast_summary())
+                                }
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => {
+                                    self.characteristics.cast_summaries.get(&source.id())
+                                }
+                                _ => None,
+                            })
+                    };
                     let val: RulesInteger = match kind {
                         EventValueKind::ManaSpentToCast => {
                             summary.map_or_else(|| 0.into(), |s| s.total_mana.clone())
@@ -7082,7 +7558,7 @@ impl EffectWindow {
                             source,
                             triggering_spell: false,
                         } => {
-                            let ability_source =
+                            let ability_source = explicit_source.or_else(|| {
                                 self.window
                                     .resolving()
                                     .and_then(|entry| match entry.kind() {
@@ -7092,7 +7568,8 @@ impl EffectWindow {
                                         }
                                         StackKind::CardSpell(s) => Some(*s),
                                         _ => None,
-                                    });
+                                    })
+                            });
                             summary.map_or_else(
                                 || 0.into(),
                                 |s| s.mana_spent_from_for_source(*source, ability_source),
@@ -7627,7 +8104,8 @@ impl EffectWindow {
                             }
                         }
                         MatchObjectRef::AttachedHost => {
-                            if let Some(TargetRef::Object(host)) = self.attached_to(source_id)
+                            if let Some(TargetRef::Object(host)) =
+                                self.attachment_host_for_ability(source_id)
                                 && let Some(card) = evaluated.get(host)
                             {
                                 subject_types.extend(card.current_types.iter().copied());

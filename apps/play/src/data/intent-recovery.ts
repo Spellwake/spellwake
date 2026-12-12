@@ -12,7 +12,12 @@ export type RecoverableAction<Draft, Command, Errors> =
       expected: IntentJournal<Command, Errors> | null;
       draft: Draft;
     }
-  | { type: "recover"; expected: IntentJournal<Command, Errors> };
+  | {
+      type: "recover";
+      expected: IntentJournal<Command, Errors>;
+      /** When true, only checks the prior attempt's disposition instead of re-sending an unknown one. */
+      checkOnly?: boolean;
+    };
 
 /** Exact immutable attempts are serialized under one durable slot, independent of domain dispatch. */
 export async function recoverIntent<Draft, Command, Errors>(
@@ -23,6 +28,8 @@ export async function recoverIntent<Draft, Command, Errors>(
     act: (
       action: IntentJournalAction<Command, Errors>,
     ) => Promise<IntentJournal<Command, Errors> | null>;
+    /** Clears an unapplied or definitively rejected attempt when its error shape cannot be stored. */
+    abandon?: () => Promise<void>;
     send: (command: Command) => Promise<ApiResponse<CommandAck>>;
     lookup: (
       command: Command,
@@ -33,7 +40,7 @@ export async function recoverIntent<Draft, Command, Errors>(
   // Forms can change while the exclusive lock is being acquired.
   const requested = structuredClone(input);
   if (!navigator.locks)
-    throw new Error("Save recovery is unavailable in this browser.");
+    throw new Error("Saving isn’t supported in this browser.");
   return navigator.locks.request(options.key, async () => {
     let saved: IntentJournal<Command, Errors> | null;
     if (requested.type === "submit") {
@@ -45,9 +52,7 @@ export async function recoverIntent<Draft, Command, Errors>(
     } else {
       saved = await options.act({ type: "refresh" });
       if (JSON.stringify(saved) !== JSON.stringify(requested.expected))
-        throw new Error(
-          "This attempt changed in another window. Review it before continuing.",
-        );
+        throw new Error("This changed in another window. Reload and retry.");
     }
     if (!saved) {
       const latest = await options.act({ type: "refresh" });
@@ -55,13 +60,11 @@ export async function recoverIntent<Draft, Command, Errors>(
         await options.refreshCurrent();
         throw new Error(
           latest.state === "unresolved"
-            ? "Another save needs confirmation. Recover it before saving."
-            : "A save changed in another window. Review your edits.",
+            ? "A previous save is still finishing. Try again."
+            : "This changed in another window. Reload and retry.",
         );
       }
-      throw new Error(
-        "The saved attempt is unavailable. Recover it before starting another.",
-      );
+      throw new Error("Couldn’t save right now. Try again.");
     }
     const command = saved.command;
     const observe = async (disposition: IntentDisposition<Errors>) => {
@@ -71,7 +74,7 @@ export async function recoverIntent<Draft, Command, Errors>(
         disposition,
       });
       if (!confirmed)
-        throw new Error("The result could not be saved. Recover this attempt.");
+        throw new Error("Couldn’t confirm the save. Try again.");
       return confirmed;
     };
     const send = async () => {
@@ -79,27 +82,67 @@ export async function recoverIntent<Draft, Command, Errors>(
       if (response.status === "success")
         return observe({ state: "accepted", response });
       const disposition = await options.lookup(command);
-      if (disposition.status === "success") return observe(disposition.data);
-      throw new Error(
-        "The result is not confirmed. Recover this attempt before saving again.",
-      );
+      if (disposition.status === "success") {
+        if (disposition.data.state === "unknown") {
+          const fallbackErrors =
+            response.status === "fail"
+              ? response.data
+              : {
+                  request:
+                    response.message ||
+                    "Couldn’t save right now. Try again.",
+                };
+          const settled = await options.act({
+            type: "observe",
+            command,
+            disposition: {
+              state: "rejected",
+              response: { status: "fail", data: fallbackErrors as Errors },
+            },
+          });
+          if (settled) return settled;
+          // The server confirmed no receipt was recorded; clear the unapplied slot so future saves are not blocked.
+          await options.abandon?.();
+          throw new Error(
+            response.status === "error"
+              ? response.message || "Couldn’t save right now. Try again."
+              : "Couldn’t save right now. Try again.",
+          );
+        }
+        return observe(disposition.data);
+      }
+      // If both send and lookup returned client rejections ("fail"), the server rejected the request shape
+      // before writing state; clear the slot so this attempt never traps subsequent saves.
+      if (response.status === "fail" && disposition.status === "fail") {
+        await options.abandon?.();
+        throw new Error("Couldn’t save right now. Try again.");
+      }
+      throw new Error("Couldn’t reach the server. Try again.");
     };
     let result = saved;
     if (saved.state === "unresolved") {
       if (requested.type === "recover") {
         const disposition = await options.lookup(command);
-        if (disposition.status !== "success")
-          throw new Error(
-            "The result could not be checked. Keep this attempt and retry recovery.",
-          );
-        result =
-          disposition.data.state === "unknown"
-            ? await send()
-            : await observe(disposition.data);
+        if (disposition.status !== "success") {
+          if (disposition.status === "fail") {
+            await options.abandon?.();
+            throw new Error("Couldn’t save right now. Try again.");
+          }
+          throw new Error("Couldn’t reach the server. Try again.");
+        }
+        if (disposition.data.state === "unknown") {
+          if (requested.checkOnly) {
+            await options.abandon?.();
+            return saved;
+          }
+          result = await send();
+        } else {
+          result = await observe(disposition.data);
+        }
       } else result = await send();
     }
     if (result.state === "unresolved")
-      throw new Error("This attempt is still processing. Try recovery again.");
+      throw new Error("Still saving. Try again in a moment.");
     // Each domain rechecks the initiating session before refreshing current UI.
     await options.refreshCurrent();
     return result;

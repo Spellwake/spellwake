@@ -20,16 +20,24 @@ type Studio = {
 };
 
 let studio: Studio | null = null;
+const contextBoundRenderers = new WeakSet<THREE.WebGLRenderer>();
 let queue: Promise<unknown> = Promise.resolve();
 let pending = 0;
 let release = 0;
 const RELEASE_AFTER_MS = 4000;
 
 function open(): Studio {
-  if (studio) return studio;
   const renderer = sharedWebGLStudio.getRenderer();
-  if (!renderer) {
+  if (!renderer || renderer.getContext().isContextLost()) {
+    studio = null;
     throw new Error("Shared WebGL studio renderer unavailable.");
+  }
+  if (studio && studio.renderer === renderer) return studio;
+  if (!contextBoundRenderers.has(renderer)) {
+    contextBoundRenderers.add(renderer);
+    renderer.domElement.addEventListener("webglcontextlost", () => {
+      studio = null;
+    });
   }
   const scene = new THREE.Scene();
   const environment = light(scene, renderer);
@@ -49,28 +57,43 @@ function open(): Studio {
 
 function close(): void {
   if (!studio || pending > 0) return;
-  studio.environment.dispose();
+  // Environment texture is cached per WebGLRenderer inside pack-model.ts.
   studio = null;
 }
 
 async function draw(print: PackPrint, width: number): Promise<ImageBitmap> {
-  const { renderer, scene, camera } = open();
+  const initial = open();
   const height = Math.round((width * PACK.height) / PACK.width);
-  renderer.setPixelRatio(1);
-  renderer.setSize(width, height, false);
-  renderer.toneMappingExposure = 0.98;
-  renderer.setClearColor(0x000000, 0);
   const baked = await createBakedPackInstance(print, {
-    anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+    anisotropy: Math.min(8, initial.renderer.capabilities.getMaxAnisotropy()),
     resolution: 1024,
   });
-  scene.add(baked.group);
+  let addedToScene: THREE.Scene | null = null;
   try {
-    renderer.render(scene, camera);
+    const activeStudio = open();
+    const { renderer, scene, camera } = activeStudio;
+    scene.add(baked.group);
+    addedToScene = scene;
+    if (typeof renderer.compileAsync === "function") {
+      await renderer.compileAsync(scene, camera);
+    }
+    if (studio !== activeStudio || renderer.getContext().isContextLost()) {
+      throw new Error("WebGL context invalidated during pack still compile.");
+    }
+    const vp = sharedWebGLStudio.prepareViewport(width, height);
+    if (!vp || vp.renderer.getContext().isContextLost()) {
+      throw new Error("Shared WebGL studio renderer unavailable.");
+    }
+    vp.renderer.toneMappingExposure = 0.98;
+    vp.renderer.render(scene, camera);
     // Pixels straight from the render, never encoded as an image file.
-    return await createImageBitmap(renderer.domElement);
+    return await sharedWebGLStudio.captureRegionBitmap(
+      vp.pixelW,
+      vp.pixelH,
+      vp.srcY,
+    );
   } finally {
-    scene.remove(baked.group);
+    addedToScene?.remove(baked.group);
     baked.dispose();
   }
 }

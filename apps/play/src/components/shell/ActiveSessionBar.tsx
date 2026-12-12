@@ -1,25 +1,17 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ActionButton } from "@spellwake/ui";
-import { Play } from "@spellwake/ui/icons";
-import type { ActiveSyncEventSummary } from "@spellwake/application-contracts";
+import { ActionButton, ConfirmationDialog, Dialog, toast } from "@spellwake/ui";
+import { LogOut, Play } from "@spellwake/ui/icons";
+import type {
+  ActiveSessionResponse,
+  ActiveSyncEventSummary,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
+import { activeEventPath, matchPath } from "../../routes/events/event-paths";
 import * as s from "../../routes/events/event-surfaces.css";
-
-function routeForEvent(ev: ActiveSyncEventSummary): string {
-  switch (ev.state) {
-    case "lobby":
-      return `/events/${ev.eventId}`;
-    case "drafting":
-      return `/events/${ev.eventId}/draft`;
-    case "deckbuilding":
-      return `/events/${ev.eventId}/deckbuild`;
-    case "running":
-      return `/events/${ev.eventId}/hub`;
-  }
-}
+import * as activeStyles from "./active-session.css";
 
 function phaseLabel(ev: ActiveSyncEventSummary): string {
   switch (ev.state) {
@@ -30,36 +22,46 @@ function phaseLabel(ev: ActiveSyncEventSummary): string {
     case "deckbuilding":
       return "Deckbuilding";
     case "running":
+      if (ev.tournamentStructure === "single_match") return "Table";
       return `Round ${Math.max(1, ev.currentRound)} of ${ev.totalRounds}`;
   }
 }
 
+export type ActiveSessionBarProps = {
+  /** Ends this device's session. Null where there is no account to leave. */
+  signOut?: (() => Promise<boolean>) | null;
+};
+
 /**
- * Quiet boot-time resume bar backed by `GET /v1/me/active-session`.
- * Hidden when unauthenticated, in preview mode, when no active session exists,
- * or when the user is already on the target event/match route.
+ * Active-session recovery backed by `GET /v1/me/active-session`.
+ * - An active match opens a non-dismissible modal offering only Rejoin match
+ *   or Sign out, avoiding any inline banner that shifts the main layout.
+ * - Locked-in event phases (`drafting`, `deckbuilding`, `running`) open a
+ *   rejoin prompt; pre-start `lobby` stays a resume bar so players can edit
+ *   decks while waiting for seats to fill.
  */
-export function ActiveSessionBar(): ReactElement | null {
+export function ActiveSessionBar({
+  signOut = null,
+}: ActiveSessionBarProps): ReactElement | null {
   const { state: accountState, services } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
-
-  const isDemoPreview =
-    import.meta.env.DEV &&
-    new URLSearchParams(location.search).get("preview") === "demo";
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   const owner =
-    !isDemoPreview &&
-    accountState.status === "ready" &&
-    accountState.session.accountId
+    accountState.status === "ready" && accountState.session.accountId
       ? { ...accountState.session, accountId: accountState.session.accountId }
       : null;
 
-  const sessionQuery = useQuery({
+  const isOnMatchRoute = location.pathname.startsWith("/match");
+
+  const sessionQuery = useQuery<ActiveSessionResponse | null>({
     queryKey: ["my-active-session", owner?.accountId],
-    enabled: !!owner && !!services,
+    enabled: !!owner && !!services && !isOnMatchRoute,
     staleTime: 15_000,
     refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.activeMatch ? 10_000 : false),
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const res = await services.api.readMyActiveSession(
@@ -74,49 +76,125 @@ export function ActiveSessionBar(): ReactElement | null {
 
   const { activeMatch, activeSyncEvent } = sessionQuery.data;
 
+  function handleSignOut(): void {
+    if (!signOut || isSigningOut) return;
+    setIsSigningOut(true);
+    void signOut()
+      .then((isSignedOut) => {
+        if (isSignedOut) {
+          void navigate("/sign-in", { replace: true });
+        } else {
+          setIsSigningOut(false);
+          toast.error("Couldn’t sign out.", { id: "sign-out-failed" });
+        }
+      })
+      .catch(() => {
+        setIsSigningOut(false);
+        toast.error("Couldn’t sign out.", { id: "sign-out-failed" });
+      });
+  }
+
   if (activeMatch) {
-    const targetPath = `/match/${activeMatch.matchId}`;
-    if (location.pathname.startsWith("/match")) return null;
+    if (isOnMatchRoute) return null;
+    const startingTable = activeMatch.state === "ready" &&
+      activeMatch.opening && activeMatch.eventId && activeSyncEvent?.eventId === activeMatch.eventId &&
+      activeSyncEvent.tournamentStructure === "single_match";
+    const targetPath = startingTable ? activeEventPath(activeSyncEvent) : matchPath(activeMatch.matchId);
+    if (location.pathname === targetPath) return null;
+    const modeLabel = activeMatch.mode === "open" ? "Open Play" : "Collection";
+
     return (
-      <div className={s.resumeBar} role="status" aria-label="Active match resume">
-        <div className={s.resumeLeft}>
-          <span className={s.bronzeBadge} data-tone="ready">
-            Match In Progress
-          </span>
-          <span>You have an active {activeMatch.structure.toUpperCase()} match.</span>
-        </div>
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          icon={<Play />}
-          onClick={() => void navigate(targetPath)}
-        >
-          Resume Match
-        </ActionButton>
-      </div>
+      <Dialog
+        open
+        size="compact"
+        dismissible={false}
+        title="Rejoin active match"
+        subtitle={`${activeMatch.structure.toUpperCase()} · ${modeLabel}`}
+        actions={
+          <>
+            {signOut && (
+              <ActionButton
+                treatment="compact-form"
+                icon={<LogOut />}
+                pending={isSigningOut}
+                onClick={handleSignOut}
+              >
+                Sign out
+              </ActionButton>
+            )}
+            <ActionButton
+              treatment="compact-form"
+              emphasis="primary"
+              icon={<Play />}
+              disabled={isSigningOut}
+              onClick={() => void navigate(targetPath)}
+            >
+              Rejoin match
+            </ActionButton>
+          </>
+        }
+      >
+        <p className={activeStyles.activeMatchBody}>
+          Your match is still in progress.
+        </p>
+      </Dialog>
     );
   }
 
   if (activeSyncEvent) {
-    const targetPath = routeForEvent(activeSyncEvent);
-    if (location.pathname === targetPath) return null;
+    const targetPath = activeEventPath(activeSyncEvent);
+    const isTable =
+      activeSyncEvent.tournamentStructure === "single_match" &&
+      (activeSyncEvent.state === "running" || activeSyncEvent.state === "lobby");
+    const rejoinLabel = isTable ? "Rejoin Table" : "Rejoin Event";
+    const eventPrefix = `/events/${activeSyncEvent.eventId}`;
+    if (
+      location.pathname === targetPath ||
+      location.pathname.startsWith(`${eventPrefix}/`)
+    ) {
+      return null;
+    }
+    const isLockedInPhase = activeSyncEvent.state !== "lobby";
+    const key = `event:${activeSyncEvent.eventId}:${activeSyncEvent.state}`;
+    const showModal = isLockedInPhase && dismissedKey !== key;
+
     return (
-      <div className={s.resumeBar} role="status" aria-label="Active event resume">
-        <div className={s.resumeLeft}>
-          <span className={s.bronzeBadge} data-tone="warn">
-            {phaseLabel(activeSyncEvent)}
-          </span>
-          <span>{activeSyncEvent.title}</span>
-        </div>
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          icon={<Play />}
-          onClick={() => void navigate(targetPath)}
-        >
-          Resume Event
-        </ActionButton>
-      </div>
+      <>
+        {isLockedInPhase && (
+          <ConfirmationDialog
+            open={showModal}
+            appearance="lobby"
+            title={`Rejoin ${activeSyncEvent.title}?`}
+            description={
+              isTable
+                ? "Return to your table."
+                : `Your event is currently in ${phaseLabel(activeSyncEvent)}. Return to your table so you don't miss picks or round check-in.`
+            }
+            confirmLabel={rejoinLabel}
+            cancelLabel="Stay here"
+            onConfirm={() => void navigate(targetPath)}
+            onCancel={() => setDismissedKey(key)}
+          />
+        )}
+        {(!isLockedInPhase || !showModal) && (
+          <div className={s.resumeBar} role="status" aria-label="Active event resume">
+            <div className={s.resumeLeft}>
+              <span className={s.bronzeBadge} data-tone="warn">
+                {phaseLabel(activeSyncEvent)}
+              </span>
+              <span>{activeSyncEvent.title}</span>
+            </div>
+            <ActionButton
+              treatment="compact-form"
+              emphasis="primary"
+              icon={<Play />}
+              onClick={() => void navigate(targetPath)}
+            >
+              {rejoinLabel}
+            </ActionButton>
+          </div>
+        )}
+      </>
     );
   }
 

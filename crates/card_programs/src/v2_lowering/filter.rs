@@ -1662,7 +1662,7 @@ fn apply_stat_bounds_to_clause(
                         "v2:filter:multiple-power-bounds",
                     ));
                 }
-                match lower_power_filter(bound.op, bound.value.as_ref(), ctx) {
+                match lower_power_filter(bound.op, bound.value.as_ref(), bound.base, ctx) {
                     Ok(pf) => clause.power = pf,
                     Err(e) => {
                         if clause.dynamic_stat_bound.is_none()
@@ -1686,7 +1686,7 @@ fn apply_stat_bounds_to_clause(
                         "v2:filter:multiple-toughness-bounds",
                     ));
                 }
-                match lower_toughness_filter(bound.op, bound.value.as_ref(), ctx) {
+                match lower_toughness_filter(bound.op, bound.value.as_ref(), bound.base, ctx) {
                     Ok(tf) => clause.toughness = tf,
                     Err(e) => {
                         if clause.dynamic_stat_bound.is_none()
@@ -1760,28 +1760,44 @@ fn apply_stat_bounds_to_clause(
 fn lower_power_filter(
     op: ast::CompareOp,
     val: &v2::ValueExpr,
+    base: bool,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<PowerFilter> {
     if let Some(n) = lower_value_const(val) {
+        let mk_ge = if base {
+            PowerFilter::BaseAtLeast
+        } else {
+            PowerFilter::AtLeast
+        };
+        let mk_le = if base {
+            PowerFilter::BaseAtMost
+        } else {
+            PowerFilter::AtMost
+        };
+        let mk_eq = if base {
+            PowerFilter::BaseEqual
+        } else {
+            PowerFilter::Equal
+        };
         return match op {
             ast::CompareOp::Ge => i16::try_from(n)
-                .map(PowerFilter::AtLeast)
+                .map(mk_ge)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:power-range")),
             ast::CompareOp::Gt => n
                 .checked_add(1)
                 .and_then(|v| i16::try_from(v).ok())
-                .map(PowerFilter::AtLeast)
+                .map(mk_ge)
                 .ok_or(LoweringError::Unsupported("v2:filter:power-range")),
             ast::CompareOp::Le => i16::try_from(n)
-                .map(PowerFilter::AtMost)
+                .map(mk_le)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:power-range")),
             ast::CompareOp::Lt => n
                 .checked_sub(1)
                 .and_then(|v| i16::try_from(v).ok())
-                .map(PowerFilter::AtMost)
+                .map(mk_le)
                 .ok_or(LoweringError::Unsupported("v2:filter:power-range")),
             ast::CompareOp::Eq => i16::try_from(n)
-                .map(PowerFilter::Equal)
+                .map(mk_eq)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:power-range")),
         };
     }
@@ -1850,21 +1866,40 @@ fn lower_power_filter(
 fn lower_toughness_filter(
     op: ast::CompareOp,
     val: &v2::ValueExpr,
+    base: bool,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<ToughnessFilter> {
     if let Some(n) = lower_value_const(val) {
+        let mk_ge = if base {
+            ToughnessFilter::BaseAtLeast
+        } else {
+            ToughnessFilter::AtLeast
+        };
+        let mk_eq = if base {
+            ToughnessFilter::BaseEqual
+        } else {
+            ToughnessFilter::Equal
+        };
         return match op {
             ast::CompareOp::Ge => i16::try_from(n)
-                .map(ToughnessFilter::AtLeast)
+                .map(mk_ge)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:toughness-range")),
             ast::CompareOp::Gt => n
                 .checked_add(1)
                 .and_then(|v| i16::try_from(v).ok())
-                .map(ToughnessFilter::AtLeast)
+                .map(mk_ge)
                 .ok_or(LoweringError::Unsupported("v2:filter:toughness-range")),
+            ast::CompareOp::Le if base => i16::try_from(n)
+                .map(ToughnessFilter::BaseAtMost)
+                .map_err(|_| LoweringError::Unsupported("v2:filter:toughness-range")),
             ast::CompareOp::Le => u16::try_from(n)
                 .map(ToughnessFilter::AtMost)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:negative-toughness-max")),
+            ast::CompareOp::Lt if base => n
+                .checked_sub(1)
+                .and_then(|v| i16::try_from(v).ok())
+                .map(ToughnessFilter::BaseAtMost)
+                .ok_or(LoweringError::Unsupported("v2:filter:toughness-range")),
             ast::CompareOp::Lt => n
                 .checked_sub(1)
                 .and_then(|v| u16::try_from(v).ok())
@@ -1873,7 +1908,7 @@ fn lower_toughness_filter(
                     "v2:filter:negative-toughness-max",
                 )),
             ast::CompareOp::Eq => i16::try_from(n)
-                .map(ToughnessFilter::Equal)
+                .map(mk_eq)
                 .map_err(|_| LoweringError::Unsupported("v2:filter:toughness-range")),
         };
     }
@@ -3123,7 +3158,7 @@ fn apply_predicates_to_clause(
                 }
             }
             v2::FilterPredicate::OfChosenCreatureType => {
-                if ctx.chooses_entry_card_type {
+                if ctx.chooses_entry_card_type || ctx.has_chosen_card_type_in_body {
                     clause.flags = clause
                         .flags
                         .union(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE);
@@ -7404,6 +7439,25 @@ fn apply_shares_property(
             apply_shares_property_with_trigger(clause, property, negated)
         }
         v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
+        ) if ctx.link_exiles_to_source && ctx.last_moved_binding.is_none() => {
+            if property == v2::SharedProperty::Name && !negated {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE);
+                Ok(())
+            } else {
+                apply_relation_predicate(
+                    clause,
+                    property,
+                    spellwake_engine::program::RelationReference::ExiledWithSource,
+                    negated,
+                    false,
+                    "v2:filter:pred:shares-property-linked-exile",
+                )
+            }
+        }
+        v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::SacrificedObject
             | v2::AnaphoraRef::ExiledObject
             | v2::AnaphoraRef::TheExiledCard
@@ -8491,6 +8545,7 @@ fn apply_excluded_group_filter(
         predicates: _,
         any_permanent: _,
         any_card: _,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,
@@ -8669,7 +8724,7 @@ fn apply_excluded_group_filter(
                     ));
                 }
                 if let Some(op) = inverted_op {
-                    clause.power = lower_power_filter(op, bound.value.as_ref(), ctx)?;
+                    clause.power = lower_power_filter(op, bound.value.as_ref(), bound.base, ctx)?;
                     return Ok(());
                 }
                 if let Some(anchor) = lower_dynamic_stat_anchor(bound.value.as_ref(), ctx) {
@@ -8688,7 +8743,8 @@ fn apply_excluded_group_filter(
                     ));
                 }
                 if let Some(op) = inverted_op {
-                    clause.toughness = lower_toughness_filter(op, bound.value.as_ref(), ctx)?;
+                    clause.toughness =
+                        lower_toughness_filter(op, bound.value.as_ref(), bound.base, ctx)?;
                     return Ok(());
                 }
                 if let Some(anchor) = lower_dynamic_stat_anchor(bound.value.as_ref(), ctx) {
@@ -9672,6 +9728,8 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         v2::KeywordKind::Flashback => Some(KeywordTag::Flashback),
         v2::KeywordKind::Cascade => Some(KeywordTag::Cascade),
         v2::KeywordKind::Affinity => Some(KeywordTag::Affinity),
+        v2::KeywordKind::DoubleTeam => Some(KeywordTag::DoubleTeam),
+        v2::KeywordKind::Intensity => Some(KeywordTag::Intensity),
         v2::KeywordKind::Dredge => Some(KeywordTag::Dredge),
         v2::KeywordKind::Exalted => Some(KeywordTag::Exalted),
         v2::KeywordKind::Persist => Some(KeywordTag::Persist),
@@ -9928,7 +9986,8 @@ pub(crate) const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTa
         | v2::KeywordKind::FourFaced
         | v2::KeywordKind::Legacy
         | v2::KeywordKind::LandwalkOfChoice
-        | v2::KeywordKind::ProtectionFromColorOfChoice => None,
+        | v2::KeywordKind::ProtectionFromColorOfChoice
+        | v2::KeywordKind::Specialize => None,
     }
 }
 
@@ -10754,6 +10813,7 @@ fn apply_excluded_group_to_selector(
         predicates: _,
         any_permanent: _,
         any_card: _,
+        any_card_or_token: _,
         any_spell,
         is_ability,
         is_source: _,

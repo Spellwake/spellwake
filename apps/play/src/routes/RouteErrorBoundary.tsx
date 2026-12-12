@@ -30,13 +30,15 @@ export function RouteErrorBoundary(): ReactElement {
       style={{
         minHeight: "100dvh",
         display: "grid",
-        placeItems: "center",
+        gridTemplateRows: "2fr auto 3fr",
+        justifyItems: "center",
+        alignItems: "center",
         padding: "32px 20px",
         background: "#090d14",
         color: "#e6ecf5",
       }}
     >
-      <div style={{ maxWidth: "460px", width: "100%" }}>
+      <div style={{ gridRow: 2, maxWidth: "460px", width: "100%" }}>
         <EmptyState
           title={title}
           {...(detail ? { body: detail } : {})}

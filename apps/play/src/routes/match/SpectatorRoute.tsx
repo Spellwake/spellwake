@@ -6,14 +6,12 @@ import type { PlayerObject } from "@spellwake/application-contracts";
 import {
   designPixels,
   EmptyState,
-  LoadingShape,
-  LoadingState,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
-import * as frame from "../../components/shell/frames.css";
-import { useConnectedReplay } from "../../match/connected-replay";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
+import { useConnectedSpectator } from "../../match/connected-spectator";
 import type { ReplaySource } from "../../match/replay-sources";
 import {
   buildBroadcastOverlayModel,
@@ -24,13 +22,40 @@ import { useMatchTableSettings } from "../../match/use-match-table-settings";
 import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
-import { PHASE_MAP, useLowerDock } from "./MatchPage";
+import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import { PHASE_MAP } from "../../match/phase-map";
+import { useLowerDock } from "./MatchPage";
 import { MatchTable } from "./MatchTable";
 import { SpectatorOverlay } from "./SpectatorOverlay";
+import * as hud from "./match-hud.css";
+import * as loadingStyles from "./match-loading.css";
 import * as s from "./replay.css";
 
-const ICON = designPixels(26);
+const ICON = designPixels(22);
 const noop = (): void => undefined;
+
+function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
+  return (
+    <div
+      className={loadingStyles.overlay}
+      data-ready="false"
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+    >
+      <FireflySwarmCanvas active className={loadingStyles.firefliesCanvas} />
+      <div className={loadingStyles.inner}>
+        <header className={loadingStyles.header}>
+          <div className={loadingStyles.logoWrap} aria-hidden="true">
+            <SpellwakeLogo active mode="loader" className={loadingStyles.logo} />
+          </div>
+          <p className={loadingStyles.subtitle}>{label}</p>
+        </header>
+      </div>
+    </div>
+  );
+}
 
 function ReadySpectator({
   source,
@@ -42,13 +67,28 @@ function ReadySpectator({
   serverPolicy: SpectatorWindowPolicy;
 }): ReactElement {
   const dock = useLowerDock();
-  const { preferences, roomRequest } = useMatchTableSettings();
   const snapshot = source.snapshot;
+  const { preferences, roomRequest, roomCatalogLoading } =
+    useMatchTableSettings({
+      seed: source.games[0]?.id ?? source.title,
+      seatCount: snapshot?.players.length,
+    });
   const [showHands, setShowHands] = useState(false);
+  const [tableReady, setTableReady] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0.14);
+  const handleLoadProgress = (fraction: number): void => {
+    setLoadProgress((curr) =>
+      Math.max(curr, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
+    );
+  };
+  const handleTableReady = (): void => {
+    setLoadProgress(1);
+    setTableReady(true);
+  };
   const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
   const [browsedPile, setBrowsedPile] = useState<{
     seatId: string;
-    zone: "library" | "graveyard";
+    zone: "library" | "graveyard" | "exile";
   } | null>(null);
 
   useEffect(() => {
@@ -82,11 +122,12 @@ function ReadySpectator({
     if (!snapshot) return null;
     const turn = snapshot.turn;
     const phaseLabel = turn ? PHASE_MAP[turn.phase].label : "Opening";
+    const parsedTurn = turn ? Number(turn.number) : NaN;
     return buildBroadcastOverlayModel({
       eventTitle: source.title,
       roundLabel: `Game ${source.gameIndex + 1}`,
-      formatLabel: "Live Spectate",
-      turnNumber: turn ? Number(turn.number) || 1 : 1,
+      formatLabel: "",
+      turnNumber: Number.isFinite(parsedTurn) ? parsedTurn : 0,
       phaseLabel,
       stackCount: snapshot.stack.length,
       policy,
@@ -101,10 +142,11 @@ function ReadySpectator({
               : "",
           )
           .filter(Boolean);
+        const parsedLife = Number(player.life);
         return {
           seatId: player.seatId,
-          playerName: source.seatNames.get(player.seatId) ?? "Player",
-          life: Number(player.life) || 0,
+          playerName: source.seatNames.get(player.seatId) ?? "",
+          life: Number.isFinite(parsedLife) ? parsedLife : 0,
           handCount: board.handCount,
           libraryCount: board.libraryCount,
           revealedHandNames: handNames,
@@ -128,9 +170,10 @@ function ReadySpectator({
   } | null => {
     if (!browsedPile || !snapshot) return null;
     const board = seatBoard(snapshot, browsedPile.seatId);
-    const seatName = source.seatNames.get(browsedPile.seatId) ?? "Player";
+    const seatName = source.seatNames.get(browsedPile.seatId) ?? "";
+    const zoneLabel = browsedPile.zone === "library" ? "Library" : browsedPile.zone === "exile" ? "Exile" : "Graveyard";
     return {
-      title: `${seatName} · ${browsedPile.zone === "library" ? "Library" : "Graveyard"}`,
+      title: seatName ? `${seatName} · ${zoneLabel}` : zoneLabel,
       cards:
         browsedPile.zone === "library"
           ? Array.from({ length: board.libraryCount }, (_, idx) => ({
@@ -138,7 +181,7 @@ function ReadySpectator({
               object: null,
               faceUp: false,
             }))
-          : board.graveyard.map((obj) => ({
+          : board[browsedPile.zone].map((obj) => ({
               id: obj.handle,
               object: obj,
               faceUp: obj.identity.kind === "known",
@@ -154,14 +197,14 @@ function ReadySpectator({
         leading={
           <button
             type="button"
-            className={frame.hudButton}
+            className={hud.circleHudAction}
             aria-label="Leave spectator view"
             onClick={onBack}
           >
             <ArrowLeft size={ICON} aria-hidden="true" />
           </button>
         }
-        trailing={<MatchGlobalTrailing iconSize={ICON} onLeaveTable={onBack} />}
+        trailing={<MatchGlobalTrailing onLeaveTable={onBack} />}
       >
         {snapshot && shownView ? (
           <MatchTable
@@ -172,25 +215,41 @@ function ReadySpectator({
             }}
             view={shownView}
             seatNames={source.seatNames}
+            seatBadges={source.seatBadges}
             faceOf={source.faceOf}
             clearBottom={dock.clearBottom}
             graphicsQuality={preferences.graphicsQuality}
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
+            roomCatalogLoading={roomCatalogLoading}
+            onTableReady={handleTableReady}
+            onLoadProgress={handleLoadProgress}
             onCard={(obj) => setInspectedCard(obj)}
             onCardInspect={(obj) => setInspectedCard(obj)}
             onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
           />
         ) : (
-          <div className={s.reading}>
-            <LoadingState label="Connecting to delayed spectator stream…">
-              <LoadingShape width={260} height={36} />
-            </LoadingState>
-          </div>
+          <SpectatorConnectingScreen label="Connecting to live spectator stream…" />
         )}
       </ImmersiveFrame>
-      {overlayModel && (
+      {snapshot && (
+        <MatchLoadingScreen
+          ready={tableReady}
+          viewerLoadProgress={loadProgress}
+          snapshot={snapshot}
+          seatNames={source.seatNames}
+          seatBadges={source.seatBadges}
+          title={source.title}
+          subtitle={
+            source.isSingleGame === false || source.gameIndex > 0
+              ? `Game ${source.gameIndex + 1} · Preparing table`
+              : "Preparing table"
+          }
+          spectating
+        />
+      )}
+      {overlayModel && tableReady && (
         <SpectatorOverlay
           model={overlayModel}
           canToggleHands={canRevealHands}
@@ -233,15 +292,10 @@ function AuthorizedConnectedSpectator({
   serverPolicy: SpectatorWindowPolicy;
 }): ReactElement {
   const navigate = useNavigate();
-  const [gameIndex, setGameIndex] = useState(0);
-  const source = useConnectedReplay(matchId, gameIndex, setGameIndex);
+  const source = useConnectedSpectator(matchId, serverPolicy);
   if (source.status === "loading") {
     return (
-      <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Connecting to delayed spectator stream…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
+      <SpectatorConnectingScreen label="Connecting to live spectator stream…" />
     );
   }
   if (source.status !== "ready") {
@@ -255,7 +309,7 @@ function AuthorizedConnectedSpectator({
     <ReadySpectator
       source={source}
       serverPolicy={serverPolicy}
-      onBack={() => void navigate("/league/standings")}
+      onBack={() => void navigate("/open-play/tables")}
     />
   );
 }
@@ -283,13 +337,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   });
 
   if (state.status === "loading") {
-    return (
-      <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Checking spectator access…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
-    );
+    return <SpectatorConnectingScreen label="Checking spectator access…" />;
   }
   if (!owner || !services) {
     return (
@@ -300,11 +348,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   }
   if (streamWindow.isLoading) {
     return (
-      <section className={s.empty} aria-label="Loading spectator">
-        <LoadingState label="Verifying anti-snipe spectator delay…">
-          <LoadingShape width={260} height={36} />
-        </LoadingState>
-      </section>
+      <SpectatorConnectingScreen label="Verifying anti-snipe spectator delay…" />
     );
   }
   // Fail closed whenever the server policy cannot be verified or explicitly refuses spectating.

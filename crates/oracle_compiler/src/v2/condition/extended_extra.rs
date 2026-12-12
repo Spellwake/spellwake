@@ -2776,6 +2776,7 @@ fn try_parse_player_cost_atom(ts: &mut TokenStream<'_>) -> Option<Cost> {
                     kind,
                     count,
                     subject,
+                    all: false,
                 });
             }
         }

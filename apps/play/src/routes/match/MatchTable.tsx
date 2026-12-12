@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactElement,
 } from "react";
 import { useReducedMotion } from "motion/react";
@@ -28,7 +27,6 @@ import {
   type LiveSceneSeatSeal,
   type LiveTargetingFocus,
   type ProjectedCardRect,
-  type RenderLightingMode,
   type RoomMountRequest,
   type SceneMetrics,
 } from "@spellwake/game-scene";
@@ -44,7 +42,9 @@ import {
   type Placement,
   type TableView,
 } from "../../match/table-model";
-import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
+import type { AppearanceSelection } from "@spellwake/application-contracts";
+import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
+import { MAGIC_CARD_BACK_URL, cardBackUrl, resolveSleeveFinish } from "../../cosmetics/card-backs";
 import {
   useActiveDiceId,
   useActivePlaymat,
@@ -99,7 +99,7 @@ function resolveRim(
     isPlayable?.(object)
   )
     return "playable";
-  return null;
+  return placement.zone === "command" ? "command" : null;
 }
 
 function rectsChanged(
@@ -137,11 +137,13 @@ export function MatchTable({
   seatNames,
   seatBadges,
   seatPets,
+  seatAppearances,
   faceOf,
   isPlayable,
   isOffered,
   marks,
   handTucked = false,
+  presentingHand = false,
   targetingActive = false,
   seatSnapActive = false,
   hiddenHandHandle = null,
@@ -155,14 +157,9 @@ export function MatchTable({
   cameraTuning = null,
   fastMode = false,
   cosmeticsOverride = null,
-  showAnchorDebug = false,
-  showEdgeZones = false,
-  foilAllCards = false,
   roomRequest,
   roomCatalogLoading = false,
-  seatCountOverride,
   freeLook = false,
-  lightingMode = "baked",
   onMetrics,
   onSceneHandle,
   onTableReady,
@@ -178,8 +175,9 @@ export function MatchTable({
   view: TableView;
   seatNames: ReadonlyMap<string, string>;
   /** Optional 27-seal portrait badges shown on each seat plate in whole-table Overview. */
-  seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   seatPets?: ReadonlyMap<string, string> | undefined;
+  seatAppearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
+  seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
   /** A card in hand the viewer may play now. */
   isPlayable?: (object: PlayerObject) => boolean;
@@ -187,6 +185,7 @@ export function MatchTable({
   marks?: ReadonlyMap<string, CardMark> | undefined;
   /** While a spell waits for its target, the hand sinks to show the board. */
   handTucked?: boolean;
+  presentingHand?: boolean;
   /** While targeting a spell or declaring combat, moving the cursor toward opponents pans the camera. */
   targetingActive?: boolean;
   /** Keep discrete edge-to-edge seat snapping active across targeting, confirm, and unresolved stack spells. */
@@ -215,22 +214,12 @@ export function MatchTable({
   fastMode?: boolean;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
-  /** Non-prod DEV overlay visualizing projected 3D-to-2D card hitboxes and HUD safe zones. */
-  showAnchorDebug?: boolean;
-  /** Non-prod DEV overlay visualizing screen edge-resistance peek and detent snap borders. */
-  showEdgeZones?: boolean;
-  /** Non-prod DEV toggle highlighting live foil iridescence across cards. */
-  foilAllCards?: boolean;
   /** Active 3D room bundle to mount beneath the tabletop (defaults to procedural felt). */
   roomRequest?: RoomMountRequest | undefined;
   /** True while the hosted 3D room catalog is still being resolved; holds the dark loading veil. */
   roomCatalogLoading?: boolean;
-  /** Optional non-prod chair alignment override (2P / 4P / 6P). */
-  seatCountOverride?: number | null | undefined;
   /** Non-prod developer Free-Look camera toggle. */
   freeLook?: boolean;
-  /** Non-prod developer lighting mode toggle (Cycles baked vs raw unbaked). */
-  lightingMode?: RenderLightingMode;
   /** Optional live perf telemetry subscriber. */
   onMetrics?: ((metrics: SceneMetrics) => void) | undefined;
   /** Callback receiving the live Three.js scene handle for VFX & harness screenshots. */
@@ -254,7 +243,7 @@ export function MatchTable({
   onCardInspect?: ((object: PlayerObject) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard", seatId: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile", seatId: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -320,20 +309,24 @@ export function MatchTable({
   const defaultDiceStyle = useActiveDiceId();
   const { cardEffect, sleeveEffect } = useActiveWearEffects();
 
-  const sleeveUrl = cosmeticsOverride?.sleeveUrl ?? defaultSleeveUrl;
-  const sleeveFinish = cosmeticsOverride?.sleeveFinish ?? defaultSleeveFinish;
-  const sleeveSpec =
-    cosmeticsOverride?.sleeveSpec !== undefined
-      ? cosmeticsOverride.sleeveSpec
-      : defaultSleeveSpec;
-  const playmatId =
-    cosmeticsOverride?.playmatId !== undefined
-      ? cosmeticsOverride.playmatId
-      : defaultPlaymatId;
+  // In a game these are the entitlement-checked selections from the accepted
+  // deck. A null playmat is meaningful, even if the viewer owns another mat.
+  const deck = seatAppearances?.get(snapshot.viewerSeatId);
+  const deckSleeve = resolveSleeve3DSpec(deck?.sleeveId);
+  const sleeveUrl = cosmeticsOverride?.sleeveUrl ??
+    (deck ? cardBackUrl(deck.backId) : defaultSleeveUrl);
+  const sleeveFinish = cosmeticsOverride?.sleeveFinish ??
+    (deck ? resolveSleeveFinish(deckSleeve?.id ?? deck.sleeveId) : defaultSleeveFinish);
+  const sleeveSpec = cosmeticsOverride?.sleeveSpec !== undefined
+    ? cosmeticsOverride.sleeveSpec
+    : deck ? deckSleeve : defaultSleeveSpec;
+  const playmatId = cosmeticsOverride?.playmatId !== undefined
+    ? cosmeticsOverride.playmatId
+    : deck ? deck.playmatId : defaultPlaymatId;
   const playmatEffect =
     cosmeticsOverride?.playmatEffect ?? defaultPlaymatEffect;
   const deckBoxColors = cosmeticsOverride?.deckBoxColors;
-  const diceStyle = cosmeticsOverride?.diceStyle ?? defaultDiceStyle ?? undefined;
+  const diceStyle = cosmeticsOverride?.diceStyle ?? deck?.diceId ?? defaultDiceStyle ?? undefined;
 
   const initialCosmeticsRef = useRef({
     sleeveUrl,
@@ -508,7 +501,52 @@ export function MatchTable({
     return () => window.clearTimeout(timer);
   }, [roomReady, playmatsReady]);
 
-  const tableReady = roomReady && playmatsReady;
+  // Hold the loading veil until initial visible card art textures have warmed
+  // (capped at 1.8s so a slow CDN never blocks table reveal), plus two animation
+  // frames so the lit tabletop and card art are painted before the fade-out begins.
+  const [initialArtReady, setInitialArtReady] = useState(false);
+  useEffect(() => {
+    if (!roomReady || !playmatsReady || initialArtReady) return;
+    let cancelled = false;
+    const urls = new Set<string>();
+    for (const obj of snapshot.visibleObjects) {
+      if (urls.size >= 16) break;
+      const url = faceOf(obj);
+      if (url) urls.add(url);
+    }
+    const finish = (): void => {
+      if (cancelled) return;
+      window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        window.requestAnimationFrame(() => {
+          if (!cancelled) setInitialArtReady(true);
+        });
+      });
+    };
+    const cap = window.setTimeout(finish, 1800);
+    if (urls.size === 0) {
+      finish();
+    } else {
+      let remaining = urls.size;
+      const onDone = (): void => {
+        remaining -= 1;
+        if (remaining <= 0) finish();
+      };
+      for (const url of urls) {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = onDone;
+        img.onerror = onDone;
+        img.src = url;
+      }
+    }
+    return () => {
+      cancelled = true;
+      window.clearTimeout(cap);
+    };
+  }, [roomReady, playmatsReady, initialArtReady, snapshot.visibleObjects, faceOf]);
+
+  const tableReady = roomReady && playmatsReady && initialArtReady;
   useEffect(() => {
     if (tableReady) {
       onTableReadyRef.current?.();
@@ -538,17 +576,29 @@ export function MatchTable({
 
   const visiblePlacements = useMemo(
     () =>
-      hiddenHandHandle
+      hiddenHandHandle || presentingHand
         ? layout.placements.filter(
             (placement) =>
               !(
                 placement.zone === "hand" &&
-                placement.object?.handle === hiddenHandHandle
+                ((presentingHand && placement.seatId === snapshot.viewerSeatId) ||
+                  placement.object?.handle === hiddenHandHandle)
               ),
           )
         : layout.placements,
-    [layout.placements, hiddenHandHandle],
+    [layout.placements, hiddenHandHandle, presentingHand, snapshot.viewerSeatId],
   );
+
+  const seatBacks = useMemo(() => {
+    const backs = new Map<string, ReturnType<typeof resolveSleeve3DSpec>>();
+    for (const [seatId, appearance] of seatAppearances ?? []) {
+      const sleeve = resolveSleeve3DSpec(appearance.sleeveId);
+      backs.set(seatId, sleeve && sleeve.finishKind !== "clear-rigid-toploader"
+        ? sleeve
+        : resolveSleeve3DSpec(appearance.backId) ?? resolveSleeve3DSpec("preview-back-classic"));
+    }
+    return backs;
+  }, [seatAppearances]);
 
   const sceneCards = useMemo((): LiveSceneCard[] => {
     return visiblePlacements.map((placement) => {
@@ -568,7 +618,10 @@ export function MatchTable({
           : undefined;
       return {
         key: placement.key,
-        kind,
+        backSpec: cosmeticsOverride
+          ? undefined
+          : seatBacks.get(object?.ownerSeatId ?? placement.seatId),
+        kind: kind === "exile" ? "graveyard" : kind,
         zone: zone === "command" ? "battlefield" : zone,
         x: placement.x,
         y,
@@ -589,24 +642,23 @@ export function MatchTable({
             }
           : undefined,
         rim: resolveRim(placement, marks, isOffered, isPlayable),
-        foil:
-          foilAllCards ||
-          Boolean(
-            object?.publicProperties?.supertypes?.includes("legendary"),
-          ),
+        foil: Boolean(
+          object?.publicProperties?.supertypes?.includes("legendary"),
+        ),
       };
     });
   }, [
     visiblePlacements,
+    seatBacks,
+    cosmeticsOverride,
     handTucked,
     faceOf,
     marks,
     isOffered,
     isPlayable,
-    foilAllCards,
   ]);
 
-  const seatCount = seatCountOverride ?? snapshot.players.length;
+  const seatCount = snapshot.players.length;
 
   useEffect(() => {
     if (view.kind !== "seat" || freeLook) {
@@ -663,7 +715,15 @@ export function MatchTable({
 
   const seatSeals = useMemo((): readonly LiveSceneSeatSeal[] => {
     return snapshot.players
-      .filter((player) => !player.eliminated)
+      .filter((player) => {
+        if (player.eliminated) return false;
+        // In seat view, the viewer's identity/life/counters live in the top-center HUD bar,
+        // avoiding the redundant half-clipped lower-left portrait seal on the tabletop.
+        if (view.kind === "seat" && player.seatId === snapshot.viewerSeatId) {
+          return false;
+        }
+        return true;
+      })
       .map((player) => {
         const badge = seatBadges?.get(player.seatId);
         return {
@@ -683,6 +743,7 @@ export function MatchTable({
   }, [
     snapshot.players,
     snapshot.viewerSeatId,
+    view.kind,
     seatBadges,
     targetingActive,
     onTargetSeat,
@@ -696,7 +757,10 @@ export function MatchTable({
       stage,
       tilted: layout.tilted,
       cards: sceneCards,
-      playmats: layout.playmats,
+      playmats: layout.playmats.map((mat) => ({
+        ...mat,
+        playmatId: cosmeticsOverride ? undefined : seatAppearances?.get(mat.seatId)?.playmatId,
+      })),
       seatSeals,
       seatPets,
       focusedSeatId: layout.focusedSeatId,
@@ -711,13 +775,14 @@ export function MatchTable({
       graphicsQuality,
       cameraAngle,
       freeLook,
-      lightingMode,
     });
   }, [
     mountedScene,
     stage,
     layout.tilted,
     layout.playmats,
+    seatAppearances,
+    cosmeticsOverride,
     seatSeals,
     seatPets,
     layout.focusedSeatId,
@@ -733,7 +798,6 @@ export function MatchTable({
     graphicsQuality,
     cameraAngle,
     freeLook,
-    lightingMode,
     cardEffect.tier,
     cardEffect.seed,
     sleeveEffect.tier,
@@ -785,33 +849,30 @@ export function MatchTable({
     const height = rect ? rect.height : fallbackH;
 
     const name = cardName(object);
-    const owner = seatNames.get(placement.seatId) ?? "Player";
+    const owner = seatNames.get(placement.seatId) ?? "";
     const mine = placement.seatId === viewerSeat;
+    const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
+    const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
     const label =
       kind === "library"
-        ? `${mine ? "Your" : `${owner}’s`} library, ${placement.count} cards`
-        : kind === "graveyard"
-          ? `${mine ? "Your" : `${owner}’s`} graveyard, ${placement.count} cards, top card ${name}`
+        ? `${ownerPossessive ? `${ownerPossessive} ` : ""}library, ${placement.count} cards`
+        : kind === "graveyard" || kind === "exile"
+          ? `${ownerPossessive ? `${ownerPossessive} ` : ""}${kind}, ${placement.count} cards, top card ${name}`
           : zone === "hand"
             ? object
-              ? `${name}, in ${mine ? "your" : `${owner}’s`} hand`
-              : `${owner}’s hand card`
+              ? `${name}, in ${ownerPossessiveLower ? `${ownerPossessiveLower} ` : ""}hand`
+              : `${ownerPossessive ? `${ownerPossessive} ` : ""}hand card`
             : zone === "command"
-              ? `${mine ? "Your" : `${owner}’s`} commander ${name}, in command zone`
-              : `${mine ? "" : `${owner}’s `}${name}${object?.tapped ? ", tapped" : ""}`;
+              ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
+              : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
     const stats = object && kind === "card" ? changedStats(object) : null;
     const counters =
       object && kind === "card"
         ? object.counters.map((entry) => `${entry.count} ${entry.name}`)
         : [];
-    const commandBadge =
-      zone === "command"
-        ? object?.commander && object.commander.commandZoneCasts !== "0"
-          ? `Command · ${object.commander.commandZoneCasts}`
-          : "Command"
-        : null;
+    const casts = zone === "command" ? object?.commander?.commandZoneCasts : null;
+    const commandBadge = casts && casts !== "0" ? `+${2 * Number(casts)}` : null;
     const inert = kind === "back" && !object;
-    const tooSmall = placement.width < 44;
     const badgeText = [commandBadge, stats, ...counters]
       .filter(Boolean)
       .join(" · ");
@@ -834,166 +895,152 @@ export function MatchTable({
                 : placement.order,
         }}
       >
-        {tooSmall ? (
-          <span
-            className={s.hitButton}
-            role="img"
-            aria-label={label}
-            data-mark={object ? marks?.get(object.handle) : undefined}
-          >
-            {badgeText && (
-              <span className={s.badge} aria-hidden="true">
-                {badgeText}
-              </span>
-            )}
-          </span>
-        ) : (
-          <button
-            type="button"
-            className={s.hitButton}
-            data-zone={zone === "pile" ? "battlefield" : zone}
-            data-playable={
-              object &&
-              (zone === "hand" || zone === "command") &&
-              isPlayable?.(object)
-                ? "true"
-                : undefined
+        <button
+          type="button"
+          className={s.hitButton}
+          data-home-library={mine && kind === "library" ? "" : undefined}
+          data-zone={zone === "pile" ? "battlefield" : zone}
+          data-playable={
+            object &&
+            (zone === "hand" || zone === "command") &&
+            isPlayable?.(object)
+              ? "true"
+              : undefined
+          }
+          data-offered={object && isOffered?.(object) ? "true" : undefined}
+          data-mark={object ? marks?.get(object.handle) : undefined}
+          aria-label={label}
+          disabled={inert}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") setHoveredKey(placement.key);
+          }}
+          onPointerLeave={() => {
+            setHoveredKey((current) =>
+              current === placement.key ? null : current,
+            );
+          }}
+          onPointerDown={(event) => {
+            if (
+              zone !== "hand" ||
+              !object ||
+              !onCardPlay ||
+              placement.seatId !== viewerSeat
+            )
+              return;
+            if (event.button !== 0 && event.pointerType === "mouse") return;
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+              // Synthetic pointer events in tests may not have an active pointerId.
             }
-            data-offered={object && isOffered?.(object) ? "true" : undefined}
-            data-mark={object ? marks?.get(object.handle) : undefined}
-            aria-label={label}
-            disabled={inert}
-            onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") setHoveredKey(placement.key);
-            }}
-            onPointerLeave={() => {
-              setHoveredKey((current) =>
-                current === placement.key ? null : current,
-              );
-            }}
-            onPointerDown={(event) => {
-              if (
-                zone !== "hand" ||
-                !object ||
-                !onCardPlay ||
-                placement.seatId !== viewerSeat
-              )
-                return;
-              if (event.button !== 0 && event.pointerType === "mouse") return;
-              try {
-                event.currentTarget.setPointerCapture(event.pointerId);
-              } catch {
-                // Synthetic pointer events in tests may not have an active pointerId.
-              }
-              handDragRef.current = {
-                key: placement.key,
-                object,
-                startX: event.clientX,
-                startY: event.clientY,
-                lastX: event.clientX,
-                active: false,
-                suppressNextClick: false,
-              };
-            }}
-            onPointerMove={(event) => {
-              const drag = handDragRef.current;
-              if (!drag || drag.key !== placement.key) return;
-              const dist = Math.hypot(
-                event.clientX - drag.startX,
-                event.clientY - drag.startY,
-              );
-              if (!drag.active && dist >= 7) {
-                drag.active = true;
-                drag.suppressNextClick = true;
-              }
-              if (!drag.active) return;
+            handDragRef.current = {
+              key: placement.key,
+              object,
+              startX: event.clientX,
+              startY: event.clientY,
+              lastX: event.clientX,
+              active: false,
+              suppressNextClick: false,
+            };
+          }}
+          onPointerMove={(event) => {
+            const drag = handDragRef.current;
+            if (!drag || drag.key !== placement.key) return;
+            const dist = Math.hypot(
+              event.clientX - drag.startX,
+              event.clientY - drag.startY,
+            );
+            if (!drag.active && dist >= 7) {
+              drag.active = true;
+              drag.suppressNextClick = true;
+            }
+            if (!drag.active) return;
+            const bounds = root.current?.getBoundingClientRect();
+            const x = bounds ? event.clientX - bounds.left : event.clientX;
+            const y = bounds ? event.clientY - bounds.top : event.clientY;
+            const velocityX = event.clientX - drag.lastX;
+            drag.lastX = event.clientX;
+            const overPlayZone = y < stage.height * 0.72;
+            setDraggedCard({
+              key: placement.key,
+              x,
+              y,
+              velocityX,
+              overPlayZone,
+            });
+          }}
+          onPointerUp={(event) => {
+            const drag = handDragRef.current;
+            if (!drag || drag.key !== placement.key) return;
+            try {
+              event.currentTarget.releasePointerCapture(event.pointerId);
+            } catch {
+              // Ignore if pointer capture was not active.
+            }
+            if (drag.active) {
               const bounds = root.current?.getBoundingClientRect();
               const x = bounds ? event.clientX - bounds.left : event.clientX;
               const y = bounds ? event.clientY - bounds.top : event.clientY;
-              const velocityX = event.clientX - drag.lastX;
-              drag.lastX = event.clientX;
-              const overPlayZone = y < stage.height * 0.72;
-              setDraggedCard({
-                key: placement.key,
-                x,
-                y,
-                velocityX,
-                overPlayZone,
-              });
-            }}
-            onPointerUp={(event) => {
-              const drag = handDragRef.current;
-              if (!drag || drag.key !== placement.key) return;
-              try {
-                event.currentTarget.releasePointerCapture(event.pointerId);
-              } catch {
-                // Ignore if pointer capture was not active.
-              }
-              if (drag.active) {
-                const bounds = root.current?.getBoundingClientRect();
-                const x = bounds ? event.clientX - bounds.left : event.clientX;
-                const y = bounds ? event.clientY - bounds.top : event.clientY;
-                const shouldPlay = y < stage.height * 0.72;
-                handDragRef.current = null;
-                setDraggedCard(null);
-                if (shouldPlay && onCardPlay) {
-                  onCardPlay(drag.object, { x, y });
-                }
-                return;
-              }
-              handDragRef.current = null;
-            }}
-            onPointerCancel={() => {
+              const shouldPlay = y < stage.height * 0.72;
               handDragRef.current = null;
               setDraggedCard(null);
-            }}
-            onFocus={() => setHoveredKey(placement.key)}
-            onBlur={() => {
-              setHoveredKey((current) =>
-                current === placement.key ? null : current,
-              );
-            }}
-            onContextMenu={(event) => {
-              if (targetingActive && onCancelTargeting) {
-                event.preventDefault();
-                event.stopPropagation();
-                onCancelTargeting();
-                return;
+              if (shouldPlay && onCardPlay) {
+                onCardPlay(drag.object, { x, y });
               }
-              if (!object) return;
+              return;
+            }
+            handDragRef.current = null;
+          }}
+          onPointerCancel={() => {
+            handDragRef.current = null;
+            setDraggedCard(null);
+          }}
+          onFocus={() => setHoveredKey(placement.key)}
+          onBlur={() => {
+            setHoveredKey((current) =>
+              current === placement.key ? null : current,
+            );
+          }}
+          onContextMenu={(event) => {
+            if (targetingActive && onCancelTargeting) {
               event.preventDefault();
               event.stopPropagation();
-              onCardInspect?.(object);
-            }}
-            onClick={() => {
-              if (
-                handDragRef.current?.key === placement.key &&
-                handDragRef.current.suppressNextClick
-              ) {
-                handDragRef.current = null;
-                return;
-              }
+              onCancelTargeting();
+              return;
+            }
+            if (!object) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onCardInspect?.(object);
+          }}
+          onClick={() => {
+            if (
+              handDragRef.current?.key === placement.key &&
+              handDragRef.current.suppressNextClick
+            ) {
               handDragRef.current = null;
-              if (kind === "library" || kind === "graveyard")
-                onPile(kind, placement.seatId);
-              else if (object)
-                onCard(
-                  object,
-                  zone === "hand"
-                    ? "hand"
-                    : zone === "command"
-                      ? "command"
-                      : "battlefield",
-                );
-            }}
-          >
-            {badgeText && (
-              <span className={s.badge} aria-hidden="true">
-                {badgeText}
-              </span>
-            )}
-          </button>
-        )}
+              return;
+            }
+            handDragRef.current = null;
+            if (kind === "library" || kind === "graveyard" || kind === "exile")
+              onPile(kind, placement.seatId);
+            else if (object)
+              onCard(
+                object,
+                zone === "hand"
+                  ? "hand"
+                  : zone === "command"
+                    ? "command"
+                    : "battlefield",
+              );
+          }}
+        >
+          {badgeText && (
+            <span className={s.badge} aria-hidden="true">
+              {badgeText}
+            </span>
+          )}
+        </button>
       </div>
     );
   };
@@ -1019,7 +1066,9 @@ export function MatchTable({
           ? "Whole table"
           : view.seatId === viewerSeat
             ? "Your board"
-            : `${seatNames.get(view.seatId) ?? "Player"}’s board`
+            : seatNames.get(view.seatId)
+              ? `${seatNames.get(view.seatId)}’s board`
+              : "Board"
       }
     >
       <canvas ref={canvasRef} className={s.canvas} aria-hidden="true" />
@@ -1063,7 +1112,7 @@ export function MatchTable({
             const player = snapshot.players.find(
               (p) => p.seatId === label.seatId,
             );
-            const name = seatNames.get(label.seatId) ?? "Player";
+            const name = seatNames.get(label.seatId) ?? "";
             const canTarget = Boolean(
               targetingActive &&
                 onTargetSeat &&
@@ -1107,6 +1156,8 @@ export function MatchTable({
             snapshot.players.map((player) => {
               if (player.eliminated) return null;
               const isViewer = player.seatId === snapshot.viewerSeatId;
+              // Viewer seat lives in the top-center HUD bar; skip redundant lower-left crest.
+              if (isViewer) return null;
               const proj = projected.get(`seat-board:${player.seatId}`);
               if (
                 !proj ||
@@ -1117,7 +1168,7 @@ export function MatchTable({
               ) {
                 return null;
               }
-              const name = seatNames.get(player.seatId) ?? "Player";
+              const name = seatNames.get(player.seatId) ?? "";
               const canTarget = Boolean(
                 targetingActive &&
                   onTargetSeat &&
@@ -1155,196 +1206,6 @@ export function MatchTable({
                 />
               );
             })}
-        </div>
-      )}
-      {showEdgeZones && !freeLook && stage.width > 0 && stage.height > 0 && (() => {
-        const leftX = stage.width * 0.09;
-        const rightX = stage.width * 0.91;
-        const topY = stage.height * 0.22;
-        const topFullY = stage.height * 0.06;
-        const bottomY = stage.height * 0.84;
-        const pt = targetPointer;
-        const inLeft = pt ? pt.x < leftX : false;
-        const inRight = pt ? pt.x > rightX : false;
-        const inTop = pt ? pt.y < topY : false;
-        const inBottom = pt ? pt.y > bottomY : false;
-        const inEdge = inLeft || inRight || inTop || inBottom;
-        const labelChip: CSSProperties = {
-          position: "absolute",
-          fontSize: 11,
-          fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-          padding: "2px 7px",
-          borderRadius: 4,
-          background: "rgba(9, 12, 18, 0.86)",
-          border: "1px solid rgba(94, 199, 196, 0.55)",
-          color: "#9cd8d4",
-          whiteSpace: "nowrap",
-        };
-        return (
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              inset: 0,
-              pointerEvents: "none",
-              zIndex: 46,
-            }}
-          >
-            {/* Top edge resistance & snap band (0..22%, 100% by 6%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: 0,
-                height: topY,
-                background: inTop
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.09)",
-                borderBottom: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <div
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: topFullY,
-                  borderTop: "1px dotted rgba(231, 207, 159, 0.72)",
-                }}
-              />
-              <span style={{ ...labelChip, left: "50%", bottom: 6, transform: "translateX(-50%)" }}>
-                TOP EDGE ZONE (y ≤ 22% · full pull at 6%)
-              </span>
-            </div>
-            {/* Bottom edge band (84..100%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: bottomY,
-                bottom: 0,
-                background: inBottom
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.08)",
-                borderTop: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <span style={{ ...labelChip, left: "50%", top: 6, transform: "translateX(-50%)" }}>
-                BOTTOM EDGE ZONE (y ≥ 84%)
-              </span>
-            </div>
-            {/* Left edge band (0..9%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                top: topY,
-                width: leftX,
-                height: bottomY - topY,
-                background: inLeft
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.08)",
-                borderRight: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <span style={{ ...labelChip, left: 6, top: "50%", transform: "translateY(-50%)" }}>
-                L ≤ 9%
-              </span>
-            </div>
-            {/* Right edge band (91..100%) */}
-            <div
-              style={{
-                position: "absolute",
-                left: rightX,
-                top: topY,
-                right: 0,
-                height: bottomY - topY,
-                background: inRight
-                  ? "rgba(94, 199, 196, 0.2)"
-                  : "rgba(94, 199, 196, 0.08)",
-                borderLeft: "1.5px dashed rgba(94, 199, 196, 0.85)",
-              }}
-            >
-              <span style={{ ...labelChip, right: 6, top: "50%", transform: "translateY(-50%)" }}>
-                R ≥ 91%
-              </span>
-            </div>
-            {/* Live status chip */}
-            <span
-              style={{
-                ...labelChip,
-                left: "50%",
-                top: topY + 10,
-                transform: "translateX(-50%)",
-                borderColor: inEdge ? "#e7cf9f" : "rgba(94, 199, 196, 0.55)",
-                color: inEdge ? "#f4ead2" : "#9cd8d4",
-              }}
-            >
-              {inEdge
-                ? canSnapSeats
-                  ? "EDGE RESISTANCE → HOLD TO SNAP SEAT"
-                  : "EDGE RESISTANCE PEEK (IDLE)"
-                : "CALM BOARD DEADZONE (9%–91% X · 22%–84% Y)"}
-            </span>
-          </div>
-        );
-      })()}
-      {showAnchorDebug && !freeLook && (
-        <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            inset: 0,
-            pointerEvents: "none",
-            zIndex: 45,
-          }}
-        >
-          {/* Lower dock safe-zone clearance line */}
-          {clearBottom > 0 && (
-            <div
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: clearBottom,
-                height: 1,
-                borderTop: "1px dashed rgba(242, 206, 118, 0.72)",
-              }}
-            >
-              <span
-                style={{
-                  position: "absolute",
-                  left: 12,
-                  bottom: 4,
-                  fontSize: 10,
-                  fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
-                  color: "#f2ce76",
-                  background: "rgba(9, 12, 18, 0.78)",
-                  padding: "1px 5px",
-                  borderRadius: 4,
-                }}
-              >
-                UI Safe Dock Clearance ({Math.round(clearBottom)}px)
-              </span>
-            </div>
-          )}
-          {Array.from(projected.entries()).map(([key, rect]) => (
-            <div
-              key={`dbg:${key}`}
-              style={{
-                position: "absolute",
-                left: rect.left,
-                top: rect.top,
-                width: rect.width,
-                height: rect.height,
-                border: "1px solid rgba(127, 233, 224, 0.62)",
-                background: "rgba(127, 233, 224, 0.06)",
-                boxSizing: "border-box",
-              }}
-            />
-          ))}
         </div>
       )}
     </div>

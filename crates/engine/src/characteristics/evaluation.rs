@@ -281,7 +281,7 @@ pub(crate) fn evaluate(
         if physical.transformed()
             && physical.face_down().is_none()
             && copy_timestamp.is_none()
-            && let Some(front) = physical.card_id().and_then(|id| world.programs.get(&id))
+            && let Some(front) = physical.front_program(world.programs)
             && front.modal_back.is_none()
         {
             defined.mana_value = front.mana_value();
@@ -453,6 +453,11 @@ pub(crate) fn evaluate(
             solved: world.state.solved_cases.contains(&physical_id),
             exerted: world.state.exerted_objects_this_turn.contains(&physical_id),
             is_combined: world.state.combined_permanents.contains(&physical_id),
+            intensity: world.state.intensity_for(
+                physical.origin(),
+                physical_id,
+                program.starting_intensity,
+            ),
             printing_metadata: program.printing_metadata.clone(),
             extended_printing_metadata: program.extended_printing_metadata.clone(),
             attached_to: world.state.attachments.get(&physical.id()).copied(),
@@ -543,6 +548,7 @@ pub(crate) fn evaluate(
                         ) || paid == Some(crate::program::EndStepCast::Blitz)
                     })
                     .map(|ability| ability.id)
+                    .chain(program.synthetic_gift_trigger().map(|ability| ability.id))
                     .collect(),
                 continuous: program.continuous.as_ref().map(StaticContinuousAbility::id),
                 additional_battlefield_abilities: program
@@ -551,7 +557,20 @@ pub(crate) fn evaluate(
                     .map(StaticContinuousAbility::id)
                     .collect(),
             },
-            printed_text: PrintedText::from_program(program),
+            printed_text: {
+                let mut text = PrintedText::from_program(program);
+                if text.graveyard_self_cast.is_none()
+                    && let Some(rows) = world.state.ability_stickers.get(&physical.id())
+                {
+                    for (_, row) in rows.iter().rev() {
+                        if let Some(perm) = &row.graveyard_self_cast {
+                            text.graveyard_self_cast = Some(perm.clone());
+                            break;
+                        }
+                    }
+                }
+                text
+            },
             keywords: program.printed_keywords.clone(),
             toxic_value: program.printed_toxic.clone(),
             granted_exalted: BTreeMap::new(),
@@ -3902,6 +3921,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::Loyalty
                             | crate::program::ObjectStatKind::ColorCount
                             | crate::program::ObjectStatKind::MutatedCount
+                            | crate::program::ObjectStatKind::Intensity
                             | crate::program::ObjectStatKind::TimesAttackedThisTurn
                             | crate::program::ObjectStatKind::EntryChosenNumber
                             | crate::program::ObjectStatKind::ColoredManaSymbols
@@ -3959,6 +3979,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::Loyalty
                             | crate::program::ObjectStatKind::ColorCount
                             | crate::program::ObjectStatKind::MutatedCount
+                            | crate::program::ObjectStatKind::Intensity
                             | crate::program::ObjectStatKind::TimesAttackedThisTurn
                             | crate::program::ObjectStatKind::EntryChosenNumber
                             | crate::program::ObjectStatKind::ColoredManaSymbols
@@ -5191,11 +5212,23 @@ fn generate(
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::GrantProtectionChosenPlayer => {
-                            let kw = world.state.chosen_entry_players.get(&sentinel).map(|pair| {
-                                KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
-                                    pair[0],
-                                ))
-                            });
+                            let kw = world
+                                .state
+                                .entry_player_choices
+                                .get(&sentinel)
+                                .copied()
+                                .or_else(|| {
+                                    world
+                                        .state
+                                        .chosen_entry_players
+                                        .get(&sentinel)
+                                        .map(|pair| pair[0])
+                                })
+                                .map(|seat| {
+                                    KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
+                                        seat,
+                                    ))
+                                });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::RetainSourceAttachmentOnProtection => {
@@ -5362,16 +5395,7 @@ fn generate(
                     } if r.is_only_from_exile()
                 )
             });
-            let allows_stack = effect.parts.0.iter().any(|part| {
-                matches!(
-                    part,
-                    ResolvedPart::Abilities(change)
-                        if change
-                            .granted_keywords
-                            .iter()
-                            .any(|kw| matches!(kw, KeywordAbility::Devour(_)))
-                )
-            });
+            let allows_stack = effect.parts.allows_stack();
             let affected: BTreeSet<_> = if effect.duration == ResolvedDuration::Perpetually
                 && !effect.perpetual_cards.is_empty()
             {
@@ -6337,11 +6361,23 @@ fn generate(
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::GrantProtectionChosenPlayer => {
-                            let kw = world.state.chosen_entry_players.get(&source).map(|pair| {
-                                KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
-                                    pair[0],
-                                ))
-                            });
+                            let kw = world
+                                .state
+                                .entry_player_choices
+                                .get(&source)
+                                .copied()
+                                .or_else(|| {
+                                    world
+                                        .state
+                                        .chosen_entry_players
+                                        .get(&source)
+                                        .map(|pair| pair[0])
+                                })
+                                .map(|seat| {
+                                    KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(
+                                        seat,
+                                    ))
+                                });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
                         StaticPart::RetainSourceAttachmentOnProtection => {
@@ -6572,15 +6608,33 @@ fn apply_part(
         // static instances are collected. No later-layer generator emits one.
         ResolvedPart::Copy(_) => unreachable!("copy part reached a later characteristic layer"),
         ResolvedPart::CompoundAbilities(parts) => {
+            // CR 613.1f: Within a single static ability that both removes abilities and
+            // grants abilities (e.g. "All lands have '{T}: Add one mana of any color' and
+            // lose all other abilities"), apply ability removals before grants so the
+            // effect never strips the very abilities it is granting.
             for part in parts {
-                apply_part(
-                    key,
-                    part,
-                    object,
-                    speeds,
-                    granter_ts,
-                    granted_ts.as_deref_mut(),
-                );
+                if matches!(part, ResolvedPart::Abilities(change) if change.removal.is_some()) {
+                    apply_part(
+                        key,
+                        part,
+                        object,
+                        speeds,
+                        granter_ts,
+                        granted_ts.as_deref_mut(),
+                    );
+                }
+            }
+            for part in parts {
+                if !matches!(part, ResolvedPart::Abilities(change) if change.removal.is_some()) {
+                    apply_part(
+                        key,
+                        part,
+                        object,
+                        speeds,
+                        granter_ts,
+                        granted_ts.as_deref_mut(),
+                    );
+                }
             }
         }
         ResolvedPart::Control(controller) => {

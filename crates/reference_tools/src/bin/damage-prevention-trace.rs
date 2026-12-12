@@ -992,7 +992,7 @@ fn damage(
                 amount: spellwake_engine::program::DamageAmountSpec::Expr(
                     spellwake_engine::program::ValueExpr::Literal(amount.into()),
                 ),
-                exile_if_dies: false,
+                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
             },
         ))],
         creation_aliases: vec![],
@@ -1077,7 +1077,7 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(3),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     })),
                     Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
                         spellwake_engine::toolbox::ObjectQuery::Targets,
@@ -1109,7 +1109,7 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(3),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     })),
                 ],
                 &[],
@@ -1130,7 +1130,7 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                                 amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                     spellwake_engine::program::ValueExpr::literal(5),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                             },
                         )),
                         Instruction::DealDamage(Box::new(
@@ -1140,7 +1140,7 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                                 amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                     spellwake_engine::program::ValueExpr::literal(3),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                             },
                         )),
                     ],
@@ -1163,7 +1163,7 @@ fn sequence_scenarios() -> Vec<(&'static str, Vec<Source>)> {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(3),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     })),
                 ],
                 &[],
@@ -1439,7 +1439,7 @@ mod tests {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::literal(3),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 })),
             ],
                 creation_aliases: vec![(0, "first"), (1, "second")],
@@ -1490,7 +1490,7 @@ mod tests {
                 amount: spellwake_engine::program::DamageAmountSpec::Expr(
                     spellwake_engine::program::ValueExpr::literal(1),
                 ),
-                exile_if_dies: false,
+                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
             }))
         }));
         let source = Source {
