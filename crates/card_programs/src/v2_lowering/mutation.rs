@@ -2456,17 +2456,20 @@ pub(crate) fn lower_object_mutation(
                     // target, an anaphoric `host_subject` (`it` / `that Cat` / `enchanted creature`)
                     // refers to the prior antecedent (`Source`/`AttachedHost`/`TriggerSubject`),
                     // NOT the Equipment itself.
-                    let saved_ts = acc.target_set;
-                    let saved_hot = ctx.has_object_target;
-                    if subject_just_registered_target
+                    let host_res = if subject_just_registered_target
                         && matches!(other, v2::SubjectRef::Anaphora(_))
                     {
+                        let saved_ts = acc.target_set;
+                        let saved_hot = ctx.has_object_target;
                         acc.target_set = prev_target_set;
                         ctx.has_object_target = prev_has_obj_target;
-                    }
-                    let host_res = lower_mutation_subject_query(other, acc, ctx);
-                    acc.target_set = saved_ts;
-                    ctx.has_object_target = saved_hot;
+                        let res = lower_mutation_subject_query(other, acc, ctx);
+                        acc.target_set = saved_ts;
+                        ctx.has_object_target = saved_hot;
+                        res
+                    } else {
+                        lower_mutation_subject_query(other, acc, ctx)
+                    };
                     AttachOp::ToObject {
                         host: Box::new(host_res?),
                         ability: None,

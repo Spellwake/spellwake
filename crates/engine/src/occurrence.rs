@@ -3665,7 +3665,31 @@ impl TriggerState {
                     self.once_ever.insert(once_key);
                 }
             }
-            for causes in causes::group_matches(id, ability.grouping, members)? {
+            let target_binds_related_player = std::iter::once(&ability.body.target)
+                .chain(
+                    ability
+                        .body
+                        .triggered_modes
+                        .iter()
+                        .flat_map(|modes| modes.options.iter().map(|option| &option.target)),
+                )
+                .any(|target| {
+                    matches!(
+                        target,
+                        crate::program::BodyTarget::Object {
+                            zone: crate::program::TargetZone::Battlefield,
+                            filter,
+                        } if filter.has_related_player()
+                    )
+                });
+            let effective_grouping = if target_binds_related_player
+                && ability.grouping == TriggerGrouping::OneOrMoreTogether
+            {
+                TriggerGrouping::OneOrMoreByPlayer
+            } else {
+                ability.grouping
+            };
+            for causes in causes::group_matches(id, effective_grouping, members)? {
                 let extra = additional_trigger_count(
                     ability.as_ref(),
                     &source,

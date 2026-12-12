@@ -1408,7 +1408,10 @@ impl EffectWindow {
                         .is_none_or(|f| Self::token_program_matches_filter(&prog, f))
                 {
                     for def in &work.definitions {
-                        next_tokens.push((def.program().clone(), count));
+                        let materialized = def
+                            .materialize(&next.creature_vocabulary)
+                            .unwrap_or_else(|_| def.program().clone());
+                        next_tokens.push((materialized, count));
                     }
                 } else if count > 0 {
                     next_tokens.push((prog, count));
@@ -2321,7 +2324,10 @@ impl EffectWindow {
                             && filter.is_none_or(|f| Self::token_program_matches_filter(&prog, f))
                         {
                             for def in definitions {
-                                next_tokens.push((def.program().clone(), count));
+                                let materialized = def
+                                    .materialize(&self.creature_vocabulary)
+                                    .unwrap_or_else(|_| def.program().clone());
+                                next_tokens.push((materialized, count));
                             }
                         } else if count > 0 {
                             next_tokens.push((prog, count));
@@ -5014,15 +5020,7 @@ impl EffectWindow {
                 .characteristics
                 .tabletop_external_chooser_seat
                 .unwrap_or(rep.controller)),
-            ResolvingPlayer::EnchantedPlayer => Ok(rep
-                .source
-                .and_then(|s| self.characteristics.attachments.get(&s).copied())
-                .and_then(|att| match att {
-                    TargetRef::Player(seat) => Some(seat),
-                    _ => None,
-                })
-                .unwrap_or(rep.affected_player)),
-            ResolvingPlayer::AttachedHostController => Ok(rep
+            ResolvingPlayer::EnchantedPlayer | ResolvingPlayer::AttachedHostController => Ok(rep
                 .source
                 .and_then(|s| self.characteristics.attachments.get(&s).copied())
                 .and_then(|att| match att {

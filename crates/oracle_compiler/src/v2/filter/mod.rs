@@ -515,7 +515,15 @@ const PLAYER_REF_TAIL: &[(&[&[&str]], PlayerRef)] = &[
     (&[&["the", "starting", "player"]], PlayerRef::StartingPlayer),
     (&[&["the", "monarch"]], PlayerRef::Monarch),
     (
-        &[&["enchanted", "player"], &["enchanted", "opponent"]],
+        &[
+            &["enchanted", "player"],
+            &["enchanted", "opponent"],
+            &["enchanted", "creature's", "controller"],
+            &["enchanted", "permanent's", "controller"],
+            &["enchanted", "land's", "controller"],
+            &["enchanted", "artifact's", "controller"],
+            &["equipped", "creature's", "controller"],
+        ],
         PlayerRef::EnchantedPlayer,
     ),
     (
@@ -537,8 +545,6 @@ const PLAYER_REF_TAIL: &[(&[&[&str]], PlayerRef)] = &[
             &["target", "creature's", "controller"],
             &["target", "artifact", "creature's", "controller"],
             &["target", "permanent's", "controller"],
-            &["enchanted", "creature's", "controller"],
-            &["enchanted", "permanent's", "controller"],
             &["target", "creature's", "owner"],
             &["target", "permanent's", "owner"],
             &["target", "nonland", "permanent's", "owner"],
@@ -745,12 +751,12 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
 /// (e.g. `target artifact or creature's owner`, `the Wall's controller`, `those permanents' owners`).
 fn try_parse_possessive_object_player_ref(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
     let cp = ts.checkpoint();
-    if !(ts.eat_word("target")
+    let is_attached_host = ts.eat_word("enchanted") || ts.eat_word("equipped");
+    if !(is_attached_host
+        || ts.eat_word("target")
         || ts.eat_word("that")
         || ts.eat_word("those")
-        || ts.eat_word("the")
-        || ts.eat_word("enchanted")
-        || ts.eat_word("equipped"))
+        || ts.eat_word("the"))
     {
         return None;
     }
@@ -786,7 +792,9 @@ fn try_parse_possessive_object_player_ref(ts: &mut TokenStream<'_>) -> Option<Pl
                     return Some(PlayerRef::ItsOwner);
                 }
                 if ts.eat_any_word(&["controller", "controllers"]) {
-                    return Some(if matches!(stem, "spell" | "spells") {
+                    return Some(if is_attached_host {
+                        PlayerRef::EnchantedPlayer
+                    } else if matches!(stem, "spell" | "spells") {
                         PlayerRef::ThatSpellController
                     } else {
                         PlayerRef::ItsController

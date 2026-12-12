@@ -903,10 +903,10 @@ impl EffectWindow {
                 let blocked_by_summoning_sickness_target =
                     self.window.cards().get(attacker).is_some_and(|card| {
                         card.has_continuous_control_since_turn_start() != Some(true)
-                    }) && !current
-                        .get(attacker)
-                        .is_some_and(|view| view.has_keyword(KeywordAbility::Haste))
-                        && !self.can_attack_target_as_though_haste(current, attacker, target);
+                    }) && !current.get(attacker).is_some_and(|view| {
+                        view.has_keyword(KeywordAbility::Haste)
+                            || view.has_keyword(KeywordAbility::SuperHaste)
+                    }) && !self.can_attack_target_as_though_haste(current, attacker, target);
                 if vow_protects_defender
                     || target_cannot_be_attacked
                     || missing_required_defender_permanent

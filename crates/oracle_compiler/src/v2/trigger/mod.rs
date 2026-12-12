@@ -160,8 +160,8 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             (&["during", "your", "untap", "step"], TurnStepAst::UntapStep),
         ];
         if let Some(step) = eat_table(ts, DURING_STEPS) {
-            intervening_if = Some(merge_cond(
-                intervening_if,
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
                 ConditionExpr::EventCheck(EventCheckKind::DuringStep(step)),
             ));
             continue;
@@ -170,8 +170,8 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             &["during", "your", "turn"],
             &["during", "each", "of", "your", "turns"],
         ]) {
-            intervening_if = Some(merge_cond(
-                intervening_if,
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
                 ConditionExpr::Flag(ConditionFlag::IsYourTurn),
             ));
             continue;
@@ -182,8 +182,8 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
             &["during", "their", "turn"],
             &["during", "each", "of", "their", "turns"],
         ]) {
-            intervening_if = Some(merge_cond(
-                intervening_if,
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
                 ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
             ));
             continue;

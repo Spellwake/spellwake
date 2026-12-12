@@ -509,6 +509,7 @@ impl EffectWindow {
                             )
                             && (card.has_continuous_control_since_turn_start() == Some(true)
                                 || current.has_keyword(KeywordAbility::Haste)
+                                || current.has_keyword(KeywordAbility::SuperHaste)
                                 || self.can_attack_any_target_as_though_haste(
                                     &evaluated,
                                     actor,
