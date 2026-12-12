@@ -3338,7 +3338,34 @@ pub(crate) fn lower_static_into_program(
                     cond,
                 );
             }
-            let flat = flatten_compound_static_parts(parts);
+            let mut flat = flatten_compound_static_parts(parts);
+            // CR 613.1f: when a single compound static ability both grants abilities/keywords
+            // and removes "all other abilities" (e.g. Sugar Coat, Darksteel Mutation, Imprisoned
+            // in the Moon), lower RemoveAllAbilities before the grants so the removal does not
+            // strip the abilities granted by the same static ability.
+            if flat
+                .iter()
+                .any(|p| matches!(p, v2::StaticAbility::RemoveAllAbilities { .. }))
+                && flat.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::StaticAbility::GrantAbility { .. }
+                            | v2::StaticAbility::GrantKeywords { .. }
+                    )
+                })
+            {
+                let mut remove_parts = Vec::new();
+                let mut other_parts = Vec::new();
+                for p in flat {
+                    if matches!(p, v2::StaticAbility::RemoveAllAbilities { .. }) {
+                        remove_parts.push(p);
+                    } else {
+                        other_parts.push(p);
+                    }
+                }
+                remove_parts.extend(other_parts);
+                flat = remove_parts;
+            }
             let parts = flat.as_slice();
             let before_compound_ids = collect_all_static_ids(program);
             let mut last_added_ids: Vec<StaticAbilityId> = Vec::new();
@@ -21329,7 +21356,30 @@ fn lower_subject_rule_into_program(
         None
     };
     let effective_cond = rewritten_cond.as_ref().or(condition);
-    let cond = lower_opt_static_cond(effective_cond, ctx)?;
+    let prev_host_ant = ctx.attached_host_antecedent;
+    if subject_is_attached_host(subject) {
+        ctx.attached_host_antecedent = true;
+    }
+    let cond_res = lower_opt_static_cond(effective_cond, ctx);
+    ctx.attached_host_antecedent = prev_host_ant;
+    let cond = cond_res?;
+    let prev_subj_ant = ctx.attached_host_antecedent;
+    if effective_cond.is_some_and(condition_uses_attached_host) {
+        ctx.attached_host_antecedent = true;
+    }
+    let res = lower_subject_rule_into_program_body(subject, rule, condition, cond, program, ctx);
+    ctx.attached_host_antecedent = prev_subj_ant;
+    res
+}
+
+fn lower_subject_rule_into_program_body(
+    subject: &v2::SubjectRef,
+    rule: &v2::SubjectStaticRule,
+    condition: Option<&v2::ConditionExpr>,
+    cond: Option<spellwake_engine::toolbox::ConditionExpr>,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     match rule {
         v2::SubjectStaticRule::CanAttackWithDefender => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
@@ -30145,12 +30195,53 @@ fn subject_is_attached_host(subject: &v2::SubjectRef) -> bool {
     )
 }
 
+fn value_expr_uses_attached_host(expr: &v2::ValueExpr) -> bool {
+    match expr {
+        v2::ValueExpr::ObjectStat { subject, .. }
+        | v2::ValueExpr::CounterCount { subject, .. }
+        | v2::ValueExpr::ColorCount(subject)
+        | v2::ValueExpr::StatDifference(subject)
+        | v2::ValueExpr::TimesAttackedThisTurn(subject)
+        | v2::ValueExpr::DamageMarkedOn(subject)
+        | v2::ValueExpr::StickerCountOn { subject, .. } => subject_is_attached_host(subject),
+        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+            value_expr_uses_attached_host(a) || value_expr_uses_attached_host(b)
+        }
+        _ => false,
+    }
+}
+
 fn condition_uses_attached_host(cond: &v2::ConditionExpr) -> bool {
     match cond {
         v2::ConditionExpr::SubjectMatches { subject, .. }
         | v2::ConditionExpr::SubjectState { subject, .. }
-        | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subject) => {
+        | v2::ConditionExpr::HasKeyword { subject, .. }
+        | v2::ConditionExpr::SubjectCombatWith { subject, .. }
+        | v2::ConditionExpr::SubjectAttachedTo { subject, .. }
+        | v2::ConditionExpr::AttachedCount { subject, .. }
+        | v2::ConditionExpr::SubjectCheck { subject, .. }
+        | v2::ConditionExpr::HasNegativePower(subject)
+        | v2::ConditionExpr::OwnsSubject(subject)
+        | v2::ConditionExpr::SubjectHasAnotherActivatedAbility(subject)
+        | v2::ConditionExpr::SubjectAttackingOrBlockingAlone(subject)
+        | v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(subject)
+        | v2::ConditionExpr::SubjectRegeneratedThisTurn(subject)
+        | v2::ConditionExpr::SubjectHasMinColoredManaSymbols { subject, .. }
+        | v2::ConditionExpr::SubjectAndOthersAttackedThisCombat { subject, .. }
+        | v2::ConditionExpr::SubjectHadFilter(subject, _)
+        | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subject)
+        | v2::ConditionExpr::SubjectNotTurnedFaceUp(subject)
+        | v2::ConditionExpr::InZone { subject, .. }
+        | v2::ConditionExpr::CastFromZone { subject, .. }
+        | v2::ConditionExpr::DealtNoncombatDamageThisTurn(subject) => {
             subject_is_attached_host(subject)
+        }
+        v2::ConditionExpr::HasGreaterStatThan { subject, other, .. }
+        | v2::ConditionExpr::SharesTypeWith { subject, other, .. } => {
+            subject_is_attached_host(subject) || subject_is_attached_host(other)
+        }
+        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+            value_expr_uses_attached_host(lhs) || value_expr_uses_attached_host(rhs)
         }
         v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
             condition_uses_attached_host(a) || condition_uses_attached_host(b)
@@ -30168,9 +30259,8 @@ fn static_ability_uses_attached_host(ability: &v2::StaticAbility) -> bool {
         | v2::StaticAbility::GrantAbility { subject, .. }
         | v2::StaticAbility::SetSubtypes { subject, .. }
         | v2::StaticAbility::SetCardTypes { subject, .. }
-        | v2::StaticAbility::RemoveAllAbilities { subject, .. } => {
-            subject_is_attached_host(subject)
-        }
+        | v2::StaticAbility::RemoveAllAbilities { subject, .. }
+        | v2::StaticAbility::SubjectRule { subject, .. } => subject_is_attached_host(subject),
         v2::StaticAbility::RuleRestriction { subject, .. } => {
             subject.as_ref().is_some_and(subject_is_attached_host)
         }

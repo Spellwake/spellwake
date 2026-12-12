@@ -2986,6 +2986,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             {
                 ts.next_word();
                 retained_type = Some(ct);
+                keep_existing_types = true;
             }
             if !subtypes.is_empty() || !add_types.is_empty() || base_pt.is_some() {
                 // `<subj> becomes a <Sub1> or a[n] <Sub2> [dur]` (`Tundra Kavu`)

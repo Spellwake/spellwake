@@ -106,6 +106,10 @@ pub struct SupportedAppearance {
     pub attached_to: Option<crate::targets::TargetRef>,
     /// This exact permanent has resolved a saddle ability this turn.
     pub saddled: bool,
+    /// Whether this permanent was attacking at the captured cut (LKI for LTB triggers).
+    pub attacking: bool,
+    /// Whether this permanent was blocking at the captured cut (LKI for LTB triggers).
+    pub blocking: bool,
     /// Physical owner if this object is a commander in this game.
     pub commander_owner: Option<SeatId>,
     pub object: GameObject,
@@ -207,6 +211,8 @@ impl SupportedAppearance {
             kicker_choices: BTreeMap::new(),
             attached_to: None,
             saddled: false,
+            attacking: false,
+            blocking: false,
             commander_owner: None,
             object: GameObject::synthetic_emblem(controller),
             copiable_names: spellwake_contracts::names::ObjectNames::nameless(),
@@ -2299,6 +2305,12 @@ impl RulesView<'_> {
             abilities: current.abilities.clone(),
             printed_text: current.printed_text.clone(),
             saddled: current.saddled,
+            attacking: self
+                .combat
+                .is_some_and(|combat| combat.attacker(object).is_some()),
+            blocking: self
+                .combat
+                .is_some_and(|combat| combat.blocker(object).is_some()),
             attached_to: current.attached_to,
             keywords: current.keywords.clone(),
             time_counters: self.characteristics.time_counters.get(&object).cloned(),

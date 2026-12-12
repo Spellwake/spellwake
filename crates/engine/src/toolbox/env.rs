@@ -78,6 +78,8 @@ pub struct ObjectSnapshot {
     pub tapped: Option<bool>,
     pub counters: BTreeMap<CounterKind, RulesInteger>,
     pub intensity: u32,
+    pub attacking: bool,
+    pub blocking: bool,
 }
 
 /// Typed runtime value stored in [`ExecEnv`].

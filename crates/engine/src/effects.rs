@@ -1559,6 +1559,10 @@ pub struct EffectWindow {
         BTreeMap<(ObjectId, crate::characteristics::ActivationOriginPath), u16>,
     chosen_modal_modes_turn: BTreeMap<(ObjectId, crate::program::TriggeredAbilityId), BTreeSet<u8>>,
     chosen_modal_modes_ever: BTreeMap<(ObjectId, crate::program::TriggeredAbilityId), BTreeSet<u8>>,
+    chosen_activated_modal_modes_turn:
+        BTreeMap<(ObjectId, crate::activated::ActivatedAbilityId), BTreeSet<u8>>,
+    chosen_activated_modal_modes_ever:
+        BTreeMap<(ObjectId, crate::activated::ActivatedAbilityId), BTreeSet<u8>>,
     temporary_rules: Vec<ActiveTemporaryRule>,
     next_temp_rule_id: u64,
     uncounterable_stack_entries: BTreeSet<StackEntryId>,
@@ -3493,6 +3497,8 @@ impl EffectWindow {
             ability_resolutions_this_turn: BTreeMap::new(),
             chosen_modal_modes_turn: BTreeMap::new(),
             chosen_modal_modes_ever: BTreeMap::new(),
+            chosen_activated_modal_modes_turn: BTreeMap::new(),
+            chosen_activated_modal_modes_ever: BTreeMap::new(),
             temporary_rules: Vec::new(),
             next_temp_rule_id: 1,
             uncounterable_stack_entries: BTreeSet::new(),

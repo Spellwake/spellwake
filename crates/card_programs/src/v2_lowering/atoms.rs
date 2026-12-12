@@ -6474,6 +6474,45 @@ pub(crate) fn lower_subject_to_query(
     }
 }
 
+fn binding_origin_is_draw(instructions: &[Instruction], binding: BindingId) -> bool {
+    instructions.iter().any(|ins| match ins {
+        Instruction::DrawCards(spec) => spec.bind_drawn == Some(binding),
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+            binding_origin_is_draw(&body.instructions, binding)
+        }
+        Instruction::RepeatLoop(spec) => binding_origin_is_draw(&spec.body.instructions, binding),
+        _ => false,
+    })
+}
+
+fn binding_origin_is_battlefield_object_choice(
+    instructions: &[Instruction],
+    binding: BindingId,
+) -> bool {
+    instructions.iter().any(|ins| match ins {
+        Instruction::PromptChoice(spec) => {
+            spec.bind_to == binding
+                && matches!(
+                    &spec.domain,
+                    PromptDomain::Objects {
+                        query: ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            ..
+                        },
+                        ..
+                    }
+                )
+        }
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+            binding_origin_is_battlefield_object_choice(&body.instructions, binding)
+        }
+        Instruction::RepeatLoop(spec) => {
+            binding_origin_is_battlefield_object_choice(&spec.body.instructions, binding)
+        }
+        _ => false,
+    })
+}
+
 fn binding_origin_is_mill(instructions: &[Instruction], binding: BindingId) -> bool {
     instructions.iter().any(|ins| match ins {
         Instruction::ZoneOp(spec) => {
@@ -6590,6 +6629,23 @@ pub(crate) fn lower_anaphora_to_query(
                 return Ok(ObjectQuery::Targets);
             }
             if let Some(binding) = ctx.last_moved_binding {
+                if binding_origin_is_draw(&acc.instructions, binding)
+                    && let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding
+                    && (matches!(
+                        anaph,
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::ThosePermanents
+                    ) || (matches!(anaph, v2::AnaphoraRef::Them | v2::AnaphoraRef::It)
+                        && binding_origin_is_battlefield_object_choice(
+                            &acc.instructions,
+                            chosen_slot,
+                        )))
+                {
+                    return Ok(ObjectQuery::Bound(chosen_slot));
+                }
                 if has_obj_target
                     && matches!(
                         anaph,
@@ -6652,6 +6708,19 @@ pub(crate) fn lower_anaphora_to_query(
                 )
             {
                 return Ok(ObjectQuery::Source);
+            }
+            if ctx.attached_host_antecedent
+                && ctx.self_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::AttachedHost);
             }
             if ctx.in_trigger && ctx.trigger_has_object_subject {
                 return Ok(ObjectQuery::TriggerSubject);
@@ -6878,7 +6947,16 @@ pub(crate) fn lower_anaphora_to_query(
             } else if has_obj_target {
                 Ok(ObjectQuery::Targets)
             } else if let Some(binding) = ctx.last_moved_binding {
-                Ok(ObjectQuery::Bound(binding))
+                if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding
+                    && (binding_origin_is_draw(&acc.instructions, binding)
+                        || binding_origin_is_mill(&acc.instructions, binding))
+                {
+                    Ok(ObjectQuery::Bound(chosen_slot))
+                } else {
+                    Ok(ObjectQuery::Bound(binding))
+                }
+            } else if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding {
+                Ok(ObjectQuery::Bound(chosen_slot))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 Ok(ObjectQuery::Tagged {
                     key: tag_key.clone(),
@@ -7006,7 +7084,9 @@ pub(crate) fn lower_anaphora_to_query(
         v2::AnaphoraRef::BlightedCreature => Ok(ObjectQuery::LastMoved),
         v2::AnaphoraRef::ThatDamage => Err(LoweringError::Unsupported("v2:subject:that-damage")),
         v2::AnaphoraRef::ChosenObject => {
-            if let Some(binding) = ctx.last_moved_binding
+            if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding {
+                Ok(ObjectQuery::Bound(chosen_slot))
+            } else if let Some(binding) = ctx.last_moved_binding
                 && binding_origin_is_object_choice(&acc.instructions, binding)
             {
                 Ok(ObjectQuery::Bound(binding))
@@ -7421,9 +7501,19 @@ fn lower_group_filter_to_query(
                     )
                 }
             }
-            v2::PriorActionKind::MilledThisWay
-            | v2::PriorActionKind::DrawnThisWay
-            | v2::PriorActionKind::DiscardedThisWay
+            v2::PriorActionKind::MilledThisWay => Some(
+                ctx.bindings
+                    .last_milled_binding
+                    .or(ctx.last_moved_binding)
+                    .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+            ),
+            v2::PriorActionKind::DrawnThisWay => Some(
+                ctx.bindings
+                    .last_drawn_binding
+                    .or(ctx.last_moved_binding)
+                    .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+            ),
+            v2::PriorActionKind::DiscardedThisWay
             | v2::PriorActionKind::SacrificedThisWay
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::SearchedThisWay
@@ -7432,7 +7522,11 @@ fn lower_group_filter_to_query(
                 ctx.last_moved_binding
                     .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
             ),
-            v2::PriorActionKind::ChosenThisWay => ctx.last_moved_binding.map(ObjectQuery::Bound),
+            v2::PriorActionKind::ChosenThisWay => ctx
+                .bindings
+                .last_player_chosen_object_binding
+                .or(ctx.last_moved_binding)
+                .map(ObjectQuery::Bound),
             v2::PriorActionKind::NotChosenThisWay => {
                 if let Some(unchosen) = ctx.last_unchosen_binding {
                     Some(ObjectQuery::Bound(unchosen))

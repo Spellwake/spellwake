@@ -2073,10 +2073,21 @@ fn try_lower_prior_action_condition_expr(
         | v2::PriorActionKind::TappedThisWay
         | v2::PriorActionKind::LookedAtScryingThisWay
             if filter.zones.is_empty()
-                && let Some(slot) = if action == v2::PriorActionKind::RevealedThisWay {
-                    ctx.last_reveal_binding.or(ctx.last_moved_binding)
-                } else {
-                    ctx.last_moved_binding
+                && let Some(slot) = match action {
+                    v2::PriorActionKind::RevealedThisWay => {
+                        ctx.last_reveal_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::MilledThisWay => {
+                        ctx.bindings.last_milled_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::DrawnThisWay => {
+                        ctx.bindings.last_drawn_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::ChosenThisWay => ctx
+                        .bindings
+                        .last_player_chosen_object_binding
+                        .or(ctx.last_moved_binding),
+                    _ => ctx.last_moved_binding,
                 } =>
         {
             if let Some(ext_idx) = filter.predicates.iter().position(|p| {
@@ -4123,12 +4134,28 @@ pub(crate) fn lower_resolution_condition(
             | v2::PriorActionKind::PutIntoHandThisWay => {
                 let simplified = simplify_any_of_predicates(filter);
                 let obj_filter = lower_object_filter(&simplified, ctx)?;
+                let prior_binding = match action {
+                    v2::PriorActionKind::RevealedThisWay => {
+                        ctx.last_reveal_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::MilledThisWay => {
+                        ctx.bindings.last_milled_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::DrawnThisWay => {
+                        ctx.bindings.last_drawn_binding.or(ctx.last_moved_binding)
+                    }
+                    v2::PriorActionKind::ChosenThisWay => ctx
+                        .bindings
+                        .last_player_chosen_object_binding
+                        .or(ctx.last_moved_binding),
+                    _ => ctx.last_moved_binding,
+                };
                 if filter.zones.is_empty()
                     && !matches!(
                         action,
                         v2::PriorActionKind::CreatedThisWay | v2::PriorActionKind::SearchedThisWay
                     )
-                    && let Some(binding) = ctx.last_moved_binding
+                    && let Some(binding) = prior_binding
                 {
                     Ok(rc_ge_one(EngineValueExpr::BoundCount {
                         binding,

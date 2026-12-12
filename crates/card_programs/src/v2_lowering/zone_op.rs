@@ -138,6 +138,26 @@ pub(crate) fn lower_zone_op(
     if matches!(actor, v2::PlayerRef::EnchantedPlayer) {
         ctx.attached_host_antecedent = true;
     }
+    if matches!(actor, v2::PlayerRef::DefendingPlayer)
+        || from
+            .iter()
+            .any(|z| matches!(z.owner, v2::ZoneOwner::DefendingPlayer))
+        || to.is_some_and(|d| matches!(d.owner, v2::ZoneOwner::DefendingPlayer))
+        || matches!(
+            subject,
+            v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z)
+                if matches!(z.owner, v2::ZoneOwner::DefendingPlayer)
+        )
+        || matches!(
+            subject,
+            v2::SubjectRef::HandOf(v2::PlayerRef::DefendingPlayer)
+                | v2::SubjectRef::Player(v2::PlayerRef::DefendingPlayer)
+        )
+    {
+        ctx.last_player_target = Some(ResolvingPlayer::DefendingPlayer);
+        ctx.bindings.that_player_selector =
+            Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer));
+    }
     if actor == v2::PlayerRef::AnyOpponent {
         effect::emit_choose_any_opponent(acc, ctx)?;
         let rewritten_subj =
@@ -2002,6 +2022,7 @@ fn lower_draw(
         bind_drawn: Some(drawn_bind),
     }));
     ctx.last_moved_binding = Some(drawn_bind);
+    ctx.bindings.last_drawn_binding = Some(drawn_bind);
 
     if is_up_to_one {
         let chooser = atoms::lower_resolving_player(actor, acc, ctx)?;
@@ -2057,7 +2078,9 @@ fn lower_mill(
     let destination = EngineZoneDest::Graveyard {
         semantics: GraveyardSemantics::Mill,
     };
-    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)
+    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)?;
+    ctx.bindings.last_milled_binding = ctx.last_moved_binding;
+    Ok(())
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -3757,7 +3780,15 @@ fn build_source_and_selection(
         });
     }
     let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
-    if count.is_none()
+    if (count.is_none()
+        || matches!(
+            count,
+            Some(v2::CountSpec {
+                count: v2::ValueExpr::Const(1),
+                up_to: false,
+                any_number: false,
+            })
+        ))
         && let v2::SubjectRef::CompoundChoice {
             items: parts,
             and_or: true,

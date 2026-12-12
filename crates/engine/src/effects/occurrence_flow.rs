@@ -2533,46 +2533,37 @@ impl EffectWindow {
         {
             return true;
         }
-        let needs_source = |op: &Instruction| {
-            matches!(
-            op,
-            Instruction::CreateTokens { creations }
-                    if creations.iter().any(|creation| {
-                        creation.amount.references_trigger_source_stat()
-                            || match &creation.base_size {
-                                Some(crate::token::TokenSize::AtCreation(expr)) => {
-                                    expr.references_trigger_source_stat()
-                                }
-                                Some(crate::token::TokenSize::AtCreationPair {
-                                    power,
-                                    toughness,
-                                }) => {
-                                    power.references_trigger_source_stat()
-                                        || toughness.references_trigger_source_stat()
-                                }
-                                _ => false,
-                            }
-                    })
-            )
-        };
-        if self.triggers.waiting().values().any(|waiting| waiting.source.object.id() == object && waiting.body.instructions.iter().any(needs_source))
-            || self.payloads.values().any(|payload| matches!(payload, StackPayload::Instructions(p) if p.bindings.trigger.as_ref().is_some_and(|b|b.source.object.id()==object) && p.body.instructions.iter().any(needs_source))) {
+        if self
+            .triggers
+            .waiting()
+            .values()
+            .any(|waiting| waiting.source.object.id() == object)
+            || self.payloads.values().any(|payload| {
+                matches!(
+                    payload,
+                    StackPayload::Instructions(p)
+                        if p.bindings
+                            .trigger
+                            .as_ref()
+                            .is_some_and(|b| b.source.object.id() == object)
+                )
+            })
+        {
             return true;
         }
-        self.window.entries().iter().chain(self.window.resolving()).chain(self.window.checking_targets())
-            .any(|entry| matches!(entry.kind(), StackKind::ActivatedAbility { source } if source.id() == object)
-                && self.payloads.get(&entry.id()).and_then(StackPayload::instructions).is_some_and(|body| body.iter().any(|op| matches!(op,
-                    Instruction::ScheduleDelayedStepTrigger { .. }
-                    | Instruction::EmitReflexiveTrigger { .. }
-                ) || matches!(
-                    op,
-                    Instruction::AdjustLife(spec)
-                        if matches!(
-                            &spec.players,
-                            crate::toolbox::PlayerSelector::ControllersOf(q)
-                                if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
-                        )
-                ) || matches!(op, Instruction::SearchLibrary { filter } if filter.is_haste_and_return()))))
+        self.window
+            .entries()
+            .iter()
+            .chain(self.window.resolving())
+            .chain(self.window.checking_targets())
+            .any(|entry| {
+                matches!(
+                    entry.kind(),
+                    StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source }
+                        if source.id() == object
+                )
+            })
     }
 
     // Phased-out sources and departed sources both need their last known characteristics.
@@ -2756,10 +2747,16 @@ impl EffectWindow {
             if matches!(entry.kind(), StackKind::ActivatedAbility {source} | StackKind::TriggeredAbility {source} if source.id()==source_id)
                 && let Some(StackPayload::Instructions(payload)) =
                     self.payloads.get_mut(&entry.id())
-                && payload.departed_source_counters.is_empty()
             {
-                payload.departed_source_counters =
-                    before.characteristics.all_permanent_counters(source_id);
+                if payload.departed_source_counters.is_empty() {
+                    payload.departed_source_counters =
+                        before.characteristics.all_permanent_counters(source_id);
+                }
+                if payload.source_lki.is_none()
+                    && let Some(lki) = before.view().evaluated.get(source_id)
+                {
+                    payload.source_lki = Some(Box::new(lki.clone()));
+                }
             }
         }
         if self.needs_departed_copy_source(source_id)

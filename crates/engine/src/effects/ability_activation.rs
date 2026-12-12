@@ -302,6 +302,22 @@ impl EffectWindow {
             let ActivationOrigin::Modal(chosen_modes) = &origin else {
                 return Err(EffectError::InvalidCastResource);
             };
+            let used_modes: Option<&BTreeSet<u8>> = match spec.uniqueness {
+                crate::program::ModalUniqueness::None => None,
+                crate::program::ModalUniqueness::OncePerTurn => self
+                    .chosen_activated_modal_modes_turn
+                    .get(&(source, selected.id)),
+                crate::program::ModalUniqueness::OncePerGame => self
+                    .chosen_activated_modal_modes_ever
+                    .get(&(source, selected.id)),
+            };
+            if let Some(used) = used_modes
+                && chosen_modes
+                    .iter()
+                    .any(|choice| used.contains(&choice.mode))
+            {
+                return Err(EffectError::ActivationConditionNotMet);
+            }
             let bodies = std::iter::once(&selected.body)
                 .chain(&spec.additional)
                 .collect::<Vec<_>>();
@@ -3532,6 +3548,35 @@ impl EffectWindow {
         if restriction.as_ref().is_some_and(|r| r.is_exhaust_keyword()) {
             next.characteristics
                 .record_exhaust_activated_this_turn(actor);
+        }
+        if let Some(spec) = current
+            .printed_text
+            .activation_tables
+            .modes
+            .get(&selected.id)
+            && let ActivationOrigin::Modal(chosen_modes) = &origin
+        {
+            match spec.uniqueness {
+                crate::program::ModalUniqueness::OncePerTurn => {
+                    let set = next
+                        .chosen_activated_modal_modes_turn
+                        .entry((source, selected.id))
+                        .or_default();
+                    for choice in chosen_modes {
+                        set.insert(choice.mode);
+                    }
+                }
+                crate::program::ModalUniqueness::OncePerGame => {
+                    let set = next
+                        .chosen_activated_modal_modes_ever
+                        .entry((source, selected.id))
+                        .or_default();
+                    for choice in chosen_modes {
+                        set.insert(choice.mode);
+                    }
+                }
+                crate::program::ModalUniqueness::None => {}
+            }
         }
         let (mut body, fixed_segments, modal_multi) = match (modal_activation, fixed_activation) {
             (Some((body, segments, _, _, mode_multi)), _) => (body, segments, Some(mode_multi)),
