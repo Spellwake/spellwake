@@ -444,6 +444,18 @@ impl EffectWindow {
             Some(crate::stack_window::StackExit::Object(movement)) => Some(movement.clone()),
             _ => None,
         };
+        if let Some(crate::stack_window::StackExit::Copy { after, .. }) = &exit
+            && after.zone == ObjectZone::Battlefield
+            && let Some(token_id) = after.permanent_object
+        {
+            let mut summary = entry.cast_summary().clone();
+            if summary.chosen_x.is_none() {
+                summary.chosen_x = entry.chosen_x().cloned();
+            }
+            self.characteristics
+                .cast_summaries
+                .insert(token_id, summary);
+        }
         if adventure
             && let Some(moved) = movement.as_ref()
             && moved.after.zone() == ObjectZone::Exile

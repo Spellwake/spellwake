@@ -1935,6 +1935,11 @@ impl StackWindow {
         let remains = matches!((before.zone(), destination), (ObjectZone::Hand(owner), ObjectDestination::Hand) if owner == before.owner())
             || matches!(
                 (before.zone(), destination),
+                (ObjectZone::Graveyard(owner), ObjectDestination::Graveyard)
+                    if owner == before.owner()
+            )
+            || matches!(
+                (before.zone(), destination),
                 (ObjectZone::Exile, ObjectDestination::Exile)
             );
         let (cards, after) = if remains {

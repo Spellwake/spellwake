@@ -1586,10 +1586,44 @@ impl EffectWindow {
                 )?;
                 return Ok(StepOutcome::Continue);
             }
-            let source = spec
-                .source
-                .to_move_subject()
-                .ok_or(EffectError::InconsistentProgram)?;
+            let mut donors = self.eval_object_query_at(
+                entry.controller(),
+                Some(entry),
+                &spec.source,
+                self.resolution_cursor(),
+            )?;
+            if donors.is_empty()
+                && let Some(source) = spec.source.to_move_subject()
+                && let Some(id) = self
+                    .resolve_pass_c_move_subject(entry, source)?
+                    .or_else(|| {
+                        matches!(source, crate::program::MoveSubjectRef::AbilitySource)
+                            .then(|| match entry.kind() {
+                                StackKind::ActivatedAbility { source, .. } => Some(source.id()),
+                                _ => None,
+                            })
+                            .flatten()
+                    })
+            {
+                donors.push(id);
+            }
+            if donors.len() > 1 {
+                let mut ops = Vec::with_capacity(donors.len());
+                for (donor_idx, donor_id) in donors.into_iter().enumerate() {
+                    let mut single = (*spec).clone();
+                    single.source = crate::toolbox::ObjectQuery::Fixed(vec![donor_id]);
+                    if donor_idx > 0
+                        && let crate::toolbox::ObjectMutation::TokenAttach(
+                            crate::toolbox::TokenAttachOp::CreateCopy(ref mut copy),
+                        ) = single.op
+                    {
+                        copy.mod_ext.append_created_tokens = true;
+                    }
+                    ops.push(Instruction::MutateObject(Box::new(single)));
+                }
+                self.splice_replacing_current_op(entry.id(), index, &ops)?;
+                return Ok(StepOutcome::Continue);
+            }
             let crate::toolbox::ObjectMutation::TokenAttach(
                 crate::toolbox::TokenAttachOp::CreateCopy(copy),
             ) = spec.op
@@ -1627,16 +1661,7 @@ impl EffectWindow {
                 .max(0.into())
                 .to_usize()
                 .unwrap_or(0);
-            let donor_id = self
-                .resolve_pass_c_move_subject(entry, source)?
-                .or_else(|| {
-                    matches!(source, crate::program::MoveSubjectRef::AbilitySource)
-                        .then(|| match entry.kind() {
-                            StackKind::ActivatedAbility { source, .. } => Some(source.id()),
-                            _ => None,
-                        })
-                        .flatten()
-                });
+            let donor_id = donors.into_iter().next();
             if resolved_count > 0
                 && let Some(donor) = donor_id
                 && let Some(mut program) = self

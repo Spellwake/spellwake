@@ -3412,6 +3412,29 @@ fn lower_face_v2_inner(
                 )
             {
                 lower_static_into_program(effect, &mut program, &mut ctx)?;
+            } else if let v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation:
+                    v2::ObjectMutation::BecomeColors {
+                        colors,
+                        keep_existing_colors: false,
+                    },
+                duration: v2::Duration::Permanent,
+                ..
+            } = eff
+            {
+                // CR 604.3: Unconditional self-color-setting text on a spell card
+                // ("Ghostfire is colorless.") is a characteristic-defining ability
+                // functioning in all zones, not a resolution effect.
+                let lifted = v2::StaticAbility::SubjectRule {
+                    subject: v2::SubjectRef::SelfObject,
+                    rule: v2::SubjectStaticRule::SetColors {
+                        colors: *colors,
+                        keep_existing: false,
+                    },
+                    condition: None,
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
             } else if let v2::Effect::ApplyContinuous { effect, duration } = eff
                 && let v2::StaticAbility::ZoneCastPermission {
                     player,

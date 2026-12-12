@@ -34,7 +34,8 @@ impl TriggerCauseMember {
             TriggerRelated::CardDrawn { card, .. } => Some(*card),
             TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
             TriggerRelated::DamageReceived { permanent, .. } => *permanent,
-            TriggerRelated::CombatDamageToPlayer { source, .. } => Some(*source),
+            TriggerRelated::CombatDamageToPlayer { source, .. }
+            | TriggerRelated::DamageToOpponent { source, .. } => Some(*source),
             TriggerRelated::CombatDamageToPlaneswalker { planeswalker, .. } => Some(*planeswalker),
             TriggerRelated::SubtypeCombatDamage { creature, .. }
             | TriggerRelated::AttachedCreatureDamaged { creature, .. } => Some(*creature),

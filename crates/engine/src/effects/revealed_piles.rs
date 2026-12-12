@@ -677,6 +677,9 @@ impl EffectWindow {
                                 .entry(src_id)
                                 .or_default()
                                 .push(movement.after.id());
+                            self.characteristics
+                                .linked_exile_no_auto_return
+                                .insert(src_id);
                         }
                         if playable {
                             self.grant_card_play_permission(CardPlayPermission {

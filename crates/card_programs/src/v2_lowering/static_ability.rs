@@ -21751,8 +21751,20 @@ fn lower_subject_rule_into_program(
             colors,
             keep_existing,
         } => {
-            let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             let color_set = lower_color_set(*colors);
+            if matches!(subject, v2::SubjectRef::SelfObject) && cond.is_none() && !*keep_existing {
+                // CR 604.3 / 613.3: Unconditional self-color-setting text ("Ghostfire is
+                // colorless") is a characteristic-defining ability that functions in all zones.
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CharacteristicDefining {
+                        id: ctx.alloc_static_id(),
+                        parts: DefiningParts(vec![DefiningPart::Colors(color_set)]),
+                    },
+                    None,
+                );
+            }
+            let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             let op = if *keep_existing {
                 ColorOperation::Add(StaticColorOperand::Literal(color_set))
             } else {

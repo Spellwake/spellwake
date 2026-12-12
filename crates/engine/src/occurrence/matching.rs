@@ -5353,6 +5353,7 @@ fn match_single_trigger_event(
                             occurrence: occurrence.id,
                             related_player: Some(player),
                             related: TriggerRelated::DamageToOpponent {
+                                source: dealer,
                                 player,
                                 attempt: damage.attempt,
                                 amount: damage.amount.clone(),
@@ -5512,6 +5513,7 @@ fn match_single_trigger_event(
                             occurrence: occurrence.id,
                             related_player: Some(player),
                             related: TriggerRelated::DamageToOpponent {
+                                source: dealer,
                                 player,
                                 attempt: damage.attempt,
                                 amount: damage.amount.clone(),
@@ -7149,11 +7151,12 @@ fn match_single_trigger_event(
                 PlayerTriggerAction::Sacrificed(filter) => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && change.before.object.zone() == ObjectZone::Battlefield
-                        && filter.matches_appearance_with_names(
+                        && filter.matches_appearance_with_views(
                             source,
                             controller,
                             &change.before,
                             after,
+                            before,
                         )
                     {
                         let actor = match change.reason {

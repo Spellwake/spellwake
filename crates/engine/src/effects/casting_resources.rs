@@ -1363,13 +1363,14 @@ impl EffectWindow {
                         _ => None,
                     });
                 if matches!(resource, CastResource::Emerge(_))
-                    && let Some(pt) = stats
                     && let Some(spell_obj) = spell_obj
                 {
-                    self.characteristics.emerge_sacrificed_pt.insert(
-                        spell_obj,
-                        (pt.derived.power.clone(), pt.derived.toughness.clone()),
-                    );
+                    let emerge_pt = stats
+                        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()))
+                        .unwrap_or_else(|| (0.into(), 0.into()));
+                    self.characteristics
+                        .emerge_sacrificed_pt
+                        .insert(spell_obj, emerge_pt);
                 }
                 if matches!(resource, CastResource::Casualty(_))
                     && let Some(spell_obj) = spell_obj

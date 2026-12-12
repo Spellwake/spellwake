@@ -115,7 +115,7 @@ impl EffectWindow {
             if !subtype_ok {
                 return false;
             }
-            let colors = program.defined_colors();
+            let colors = program.effective_base_colors();
             if !c.color.matches(&colors) {
                 return false;
             }

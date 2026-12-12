@@ -586,6 +586,7 @@ pub enum TriggerRelated {
         amount: RulesInteger,
     },
     DamageToOpponent {
+        source: ObjectId,
         player: SeatId,
         attempt: DamageAttemptId,
         amount: RulesInteger,

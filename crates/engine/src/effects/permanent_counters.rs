@@ -506,7 +506,7 @@ impl EffectWindow {
     ) -> Result<Vec<(ObjectId, RulesInteger)>, EffectError> {
         let selected: Vec<(ObjectId, RulesInteger)> = selected
             .into_iter()
-            .filter(|(_, amount)| amount.is_positive())
+            .filter(|(id, amount)| amount.is_positive() && self.window.cards().get(*id).is_some())
             .collect();
         if selected.is_empty() {
             return Ok(Vec::new());

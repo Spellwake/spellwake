@@ -630,11 +630,13 @@ impl EffectWindow {
                                 chooser: sel_chooser,
                                 min,
                                 max,
+                                constraint,
                                 ..
                             } = &spec.selection
                             else {
                                 unreachable!();
                             };
+                            let has_constraint = constraint.is_some();
                             let min_n = self
                                 .resolve_inline_value_expr_env(
                                     &work.rep,
@@ -717,7 +719,29 @@ impl EffectWindow {
                                 }
                                 continue;
                             }
-                            if candidates.len() < min_n || max_n == 0 || candidates.is_empty() {
+                            let forced_exact = !has_constraint
+                                && min_n == max_n
+                                && min_n == candidates.len()
+                                && !candidates.is_empty()
+                                && !(matches!(
+                                    spec.destination,
+                                    crate::toolbox::ZoneDest::Library {
+                                        position: crate::toolbox::LibraryOrderPos::Top
+                                            | crate::toolbox::LibraryOrderPos::Bottom
+                                    }
+                                ) && candidates.len() > 1);
+                            if candidates.len() < min_n
+                                || max_n == 0
+                                || candidates.is_empty()
+                                || forced_exact
+                            {
+                                if forced_exact {
+                                    if let Some(u_bind) = spec.bind_unchosen.take() {
+                                        work.inline_env.bindings.insert(u_bind, Vec::new());
+                                    }
+                                    spec.source = ObjectQuery::Fixed(candidates);
+                                    spec.selection = ZoneSelection::All;
+                                }
                                 let mut single_steps = work.steps;
                                 self.run_inline_replacement_instructions(
                                     &[Instruction::ZoneOp(spec)],

@@ -40,7 +40,7 @@ fn query_scans_library(query: &crate::toolbox::ObjectQuery) -> bool {
 }
 
 impl EffectWindow {
-    fn reorder_library_cards(
+    pub(in crate::effects) fn reorder_library_cards(
         &mut self,
         owner: SeatId,
         entry: crate::stack_window::StackEntryId,

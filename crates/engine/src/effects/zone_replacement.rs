@@ -2832,7 +2832,7 @@ impl EffectWindow {
                                 entry_view.current_supertypes = face.supertypes.clone();
                                 entry_view.current_creature_subtypes =
                                     face.creature_subtypes.clone();
-                                entry_view.current_colors = face.defined_colors();
+                                entry_view.current_colors = face.effective_base_colors();
                             }
                             adjusted_view = entry_view;
                             &adjusted_view
