@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { hasCollectorPrint } from "./collector-playmats";
 import {
   ALL_PLAYMATS,
   ART_PLAYMATS,
@@ -45,6 +46,13 @@ describe("playmats catalogue", () => {
         expect(mat.priceLabel).toMatch(/^\$[0-3]\.99$/);
       }
     }
+  });
+
+  test("only the five Patreon and two featured store mats have collector prints", () => {
+    for (const mat of ALL_PLAYMATS) {
+      expect(hasCollectorPrint(mat.slug)).toBe(mat.group === "store" || mat.group === "patreon");
+    }
+    expect(hasCollectorPrint("unknown")).toBe(false);
   });
 
   test("resolves all 5 Patreon playmats and 2 featured Store playmats with matching PBR families", () => {

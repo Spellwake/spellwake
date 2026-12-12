@@ -409,6 +409,9 @@ function buildSubdividedCardFace(
   return geometry;
 }
 
+const PLAYMAT_WIDTH = 4.55;
+const PLAYMAT_DEPTH = 2.84;
+
 /** Build a 3D beveled rectangular neoprene playmat with UV-mapped top face. */
 function buildPlaymatMesh(
   width: number,
@@ -483,6 +486,21 @@ export function mountCosmeticEffect3D(
   const baseCamZ = isPlaymat ? 12.0 : 8.8;
   const baseCamY = isPlaymat ? 1.55 : 0.16;
   const lookY = isPlaymat ? 0.0 : -0.18;
+  // Size the resting view against the stitched corners at any yaw. The
+  // chamber is portrait on desktop and very wide on compact screens.
+  function framePreview(): void {
+    camera.aspect = curWidth / curHeight;
+    if (isPlaymat) {
+      const radius = Math.hypot(PLAYMAT_WIDTH, PLAYMAT_DEPTH) / 2 + 0.03;
+      const distance = Math.hypot(baseCamY, baseCamZ);
+      const tangent = Math.sqrt(distance ** 2 - radius ** 2) / radius;
+      const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+      const widthFit = 0.9 * tangent * Math.tan(halfFov) * camera.aspect;
+      camera.zoom = Math.min(1.4, widthFit);
+    }
+    camera.updateProjectionMatrix();
+  }
+  framePreview();
   let targetCamZ = baseCamZ;
   let camZ = baseCamZ;
   camera.position.set(0, baseCamY, baseCamZ);
@@ -573,7 +591,7 @@ export function mountCosmeticEffect3D(
       metalness: 0.04,
     });
 
-    const playmat = buildPlaymatMesh(4.55, 2.84, 0.075, 0.14, topMat, edgeMat);
+    const playmat = buildPlaymatMesh(PLAYMAT_WIDTH, PLAYMAT_DEPTH, 0.075, 0.14, topMat, edgeMat);
     pivot.add(playmat.group);
 
     disposers.push(() => {
@@ -622,9 +640,14 @@ export function mountCosmeticEffect3D(
     lastX = event.clientX;
     lastY = event.clientY;
     targetRotY += dx * 0.011;
-    targetRotX = Math.max(
-      -1.15,
-      Math.min(1.25, targetRotX + dy * 0.009),
+    if (isPlaymat) {
+      // The print is one-sided. Keep the printed face in view during a drag.
+      targetRotY = THREE.MathUtils.clamp(targetRotY, -0.46, 0.46);
+    }
+    targetRotX = THREE.MathUtils.clamp(
+      targetRotX + dy * 0.009,
+      isPlaymat ? 0.31 : -1.15,
+      isPlaymat ? 1.12 : 1.25,
     );
     wakeStage();
   };
@@ -662,8 +685,7 @@ export function mountCosmeticEffect3D(
     if (!entry) return;
     curWidth = Math.max(Math.round(entry.contentRect.width), 120);
     curHeight = Math.max(Math.round(entry.contentRect.height) || height, 100);
-    camera.aspect = curWidth / curHeight;
-    camera.updateProjectionMatrix();
+    framePreview();
     wakeStage();
   });
   resizeObserver.observe(container);
@@ -1006,7 +1028,7 @@ export async function renderCosmeticPlaymatTile3D(
             metalness: 0.04,
           });
 
-          playmat = buildPlaymatMesh(4.55, 2.84, 0.075, 0.14, topMat, edgeMat);
+          playmat = buildPlaymatMesh(PLAYMAT_WIDTH, PLAYMAT_DEPTH, 0.075, 0.14, topMat, edgeMat);
           const pivot = new THREE.Group();
           pivot.rotation.set(0.62, -0.18, 0);
           pivot.add(playmat.group);
