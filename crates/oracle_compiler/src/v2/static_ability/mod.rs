@@ -4840,7 +4840,11 @@ fn parse_static_core_inner(
     // 1z. `Spells and abilities can't be countered`
     if ts.eat_phrase(&["spells", "and", "abilities", "can't", "be", "countered"]) {
         return Ok(StaticAbility::RuleRestriction {
-            subject: None,
+            subject: Some(SubjectRef::All(Box::new(ObjectFilter {
+                any_spell: true,
+                is_ability: true,
+                ..Default::default()
+            }))),
             rule: RuleRestrictionKind::CantBeCountered,
             condition,
         });
@@ -4850,10 +4854,18 @@ fn parse_static_core_inner(
     //    `[The first ]<filter> [<caster> cast(s)] [each turn] cost(s) {M} more/less to cast [for each <expr>] [and can't be countered]`
     if let Ok(cm) = try_parse(ts, |s| parse_cost_modifier(s, condition.clone())) {
         if ts.eat_phrase(&["and", "can't", "be", "countered"]) {
+            let cant_be_countered_subject = match &cm {
+                StaticAbility::CostModifier {
+                    subject,
+                    self_spell: false,
+                    ..
+                } => Some(SubjectRef::All(Box::new(subject.clone()))),
+                _ => None,
+            };
             return Ok(StaticAbility::Compound(vec![
                 cm,
                 StaticAbility::RuleRestriction {
-                    subject: None,
+                    subject: cant_be_countered_subject,
                     rule: RuleRestrictionKind::CantBeCountered,
                     condition,
                 },

@@ -10812,6 +10812,11 @@ fn lower_event_check_condition(
             }
         }
         v2::EventCheckKind::ManaCostSpent(mc) => {
+            if !ctx.in_trigger && ctx.card_alternative_mana_cost.as_ref() == Some(mc) {
+                return Ok(rc_ge_one(EngineValueExpr::SourceState(
+                    SourceStateExpr::PaidAlternative,
+                )));
+            }
             if mc.symbols.is_empty() {
                 return Err(LoweringError::Unsupported("v2:cond:event:mana-cost-spent"));
             }

@@ -622,7 +622,35 @@ impl SpellFilter {
             if !c.any_types.matches_any(&spell.current_types)
                 || !c.required_types.matches_all(&spell.current_types)
                 || !c.forbidden_types.matches_none(&spell.current_types)
+                || !c.required_supertypes.matches_all(&spell.current_supertypes)
+                || !c
+                    .forbidden_supertypes
+                    .matches_none(&spell.current_supertypes)
             {
+                return false;
+            }
+            let mv_matches = match c.mana_value {
+                ManaValueFilter::Any => true,
+                ManaValueFilter::AtMost(max) => spell.defined.mana_value <= i64::from(max).into(),
+                ManaValueFilter::AtLeast(min) => spell.defined.mana_value >= i64::from(min).into(),
+                ManaValueFilter::Equal(exact) => {
+                    spell.defined.mana_value == i64::from(exact).into()
+                }
+                ManaValueFilter::Even => {
+                    spell.defined.mana_value.nonnegative_half_rounded_up()
+                        == spell.defined.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::Odd => {
+                    spell.defined.mana_value.nonnegative_half_rounded_up()
+                        != spell.defined.mana_value.nonnegative_half_rounded_down()
+                }
+                ManaValueFilter::AtMostX | ManaValueFilter::EqualX | ManaValueFilter::AtLeastX => {
+                    false
+                }
+                ManaValueFilter::CompareAnchor { .. }
+                | ManaValueFilter::ExactGenericOnly { .. } => true,
+            };
+            if !mv_matches {
                 return false;
             }
             if let Some(exact) = c.exact_name()

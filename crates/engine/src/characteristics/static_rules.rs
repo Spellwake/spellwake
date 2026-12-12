@@ -719,6 +719,8 @@ pub enum CastPermissionRule {
     ControllerSpellsCannotBeCounteredFiltered(Box<SpellFilter>),
     /// Spells matching `SpellFilter` cast by any player cannot be countered (Leyline of Lifeforce, Gaea's Herald).
     AllSpellsCannotBeCounteredFiltered(Box<SpellFilter>),
+    /// Spells and abilities cannot be countered while this permanent is on the battlefield (Spider-Punk).
+    AllSpellsAndAbilitiesCannotBeCountered,
     /// Controller may look at face-down cards exiled with this source permanent (Bane Alley Broker, Grimoire Thief).
     LookAtSourceExiledCards,
     /// Controller may activate tap-for-mana abilities of battlefield permanents matching `filter`
@@ -2879,6 +2881,7 @@ impl StaticContinuousAbility {
                     | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
                     | CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(_)
                     | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
+                    | CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered
             ),
             Self::DrawRule { rule, .. } => matches!(
                 rule,
@@ -2926,6 +2929,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
                         | CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(_)
                         | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
+                        | CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered
                         | CastPermissionRule::LookAtSourceExiledCards
                         | CastPermissionRule::TapFilterForMana { .. }
                         | CastPermissionRule::GraveyardMatching { .. }
@@ -3732,6 +3736,7 @@ impl StaticContinuousAbility {
                     }
                     return Ok(());
                 }
+                CastPermissionRule::AllSpellsAndAbilitiesCannotBeCountered => return Ok(()),
             },
             Self::DamageRule { rule, .. } => {
                 match rule {

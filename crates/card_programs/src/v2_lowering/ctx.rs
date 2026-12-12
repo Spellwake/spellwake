@@ -200,6 +200,10 @@ pub(crate) struct LowerCtx<'a> {
     /// Ordered printed kicker costs on this face, used to map `KickedWith(cost)` conditions
     /// to deterministic `SourceStateExpr::KickedIndex(idx)`.
     pub kicker_costs: Vec<spellwake_oracle_compiler::v2::ir::Cost>,
+    /// Printed mana-only alternative casting cost on this face (e.g. Strixhaven Mastery cycle),
+    /// used to map `"If the {M} cost was paid"` (`EventCheckKind::ManaCostSpent(mc)`) to
+    /// `SourceStateExpr::PaidAlternative` rather than checking mana spent to cast.
+    pub card_alternative_mana_cost: Option<spellwake_oracle_compiler::v2::ir::ManaCost>,
     /// True after `PlayerMutation::Amass` runs in the current body so downstream value
     /// expressions can bind `ValueObjectRef::LastAmassedArmy`.
     pub last_amassed_army: bool,
@@ -562,6 +566,7 @@ impl<'a> LowerCtx<'a> {
             has_as_enters_sacrifice: false,
             source_has_player_choice: false,
             meld_partner_name: None,
+            card_alternative_mana_cost: None,
             bindings: BindingEnv::default(),
         }
     }

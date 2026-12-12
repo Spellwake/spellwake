@@ -1163,11 +1163,17 @@ impl EffectWindow {
             0,
             false,
             |clause, target| {
+                let source_ctx = TargetSourceContext {
+                    id: Some(source.object),
+                    names: Some(&source.current_names),
+                    related_player: None,
+                };
                 !self.protected_target_in_window(
                     target,
                     &super::protection::ProtectionSource::from(source).with_controller(actor),
                     current,
-                ) && self.legal_body_target_in(clause, target, actor, current)
+                ) && self
+                    .legal_body_target_in_with_source(clause, target, actor, source_ctx, current)
             },
         )?;
         Ok((
