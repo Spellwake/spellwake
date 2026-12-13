@@ -5,7 +5,7 @@
  * Mounts the live Three.js WebGL2 tabletop match scene (`MatchRoute` -> `MatchPage` ->
  * `MatchTable` -> `mountLiveMatchScene`) via the real production `/match/:gameId` route
  * backed by an authenticated stand-in SSE snapshot stream (`previewSnapshot()`), and verifies:
- * 1. Scoped WebGL2 context initialization strictly on `[data-renderer="three-webgl2"] > canvas`
+ * 1. Scoped WebGL2 context initialization strictly on `[data-renderer="three-webgl2"] canvas`
  *    with real tabletop draw calls, zero context loss, loading screen dismissal, and projected
  *    battlefield/hand card hit targets + HUD.
  * 2. Real requestAnimationFrame frame-time telemetry (45 frames) with strictly increasing
@@ -380,7 +380,7 @@ await withPlayE2eRuntime(
           }
         });
 
-        const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
+        const canvas = page.locator('[data-renderer="three-webgl2"] canvas');
         await canvas.waitFor({ state: "visible", timeout: 30_000 });
 
         await runtime.runCheck(
@@ -514,7 +514,7 @@ await withPlayE2eRuntime(
             await page.waitForFunction(
               (prevBufW: number) => {
                 const el = document.querySelector<HTMLCanvasElement>(
-                  '[data-renderer="three-webgl2"] > canvas',
+                  '[data-renderer="three-webgl2"] canvas',
                 );
                 return el !== null && el.width < prevBufW && el.width >= 500;
               },
@@ -582,7 +582,7 @@ await withPlayE2eRuntime(
           async () => {
             await page.goto(matchUrl(runtime.origin));
             const canvas = page.locator(
-              '[data-renderer="three-webgl2"] > canvas',
+              '[data-renderer="three-webgl2"] canvas',
             );
             await canvas.waitFor({ state: "visible", timeout: 30_000 });
             await waitForTabletopDraw(page);
