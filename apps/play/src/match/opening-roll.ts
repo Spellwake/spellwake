@@ -1,4 +1,4 @@
-import type { TableOpening } from "@spellwake/application-contracts";
+import type { ActiveMatchSummary, TableOpening } from "@spellwake/application-contracts";
 
 /** Each reroll contains just the tied leaders, in their original seat order. */
 export function openingScores(opening: TableOpening) {
@@ -38,4 +38,33 @@ export function lobbyOpening(
       seat.aiTier && seats[i]?.username ? { ...seat, name: seats[i]!.username } : seat,
     ),
   };
+}
+
+/** An active session may omit the opening after the reservation commits.
+ * Preserve only the display result, never an older actionable session. */
+export function displayedOpening(
+  current: ActiveMatchSummary | null | undefined,
+  previous: ActiveMatchSummary | null | undefined,
+): ActiveMatchSummary | undefined {
+  if (!current) return undefined;
+  if (current.state === "active" && !current.opening && current.structure === "bo1" &&
+      current.eventId && current.eventId === previous?.eventId &&
+      current.matchId === previous.matchId && previous.opening) {
+    return { ...current, opening: { ...previous.opening, yourChoice: false } };
+  }
+  return current;
+}
+
+/** Keep the public roll on screen while the same game connects. A cached
+ * reservation never grants the right to submit another opening choice. */
+export function launchRoll(
+  match: ActiveMatchSummary | null | undefined,
+  eventId: string | undefined,
+  matchId: string | null,
+  gameId?: string | null,
+): TableOpening | undefined {
+  if (!eventId || !match?.opening || match.eventId !== eventId ||
+      match.matchId !== matchId || (gameId && match.opening.gameId !== gameId) ||
+      (match.state !== "ready" && match.state !== "active")) return undefined;
+  return { ...match.opening, yourChoice: false };
 }

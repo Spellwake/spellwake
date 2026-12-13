@@ -23,6 +23,7 @@ type Framing = Pick<
   LiveMatchSceneState,
   | "stage"
   | "focusedSeatId"
+  | "openingFrame"
   | "tilted"
   | "clearTop"
   | "clearBottom"
@@ -49,15 +50,25 @@ export function frameTable(
     mats.find((mat) => mat.isViewer) ??
     mats[0];
   const overview = !view.tilted;
-  const dual = !overview && mats.length === 2 && focused?.isViewer;
-  const visible = overview || dual || !focused ? mats : [focused];
+  const home = !overview && focused?.isViewer;
+  const dual = home && mats.length === 2;
+  const opening = home && view.openingFrame && mats.length > 2;
+  // On narrow screens keep the viewer's column legible. Seats on either
+  // side remain reachable through the normal overview and seat controls.
+  const visible =
+    overview || dual || !focused || (opening && width >= height)
+      ? mats
+      : opening
+        ? mats.filter((mat) => mat.cx === focused.cx)
+        : [focused];
   const tune = view.cameraTuning;
   // Two full mats are height-limited on desktop. Look across the table
   // at a shallower angle so the lens can move closer without losing a row.
   // On a narrow phone the horizontal fit already limits the camera.
-  const duelPitch = 30 + 14 * clamp((width / height - 0.64) / 0.54, 0, 1);
+  const homePitch = 30 + 14 * clamp((width / height - 0.64) / 0.54, 0, 1);
   const pitch = clamp(
-    radians(overview ? 4 : dual ? duelPitch : 26) + (tune?.pitchOffsetRad ?? 0),
+    radians(overview ? 4 : dual || opening ? homePitch : 26) +
+      (tune?.pitchOffsetRad ?? 0),
     0.03,
     0.91,
   );
@@ -106,7 +117,7 @@ export function frameTable(
           ? 0.91
           : dual
             ? 3.82
-            : overview || mat.cz > 0
+            : overview || opening || mat.cz > 0
               ? 6.86
               : 5.7;
       const z = mat.cz - centerZ + side * (mat.mh / 2 + rear);

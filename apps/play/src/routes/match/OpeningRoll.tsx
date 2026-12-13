@@ -76,7 +76,7 @@ export function OpeningChoice({
   refresh,
 }: {
   opening: TableOpening;
-  refresh: () => void;
+  refresh?: (() => void) | undefined;
 }) {
   const { state, services } = useAccount();
   const [pending, setPending] = useState(false);
@@ -87,7 +87,7 @@ export function OpeningChoice({
   const first = opening.seats.find(
     (seat) => seat.seatId === (opening.firstSeatId ?? decided),
   );
-  const canChoose = opening.yourChoice && !first;
+  const canChoose = opening.yourChoice && !first && !!refresh;
   const choose = async (firstSeatId: string) => {
     if (!canChoose || pending || !services || state.status !== "ready") return;
     setPending(true);
@@ -109,7 +109,7 @@ export function OpeningChoice({
       toast.error("Couldn’t confirm the starting player.");
     } finally {
       setPending(false);
-      refresh();
+      refresh?.();
     }
   };
   return (
@@ -120,7 +120,7 @@ export function OpeningChoice({
             ? `${seatName(first)} plays first`
             : canChoose
               ? "Who plays first?"
-              : chooser
+              : chooser && refresh
                 ? `${seatName(chooser)} chooses who plays first`
                 : "Opening roll"}
         </h2>

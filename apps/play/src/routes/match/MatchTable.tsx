@@ -35,6 +35,7 @@ import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,
 } from "@spellwake/rank-emblem";
+import { useDefaultPortraitArt } from "../../account/default-portrait";
 import { sealGlbBaseUrl } from "../../account/seal-assets";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import {
@@ -286,6 +287,7 @@ function heldCardClip(card: ProjectedCardRect | undefined) {
 export function MatchTable({
   snapshot,
   view,
+  openingFrame = false,
   seatNames,
   seatBadges,
   seatPets,
@@ -338,6 +340,7 @@ export function MatchTable({
 }: {
   snapshot: PlayerSnapshot;
   view: TableView;
+  openingFrame?: boolean;
   seatNames: ReadonlyMap<string, string>;
   /** Optional 27-seal portrait badges shown on each seat plate in whole-table Overview. */
   seatPets?: ReadonlyMap<string, string> | undefined;
@@ -854,6 +857,7 @@ export function MatchTable({
             clearBottom,
             isPlayable,
             handOrder,
+            seatPets,
           )
         : {
             clearBottom,
@@ -864,7 +868,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, isPlayable, handOrder],
+    [snapshot, view, stage, clearBottom, handRightInset, isPlayable, handOrder, seatPets],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -1080,16 +1084,23 @@ export function MatchTable({
     onLanding,
   });
 
+  // Use the same account artwork as the player bar for uncustomized portraits.
+  const defaultPortrait = useDefaultPortraitArt(
+    snapshot.players.some(
+      (player) => !player.eliminated && !seatBadges?.get(player.seatId)?.portrait?.artUrl,
+    ),
+  );
   const seatSeals = useMemo((): readonly LiveSceneSeatSeal[] => {
     return snapshot.players
       .filter((player) => !player.eliminated)
       .map((player) => {
         const badge = seatBadges?.get(player.seatId);
+        const portrait = badge?.portrait?.artUrl ? badge.portrait : defaultPortrait;
         return {
           seatId: player.seatId,
           sealId: badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID,
-          portraitUrl: badge?.portrait?.artUrl ?? null,
-          portraitCrop: badge?.portrait?.crop ?? null,
+          portraitUrl: portrait?.artUrl ?? null,
+          portraitCrop: portrait?.crop ?? null,
           isViewer: player.seatId === snapshot.viewerSeatId,
           targetable: Boolean(
             targetingActive &&
@@ -1103,6 +1114,7 @@ export function MatchTable({
     snapshot.players,
     snapshot.viewerSeatId,
     seatBadges,
+    defaultPortrait,
     targetingActive,
     onTargetSeat,
     targetableSeats,
@@ -1144,6 +1156,7 @@ export function MatchTable({
       seatSeals,
       seatPets,
       focusedSeatId: layout.focusedSeatId,
+      openingFrame,
       draggedCard,
       cameraDrag,
       clearTop,
@@ -1169,6 +1182,7 @@ export function MatchTable({
     seatSeals,
     seatPets,
     layout.focusedSeatId,
+    openingFrame,
     sceneCards,
     pendingLand,
     draggedCard,

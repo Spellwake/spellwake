@@ -55,6 +55,64 @@ function frame(n: number, id: string | null) {
 }
 
 describe("fixed-compass tabletop camera", () => {
+  test("opening frame includes each seat and keeps visits and overview independent", () => {
+    for (const count of [4, 6]) {
+      const seats = mats(count);
+      const view = {
+        stage: desktop,
+        focusedSeatId: "0",
+        tilted: true,
+        clearTop: 96,
+        clearBottom: 160,
+        openingFrame: true,
+      };
+      const opening = frameTable(seats, view, fov);
+      expect(opening.overview).toBeFalse();
+      expect(opening.distance).toBeGreaterThan(frame(count, "0").distance);
+      const project = projection(opening);
+      for (const mat of seats) {
+        const extent = mat.mh / 2 + (mat.isViewer ? 0.91 : 6.86);
+        for (const side of [-1, 1]) {
+          const x = mat.cx + (side * mat.mw) / 2;
+          const z = mat.cz + Math.sign(mat.cz) * extent;
+          for (const y of [0, 0.86]) {
+            const corner = project(x, z, y);
+            expect(corner.x).toBeGreaterThan(0);
+            expect(corner.x).toBeLessThan(desktop.width);
+            expect(corner.y).toBeGreaterThanOrEqual(view.clearTop);
+            expect(corner.y).toBeLessThanOrEqual(desktop.height - view.clearBottom);
+          }
+        }
+      }
+      for (const other of [
+        { ...view, focusedSeatId: "1" },
+        { ...view, tilted: false },
+      ]) {
+        expect(frameTable(seats, other, fov)).toEqual(
+          frameTable(seats, { ...other, openingFrame: false }, fov),
+        );
+      }
+    }
+  });
+
+  test("upright openings center the viewer and the opposing column", () => {
+    const stage = { width: 390, height: 844 };
+    const seats = mats(4);
+    const view = {
+      stage, focusedSeatId: "0", tilted: true, clearTop: 90,
+      clearBottom: 145, openingFrame: true,
+    };
+    const opening = frameTable(seats, view, fov);
+    const project = projection(opening, stage);
+    for (const mat of seats.slice(0, 2)) {
+      const { sealX, z } = seatLanes(mat);
+      const seal = project(sealX, z);
+      expect(seal.x).toBeCloseTo(stage.width / 2);
+      expect(seal.y).toBeGreaterThan(view.clearTop);
+      expect(seal.y).toBeLessThan(stage.height - view.clearBottom);
+    }
+  });
+
   test("home fits both duel mats, visiting a single seat brings it closer", () => {
     const home = frame(2, "0"),
       visit = frame(2, "1"),

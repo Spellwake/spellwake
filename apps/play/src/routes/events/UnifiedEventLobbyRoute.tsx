@@ -4,10 +4,10 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ManaColor } from "@spellwake/deck-box";
-import type { EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
+import type { ActiveMatchSummary, EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
 import { ActionButton, EmptyState, LoadingState, toast } from "@spellwake/ui";
-import { lobbyOpening } from "../../match/opening-roll";
-import { OpeningChoice } from "../match/OpeningRoll";
+import { displayedOpening, launchRoll, lobbyOpening } from "../../match/opening-roll";
+import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
 import { StageEmpty } from "../../components/StageEmpty";
 import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { useAccount } from "../../auth/AccountProvider";
@@ -607,8 +607,9 @@ export function UnifiedEventLobbyRoute({
   // doesn't exist yet. Keep the original host launch mounted until it does.
   const awaitingLaunch = canQueryLive && !invitation && polledEventState === "running" &&
     polledStructure === "single_match" && !polledActiveMatchId;
+  const openingKey = ["table-opening", eventId, owner?.accountId] as const;
   const openingSession = useQuery({
-    queryKey: ["table-opening", eventId, owner?.accountId],
+    queryKey: openingKey,
     enabled: awaitingLaunch,
     retry: false,
     networkMode: "always",
@@ -622,7 +623,11 @@ export function UnifiedEventLobbyRoute({
         AbortSignal.any([signal, AbortSignal.timeout(4_000)]),
       );
       if (result.status !== "success") throw new Error("Couldn’t verify the starting player.");
-      return result.data;
+      const previous = queryClient.getQueryData<{ display?: ActiveMatchSummary }>(openingKey);
+      return {
+        ...result.data,
+        display: displayedOpening(result.data.activeMatch, previous?.display),
+      };
     },
   });
   const sessionMatch = openingSession.data?.activeMatch;
@@ -677,9 +682,13 @@ export function UnifiedEventLobbyRoute({
     if (!polledHostIsSpectator && owner && eventDetailQuery.data) {
       const players = eventDetailQuery.data.participants.map(parseParticipant);
       if (players.some((p) => p.accountId === owner.accountId)) {
+        // The start request can predate the first poll containing the dice.
+        const latest = queryClient.getQueryData<typeof openingSession.data>(openingKey);
+        const roll = launchRoll(latest?.display, eventId, id, gameId);
         carryLineup({
           ...publicLineup(String(polledEventRaw?.title ?? ""), owner.accountId, players),
           matchId: id,
+          roll: roll && lobbyOpening(roll, players),
         });
       }
     }
@@ -907,15 +916,15 @@ export function UnifiedEventLobbyRoute({
     }
 
     const needsResume = parsedTable.isHost && stalledGame === reservedId;
-    if (reservedGame && !needsResume) {
+    const roll = reservedGame ?? launchRoll(openingSession.data?.display, eventId, polledActiveMatchId ?? sessionMatchId);
+    if (roll && !needsResume && parsedTable.state === "running" && !removedAtDeadline) {
       return (
-        <OpeningChoice
-          key={reservedGame.gameId}
-          opening={lobbyOpening(reservedGame, participants)}
-          refresh={() => {
+        <MatchLoadingScreen
+          opening={lobbyOpening(roll, participants)}
+          refreshOpening={reservedGame ? () => {
             void openingSession.refetch();
             void eventDetailQuery.refetch();
-          }}
+          } : undefined}
         />
       );
     }

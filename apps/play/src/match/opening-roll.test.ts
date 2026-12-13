@@ -3,7 +3,7 @@ import {
   tableOpeningSchema,
   openingChoiceResponseSchema,
 } from "@spellwake/application-contracts";
-import { lobbyOpening, openingScores } from "./opening-roll";
+import { displayedOpening, launchRoll, lobbyOpening, openingScores } from "./opening-roll";
 
 const seatIds = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-00000000000${n}`,
@@ -62,6 +62,28 @@ test("opening choice accepts the native response for duels and multiplayer", () 
       rollRounds: opening.rollRounds,
     }).success,
   ).toBe(true);
+});
+
+test("the roll handed to a connecting table is read-only and belongs to this launch", () => {
+  const reservation = {
+    matchId: "match", eventId: "event", mode: "open", structure: "bo1",
+    eventPairingId: null, state: "ready", opening: { ...opening, yourChoice: true },
+  } as const;
+  expect(launchRoll(reservation, "event", "match", opening.gameId)).toEqual(opening);
+  expect(reservation.opening.yourChoice).toBe(true);
+  const active = { ...reservation, state: "active", opening: { ...opening, firstSeatId: seatIds[2]! } };
+  const { opening: last, ...live } = active;
+  expect(displayedOpening(live, active)?.opening).toEqual(last);
+  expect(displayedOpening(live, reservation)?.opening?.yourChoice).toBe(false);
+  expect(displayedOpening({ ...live, structure: "bo3" }, active)?.opening).toBeUndefined();
+  expect(displayedOpening({ ...live, matchId: "next" }, active)?.opening).toBeUndefined();
+  expect(displayedOpening({ ...live, eventId: "next" }, active)?.opening).toBeUndefined();
+  expect(launchRoll(active, "event", "match")).toEqual(active.opening);
+  expect(launchRoll(active, "other", "match")).toBeUndefined();
+  expect(launchRoll(active, "event", "other")).toBeUndefined();
+  expect(launchRoll(active, "event", "match", "other")).toBeUndefined();
+  expect(launchRoll({ ...active, state: "completed" }, "event", "match")).toBeUndefined();
+  expect(launchRoll(null, "event", "match")).toBeUndefined();
 });
 
 test("opening rolls preserve the sorted lobby identities through rerolls", () => {

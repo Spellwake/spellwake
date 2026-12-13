@@ -593,6 +593,13 @@ describe("viewer fan", () => {
       placements.find((p) => p.seatId === far && p.kind === "exile")?.object,
     ).toBe(foreign);
     expect(new Set(placements.map((p) => p.key)).size).toBe(placements.length);
+    const withPet = layoutTable(mixed, view, stage, 0, undefined, undefined, new Map([[far, "pet"]]));
+    const besidePet = withPet.placements.filter(p => p.seatId === far && p.opponentFan);
+    expect(besidePet.map(p => p.key)).toEqual(fan.map(p => p.key));
+    for (const card of besidePet) {
+      expect(mat.x - card.x + card.width * 0.69).toBeLessThanOrEqual(6.5 * mat.height / 12.1 + 1e-6);
+      expect(card.x - mat.x + card.width * 0.69).toBeLessThan(mat.width / 2);
+    }
   });
 
   test("the entire strip fits narrow, wide and short screens, including rotated edges", () => {

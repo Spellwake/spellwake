@@ -1,4 +1,5 @@
 import { atom, useAtomValue } from "jotai";
+import type { TableOpening } from "@spellwake/application-contracts";
 import { useSearchParams } from "react-router-dom";
 import { useAccount } from "../auth/AccountProvider";
 import type { TableParticipantPreview } from "../routes/events/tables-types";
@@ -22,12 +23,16 @@ export function publicLineup(title: string, viewer: string, players: readonly La
   };
 }
 
-export const tableLineup = atom<(LaunchLineup & { matchId: string }) | null>(null);
+export const tableLineup = atom<(LaunchLineup & {
+  matchId: string;
+  roll?: TableOpening | undefined;
+}) | null>(null);
 
 export function useTableLineup(matchId?: string | null) {
   const [params] = useSearchParams();
   const { state } = useAccount();
   const current = useAtomValue(tableLineup);
   return current && state.status === "ready" && current.viewer === state.session.accountId &&
-    current.matchId === (matchId === undefined ? params.get("match") : matchId) ? current : null;
+    current.matchId === (matchId === undefined ? params.get("match") : matchId) &&
+    (!current.roll || !params.has("game") || current.roll.gameId === params.get("game")) ? current : null;
 }

@@ -17,6 +17,7 @@ use super::{
     },
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
+    opening::opening_command,
     provider::{AiDecisionProvider, AiModelRequest},
     scheduler::{AiScheduler, ScheduleDecision},
 };
@@ -538,6 +539,26 @@ impl AiRuntimeService {
             Err(step) => return step,
         };
         let snapshot = &view.snapshot;
+
+        // Mulligans run in seat order. Resolve ordinary opening hands locally
+        // through exactly the same controller and frozen basis as a model turn.
+        if let Some(command) = opening_command(snapshot) {
+            return match self.runtime.controller_command(
+                &repository,
+                self.registry.secrets(),
+                &proof,
+                &self.config.host_owner,
+                &command,
+            ) {
+                Ok(ApiResponse::Success { .. }) => DriverStep::Progressed,
+                _ => {
+                    tracing::warn!(game = %game_id, seat = %seat.seat_id, "AI opening command not confirmed");
+                    // Read a fresh controller view after an update or the next
+                    // poll. Never request a second choice on a stale basis.
+                    DriverStep::WaitingForOther
+                }
+            };
+        }
 
         // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
         // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal

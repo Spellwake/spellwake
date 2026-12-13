@@ -10,9 +10,11 @@ const compactPortrait =
 const touchPointer = "(pointer: coarse)";
 
 const buttonHeight = "clamp(52px, 12dvh, 70px)";
-const seatWidth = "228px";
-const duelSeatWidth = "244px";
-const narrowSeat = "(max-width: 13rem)";
+// Budget room for both words of a bot name beside the portrait and life.
+const seatWidth = "296px";
+// The wide tablet frame leaves 904 design pixels for four complete seats.
+const seatMinWidth = "226px";
+const narrowSeat = "(max-width: 15.5rem)";
 const compact = ':root[data-shell="compact"] &';
 
 /** Give the hanging strips real height so horizontal scrolling never cuts them off. */
@@ -33,7 +35,6 @@ export const seatBarAnchor = style({
       width: "calc(100% - 132px)",
       maxWidth: "none",
       pointerEvents: "auto",
-      paddingBottom: "6px",
     },
     [compactPortrait]: { width: "100%" },
   },
@@ -41,17 +42,19 @@ export const seatBarAnchor = style({
 
 // Overview and Return stay reachable while the player list scrolls.
 export const seatScroller = style({
-  display: "contents",
+  display: "flex",
+  minWidth: 0,
+  overflowX: "auto",
+  scrollSnapType: "x mandatory",
+  scrollbarWidth: "none",
+  overscrollBehaviorX: "contain",
+  // Keep the active turn diamond clear of the scroller's bottom edge.
+  paddingBottom: "8px",
   selectors: {
     [compact]: {
-      display: "flex",
       flex: 1,
-      minWidth: 0,
       containerType: "inline-size",
-      overflowX: "auto",
       justifyContent: "safe center",
-      scrollbarWidth: "none",
-      overscrollBehaviorX: "contain",
     },
   },
 });
@@ -120,12 +123,17 @@ export const overviewBtn = style({
 
 export const seatRow = style({
   position: "relative",
-  display: "flex",
-  minWidth: 0,
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: `minmax(${seatMinWidth}, ${seatWidth})`,
+  minWidth: "min-content",
   alignItems: "flex-start",
   pointerEvents: "none",
   selectors: {
-    [compact]: { flexShrink: 0 },
+    [compact]: {
+      // Fit a whole pair where possible without squeezing out counters or life.
+      gridAutoColumns: `clamp(${seatMinWidth}, 50cqi, ${seatWidth})`,
+    },
     "&::before": {
       content: '""',
       position: "absolute",
@@ -143,18 +151,11 @@ export const seatRow = style({
 export const seatAnchor = style({
   position: "relative",
   display: "flex",
+  scrollSnapAlign: "start",
   flexDirection: "column",
   alignItems: "center",
   containerType: "inline-size",
-  width: seatWidth,
-  minWidth: 0,
   selectors: {
-    // Fit a whole pair where possible without squeezing out counters or life totals.
-    '[data-pod-size="2"] &': { width: duelSeatWidth },
-    [compact]: { width: `clamp(196px, 50cqi, ${seatWidth})` },
-    ':root[data-shell="compact"] [data-pod-size="2"] &': {
-      width: `clamp(132px, 50cqi, ${duelSeatWidth})`,
-    },
     "& + &::before": {
       content: '""',
       position: "absolute",
@@ -186,17 +187,11 @@ export const seatCard = style({
   cursor: "pointer",
   pointerEvents: "auto",
   "@container": {
-    // Seat widths scale with the shell's root font. Keep these thresholds
-    // on the same scale so desktop zoom doesn't trigger the phone layout.
-    "(max-width: 12.875rem)": {
+    // Keep this threshold on the same scale as the shell's design pixels.
+    [narrowSeat]: {
       gridTemplateColumns: "42px minmax(0,1fr) auto",
       gap: "6px",
       padding: "0 13px 0 7px",
-    },
-    "(max-width: 10.25rem)": {
-      gridTemplateColumns: "34px minmax(0,1fr) auto",
-      gap: "4px",
-      padding: "0 10px 0 5px",
     },
   },
   "@media": {
@@ -269,16 +264,16 @@ globalStyle(`${seatSealWrap} > [data-seal]`, {
 
 export const seatName = style({
   font: `500 ${t.type.lg}/1.15 ${t.font.display}`,
-  display: "block",
+  // Keep the row height and turn marker steady when space calls for two lines.
+  display: "-webkit-box",
+  WebkitBoxOrient: "vertical",
+  WebkitLineClamp: 2,
   minWidth: 0,
-  whiteSpace: "nowrap",
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
   overflow: "hidden",
-  textOverflow: "ellipsis",
   "@container": {
     [narrowSeat]: { fontSize: t.type.md },
-    "(max-width: 16rem)": {
-      selectors: { '[data-pod-size="2"] &': { fontSize: t.type.md } },
-    },
   },
 });
 

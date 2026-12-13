@@ -491,6 +491,7 @@ function placeOpponentHand(
   mat: TablePlaymatRect,
   far: boolean,
   placed: Placement[],
+  hasPet: boolean,
 ): void {
   const extras = sideCards(board, () => true);
   // Bound count-only zones by the maximum size of a player projection.
@@ -502,8 +503,11 @@ function placeOpponentHand(
   // Hold the true hand on the portrait axis. Shortcuts can use the
   // remaining space out to the side edge of this seat.
   const extent = (mat.width / world / 2 - 0.22) / width - 0.69;
-  const fan = fanShape(count, extras.length, false, extent * 2);
-  const centre = Math.max(0, fan.left - extent);
+  // seatLanes reserves the outer end of the row for the companion. Leave
+  // space for the rotated last card as well as the companion's silhouette.
+  const handEnd = hasPet ? 6.5 / width - 0.69 : extent;
+  const fan = fanShape(count, extras.length, false, extent + handEnd);
+  const centre = Math.min(handEnd - fan.right, Math.max(0, fan.left - extent));
   for (let i = 0; i < count + extras.length; i++) {
     const slot = i - count;
     const extra = extras[slot];
@@ -785,6 +789,7 @@ export function layoutTable(
   clearBottom = 0,
   isPlayable?: (object: PlayerObject) => boolean,
   previousHand?: HandOrder,
+  seatPets?: ReadonlyMap<string, string>,
 ): TableLayout {
   const seats = snapshot.players.map((player) => player.seatId);
   const { slots, roomReversed } = tablePerspective(seats, snapshot.viewerSeatId);
@@ -831,7 +836,7 @@ export function layoutTable(
     playmats.push(mat);
     const board = boards.get(seatId)!;
     placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat");
-    if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
+    if (!mat.isViewer) placeOpponentHand(board, mat, top, placements, !!seatPets?.get(seatId));
   }
 
   const viewer = boards.get(snapshot.viewerSeatId);

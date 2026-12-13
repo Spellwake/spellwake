@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { useSeatPreview } from "./use-seat-preview";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
@@ -243,6 +243,22 @@ export function MatchSeatBar({
   const podSize = snapshot.players.length;
   const overviewActive = tableView.kind === "overview";
   const portraitDiameter = 54;
+  const strip = useRef<HTMLDivElement>(null);
+  const focusedSeat = tableView.kind === "seat" ? tableView.seatId : snapshot.turn?.activeSeatIds[0];
+  useLayoutEffect(() => {
+    const row = strip.current;
+    if (!row || !focusedSeat) return;
+    const reveal = () => {
+      if (row.scrollWidth <= row.clientWidth) return;
+      const seat = Array.from(row.querySelectorAll<HTMLElement>("[data-camera-seat]"))
+        .find(button => button.dataset.cameraSeat === focusedSeat);
+      seat?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    const resize = new ResizeObserver(reveal);
+    resize.observe(row);
+    reveal();
+    return () => resize.disconnect();
+  }, [focusedSeat, podSize]);
 
   return (
     <div className={s.seatBarAnchor}>
@@ -250,7 +266,7 @@ export function MatchSeatBar({
         type="button"
         className={s.overviewBtn}
         aria-label={
-          overviewActive ? "Return to your board" : "View the whole table"
+          overviewActive ? "Return to previous seat" : "View the whole table"
         }
         aria-pressed={overviewActive}
         {...seatPress({ kind: "overview" }, onToggleOverview)}
@@ -258,7 +274,7 @@ export function MatchSeatBar({
         <OverviewGridIcon seatCount={podSize} />
       </button>
 
-      <div className={s.seatScroller}>
+      <div className={s.seatScroller} ref={strip}>
         <div className={s.seatRow} data-pod-size={podSize}>
           {snapshot.players.map((player, seatIndex) => {
             const name = seatNames.get(player.seatId) ?? "";

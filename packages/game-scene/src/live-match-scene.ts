@@ -249,6 +249,8 @@ export type LiveMatchSceneState = {
   seatPets?: ReadonlyMap<string, string> | undefined;
   /** The seat whose physical playmat the camera pans/zooms onto (null in whole-table overview). */
   focusedSeatId?: string | null | undefined;
+  /** Include opponents in the tilted home view before the first local play. */
+  openingFrame?: boolean;
   /** Currently grabbed hand card tracking the pointer in real time. */
   draggedCard?: LiveDraggedCard | null | undefined;
   /** Explicit drag of the board in CSS pixels. Hovering never moves the camera. */
@@ -2181,6 +2183,7 @@ export function mountLiveMatchScene(
       prev.tilted === next.tilted &&
       prev.roomReversed === next.roomReversed &&
       prev.focusedSeatId === next.focusedSeatId &&
+      prev.openingFrame === next.openingFrame &&
       prev.cameraDrag === next.cameraDrag &&
       prev.clearTop === next.clearTop &&
       prev.clearBottom === next.clearBottom &&

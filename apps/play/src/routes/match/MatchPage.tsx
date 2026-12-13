@@ -565,10 +565,15 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   // The band lifts so the finished table can be seen.
   const [resultRaised, setResultRaised] = useState(true);
 
-  const [view, setView] = useState<TableView>({
+  // A fresh game can show the whole pod until the player selects a seat or
+  // establishes their own board. Clearing the board never resets the camera.
+  // Holding a camera key restores the exact previous view on release. An
+  // explicit visit to our own seat, by contrast, requests the close-up.
+  const [entryView] = useState<TableView>({
     kind: "seat",
     seatId: snapshot.viewerSeatId,
   });
+  const [view, setView] = useState<TableView>(entryView);
   // A seat that has left the game cannot stay the camera's subject.
   const viewedSeat =
     view.kind === "seat" &&
@@ -607,9 +612,9 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   const [landing, setLanding] = useState<string | null>(null);
   const tableView: TableView =
     previewView ??
-    (view.kind === "overview"
+    (view.kind === "overview" || viewedSeat
       ? view
-      : { kind: "seat", seatId: viewedSeat ?? snapshot.viewerSeatId });
+      : { kind: "seat", seatId: snapshot.viewerSeatId });
 
   const [inspection, setInspection] = useState<{handle: string; rect?: DOMRect | undefined} | null>(null);
   const [activation, setActivation] = useState<{ handle: string; rect: DOMRect; revision: string } | null>(null);
@@ -763,6 +768,19 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
       .map((h) => objectByHandle.get(h))
       .filter((o): o is PlayerObject => Boolean(o));
   };
+
+  const openingFrame =
+    view === entryView &&
+    snapshot.players.length > 2 &&
+    Number(snapshot.turn?.number ?? 0) <= snapshot.players.length &&
+    !objectsIn(zoneByType.battlefield).some(
+      (card) => (card.controllerSeatId ?? card.ownerSeatId) === snapshot.viewerSeatId,
+    );
+  useEffect(() => {
+    if (!openingFrame && view === entryView) {
+      setView({ kind: "seat", seatId: snapshot.viewerSeatId });
+    }
+  }, [entryView, openingFrame, view, snapshot.viewerSeatId]);
 
   const exileObjects = objectsIn(zoneByType.exile).filter(
     (card) => !snapshot.players.some((player) => player.seatId === card.ownerSeatId),
@@ -1915,6 +1933,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         <MatchTable
           snapshot={tableSnapshot}
           view={tableView}
+          openingFrame={openingFrame && !previewView}
           seatNames={shownNames}
           seatBadges={seatBadges}
           seatPets={source.seatPets}
