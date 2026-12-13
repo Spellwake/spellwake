@@ -7,7 +7,7 @@
  * 2. Tactile Materials (14): Baked felts, neoprene, marble, basalt, saddle-stitched
  *    framed leathers, linen, vellum, indigo canvas, and washi paper.
  * 3. Locked Artwork (21): Commissioned Windswept Castle plus 20 verified CC0 public-domain
- *    museum paintings served from the pinned Spellwake asset package (`playmats/<slug>.jpg`).
+ *    museum paintings served from the pinned Spellwake asset package (`playmats/<slug>.webp`).
  * 4. Collector finishes for Patreon (5) and the featured store (2).
  *
  * Surface texture overlays are intentionally disabled across all playmats.
@@ -23,11 +23,14 @@ import {
 
 export type PlaymatGroup = "brand" | "material" | "art" | "patreon" | "store";
 export type PlaymatRarity = "common" | "uncommon" | "rare" | "mythic";
+type PlaymatPriceCents = 99 | 199 | 299 | 349 | 399 | 499;
 export type PlaymatPriceLabel =
   | "$0.99"
   | "$1.99"
   | "$2.99"
+  | "$3.49"
   | "$3.99"
+  | "$4.99"
   | "Patreon Tier I"
   | "Patreon Tier II"
   | "Patreon Tier III"
@@ -68,11 +71,11 @@ export type PlaymatSpec = {
   readonly group: PlaymatGroup;
   readonly subtitle: string;
   readonly description: string;
-  readonly priceCents: 99 | 199 | 299 | 399 | null;
+  readonly priceCents: PlaymatPriceCents | null;
   readonly priceLabel: PlaymatPriceLabel;
   readonly rarity: PlaymatRarity;
   readonly edge: PlaymatEdgeStyle;
-  /** Relative path under the app base URL for raster art playmats (`playmats/<slug>.jpg`). */
+  /** Relative path under the app base URL for raster art playmats (`playmats/<slug>.webp`). */
   readonly artAssetPath?: string;
   /** Attribution metadata for art playmats. */
   readonly attribution?: {
@@ -87,9 +90,7 @@ function makeUuid(seq: number): string {
   return `e0000003-0001-4000-8000-${String(seq).padStart(12, "0")}`;
 }
 
-function priceLabelOf(
-  cents: 99 | 199 | 299 | 399,
-): "$0.99" | "$1.99" | "$2.99" | "$3.99" {
+function priceLabelOf(cents: PlaymatPriceCents): PlaymatPriceLabel {
   switch (cents) {
     case 99:
       return "$0.99";
@@ -97,12 +98,16 @@ function priceLabelOf(
       return "$1.99";
     case 299:
       return "$2.99";
+    case 349:
+      return "$3.49";
     case 399:
       return "$3.99";
+    case 499:
+      return "$4.99";
   }
 }
 
-function rarityOf(cents: 99 | 199 | 299 | 399): PlaymatRarity {
+function rarityOf(cents: PlaymatPriceCents): PlaymatRarity {
   switch (cents) {
     case 99:
       return "common";
@@ -110,7 +115,9 @@ function rarityOf(cents: 99 | 199 | 299 | 399): PlaymatRarity {
       return "uncommon";
     case 299:
       return "rare";
+    case 349:
     case 399:
+    case 499:
       return "mythic";
   }
 }
@@ -198,7 +205,7 @@ function makeBrandEntry(
   slug: string,
   name: string,
   subtitle: string,
-  priceCents: 99 | 199 | 299 | 399,
+  priceCents: PlaymatPriceCents,
   edge: PlaymatEdgeStyle,
 ): PlaymatSpec {
   return {
@@ -222,7 +229,7 @@ function makeMaterialEntry(
   slug: string,
   name: string,
   subtitle: string,
-  priceCents: 99 | 199 | 299 | 399,
+  priceCents: PlaymatPriceCents,
   edge: PlaymatEdgeStyle,
 ): PlaymatSpec {
   return {
@@ -249,10 +256,11 @@ function makeArtEntry(
   date: string,
   museum: string,
   license: string,
-  priceCents: 99 | 199 | 299 | 399,
-  stitch: "dark" | "light" | "gold",
+  priceCents: PlaymatPriceCents,
+  thread: string,
+  color: readonly [number, number, number],
 ): PlaymatSpec {
-  const edge = PLAYMAT_EDGES[stitch];
+  const edge = customMerrowed(slug, `${thread} merrowed stitch`, color);
   return {
     slug,
     canonicalId: makeUuid(seq),
@@ -266,7 +274,7 @@ function makeArtEntry(
     priceLabel: priceLabelOf(priceCents),
     rarity: rarityOf(priceCents),
     edge,
-    artAssetPath: `playmats/${slug}.jpg`,
+    artAssetPath: `playmats/${slug}.webp`,
     attribution: { artist, date, museum, license },
   };
 }
@@ -555,7 +563,7 @@ export const MATERIAL_PLAYMATS: readonly PlaymatSpec[] = [
   ),
 ];
 
-/** 21 locked Artwork playmats (1 commissioned flagship + 20 verified CC0 paintings, $2.99 to $3.99). */
+/** Commissioned Windswept Castle ($4.99) and 20 museum prints ($2.99 or $3.49). */
 export const ART_PLAYMATS: readonly PlaymatSpec[] = [
   makeArtEntry(
     33,
@@ -565,8 +573,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "2025",
     "Commissioned Flagship",
     "Owned Commercial Rights",
-    399,
-    "dark",
+    499,
+    "Sea blue",
+    [56, 87, 100],
   ),
   makeArtEntry(
     34,
@@ -576,8 +585,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "c. 1546-56",
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
-    399,
-    "dark",
+    349,
+    "Walnut",
+    [91, 81, 70],
   ),
   makeArtEntry(
     35,
@@ -587,8 +597,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1860",
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
-    399,
-    "dark",
+    349,
+    "Oxblood",
+    [102, 61, 57],
   ),
   makeArtEntry(
     36,
@@ -599,7 +610,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "light",
+    "Olive",
+    [81, 79, 56],
   ),
   makeArtEntry(
     37,
@@ -610,7 +622,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "light",
+    "Sienna",
+    [121, 96, 74],
   ),
   makeArtEntry(
     38,
@@ -621,7 +634,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Moss",
+    [75, 74, 56],
   ),
   makeArtEntry(
     39,
@@ -631,8 +645,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1917-19",
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
-    399,
-    "dark",
+    349,
+    "Celadon",
+    [66, 100, 93],
   ),
   makeArtEntry(
     40,
@@ -643,7 +658,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Slate",
+    [73, 77, 74],
   ),
   makeArtEntry(
     41,
@@ -653,8 +669,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1830/33",
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
-    399,
-    "light",
+    349,
+    "Indigo",
+    [39, 72, 113],
   ),
   makeArtEntry(
     42,
@@ -665,7 +682,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Flax",
+    [131, 119, 103],
   ),
   makeArtEntry(
     43,
@@ -676,7 +694,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Sea green",
+    [51, 86, 81],
   ),
   makeArtEntry(
     44,
@@ -686,8 +705,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1868",
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
-    399,
-    "dark",
+    349,
+    "Volcanic red",
+    [80, 50, 53],
   ),
   makeArtEntry(
     45,
@@ -697,8 +717,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1835",
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
-    399,
-    "gold",
+    349,
+    "Copper",
+    [113, 67, 53],
   ),
   makeArtEntry(
     46,
@@ -708,8 +729,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1863",
     "The Metropolitan Museum of Art",
     "CC0 1.0 Public Domain",
-    399,
-    "dark",
+    349,
+    "Spruce",
+    [81, 86, 58],
   ),
   makeArtEntry(
     47,
@@ -719,8 +741,9 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "1895",
     "The Metropolitan Museum of Art",
     "CC0 1.0 Public Domain",
-    399,
-    "dark",
+    349,
+    "Storm blue",
+    [48, 75, 92],
   ),
   makeArtEntry(
     48,
@@ -731,7 +754,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Cleveland Museum of Art",
     "CC0 1.0 Public Domain",
     299,
-    "light",
+    "Umber",
+    [99, 81, 62],
   ),
   makeArtEntry(
     49,
@@ -742,7 +766,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Deep teal",
+    [40, 76, 72],
   ),
   makeArtEntry(
     50,
@@ -753,7 +778,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
     299,
-    "light",
+    "Coastal blue",
+    [82, 125, 134],
   ),
   makeArtEntry(
     51,
@@ -764,7 +790,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Leaf green",
+    [80, 96, 59],
   ),
   makeArtEntry(
     52,
@@ -775,7 +802,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
     299,
-    "dark",
+    "Heather",
+    [84, 78, 113],
   ),
   makeArtEntry(
     53,
@@ -786,7 +814,8 @@ export const ART_PLAYMATS: readonly PlaymatSpec[] = [
     "Art Institute of Chicago",
     "CC0 1.0 Public Domain",
     299,
-    "light",
+    "Heather plum",
+    [85, 75, 102],
   ),
 ];
 
@@ -1303,7 +1332,7 @@ export function drawPlaymatEdge(
 // Unified 2D Canvas & Three.js CanvasTexture Compositor
 // ---------------------------------------------------------------------------
 export type PlaymatRenderOptions = {
-  /** Base URL prefix where `playmats/<slug>.jpg` files are served (e.g. `import.meta.env.BASE_URL`). */
+  /** Base URL prefix where `playmats/<slug>.webp` files are served (e.g. `import.meta.env.BASE_URL`). */
   assetBaseUrl?: string;
   /** Optional Playmat Effect layered over the playmat surface and edge (Clean bypasses). */
   effect?: PlaymatEffectSelection | undefined;
@@ -1360,6 +1389,12 @@ function drawCoverImage(
   }
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 }
+
+/** Fine-art prints include their binding and share a registered fabric surface. */
+export const ART_PLAYMAT_MAPS = {
+  normal: "materials/playmats/fine-art/normal.webp",
+  orm: "materials/playmats/fine-art/orm.webp",
+} as const;
 
 /** The same three relative paths drive release packaging, previews and live seats. */
 export function playmatMaterialPaths(slug: string) {
@@ -1419,7 +1454,7 @@ export function paintPlaymatCanvas(
   options: PlaymatRenderOptions = {},
 ): () => void {
   const finish = () => {
-    drawPlaymatEdge(ctx, w, h, spec.edge);
+    if (spec.group !== "art") drawPlaymatEdge(ctx, w, h, spec.edge);
     applyPlaymatEffect(ctx, w, h, spec, options.effect);
     options.onReady?.();
   };
@@ -1429,7 +1464,7 @@ export function paintPlaymatCanvas(
     else console.error(error);
   };
   ctx.clearRect(0, 0, w, h);
-  const baked = spec.group === "material";
+  const baked = spec.group === "material" || spec.group === "art";
   if (spec.group === "patreon" || spec.group === "store") {
     if (paintCollectorPlaymat(ctx, w, h, spec.slug)) finish();
     else fail();
@@ -1438,7 +1473,7 @@ export function paintPlaymatCanvas(
 
   const normalizedBase = assetRoot(options.assetBaseUrl);
   const svg = spec.group === "brand" ? buildBrandPlaymatSvg(spec.slug) : null;
-  const path = baked ? playmatMaterialPaths(spec.slug).color : spec.artAssetPath;
+  const path = spec.group === "material" ? playmatMaterialPaths(spec.slug).color : spec.artAssetPath;
   const url = svg
     ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
     : path ? normalizedBase + path : null;
@@ -1513,8 +1548,8 @@ export function resolvePlaymatPbrProfile(spec: PlaymatSpec): PlaymatPbrProfile {
     return {
       surface: "pm_neoprene_jersey",
       edge: spec.edge.kind === "merrowed" ? "pm_edge_merrowed" : null,
-      normalScale: 1.15,
-      sheen: 0.45,
+      normalScale: 1.32,
+      sheen: 0.19,
       sheenColor: 0xd8d2c6,
       clearcoat: 0.0,
       clearcoatRoughness: 0.5,
@@ -1858,7 +1893,7 @@ export function createPlaymatThreeTexture(
   options: PlaymatRenderOptions = {},
   target: "table" | "studio" | "tile" = "table",
 ): PlaymatTextures {
-  const baked = spec.group === "material";
+  const baked = spec.group === "material" || spec.group === "art";
   const width = target === "tile" ? 512 : baked ? 2048 : 1024;
   const height = width * 5 / 8;
   const canvas = document.createElement("canvas");
@@ -1906,7 +1941,7 @@ export function createPlaymatThreeTexture(
     ? { normal: new THREE.Texture(), orm: new THREE.Texture() }
     : null;
   if (maps) {
-    const paths = playmatMaterialPaths(spec.slug);
+    const paths = spec.group === "art" ? ART_PLAYMAT_MAPS : playmatMaterialPaths(spec.slug);
     for (const key of ["normal", "orm"] as const) {
       const map = maps[key];
       const url = assetRoot(options.assetBaseUrl) + paths[key];
@@ -1973,6 +2008,7 @@ export function bakedPlaymatMaterial(
   const leather = spec.edge.kind === "saddle";
   return {
     normalMap: maps.normal,
+    specularIntensity: spec.group === "art" ? 0.5 : 1,
     normalScale: new THREE.Vector2(profile.normalScale, profile.normalScale),
     roughness: 1,
     roughnessMap: maps.orm,

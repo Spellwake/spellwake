@@ -19,7 +19,12 @@ test("missing and mismatched artwork stop preparation", () => {
 test("every playmat ships its complete surface maps with no unused finishes", () => {
   const expected = new Set<string>();
   for (const mat of ALL_PLAYMATS) {
-    if (mat.group === "material") {
+    if (mat.group === "art") {
+      expect(mat.artAssetPath).toBe(`playmats/${mat.slug}.webp`);
+      expect<string[]>([...runtimeAssets]).toContain(mat.artAssetPath!);
+      expected.add("materials/playmats/fine-art/normal.webp");
+      expected.add("materials/playmats/fine-art/orm.webp");
+    } else if (mat.group === "material") {
       for (const channel of ["color", "normal", "orm"]) {
         expected.add(`materials/playmats/${mat.slug}/${channel}.webp`);
       }
