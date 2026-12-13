@@ -8384,7 +8384,9 @@ fn apply_excluded_subject_to_clause(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<()> {
     match subj {
-        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
+        v2::SubjectRef::SelfObject
+        | v2::SubjectRef::GrantingSource
+        | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
             apply_exclude_self(clause, ctx.in_trigger)
         }
         v2::SubjectRef::Anaphora(

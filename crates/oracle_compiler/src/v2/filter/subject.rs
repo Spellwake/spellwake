@@ -3889,6 +3889,9 @@ pub(crate) fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
 }
 
 fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    if ts.eat_phrase(&["granting", "source"]) && is_safe_compound_follow(ts) {
+        return Ok(SubjectRef::GrantingSource);
+    }
     if ts.eat_tilde() && is_safe_compound_follow(ts) {
         return Ok(SubjectRef::SelfObject);
     }

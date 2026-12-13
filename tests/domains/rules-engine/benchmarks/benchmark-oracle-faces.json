@@ -282,6 +282,20 @@
       }
     ]
   },
+  "04be1e69-2d5c-4931-8906-a6807b5b08ca": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Charging Badger",
+        "manaCost": "{G}",
+        "typeLine": "Creature — Badger",
+        "oracleText": "Trample",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
   "0596920f-9946-42f4-a03b-24aab67f9f1b": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -315,6 +329,20 @@
         "manaCost": "",
         "typeLine": "Basic Land",
         "oracleText": "{T}: Add {C}."
+      }
+    ]
+  },
+  "060a7d77-61a8-4964-8fb6-35bd9a999517": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Weatherlight Compleated",
+        "manaCost": "{2}",
+        "typeLine": "Legendary Artifact — Vehicle",
+        "oracleText": "Flying\nAs long as Weatherlight Compleated has four or more phyresis counters on it, it's a Phyrexian creature in addition to its other types.\nWhenever a creature you control dies, put a phyresis counter on Weatherlight Compleated. Then draw a card if it has seven or more phyresis counters on it. If it doesn't, scry 1.",
+        "power": "5",
+        "toughness": "5"
       }
     ]
   },
@@ -405,6 +433,18 @@
         "manaCost": "{1}{W}",
         "typeLine": "Enchantment",
         "oracleText": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+      }
+    ]
+  },
+  "08826de5-a2d7-4732-a5f7-f580507a7844": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Mirran Safehouse",
+        "manaCost": "{3}",
+        "typeLine": "Artifact",
+        "oracleText": "As long as this artifact is on the battlefield, it has all activated abilities of all land cards in all graveyards."
       }
     ]
   },
@@ -1128,6 +1168,43 @@
       }
     ]
   },
+  "17b60106-a4c7-410a-8ac3-ec8e74e29a7c": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Mystic Sanctuary",
+        "manaCost": "",
+        "typeLine": "Land — Island",
+        "oracleText": "({T}: Add {U}.)\nThis land enters tapped unless you control three or more other Islands.\nWhen this land enters untapped, you may put target instant or sorcery card from your graveyard on top of your library."
+      }
+    ]
+  },
+  "180286e4-67fa-44d5-9e90-4a4e99c016a7": {
+    "layout": "transform",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Grub, Storied Matriarch",
+        "manaCost": "{2}{B}",
+        "typeLine": "Legendary Creature — Goblin Warlock",
+        "oracleText": "Menace\nWhenever this creature enters or transforms into Grub, Storied Matriarch, return up to one target Goblin card from your graveyard to your hand.\nAt the beginning of your first main phase, you may pay {R}. If you do, transform Grub.",
+        "power": "2",
+        "toughness": "1"
+      },
+      {
+        "name": "Grub, Notorious Auntie",
+        "manaCost": "",
+        "typeLine": "Legendary Creature — Goblin Warrior",
+        "oracleText": "Menace\nWhenever Grub attacks, you may blight 1. If you do, create a tapped and attacking token that's a copy of the blighted creature, except it has \"At the beginning of the end step, sacrifice this token.\"\nAt the beginning of your first main phase, you may pay {B}. If you do, transform Grub.",
+        "power": "2",
+        "toughness": "1",
+        "colorIndicator": [
+          "R"
+        ]
+      }
+    ]
+  },
   "18591d9e-c9f5-4ae8-aee1-8580bc8fa600": {
     "layout": "normal",
     "rarity": "rare",
@@ -1559,6 +1636,20 @@
         "colorIndicator": [
           "G"
         ]
+      }
+    ]
+  },
+  "22008c3b-6e15-41cc-a15c-7871495191aa": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Raphael, the Muscle",
+        "manaCost": "{4}{R}",
+        "typeLine": "Legendary Creature — Mutant Ninja Turtle",
+        "oracleText": "Double all damage that creatures you control with counters on them would deal.\nWhen Raphael enters, create a Mutagen token.\nPartner—Character select (You can have two commanders if both have this ability.)",
+        "power": "4",
+        "toughness": "4"
       }
     ]
   },
@@ -2247,6 +2338,20 @@
       }
     ]
   },
+  "2cbccc46-bdef-4dfb-90a4-0278c5c8488a": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Quandrix, the Proof",
+        "manaCost": "{4}{G}{U}",
+        "typeLine": "Legendary Creature — Elder Dragon",
+        "oracleText": "Flying, trample\nCascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nInstant and sorcery spells you cast from your hand have cascade.",
+        "power": "6",
+        "toughness": "6"
+      }
+    ]
+  },
   "2ccbf0ee-c856-4f67-8579-811fe8571a2e": {
     "layout": "normal",
     "rarity": "rare",
@@ -2736,6 +2841,32 @@
       }
     ]
   },
+  "34f0beae-a8e2-4474-9f7f-4735d3f26863": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Boon of Safety",
+        "manaCost": "{W}",
+        "typeLine": "Instant",
+        "oracleText": "Put a shield counter on target creature. (If it would be dealt damage or destroyed, remove a shield counter from it instead.)\nScry 1."
+      }
+    ]
+  },
+  "34fd52c1-3d81-4005-b826-eeefbd7fd874": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Grothama, All-Devouring",
+        "manaCost": "{3}{G}{G}",
+        "typeLine": "Legendary Creature — Wurm",
+        "oracleText": "Other creatures have \"Whenever this creature attacks, you may have it fight Grothama, All-Devouring.\"\nWhen Grothama leaves the battlefield, each player draws cards equal to the amount of damage dealt to Grothama this turn by sources they controlled.",
+        "power": "10",
+        "toughness": "8"
+      }
+    ]
+  },
   "35101c6c-0bcc-4b1f-9cb5-a82e4d2f8220": {
     "layout": "normal",
     "rarity": "common",
@@ -2776,6 +2907,18 @@
       }
     ]
   },
+  "361f534b-39d1-4421-b5a8-d3813c62f86d": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Rakdos Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {B} or {R}."
+      }
+    ]
+  },
   "3620ab8f-b693-4225-bb96-5ca3cb3fa465": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -2799,6 +2942,18 @@
         "oracleText": "Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.",
         "power": "4",
         "toughness": "4"
+      }
+    ]
+  },
+  "365548fb-5acc-4a8a-b20b-26d28b7d029f": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Village Rites",
+        "manaCost": "{B}",
+        "typeLine": "Instant",
+        "oracleText": "As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards."
       }
     ]
   },
@@ -3678,6 +3833,18 @@
       }
     ]
   },
+  "49479778-c4c0-43ba-a7b7-45f00d067462": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Maze's End",
+        "manaCost": "",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped.\n{T}: Add {C}.\n{3}, {T}, Return this land to its owner's hand: Search your library for a Gate card, put it onto the battlefield, then shuffle. If you control ten or more Gates with different names, you win the game."
+      }
+    ]
+  },
   "49cade2f-92ab-48c8-aed3-d52ab3263506": {
     "layout": "normal",
     "rarity": "common",
@@ -4110,6 +4277,18 @@
       }
     ]
   },
+  "52d14717-0cbc-4d7e-b546-54ea91580338": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Dimir Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {U} or {B}."
+      }
+    ]
+  },
   "53236dd7-845a-444c-96d5-f41ed7325d8f": {
     "layout": "normal",
     "rarity": "common",
@@ -4264,6 +4443,26 @@
       }
     ]
   },
+  "573151f0-00d4-4a8a-8a09-745c5f376532": {
+    "layout": "modal_dfc",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Hydroelectric Specimen",
+        "manaCost": "{2}{U}",
+        "typeLine": "Creature — Weird",
+        "oracleText": "Flash\nWhen this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature.",
+        "power": "1",
+        "toughness": "4"
+      },
+      {
+        "name": "Hydroelectric Laboratory",
+        "manaCost": "",
+        "typeLine": "Land",
+        "oracleText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}."
+      }
+    ]
+  },
   "5748ebf1-24e3-499d-ab7c-c2cebd462a24": {
     "layout": "normal",
     "rarity": "common",
@@ -4322,6 +4521,18 @@
         "manaCost": "{2}{U}",
         "typeLine": "Instant",
         "oracleText": "Until end of turn, target artifact or creature becomes a 4/4 Angel artifact creature and gains flying.\nDraw a card."
+      }
+    ]
+  },
+  "57b37df5-fee4-4720-931f-f0cb0a8b338c": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Orzhov Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {W} or {B}."
       }
     ]
   },
@@ -4748,6 +4959,20 @@
         "manaCost": "{3}{R}{R}",
         "typeLine": "Enchantment",
         "oracleText": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nAs this enchantment enters, choose a creature type.\nDouble all damage that sources you control of the chosen type would deal."
+      }
+    ]
+  },
+  "64ffe529-ba53-48ec-8af1-b046fbd1f0cc": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Metalwork Colossus",
+        "manaCost": "{11}",
+        "typeLine": "Artifact Creature — Construct",
+        "oracleText": "This spell costs {X} less to cast, where X is the total mana value of noncreature artifacts you control.\nSacrifice two artifacts: Return this card from your graveyard to your hand.",
+        "power": "10",
+        "toughness": "10"
       }
     ]
   },
@@ -5263,6 +5488,18 @@
       }
     ]
   },
+  "6e880df6-fc00-43d2-a9c8-f575f40b78c6": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Stone Rain",
+        "manaCost": "{2}{R}",
+        "typeLine": "Sorcery",
+        "oracleText": "Destroy target land."
+      }
+    ]
+  },
   "700ef9c8-698b-45f7-a1fd-dec74e553224": {
     "layout": "normal",
     "rarity": "mythic",
@@ -5288,6 +5525,20 @@
         "oracleText": "{T}: Untap target creature.",
         "power": "2",
         "toughness": "1"
+      }
+    ]
+  },
+  "70787d8b-0a40-43ea-837a-9617dc13e7e5": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Vigor",
+        "manaCost": "{3}{G}{G}{G}",
+        "typeLine": "Creature — Elemental Incarnation",
+        "oracleText": "Trample\nIf damage would be dealt to another creature you control, prevent that damage. Put a +1/+1 counter on that creature for each 1 damage prevented this way.\nWhen Vigor is put into a graveyard from anywhere, shuffle it into its owner's library.",
+        "power": "6",
+        "toughness": "6"
       }
     ]
   },
@@ -5493,6 +5744,20 @@
       }
     ]
   },
+  "72a9a85d-7cfc-4b3c-82db-9d35be6c0982": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Bilbo, Thief in the Night",
+        "manaCost": "{1}{U}",
+        "typeLine": "Legendary Creature — Halfling Rogue",
+        "oracleText": "Spells you cast from anywhere other than your hand cost {1} less to cast.\nWhenever Bilbo attacks, you may cast an artifact, instant, or sorcery spell from your graveyard. If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead.",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
   "730897a9-3ead-4990-9492-1a2040d8ccac": {
     "layout": "normal",
     "rarity": "mythic",
@@ -5528,6 +5793,18 @@
         "manaCost": "{2}{U}",
         "typeLine": "Artifact — Equipment",
         "oracleText": "When this Equipment enters, cloak the top card of your library, then attach this Equipment to it. (To cloak a card, put it onto the battlefield face down as a 2/2 creature with ward {2}. Turn it face up any time for its mana cost if it's a creature card.)\nEquipped creature gets +1/+0 and can't be blocked.\n{1}{U}: Return this Equipment to its owner's hand."
+      }
+    ]
+  },
+  "73c423b7-cab8-4e69-8070-9edbf96a6c2c": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Boros Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {R} or {W}."
       }
     ]
   },
@@ -5616,6 +5893,18 @@
         "manaCost": "{1}",
         "typeLine": "Artifact",
         "oracleText": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries."
+      }
+    ]
+  },
+  "75b235d3-595a-4859-be45-9559d8445db5": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Selesnya Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {G} or {W}."
       }
     ]
   },
@@ -5914,6 +6203,20 @@
       }
     ]
   },
+  "7b51a979-47e0-4b98-8ec5-8064c83422e1": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Knight of Grace",
+        "manaCost": "{1}{W}",
+        "typeLine": "Creature — Human Knight",
+        "oracleText": "First strike (This creature deals combat damage before creatures without first strike.)\nHexproof from black (This creature can't be the target of black spells or abilities your opponents control.)\nThis creature gets +1/+0 as long as any player controls a black permanent.",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
   "7b8528b0-71eb-4c9e-bed9-aa2d2e84038f": {
     "layout": "normal",
     "rarity": "mythic",
@@ -6082,6 +6385,18 @@
         "oracleText": "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.\nYou have no maximum hand size.\nWhenever this creature is dealt damage, draw that many cards.",
         "power": "*",
         "toughness": "*"
+      }
+    ]
+  },
+  "810a6cf5-e9f4-48e1-8e06-3e0af85633ce": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Day's Undoing",
+        "manaCost": "{2}{U}",
+        "typeLine": "Sorcery",
+        "oracleText": "Each player shuffles their hand and graveyard into their library, then draws seven cards. If it's your turn, end the turn. (Exile all spells and abilities from the stack, including this card. Discard down to your maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)"
       }
     ]
   },
@@ -6294,6 +6609,31 @@
       }
     ]
   },
+  "8662c9be-2244-4ea3-bf80-31a117f40a59": {
+    "layout": "transform",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Civilized Scholar",
+        "manaCost": "{2}{U}",
+        "typeLine": "Creature — Human Advisor",
+        "oracleText": "{T}: Draw a card, then discard a card. If a creature card is discarded this way, untap this creature, then transform it.",
+        "power": "0",
+        "toughness": "1"
+      },
+      {
+        "name": "Homicidal Brute",
+        "manaCost": "",
+        "typeLine": "Creature — Human Mutant",
+        "oracleText": "At the beginning of your end step, if this creature didn't attack this turn, tap this creature, then transform it.",
+        "power": "5",
+        "toughness": "1",
+        "colorIndicator": [
+          "R"
+        ]
+      }
+    ]
+  },
   "867def48-4be8-4056-bcf1-d6b00450b9a3": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -6316,6 +6656,20 @@
         "typeLine": "Legendary Creature — Human Monk",
         "oracleText": "Trample\nLandfall — Whenever a land you control enters, double Tifa Lockhart's power until end of turn.",
         "power": "1",
+        "toughness": "2"
+      }
+    ]
+  },
+  "87adda41-113b-4126-8978-25a258b31bdd": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Iroh, Tea Master",
+        "manaCost": "{1}{R}{W}",
+        "typeLine": "Legendary Creature — Human Citizen Ally",
+        "oracleText": "When Iroh enters, create a Food token.\nAt the beginning of combat on your turn, you may have target opponent gain control of target permanent you control. When you do, create a 1/1 white Ally creature token. Put a +1/+1 counter on that token for each permanent you own that your opponents control.",
+        "power": "2",
         "toughness": "2"
       }
     ]
@@ -6959,6 +7313,20 @@
       }
     ]
   },
+  "94c64d41-d756-42b6-b0e7-0a351d64a68c": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Zhao, the Moon Slayer",
+        "manaCost": "{1}{R}",
+        "typeLine": "Legendary Creature — Human Soldier",
+        "oracleText": "Menace\nNonbasic lands enter tapped.\n{7}: Put a conqueror counter on Zhao.\nAs long as Zhao has a conqueror counter on him, nonbasic lands are Mountains. (They lose all other land types and abilities and have \"{T}: Add {R}.\")",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
   "94fac5fe-97d5-4c12-a80c-8efff9d853ae": {
     "layout": "normal",
     "rarity": "rare",
@@ -7114,6 +7482,18 @@
       }
     ]
   },
+  "97407cd0-2bd2-4074-94d3-4ec3d243fa78": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Rishkar's Expertise",
+        "manaCost": "{4}{G}{G}",
+        "typeLine": "Sorcery",
+        "oracleText": "Draw cards equal to the greatest power among creatures you control.\nYou may cast a spell with mana value 5 or less from your hand without paying its mana cost."
+      }
+    ]
+  },
   "97a84e9d-bfc4-4ca2-b1e8-908dba56ccdb": {
     "layout": "normal",
     "rarity": "mythic",
@@ -7256,6 +7636,20 @@
         "typeLine": "Legendary Creature — Human Soldier",
         "oracleText": "Whenever Haliya or another creature or artifact you control enters, you gain 1 life.\nAt the beginning of your end step, draw a card if you've gained 3 or more life this turn.\nWarp {W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
         "power": "3",
+        "toughness": "3"
+      }
+    ]
+  },
+  "9b21e056-57e7-4e39-b2b4-2fdf8719d0d2": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Sefris of the Hidden Ways",
+        "manaCost": "{W}{U}{B}",
+        "typeLine": "Legendary Creature — Human Wizard",
+        "oracleText": "Whenever one or more creature cards are put into your graveyard from anywhere, venture into the dungeon. This ability triggers only once each turn. (To venture into the dungeon, enter the first room or advance to the next room.)\nCreate Undead — Whenever you complete a dungeon, return target creature card from your graveyard to the battlefield.",
+        "power": "2",
         "toughness": "3"
       }
     ]
@@ -7844,6 +8238,40 @@
       }
     ]
   },
+  "a7243d25-22a2-4df5-adaf-1f40f5330ec1": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sakashima the Impostor",
+        "manaCost": "{2}{U}{U}",
+        "typeLine": "Legendary Creature — Human Rogue",
+        "oracleText": "You may have Sakashima the Impostor enter as a copy of any creature on the battlefield, except its name is Sakashima the Impostor, it's legendary in addition to its other types, and it has \"{2}{U}{U}: Return Sakashima the Impostor to its owner's hand at the beginning of the next end step.\"",
+        "power": "3",
+        "toughness": "1"
+      }
+    ]
+  },
+  "a73d9109-36e0-40ea-ab06-5c5f7eb4ac54": {
+    "layout": "adventure",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Bilbo, Luckwearer",
+        "manaCost": "{1}{U}",
+        "typeLine": "Legendary Creature — Halfling Rogue",
+        "oracleText": "Bilbo can't be blocked.\nWhenever Bilbo deals combat damage to a player, draw a card, then discard a card.",
+        "power": "1",
+        "toughness": "1"
+      },
+      {
+        "name": "Burglar's Plot",
+        "manaCost": "{4}{U}",
+        "typeLine": "Sorcery — Adventure",
+        "oracleText": "Exchange control of two target nonland permanents that share a card type. (Then exile this card. You may cast the creature later from exile.)"
+      }
+    ]
+  },
   "a744c5d7-c903-446a-bb30-30788058d9db": {
     "layout": "normal",
     "rarity": "common",
@@ -8118,6 +8546,18 @@
         "oracleText": "Flash\nWhen this creature enters, if you cast it from your hand, choose target spell or ability that targets only a single permanent or player. Copy that spell or ability for each other permanent or player the spell or ability could target. Each copy targets a different one of those permanents and players.",
         "power": "2",
         "toughness": "2"
+      }
+    ]
+  },
+  "ad1712d8-809f-410c-8b91-ffe6fb8a69a1": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Azorius Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {W} or {U}."
       }
     ]
   },
@@ -8421,6 +8861,18 @@
         "manaCost": "{4}{B}{B}{B}",
         "typeLine": "Sorcery",
         "oracleText": "Destroy all creatures, then return a creature card put into a graveyard this way to the battlefield under your control. It's a black Zombie in addition to its other colors and types. Exile Necromantic Selection."
+      }
+    ]
+  },
+  "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Slime Against Humanity",
+        "manaCost": "{2}{G}",
+        "typeLine": "Sorcery",
+        "oracleText": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
       }
     ]
   },
@@ -8741,6 +9193,32 @@
         "oracleText": "You may play an additional land on each of your turns.\nLands you control are every basic land type in addition to their other types.",
         "power": "2",
         "toughness": "4"
+      }
+    ]
+  },
+  "bde94af8-faea-41ff-8eed-ba642eac9968": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Phantasmal Image",
+        "manaCost": "{1}{U}",
+        "typeLine": "Creature — Illusion",
+        "oracleText": "You may have this creature enter as a copy of any creature on the battlefield, except it's an Illusion in addition to its other types and it has \"When this creature becomes the target of a spell or ability, sacrifice it.\"",
+        "power": "0",
+        "toughness": "0"
+      }
+    ]
+  },
+  "bf75a3d1-f184-4b48-a913-21caee1db084": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Izzet Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {U} or {R}."
       }
     ]
   },
@@ -9554,6 +10032,18 @@
       }
     ]
   },
+  "d0901053-6de0-46d0-9ee3-8d40510236c1": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Sword of Feast and Famine",
+        "manaCost": "{3}",
+        "typeLine": "Artifact — Equipment",
+        "oracleText": "Equipped creature gets +2/+2 and has protection from black and from green.\nWhenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control.\nEquip {2}"
+      }
+    ]
+  },
   "d09c9cba-fdd2-479b-ad5d-d05181c3e3f9": {
     "layout": "normal",
     "rarity": "rare",
@@ -9676,6 +10166,18 @@
       }
     ]
   },
+  "d38476e9-2e47-4c0c-8129-483c0bd09ec0": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Gruul Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {R} or {G}."
+      }
+    ]
+  },
   "d3a5a830-cd14-49da-9412-c50049c74c92": {
     "layout": "prototype",
     "rarity": "mythic",
@@ -9687,6 +10189,26 @@
         "oracleText": "Prototype {1}{B}{B} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nMenace, lifelink\nWard—Pay life equal to this creature's power.",
         "power": "7",
         "toughness": "5"
+      }
+    ]
+  },
+  "d3b7b541-6f05-46c1-8031-c848c4bd4635": {
+    "layout": "transform",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Ojer Axonil, Deepest Might",
+        "manaCost": "{2}{R}{R}",
+        "typeLine": "Legendary Creature — God",
+        "oracleText": "Trample\nIf a red source you control would deal an amount of noncombat damage less than Ojer Axonil's power to an opponent, that source deals damage equal to Ojer Axonil's power instead.\nWhen Ojer Axonil dies, return it to the battlefield tapped and transformed under its owner's control.",
+        "power": "4",
+        "toughness": "4"
+      },
+      {
+        "name": "Temple of Power",
+        "manaCost": "",
+        "typeLine": "Land",
+        "oracleText": "(Transforms from Ojer Axonil, Deepest Might.)\n{T}: Add {R}.\n{2}{R}, {T}: Transform this land. Activate only if red sources you controlled dealt 4 or more noncombat damage this turn and only as a sorcery."
       }
     ]
   },
@@ -10006,6 +10528,18 @@
       }
     ]
   },
+  "da307ea2-4df7-4d6b-be0f-9dc6ac93db61": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Baldur's Gate",
+        "manaCost": "",
+        "typeLine": "Legendary Land — Gate",
+        "oracleText": "{T}: Add {C}.\n{2}, {T}: Add X mana of any one color, where X is the number of other Gates you control."
+      }
+    ]
+  },
   "da82ca96-a613-4d00-9e6b-1fece4fc23d0": {
     "layout": "normal",
     "rarity": "rare",
@@ -10015,6 +10549,20 @@
         "manaCost": "{1}{B}",
         "typeLine": "Enchantment",
         "oracleText": "Flash\nWhen this enchantment enters, target creature an opponent controls gets -3/-3 until end of turn.\nCreatures your opponents control can be the targets of spells and abilities as though they didn't have hexproof. Ward abilities of those creatures don't trigger."
+      }
+    ]
+  },
+  "dafd2713-d1bc-474b-b390-d2ff20b5375e": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Monastery Swiftspear",
+        "manaCost": "{R}",
+        "typeLine": "Creature — Human Monk",
+        "oracleText": "Haste\nProwess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)",
+        "power": "1",
+        "toughness": "2"
       }
     ]
   },
@@ -10230,6 +10778,20 @@
       }
     ]
   },
+  "e0bdfbb4-3060-4492-bd9b-0c47e719400a": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Jumbo Cactuar",
+        "manaCost": "{5}{G}{G}",
+        "typeLine": "Creature — Plant",
+        "oracleText": "10,000 Needles — Whenever this creature attacks, it gets +9999/+0 until end of turn.",
+        "power": "1",
+        "toughness": "7"
+      }
+    ]
+  },
   "e0de0121-6185-45c5-9d88-a415b07347e0": {
     "layout": "normal",
     "rarity": "rare",
@@ -10336,6 +10898,20 @@
       }
     ]
   },
+  "e3afc704-220f-498f-9eaa-0821b17dc24c": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Sakura-Tribe Elder",
+        "manaCost": "{1}{G}",
+        "typeLine": "Creature — Snake Shaman",
+        "oracleText": "Sacrifice this creature: Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
   "e3b8d70b-17aa-4a31-a4f9-319907d088c2": {
     "layout": "normal",
     "rarity": "rare",
@@ -10345,6 +10921,20 @@
         "manaCost": "{3}{U}{U}{U}",
         "typeLine": "Instant",
         "oracleText": "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead."
+      }
+    ]
+  },
+  "e3c0b11e-7340-4e0a-98b7-91b38439d4f9": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Silvercoat Lion",
+        "manaCost": "{1}{W}",
+        "typeLine": "Creature — Cat",
+        "oracleText": "",
+        "power": "2",
+        "toughness": "2"
       }
     ]
   },
@@ -10462,6 +11052,20 @@
       }
     ]
   },
+  "e740ce2f-2134-473c-afa1-1b6d2d1e38ef": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Giant Spider",
+        "manaCost": "{3}{G}",
+        "typeLine": "Creature — Spider",
+        "oracleText": "Reach (This creature can block creatures with flying.)",
+        "power": "2",
+        "toughness": "4"
+      }
+    ]
+  },
   "e7a1c21b-5966-4ce0-a925-0b3cb3c3db00": {
     "layout": "split",
     "rarity": "mythic",
@@ -10517,6 +11121,18 @@
         "manaCost": "{2}{W}",
         "typeLine": "Enchantment",
         "oracleText": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+      }
+    ]
+  },
+  "e8705df9-6439-4930-91b6-229f818559af": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Simic Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {G} or {U}."
       }
     ]
   },
@@ -10805,6 +11421,20 @@
         "manaCost": "{2}{G}",
         "typeLine": "Instant",
         "oracleText": "Cast this spell only during combat after blockers are declared.\nCreate a 1/1 green Saproling creature token that's blocking target creature attacking you.\nDraw a card."
+      }
+    ]
+  },
+  "ee8e6ef3-eb96-48bd-8619-8a9112b3d4f0": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Iroh, Grand Lotus",
+        "manaCost": "{3}{G}{U}{R}",
+        "typeLine": "Legendary Creature — Human Noble Ally",
+        "oracleText": "Firebending 2\nDuring your turn, each non-Lesson instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost. (You may cast a card from your graveyard for its flashback cost. Then exile it.)\nDuring your turn, each Lesson card in your graveyard has flashback {1}.",
+        "power": "5",
+        "toughness": "5"
       }
     ]
   },
@@ -11159,6 +11789,18 @@
       }
     ]
   },
+  "f6c079cd-69c2-4da4-ba41-91844a4d2f06": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Command Performance",
+        "manaCost": "{1}{U}",
+        "typeLine": "Sorcery",
+        "oracleText": "Choose two —\n• Open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)\n• Roll to visit your Attractions.\n• You get {TK}{TK}.\n• You may put a sticker on a nonland permanent you own."
+      }
+    ]
+  },
   "f6fee76b-5c34-4e95-962d-d2b38fcef540": {
     "layout": "normal",
     "rarity": "mythic",
@@ -11170,6 +11812,18 @@
         "oracleText": "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
         "power": "3",
         "toughness": "3"
+      }
+    ]
+  },
+  "f73979bb-91a5-4388-b70b-0cd7a4e14291": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Flagstones of Trokair",
+        "manaCost": "",
+        "typeLine": "Legendary Land",
+        "oracleText": "{T}: Add {W}.\nWhen Flagstones of Trokair is put into a graveyard from the battlefield, you may search your library for a Plains card, put it onto the battlefield tapped, then shuffle."
       }
     ]
   },
@@ -11247,6 +11901,18 @@
         "manaCost": "{B}",
         "typeLine": "Sorcery",
         "oracleText": "Target creature gains deathtouch until end of turn and must be blocked this turn if able.\nFlashback {G} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+      }
+    ]
+  },
+  "fa2da325-6859-45bb-b185-35526b01bcc1": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Golgari Guildgate",
+        "manaCost": "",
+        "typeLine": "Land — Gate",
+        "oracleText": "This land enters tapped.\n{T}: Add {B} or {G}."
       }
     ]
   },

@@ -2098,7 +2098,13 @@ impl EffectWindow {
             })));
             return Ok(self.pending_resolution_decision());
         }
-        let via_flashback = entry.cast_with_flashback() || entry.exiles_if_put_into_graveyard();
+        let payload_exile_if_gy = matches!(
+            self.payloads.get(&entry.id()),
+            Some(StackPayload::Instructions(p)) if p.exile_if_graveyard
+        );
+        let via_flashback = entry.cast_with_flashback()
+            || entry.exiles_if_put_into_graveyard()
+            || payload_exile_if_gy;
         let flashback_vs_adventure = via_flashback
             && self
                 .stack_copiable_spell_subtypes(entry.id())
@@ -2108,7 +2114,12 @@ impl EffectWindow {
         let buyback_competes = entry.bought_back() && !entry.cast_with_flashback();
         if (!buyback_competes && !flashback_vs_adventure)
             || (!via_flashback && !entry.cast_from_controllers_hand())
-            || !matches!(self.payloads.get(&entry.id()),Some(StackPayload::Instructions(payload)) if payload.rebound_over_buyback.is_none() && !payload.exile_on_resolve)
+            || !matches!(
+                self.payloads.get(&entry.id()),
+                Some(StackPayload::Instructions(payload))
+                    if payload.rebound_over_buyback.is_none()
+                        && (!payload.exile_on_resolve || flashback_vs_adventure)
+            )
             || (!via_flashback && {
                 let eval = self.evaluated_characteristics()?;
                 !eval.get(*object).is_some_and(|c| {

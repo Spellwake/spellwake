@@ -9422,7 +9422,7 @@ impl EffectWindow {
         filter.object.any_clause(|&c| clause_ok(c))
     }
 
-    fn spell_filter_matches_chosen_name(
+    pub(super) fn spell_filter_matches_chosen_name(
         &self,
         filter: crate::program::SpellFilter,
         spell: &crate::characteristics::ObjectCharacteristics,

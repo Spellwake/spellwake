@@ -2466,6 +2466,7 @@ pub(super) struct PendingImmediateCastState {
     pub(super) chosen_modes: Option<Vec<u8>>,
     pub(super) resolved_modes: Vec<crate::mana::CastMode>,
     pub(super) single_target: Option<TargetRef>,
+    pub(super) permanent_targets: Option<Vec<TargetRef>>,
     pub(super) slot_targets: Vec<Vec<TargetRef>>,
     pub(super) split_half: Option<crate::program::SplitHalf>,
     pub(super) adventure: bool,
@@ -14684,6 +14685,26 @@ impl EffectWindow {
         {
             return Ok(self.legal_body_target_in_with_source(
                 body,
+                target,
+                entry.controller(),
+                source_ctx,
+                current,
+            ));
+        }
+        if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+            && let Some(slot_clause) = payload
+                .slot_clauses
+                .iter()
+                .find(|sc| sc.clause_id == choice.clause)
+        {
+            let slot_kind = slot_clause.kind.as_body_target();
+            if matches!(slot_kind, BodyTarget::Object { zone: TargetZone::Battlefield, filter } if filter.excludes_ability_source())
+                && entry_source.is_some_and(|src| target == TargetRef::Object(src))
+            {
+                return Ok(false);
+            }
+            return Ok(self.legal_target_kind_with_source(
+                &slot_kind,
                 target,
                 entry.controller(),
                 source_ctx,

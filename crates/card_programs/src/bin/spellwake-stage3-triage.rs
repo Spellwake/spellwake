@@ -1220,6 +1220,65 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         });
     }
 
+    // Lint 41 (Ratchet: InheritZoneAbilities with EXILED_WITH_SELF must scan LinkedExile, not AnyBattlefield):
+    let has_exiled_inherit_on_battlefield = program
+        .continuous
+        .iter()
+        .chain(program.additional_battlefield_abilities.iter())
+        .any(|ab| {
+            let spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                parts,
+                ..
+            } = ab
+            else {
+                return false;
+            };
+            parts.0.iter().any(|part| {
+                matches!(
+                    part,
+                    spellwake_engine::characteristics::StaticPart::InheritZoneAbilities {
+                        zone: spellwake_engine::characteristics::StaticZone::AnyBattlefield,
+                        filter,
+                        ..
+                    } if filter.has_flag(spellwake_engine::program::ObjectFilterFlags::EXILED_WITH_SELF)
+                )
+            })
+        });
+    if has_exiled_inherit_on_battlefield {
+        hits.push(LintHit {
+            bug_tag: "inherit_exiled_with_self_wrong_zone",
+            summary: "Static InheritZoneAbilities with EXILED_WITH_SELF scans AnyBattlefield instead of StaticZone::LinkedExile.".to_owned(),
+            ir_clue: "InheritZoneAbilities { zone: AnyBattlefield, filter: EXILED_WITH_SELF }".to_owned(),
+        });
+    }
+
+    // Lint 42 (Ratchet: CR 603.12 "When <flt> is/are exiled this way, ..." must lower to EmitReflexiveTrigger):
+    if (oracle_clean_lower.contains("is exiled this way,")
+        || oracle_clean_lower.contains("are exiled this way,"))
+        && oracle_clean_lower.contains("when ")
+        && dbg.contains("ScheduleDelayedEventTrigger { trigger: TriggerSpec { event: Exiled")
+        && !dbg.contains("EmitReflexiveTrigger")
+    {
+        hits.push(LintHit {
+            bug_tag: "exiled_this_way_delayed_after_exile",
+            summary: "CR 603.12 'When ... is/are exiled this way' reflexive trigger lowered to post-exile ScheduleDelayedEventTrigger instead of EmitReflexiveTrigger.".to_owned(),
+            ir_clue: "ScheduleDelayedEventTrigger(Exiled) without EmitReflexiveTrigger".to_owned(),
+        });
+    }
+
+    // Lint 43 (Ratchet: "untap this creature, then transform it" must transform Source, not a prior Bound moved card):
+    if oracle_clean_lower.contains("untap this creature, then transform it")
+        && dbg.contains("op: Orientation(Transform)")
+        && dbg.contains("source: Bound(")
+        && !dbg.contains("source: Source, selection: All, op: Orientation(Transform)")
+    {
+        hits.push(LintHit {
+            bug_tag: "self_mutate_then_transform_it_bound_card",
+            summary: "Follow-up 'then transform it' after 'untap this creature' bound to a prior moved card instead of ObjectQuery::Source.".to_owned(),
+            ir_clue: "Orientation(Transform) targeting Bound instead of Source".to_owned(),
+        });
+    }
+
     hits
 }
 

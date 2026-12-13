@@ -5517,6 +5517,21 @@ impl BenchmarkSession {
                                     sel.push(t);
                                 }
                             }
+                        } else if let Some(h) = hint
+                            && !h.targets.is_empty()
+                            && *max > 1
+                        {
+                            for alias in &h.targets {
+                                if sel.len() >= *max {
+                                    break;
+                                }
+                                if let Ok(t) = self.resolve_target(alias)
+                                    && candidates.contains(&t)
+                                    && !sel.contains(&t)
+                                {
+                                    sel.push(t);
+                                }
+                            }
                         } else if let Some(t) = self.pick_target_from_hint(candidates, hint) {
                             sel.push(t);
                         }
@@ -8264,6 +8279,40 @@ impl BenchmarkSession {
                     ..Default::default()
                 });
             }
+            // Include explicit battlefield-granted flashback costs (e.g. Iroh, Grand Lotus `{1}` for Lessons).
+            if let Ok(ev) = self.game.execution().evaluated_characteristics() {
+                for perm in ev
+                    .objects
+                    .values()
+                    .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+                {
+                    for ab in perm
+                        .printed_text
+                        .continuous
+                        .iter()
+                        .chain(&perm.printed_text.additional_battlefield_abilities)
+                    {
+                        if let StaticContinuousAbility::CastPermission {
+                            permission:
+                                spellwake_engine::characteristics::CastPermissionRule::GrantSpellAbility {
+                                    grant,
+                                    ..
+                                },
+                            ..
+                        } = ab
+                            && let spellwake_engine::characteristics::GrantedSpellKeyword::Flashback(
+                                Some(explicit_cost),
+                            ) = grant.as_ref()
+                        {
+                            fallback_variants.push(CastVariantOverride {
+                                use_granted_flashback: true,
+                                cost: Some(explicit_cost.clone()),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+            }
             fallback_variants.push(CastVariantOverride {
                 use_granted_flashback: true,
                 cost: Some(base_cost.clone()),
@@ -9541,7 +9590,12 @@ impl BenchmarkSession {
                 while self.game.pending_decision().is_some()
                     && matches!(
                         self.game.pending_decision().map(|d| d.frame()),
-                        Some(RuleFrame::ManaColor(_))
+                        Some(
+                            RuleFrame::ManaColor(_)
+                                | RuleFrame::ZoneReplacement(_)
+                                | RuleFrame::ReplacementChooser(_)
+                                | RuleFrame::PromptChoice(_)
+                        )
                     )
                 {
                     self.handle_pending_decision(Some(&hint))?;
@@ -14901,6 +14955,7 @@ fn parse_keyword_label(raw: &str) -> Option<KeywordAbility> {
         "menace" => KeywordAbility::Menace,
         "reach" => KeywordAbility::Reach,
         "trample" => KeywordAbility::Trample,
+        "trample over planeswalkers" => KeywordAbility::TrampleOverPlaneswalkers,
         "vigilance" => KeywordAbility::Vigilance,
         "defender" => KeywordAbility::Defender,
         "flash" => KeywordAbility::Flash,

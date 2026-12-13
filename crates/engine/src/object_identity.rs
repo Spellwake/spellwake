@@ -927,6 +927,27 @@ impl GameObjects {
         self.phased_out.keys().copied().collect()
     }
 
+    /// CR 702.26g: Reassign phasing-in untap seats for surviving phased-out permanents whose
+    /// indirect-phasing host belonged to a departing player.
+    pub(crate) fn reassign_phased_out_under(
+        &mut self,
+        updates: &BTreeMap<ObjectId, SeatId>,
+    ) -> Result<(), ObjectIdentityError> {
+        let mut changed = false;
+        for (&id, &seat) in updates {
+            if let Some(slot) = self.phased_out.get_mut(&id)
+                && *slot != seat
+            {
+                *slot = seat;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = self.next_revision(self.revision)?;
+        }
+        Ok(())
+    }
+
     /// Phase in specific phased-out objects immediately (e.g. when a phasing-out source leaves).
     pub(crate) fn phase_in(
         &mut self,

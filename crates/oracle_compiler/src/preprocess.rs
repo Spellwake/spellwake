@@ -361,6 +361,16 @@ fn replace_effective_name_in_quoted_abilities(text: &str, effective_name: &str) 
             let rewritten =
                 replace_outside_named(&inner[colon..], effective_name, "granting source", false);
             out.push_str(&rewritten);
+        } else if (inner.starts_with("When ")
+            || inner.starts_with("Whenever ")
+            || inner.starts_with("At "))
+            && let Some(comma) = inner.find(',')
+            && inner[comma..].contains(effective_name)
+        {
+            out.push_str(&inner[..comma]);
+            let rewritten =
+                replace_outside_named(&inner[comma..], effective_name, "granting source", false);
+            out.push_str(&rewritten);
         } else {
             out.push_str(inner);
         }

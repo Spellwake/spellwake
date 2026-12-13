@@ -1533,6 +1533,33 @@ fn try_parse_exotic_delayed_trigger(ts: &mut TokenStream<'_>) -> Option<Vec<Effe
     }
     ts.restore(cp);
 
+    // `When [one or more] <flt> is/are exiled this way, <body>` (CR 603.12 reflexive trigger, e.g. `Agatha's Soul Cauldron`, `Augusta, Order Returned`)
+    if ts.eat_word("when") {
+        let _ = ts.eat_phrase(&["one", "or", "more"]);
+        if let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && (ts.eat_phrase(&["is", "exiled", "this", "way"])
+                || ts.eat_phrase(&["are", "exiled", "this", "way"]))
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+            && !body.is_empty()
+            && ts.is_eof()
+        {
+            return Some(vec![Effect::DelayedTrigger {
+                trigger: DelayedTriggerKind::Event(TriggerSpec {
+                    events: vec![TriggerEvent::ObjectPutIntoZoneThisWay {
+                        subject: SubjectRef::Group(Box::new(flt)),
+                        dest: ZoneKind::Exile,
+                    }],
+                    intervening_if: None,
+                    trigger_time_cond: None,
+                }),
+                body,
+            }]);
+        }
+    }
+    ts.restore(cp);
+
     // `When it's put into a graveyard this turn, <body>` (`Melira, the Living Cure`)
     if ts.eat_any_word(&["when", "whenever"])
         && ts.eat_phrase(&["it's", "put", "into", "a", "graveyard", "this", "turn"])

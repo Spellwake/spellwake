@@ -300,8 +300,12 @@ fn target_source_matches(
             return false;
         };
         let targets = item.targets().targets();
-        if targets.len() != 1
-            || targets[0].choice().target != crate::targets::TargetRef::Object(target_id)
+        // CR 115.9c: "targets only [X]" checks the number of different objects/players chosen
+        // as targets (one, even if targeted multiple times by separate target instances).
+        if targets.is_empty()
+            || !targets
+                .iter()
+                .all(|t| t.choice().target == crate::targets::TargetRef::Object(target_id))
         {
             return false;
         }

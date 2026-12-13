@@ -942,11 +942,97 @@ fn try_lower_repeat_process_for_keywords(
     all_kws.push(*kw0);
     all_kws.extend_from_slice(rest_kws);
 
+    // CR 702.11d / CR 702.1c: "hexproof" and "trample" counter-checklist abilities count
+    // distinct keyword variants (e.g. hexproof from white, trample over planeswalkers) separately
+    // and place a counter of each distinct variant present in the source zone.
+    use spellwake_engine::effects::CounterKind as EngineCounterKind;
+    use spellwake_engine::program::ObjectFilter as EngineObjectFilter;
+    let mut expanded_pairs: Vec<(
+        Option<v2::KeywordKind>,
+        Option<spellwake_engine::characteristics::KeywordAbility>,
+        EngineCounterKind,
+    )> = Vec::with_capacity(all_kws.len() + 6);
     for kw in all_kws {
-        let mut kw_src_filter = src_filter.clone();
-        kw_src_filter.required_keywords.push(kw);
-        let src_query = value::lower_filter_to_value_object_query(&kw_src_filter, ctx)?;
-        let counter_kind = atoms::lower_counter_kind(&v2::CounterKind::StunOrKeyword(kw))?;
+        let base_counter = atoms::lower_counter_kind(&v2::CounterKind::StunOrKeyword(kw))?;
+        expanded_pairs.push((Some(kw), None, base_counter));
+        if kw == v2::KeywordKind::Hexproof {
+            use spellwake_engine::characteristics::{Color, HexproofQuality, KeywordAbility};
+            for (color, ck) in [
+                (Color::White, EngineCounterKind::HexproofFromWhite),
+                (Color::Blue, EngineCounterKind::HexproofFromBlue),
+                (Color::Black, EngineCounterKind::HexproofFromBlack),
+                (Color::Red, EngineCounterKind::HexproofFromRed),
+                (Color::Green, EngineCounterKind::HexproofFromGreen),
+            ] {
+                expanded_pairs.push((
+                    None,
+                    Some(KeywordAbility::HexproofFrom(HexproofQuality::Color(color))),
+                    ck,
+                ));
+            }
+        } else if kw == v2::KeywordKind::Trample {
+            expanded_pairs.push((
+                None,
+                Some(spellwake_engine::characteristics::KeywordAbility::TrampleOverPlaneswalkers),
+                EngineCounterKind::TrampleOverPlaneswalkers,
+            ));
+        }
+    }
+
+    for (ast_kw, engine_kw, counter_kind) in expanded_pairs {
+        let src_query = if let Some(kw) = ast_kw {
+            let mut kw_src_filter = src_filter.clone();
+            kw_src_filter.required_keywords.push(kw);
+            let mut q = value::lower_filter_to_value_object_query(&kw_src_filter, ctx)?;
+            // CR 702.11d: Plain Hexproof must NOT match HexproofFrom(_) variants; otherwise a
+            // graveyard with only `Hexproof from white` would illegally grant a plain hexproof
+            // counter as well.
+            if kw == v2::KeywordKind::Hexproof {
+                let mark_clause = |clause: &mut spellwake_engine::program::ObjectClause| {
+                    clause.flags = clause
+                        .flags
+                        .union(spellwake_engine::program::ObjectFilterFlags::EXACT_KEYWORD_MATCH);
+                };
+                if let ObjectQuery::ZoneScan { filter, .. }
+                | ObjectQuery::Filtered { filter, .. }
+                | ObjectQuery::BoundFiltered { filter, .. } = &mut q
+                {
+                    match filter.as_mut() {
+                        EngineObjectFilter::Clause(clause) => mark_clause(clause),
+                        EngineObjectFilter::Either(a, b) => {
+                            mark_clause(a);
+                            mark_clause(b);
+                        }
+                        EngineObjectFilter::AnyOf { clauses, len } => {
+                            for clause in &mut clauses[..usize::from(*len)] {
+                                mark_clause(clause);
+                            }
+                        }
+                    }
+                }
+            }
+            q
+        } else {
+            let mut q = value::lower_filter_to_value_object_query(src_filter, ctx)?;
+            if let ObjectQuery::ZoneScan { filter, .. }
+            | ObjectQuery::Filtered { filter, .. }
+            | ObjectQuery::BoundFiltered { filter, .. } = &mut q
+            {
+                match filter.as_mut() {
+                    EngineObjectFilter::Clause(clause) => clause.keyword = engine_kw,
+                    EngineObjectFilter::Either(a, b) => {
+                        a.keyword = engine_kw;
+                        b.keyword = engine_kw;
+                    }
+                    EngineObjectFilter::AnyOf { clauses, len } => {
+                        for clause in &mut clauses[..usize::from(*len)] {
+                            clause.keyword = engine_kw;
+                        }
+                    }
+                }
+            }
+            q
+        };
         let chosen_slot = ctx.alloc_binding()?;
 
         let branch_idx = acc.instructions.len();
@@ -32552,21 +32638,30 @@ fn lower_delayed_event_trigger(
     //   attached to that creature this way, that creature deals damage equal to its power to up to one
     //   target creature.")
     if trig_spec.has_no_conditions()
-        && let [v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. }] = trig_spec.events.as_slice()
+        && let [v2::TriggerEvent::ObjectPutIntoZoneThisWay { subject, .. }] =
+            trig_spec.events.as_slice()
     {
+        let moved_slot = ctx.alloc_binding()?;
+        let ok_slot = ctx.alloc_binding()?;
+        let source_query = match subject {
+            v2::SubjectRef::Group(flt) if !flt.is_empty() => {
+                let engine_flt = crate::v2_lowering::filter::lower_object_filter(flt, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::LastMoved),
+                    filter: Box::new(engine_flt),
+                }
+            }
+            _ => ObjectQuery::LastMoved,
+        };
+        let mut bind_spec = ZoneOpSpec::move_all(source_query, EngineZoneDest::None);
+        bind_spec.bind_moved = Some(moved_slot);
+        bind_spec.bind_succeeded = Some(ok_slot);
+        acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
         let branch_idx = acc.instructions.len();
         acc.push(Instruction::BranchCondition {
-            condition: Box::new(EngineConditionExpr::Compare {
-                left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastActionCount)),
-                op: Comparison::GreaterOrEqual,
-                right: Box::new(EngineValueExpr::literal(1)),
-            }),
+            condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
             destination: 0,
         });
-        let moved_slot = ctx.alloc_binding()?;
-        let mut bind_spec = ZoneOpSpec::move_all(ObjectQuery::LastMoved, EngineZoneDest::None);
-        bind_spec.bind_moved = Some(moved_slot);
-        acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
         let prev_in_trig = ctx.in_trigger;
         let prev_has_obj_target = ctx.has_object_target;
         let prev_self_ant = ctx.self_antecedent;

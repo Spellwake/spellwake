@@ -127,12 +127,55 @@ impl EffectWindow {
             if !seats.is_empty() {
                 let before = self.rules_snapshot(None)?;
                 let mut created = Vec::new();
+                // CR 702.192a + CR 613.1c / 123.6 / 201.2a: Paradigm checks whether any spell
+                // sharing a name with this spell's current evaluated names (including Layer 3
+                // name stickers, which do not copy onto spell copies per CR 707.2) has already
+                // resolved under its controller's control this game. Nameless spells never share
+                // a name with any spell (CR 201.2a).
+                let mut paradigm_nameless = false;
+                let mut paradigm_live_names: Vec<String> = Vec::new();
+                if let EmblemDefinition::Authored { label, .. } = &mut definition
+                    && label.starts_with("Paradigm: ")
+                {
+                    let live_names = match entry.kind() {
+                        StackKind::CardSpell(obj_id) => before
+                            .view()
+                            .appearance(*obj_id)
+                            .map(|app| app.current_names.clone()),
+                        StackKind::SpellCopy { .. } => {
+                            self.stack_copiable_names(entry.id()).cloned()
+                        }
+                        _ => None,
+                    };
+                    if let Some(names) = live_names {
+                        if names.is_empty() {
+                            paradigm_nameless = true;
+                            *label = "Paradigm: <nameless>".to_owned();
+                        } else {
+                            paradigm_live_names =
+                                names.iter().map(|n| n.as_str().to_owned()).collect();
+                            *label = format!("Paradigm: {}", paradigm_live_names.join(" // "));
+                        }
+                    } else if let Some(rest) = label.strip_prefix("Paradigm: ") {
+                        paradigm_live_names = rest.split(" // ").map(str::to_owned).collect();
+                    }
+                }
                 for seat in seats {
                     if let EmblemDefinition::Authored { label, .. } = &definition
                         && label.starts_with("Paradigm: ")
+                        && !paradigm_nameless
                         && self.characteristics.emblems.values().any(|e| {
                             e.controller == seat
-                                && matches!(&e.definition, EmblemDefinition::Authored { label: existing, .. } if existing.as_str() == label.as_str())
+                                && matches!(&e.definition, EmblemDefinition::Authored { label: existing, .. }
+                                    if existing.starts_with("Paradigm: ")
+                                        && existing.as_str() != "Paradigm: <nameless>"
+                                        && existing
+                                            .strip_prefix("Paradigm: ")
+                                            .is_some_and(|rest| {
+                                                rest.split(" // ").any(|en| {
+                                                    paradigm_live_names.iter().any(|ln| ln == en)
+                                                })
+                                            }))
                         })
                     {
                         continue;

@@ -276,6 +276,9 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Reach => Self::Reach,
             Native::Shadow => Self::Shadow,
             Native::Trample => Self::Trample,
+            Native::TrampleOverPlaneswalkers => {
+                Self::Custom("trample over planeswalkers".to_owned())
+            }
             Native::Vigilance => Self::Vigilance,
             Native::Stun => Self::Stun,
             Native::Shield => Self::Shield,

@@ -412,8 +412,13 @@ impl EffectWindow {
             }
             _ => None,
         };
+        let payload_exile_if_gy = matches!(
+            self.payloads.get(&entry.id()),
+            Some(StackPayload::Instructions(p)) if p.exile_if_graveyard
+        );
         let adventure_over_flashback = (entry.cast_with_flashback()
-            || entry.exiles_if_put_into_graveyard())
+            || entry.exiles_if_put_into_graveyard()
+            || payload_exile_if_gy)
             && matches!(
                 self.payloads.get(&entry.id()),
                 Some(StackPayload::Instructions(p)) if p.rebound_over_buyback != Some(false)

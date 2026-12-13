@@ -26829,6 +26829,7 @@ fn lower_static_zone_and_filter(
 ) -> LowerResult<(StaticZone, ObjectFilter)> {
     let mut stripped = flt.clone();
     let zone = match flt.zones.as_slice() {
+        [] if flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) => StaticZone::LinkedExile,
         []
         | [
             v2::ZoneRef {

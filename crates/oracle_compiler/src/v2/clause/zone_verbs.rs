@@ -422,6 +422,7 @@ fn parse_zone_verb_frame_inner(
         let is_that_many = ts.peek_phrase(&["that", "many"]);
         let is_explicit_subject = !is_that_many
             && (matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Tilde))
+                || ts.peek_phrase(&["granting", "source"])
                 || ts.peek_phrase(&["the", "chosen"])
                 || ts.peek_word().is_some_and(|w| {
                     ["it", "them", "all", "each", "that", "those"]

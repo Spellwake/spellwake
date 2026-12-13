@@ -795,6 +795,13 @@ impl StackWindow {
         Ok(self.cards.phase_out(objects, attachments)?)
     }
 
+    pub(crate) fn reassign_phased_out_under(
+        &mut self,
+        updates: &BTreeMap<ObjectId, SeatId>,
+    ) -> Result<(), StackWindowError> {
+        Ok(self.cards.reassign_phased_out_under(updates)?)
+    }
+
     pub(crate) fn phase_in(
         &mut self,
         objects: &[ObjectId],

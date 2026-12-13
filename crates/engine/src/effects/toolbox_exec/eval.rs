@@ -2462,9 +2462,10 @@ impl EffectWindow {
                 resolved
             }
             ObjectQuery::GrantingSource => {
-                let granting = entry
+                let resolved_eid = entry
                     .or_else(|| self.window.resolving())
-                    .map(StackEntry::id)
+                    .map(StackEntry::id);
+                let from_activated = resolved_eid
                     .and_then(|eid| self.payloads.get(&eid))
                     .and_then(|payload| match payload {
                         crate::effects::StackPayload::Instructions(p) => {
@@ -2472,8 +2473,26 @@ impl EffectWindow {
                         }
                         _ => None,
                     })
-                    .and_then(crate::characteristics::ActivationOriginPath::granting_object)
-                    .or(source_id);
+                    .and_then(crate::characteristics::ActivationOriginPath::granting_object);
+                let from_triggered = resolved_eid
+                    .and_then(|eid| self.execution_bindings(eid))
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.granting_effect)
+                    .and_then(|key| match key {
+                        crate::characteristics::EffectInstanceKey::Static { source, .. }
+                        | crate::characteristics::EffectInstanceKey::Inherited { source, .. }
+                        | crate::characteristics::EffectInstanceKey::PrintedKeyword {
+                            source,
+                            ..
+                        } => Some(source),
+                        crate::characteristics::EffectInstanceKey::TemporaryStatic(id) => self
+                            .temporary_rules
+                            .iter()
+                            .find(|r| r.id == id)
+                            .and_then(|r| r.source_object),
+                        _ => None,
+                    });
+                let granting = from_activated.or(from_triggered).or(source_id);
                 granting
                     .filter(|id| self.window.cards().get(*id).is_some())
                     .into_iter()

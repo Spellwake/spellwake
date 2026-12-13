@@ -6739,6 +6739,22 @@ pub(crate) fn lower_anaphora_to_query(
             if has_obj_target && !acc.instructions.iter().any(Instruction::uses_mode_target) {
                 return Ok(ObjectQuery::Targets);
             }
+            // An immediate follow-up `"it"` after an in-place tap/untap self-mutation (e.g. "untap
+            // this creature, then transform it" on Civilized Scholar) refers to `Source` rather than
+            // an earlier moved-card binding such as a discarded card.
+            if matches!(anaph, v2::AnaphoraRef::It)
+                && matches!(
+                    acc.instructions.last(),
+                    Some(Instruction::MutateObject(spec))
+                        if matches!(spec.source, ObjectQuery::Source)
+                            && matches!(
+                                spec.op,
+                                spellwake_engine::toolbox::ObjectMutation::TapState(_)
+                            )
+                )
+            {
+                return Ok(ObjectQuery::Source);
+            }
             if let Some(binding) = ctx.last_moved_binding {
                 if binding_origin_is_draw(&acc.instructions, binding)
                     && let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding

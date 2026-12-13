@@ -154,6 +154,7 @@ pub enum CounterKind {
     Reach,
     Shadow,
     Trample,
+    TrampleOverPlaneswalkers,
     Vigilance,
     Decayed,
     Defender,
@@ -187,7 +188,7 @@ pub enum CounterKind {
 
 impl CounterKind {
     /// The counter kinds representable on battlefield permanents.
-    pub const PERMANENT: [Self; 118] = {
+    pub const PERMANENT: [Self; 119] = {
         use CounterKind::*;
         [
             PlusOne,
@@ -300,6 +301,7 @@ impl CounterKind {
             Reach,
             Shadow,
             Trample,
+            TrampleOverPlaneswalkers,
             Vigilance,
             Decayed,
             Defender,
@@ -349,6 +351,7 @@ impl CounterKind {
             Self::Reach => KeywordAbility::Reach,
             Self::Shadow => KeywordAbility::Shadow,
             Self::Trample => KeywordAbility::Trample,
+            Self::TrampleOverPlaneswalkers => KeywordAbility::TrampleOverPlaneswalkers,
             Self::Vigilance => KeywordAbility::Vigilance,
             Self::Decayed => KeywordAbility::Decayed,
             Self::Defender => KeywordAbility::Defender,
@@ -500,6 +503,7 @@ impl CounterKind {
             Self::Reach => Cow::Borrowed("reach"),
             Self::Shadow => Cow::Borrowed("shadow"),
             Self::Trample => Cow::Borrowed("trample"),
+            Self::TrampleOverPlaneswalkers => Cow::Borrowed("trample over planeswalkers"),
             Self::Vigilance => Cow::Borrowed("vigilance"),
             Self::Decayed => Cow::Borrowed("decayed"),
             Self::Defender => Cow::Borrowed("defender"),
@@ -634,6 +638,9 @@ impl CounterKind {
             "reach" => Self::Reach,
             "shadow" => Self::Shadow,
             "trample" => Self::Trample,
+            "trample over planeswalkers" | "trample-over-planeswalkers" => {
+                Self::TrampleOverPlaneswalkers
+            }
             "vigilance" => Self::Vigilance,
             "decayed" => Self::Decayed,
             "defender" => Self::Defender,
