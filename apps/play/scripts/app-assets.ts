@@ -1,3 +1,4 @@
+import { PLAYMAT_EFFECT_MAPS } from "spellwake-renderer-benchmark/playmat-effects";
 import { cardBackPrintAssets } from "@spellwake/game-scene/card-back-prints";
 import { ART_PLAYMAT_MAPS, MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
 import { sleeveAssets } from "./sleeve-assets";
@@ -59,6 +60,7 @@ export const appAssets = [
   "cosmetics/wear/paper.webp",
   "cosmetics/wear/film.webp",
   ...cardBackPrintAssets,
+  ...PLAYMAT_EFFECT_MAPS,
   ...playmatMaterials.flatMap((surface) =>
     (["normal", "roughness", "ao"] as const).map(
       (map) => `materials/playmats/${surface}_${map}.png` as const,

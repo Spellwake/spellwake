@@ -17,9 +17,12 @@ import { buildBrandPlaymatSvg } from "./branded-playmats";
 export { buildBrandPlaymatSvg };
 import { paintCollectorPlaymat } from "./collector-playmats";
 import {
-  paintPlaymatEffectOverlay,
+  playmatPattern,
   type PlaymatEffectSelection,
 } from "./playmat-effects";
+
+import type { PlaymatFinish } from "./playmat-finish";
+export { attachPlaymatFinish, positionPlaymatLibrary, type PlaymatFinish } from "./playmat-finish";
 
 export type PlaymatGroup = "brand" | "material" | "art" | "patreon" | "store";
 export type PlaymatRarity = "common" | "uncommon" | "rare" | "mythic";
@@ -1451,11 +1454,10 @@ export function paintPlaymatCanvas(
   w: number,
   h: number,
   spec: PlaymatSpec,
-  options: PlaymatRenderOptions & { decodeBeforePaint?: boolean } = {},
+  options: Omit<PlaymatRenderOptions, "effect"> & { decodeBeforePaint?: boolean } = {},
 ): () => void {
   const finish = () => {
     if (spec.group !== "art") drawPlaymatEdge(ctx, w, h, spec.edge);
-    applyPlaymatEffect(ctx, w, h, spec, options.effect);
     options.onReady?.();
   };
   const fail = () => {
@@ -1505,18 +1507,6 @@ export function paintPlaymatCanvas(
     finish();
   }, fail, !baked);
   return cancel ?? (() => undefined);
-}
-
-function applyPlaymatEffect(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  spec: PlaymatSpec,
-  effect: PlaymatEffectSelection | undefined,
-): void {
-  if (effect && effect.id !== "clean") {
-    paintPlaymatEffectOverlay(ctx, w, h, effect.id, effect.seed, isDarkPlaymatSurface(spec));
-  }
 }
 
 export type PlaymatPbrSurfaceFamily =
@@ -1943,8 +1933,10 @@ export function createPlaymatThreeTexture(
     metallicTexture = new THREE.CanvasTexture(metallicCanvas);
   }
 
-  // Show the surface only after the print and both linear data maps are ready.
-  let remaining = baked ? 3 : 1;
+  // Hold the mesh until the print, finish and applicable PBR maps are ready.
+  const { effect, ...paintOptions } = options;
+  const pattern = playmatPattern(effect, target === "table");
+  let remaining = (baked ? 3 : 1) + (pattern ? 1 : 0);
   const cleanups: (() => void)[] = [];
   const cancel = () => {
     remaining = 0;
@@ -1961,43 +1953,47 @@ export function createPlaymatThreeTexture(
     if (options.onError) options.onError(error);
     else console.error(error);
   };
-  let maps: PlaymatTextures["maps"];
-  if (baked) {
-    const paths = spec.group === "art" ? ART_PLAYMAT_MAPS : playmatMaterialPaths(spec.slug);
-    const dataMap = (key: "normal" | "orm") => {
-      const url = assetRoot(options.assetBaseUrl) + paths[key];
-      if (target === "table" && options.acquireDataMap) {
-        const shared = options.acquireDataMap(url);
-        cleanups.push(shared.release);
-        void shared.ready.then(ready, fail);
-        return shared.texture;
+  const dataMap = (path: string) => {
+    const url = assetRoot(options.assetBaseUrl) + path;
+    if (target === "table" && options.acquireDataMap) {
+      const shared = options.acquireDataMap(url);
+      cleanups.push(shared.release);
+      void shared.ready.then(ready, fail);
+      return shared.texture;
+    }
+    const map = new THREE.Texture();
+    map.anisotropy = 8;
+    texture.addEventListener("dispose", () => map.dispose());
+    const cleanup = loadPlaymatImage(url, (image) => {
+      if (target === "tile") {
+        const tile = document.createElement("canvas");
+        tile.width = width;
+        tile.height = height;
+        const tileCtx = tile.getContext("2d");
+        if (!tileCtx) return fail(new Error("Unable to resize playmat map"));
+        tileCtx.drawImage(image, 0, 0, width, height);
+        map.image = tile;
+      } else {
+        map.image = image;
       }
-      const map = new THREE.Texture();
-      map.anisotropy = 8;
-      texture.addEventListener("dispose", () => map.dispose());
-      const cleanup = loadPlaymatImage(url, (image) => {
-        if (target === "tile") {
-          const tile = document.createElement("canvas");
-          tile.width = width;
-          tile.height = height;
-          const tileCtx = tile.getContext("2d");
-          if (!tileCtx) return fail(new Error("Unable to resize playmat map"));
-          tileCtx.drawImage(image, 0, 0, width, height);
-          map.image = tile;
-        } else {
-          map.image = image;
-        }
-        map.needsUpdate = true;
-        ready();
-      }, () => fail(new Error(`Unable to load ${url}`)), false);
-      if (cleanup) cleanups.push(cleanup);
-      return map;
-    };
-    maps = { normal: dataMap("normal"), orm: dataMap("orm") };
-    texture.addEventListener("dispose", cancel);
-  }
+      map.needsUpdate = true;
+      ready();
+    }, () => fail(new Error(`Unable to load ${url}`)), false);
+    if (cleanup) cleanups.push(cleanup);
+    return map;
+  };
+  texture.addEventListener("dispose", cancel);
+  const paths = spec.group === "art" ? ART_PLAYMAT_MAPS : playmatMaterialPaths(spec.slug);
+  const maps = baked
+    ? { normal: dataMap(paths.normal), orm: dataMap(paths.orm) }
+    : null;
+  const finish: PlaymatFinish | null = pattern ? {
+    ...pattern,
+    texture: dataMap(pattern.path),
+    library: new THREE.Vector4(),
+    footprint: new THREE.Vector4(),
+  } : null;
 
-  const { effect, ...paintOptions } = options;
   cleanups.push(paintPlaymatCanvas(ctx, width, height, spec, {
     ...paintOptions,
     decodeBeforePaint: target === "table" && !!options.acquireDataMap,
@@ -2007,7 +2003,6 @@ export function createPlaymatThreeTexture(
         paintBrandMetallicMask(canvas, metallicCanvas, isDarkPlaymatSurface(spec));
         metallicTexture.needsUpdate = true;
       }
-      applyPlaymatEffect(ctx, width, height, spec, effect);
       texture.needsUpdate = true;
       ready();
     },
@@ -2016,11 +2011,13 @@ export function createPlaymatThreeTexture(
     texture,
     cancel,
     ...(maps && { maps }),
+    ...(finish && { finish }),
     ...(metallicTexture && { metallicTexture }),
   };
 }
 
 export type PlaymatTextures = {
+  finish?: PlaymatFinish;
   texture: THREE.CanvasTexture;
   metallicTexture?: THREE.CanvasTexture;
   maps?: { normal: THREE.Texture; orm: THREE.Texture };

@@ -43,6 +43,9 @@ import {
 } from "spellwake-renderer-benchmark/playmat-geometry";
 import { createSceneLifecycle } from "spellwake-renderer-benchmark/scene-lifecycle";
 import {
+  attachPlaymatFinish,
+  positionPlaymatLibrary,
+  type PlaymatFinish,
   bakedPlaymatMaterial,
   createPlaymatThreeTexture,
   resolvePlaymat,
@@ -1196,6 +1199,7 @@ export function mountLiveMatchScene(
       playmatId: string | null | undefined;
       playmatEffectId: string | undefined;
       playmatEffectSeed: number | undefined;
+      finish: PlaymatFinish | undefined;
       cosmeticVersion: number;
     }
   >();
@@ -2403,6 +2407,7 @@ export function mountLiveMatchScene(
         };
         const {
           texture: rawTex,
+          finish,
           maps: bakedMaps,
           metallicTexture: rawMetallicTex,
           cancel: cancelArt,
@@ -2435,6 +2440,7 @@ export function mountLiveMatchScene(
         const cancel = (): void => {
           pbrCancelled = true;
           cancelArt();
+          releaseFinish?.();
           finishPlaymatLoad(false);
         };
         const tex = ownTex(rawTex);
@@ -2499,6 +2505,7 @@ export function mountLiveMatchScene(
         topMesh.castShadow = true;
         topMesh.receiveShadow = true;
         group.add(baseMesh, topMesh);
+        const releaseFinish = attachPlaymatFinish(finish, group, baseMesh, topMesh);
         seatPlaymatGroup.add(group);
         entry = {
           group,
@@ -2511,9 +2518,16 @@ export function mountLiveMatchScene(
           playmatId: matSpec.playmatId,
           playmatEffectId: effectivePlaymatEffect?.id,
           playmatEffectSeed: effectivePlaymatEffect?.seed,
+          finish,
           cosmeticVersion: playmatCosmeticVersion,
         };
         seatPlaymats.set(matSpec.seatId, entry);
+      }
+      if (entry.finish?.id === "lgs_grime") {
+        const library = state.cards.find(
+          (card) => card.kind === "library" && card.key === matSpec.seatId + ":library",
+        );
+        positionPlaymatLibrary(entry.finish, matSpec, library);
       }
       entry.group.position.set(cx, 0.002, cz);
       entry.group.scale.set(

@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
 import { ALL_PLAYMATS, resolvePlaymatPbrProfile } from "spellwake-renderer-benchmark/playmats";
+import {
+  PLAYMAT_EFFECTS,
+  PLAYMAT_EFFECT_SEED_MIN,
+  PLAYMAT_EFFECT_SEED_MAX,
+  playmatPattern,
+} from "spellwake-renderer-benchmark/playmat-effects";
 import runtimeHashes from "../runtime-hashes.json";
 import { appAssets } from "./app-assets";
 import { runtimeAssets } from "./runtime-assets";
@@ -18,6 +24,14 @@ test("missing and mismatched artwork stop preparation", () => {
 
 test("every playmat ships its complete surface maps with no unused finishes", () => {
   const expected = new Set<string>();
+  for (const { id } of PLAYMAT_EFFECTS) {
+    for (let seed = PLAYMAT_EFFECT_SEED_MIN; seed <= PLAYMAT_EFFECT_SEED_MAX; seed++) {
+      for (const table of [false, true]) {
+        const pattern = playmatPattern({ id, seed }, table);
+        if (pattern) expected.add(pattern.path);
+      }
+    }
+  }
   for (const mat of ALL_PLAYMATS) {
     if (mat.group === "art") {
       expect(mat.artAssetPath).toBe(`playmats/${mat.slug}.webp`);

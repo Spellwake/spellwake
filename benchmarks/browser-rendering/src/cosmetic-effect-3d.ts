@@ -17,6 +17,7 @@ import { playmatEffectSpec, type PlaymatEffectId } from "./playmat-effects";
 import { createPlaymatBackingMaterial, createPlaymatGeometry } from "./playmat-geometry";
 import { createNeopreneRubberNormalMap } from "./surface-detail";
 import {
+  attachPlaymatFinish,
   bakedPlaymatMaterial,
   createPlaymatThreeTexture,
   resolvePlaymat,
@@ -314,7 +315,7 @@ const PLAYMAT_WIDTH = 4.55;
 const PLAYMAT_DEPTH = 2.84;
 
 /** Center the same two-layer mat used by the table for studio rotation. */
-function buildPlaymatMesh(spec: PlaymatSpec, topMat: THREE.Material) {
+function buildPlaymatMesh(spec: PlaymatSpec, topMat: THREE.MeshPhysicalMaterial, finish: PlaymatTextures["finish"]) {
   const height = PLAYMAT_WIDTH * 0.012;
   const { face, backing } = createPlaymatGeometry(
     PLAYMAT_WIDTH, PLAYMAT_DEPTH, height, spec.edge.kind,
@@ -327,9 +328,11 @@ function buildPlaymatMesh(spec: PlaymatSpec, topMat: THREE.Material) {
   const print = new THREE.Mesh(face, topMat);
   base.position.z = print.position.z = -height / 2;
   group.add(base, print);
+  const releaseFinish = attachPlaymatFinish(finish, group, base, print);
   return {
     group,
     dispose: () => {
+      releaseFinish?.();
       face.dispose();
       backing.dispose();
       rubber.dispose();
@@ -445,7 +448,7 @@ export function mountCosmeticEffect3D(
     }, (error) => console.error(error));
     pack.texture.anisotropy = maxAnisotropy;
     const topMat = playmatPreviewMaterial(playmatSpec, pack);
-    const playmat = buildPlaymatMesh(playmatSpec, topMat);
+    const playmat = buildPlaymatMesh(playmatSpec, topMat, pack.finish);
     pivot.add(playmat.group);
 
     disposers.push(() => {
@@ -858,7 +861,7 @@ export async function renderCosmeticPlaymatTile3D(
           scene.add(rimLight);
 
           topMat = playmatPreviewMaterial(playmatSpec, loaded);
-          playmat = buildPlaymatMesh(playmatSpec, topMat);
+          playmat = buildPlaymatMesh(playmatSpec, topMat, loaded.finish);
           const pivot = new THREE.Group();
           pivot.rotation.set(0.62, -0.18, 0);
           pivot.add(playmat.group);

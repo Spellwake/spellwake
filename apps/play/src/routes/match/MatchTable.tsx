@@ -55,7 +55,7 @@ import {
 } from "../../cosmetics/use-active-playmat";
 import { useAccountSummary } from "../../data/account";
 import { wearTierOf } from "../../cosmetics/wear-effects";
-import { playmatEffectIdOf } from "../../cosmetics/playmat-effects";
+import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
 import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
@@ -495,6 +495,7 @@ export function MatchTable({
   // deck. A null playmat is meaningful, even if the viewer owns another mat.
   const deck = seatAppearances?.get(snapshot.viewerSeatId);
   const appearance = seatAppearances ? deck : account;
+  const viewerMatSeed = usePlaymatEffectSeeds().seedFor(playmatEffectIdOf(deck?.playmatEffectId));
   const sleeveSpec = cosmeticsOverride?.sleeveSpec !== undefined
     ? cosmeticsOverride.sleeveSpec
     : resolveSleeve3DSpec(appearance?.sleeveId);
@@ -1072,13 +1073,13 @@ export function MatchTable({
             ? {
                 playmatEffect: {
                   id: playmatEffectId,
-                  seed: seatCosmeticSeed(mat.seatId, "playmat"),
+                  seed: mat.isViewer ? viewerMatSeed : seatCosmeticSeed(mat.seatId, "playmat"),
                 },
               }
             : {}),
         };
       }),
-    [layout.playmats, cosmeticsOverride, seatAppearances],
+    [layout.playmats, cosmeticsOverride, seatAppearances, viewerMatSeed],
   );
 
   useEffect(() => {
