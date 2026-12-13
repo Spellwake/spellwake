@@ -5647,9 +5647,114 @@ fn generate(
                             power_halves: *power_halves,
                             toughness_halves: *toughness_halves,
                         },
+                        StaticPart::InheritZoneAbilities {
+                            zone,
+                            filter,
+                            scope,
+                        } => {
+                            let ctx = super::WorldEvalCtx {
+                                active_player: world.active_player,
+                                step: world.step,
+                                participants: world.participants,
+                                life: world.life,
+                                combat: world.combat,
+                                cards: world.cards,
+                                programs: world.programs,
+                                state: world.state,
+                                objects,
+                                source: sentinel,
+                                controller,
+                                name_rules: world.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(world.mana),
+                            };
+                            let donors: Vec<&ObjectCharacteristics> = objects
+                                .values()
+                                .filter(|card| {
+                                    let zone_matches = match zone {
+                                        StaticZone::SourceObject => card.object == sentinel,
+                                        StaticZone::ControlledBattlefield => {
+                                            card.zone == ObjectZone::Battlefield
+                                                && card.controller == Some(controller)
+                                        }
+                                        StaticZone::AnyBattlefield => {
+                                            card.zone == ObjectZone::Battlefield
+                                        }
+                                        StaticZone::OwnGraveyard => {
+                                            card.zone == ObjectZone::Graveyard(controller)
+                                        }
+                                        StaticZone::AllGraveyards => {
+                                            matches!(card.zone, ObjectZone::Graveyard(_))
+                                        }
+                                        StaticZone::OwnHand => {
+                                            card.zone == ObjectZone::Hand(controller)
+                                        }
+                                        StaticZone::OwnExile => {
+                                            card.zone == ObjectZone::Exile
+                                                && card.owner == controller
+                                        }
+                                        StaticZone::AllExile => card.zone == ObjectZone::Exile,
+                                        StaticZone::LinkedExile | StaticZone::ChosenObject => false,
+                                    };
+                                    zone_matches
+                                        && super::world_eval::matches_world_object_filter(
+                                            &ctx, **filter, card,
+                                        )
+                                })
+                                .collect();
+                            let inherited = match scope {
+                                InheritAbilityScope::ProtectionKeywords => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        res.keywords.extend(
+                                            donor
+                                                .keywords
+                                                .iter()
+                                                .copied()
+                                                .filter(|k| k.is_protection()),
+                                        );
+                                    }
+                                    res
+                                }
+                                InheritAbilityScope::LandwalkKeywords => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        res.keywords.extend(
+                                            donor
+                                                .keywords
+                                                .iter()
+                                                .copied()
+                                                .filter(|k| k.is_landwalk()),
+                                        );
+                                    }
+                                    res
+                                }
+                                InheritAbilityScope::TriggeredOnly => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        for trig in &donor.printed_text.triggered {
+                                            if donor.abilities.triggered.contains(&trig.id) {
+                                                res.triggered.push(trig.clone());
+                                            }
+                                        }
+                                        for list in donor.granted_triggers.values() {
+                                            res.triggered.extend(list.iter().cloned());
+                                        }
+                                    }
+                                    res
+                                }
+                                _ => super::inheritance::inherit_activated_abilities(
+                                    sentinel,
+                                    StaticAbilityId(0),
+                                    donors.iter().copied(),
+                                ),
+                            };
+                            ResolvedPart::InheritedAbilities(Box::new(inherited))
+                        }
                         StaticPart::InheritExiledCreatureAbilities
                         | StaticPart::InheritCounteredCreatureAbilities
-                        | StaticPart::InheritZoneAbilities { .. }
                         | StaticPart::GrantStickerAbilities(_) => {
                             return Err(CharacteristicInvariantError::NoEligibleComponent);
                         }

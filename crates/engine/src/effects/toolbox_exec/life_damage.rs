@@ -2167,8 +2167,20 @@ impl EffectWindow {
                     };
                     restore_moves.push((obj_id, dest));
                 }
-                if !restore_moves.is_empty() {
-                    let _ = self.move_zone_op_batch(&restore_moves);
+                if !restore_moves.is_empty()
+                    && let Ok(movements) = self.move_zone_op_batch(&restore_moves)
+                {
+                    let entered: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|mv| {
+                            mv.before.zone() != ObjectZone::Battlefield
+                                && mv.after.zone() == ObjectZone::Battlefield
+                        })
+                        .map(|mv| mv.after.id())
+                        .collect();
+                    if !entered.is_empty() {
+                        let _ = self.characteristics.register_battlefield_entries(&entered);
+                    }
                 }
                 let life_snap = self.characteristics.ext.turn_start_life.clone();
                 for (seat, orig_life) in life_snap {
@@ -4436,6 +4448,18 @@ impl EffectWindow {
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let movements = self.move_zone_op_batch(&to_move)?;
+                    let entered: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|mv| {
+                            mv.before.zone() != ObjectZone::Battlefield
+                                && mv.after.zone() == ObjectZone::Battlefield
+                        })
+                        .map(|mv| mv.after.id())
+                        .collect();
+                    if !entered.is_empty() {
+                        self.characteristics
+                            .register_battlefield_entries(&entered)?;
+                    }
                     self.emit_zone_op_moves(
                         entry,
                         index,

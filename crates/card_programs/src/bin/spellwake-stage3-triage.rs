@@ -1052,6 +1052,121 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         });
     }
 
+    let mut all_programs = Vec::new();
+    collect_sub_programs(program, &mut all_programs);
+
+    // Lint 31 (Ratchet: "put into your graveyard" destination owner dropped -> AnyParticipant):
+    if oracle_lower.contains("put into your graveyard")
+        && !oracle_lower.contains("into a graveyard")
+        && !oracle_lower.contains("into an opponent's graveyard")
+        && !oracle_lower.contains("into a player's graveyard")
+        && !oracle_lower.contains("into any graveyard")
+        && dbg.contains("PutIntoGraveyard {")
+        && dbg.contains("player: AnyParticipant")
+    {
+        let has_unscoped = all_programs.iter().any(|prog| {
+            prog.triggered.iter().any(|trig| {
+                matches!(
+                    trig.condition.event,
+                    spellwake_engine::program::TriggerEvent::PutIntoGraveyard {
+                        subject,
+                        player: spellwake_engine::program::PlayerRelation::AnyParticipant,
+                        ..
+                    } if subject != spellwake_engine::program::ObjectFilter::self_object()
+                )
+            })
+        });
+        if has_unscoped {
+            hits.push(LintHit {
+                bug_tag: "put_into_your_graveyard_wrong_player_scope",
+                summary: "Oracle text scopes trigger to 'put into your graveyard', but compiled PutIntoGraveyard trigger uses PlayerRelation::AnyParticipant.".to_owned(),
+                ir_clue: "TriggerEvent::PutIntoGraveyard { player: AnyParticipant }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 32 (Ratchet: multi-face / linked-exile reader with zero link_to_source: true writes):
+    if dbg.contains("LinkedExile {")
+        && dbg.contains("link_to_source: false")
+        && !dbg.contains("link_to_source: true")
+        && !dbg.contains("link_group: Some(")
+    {
+        hits.push(LintHit {
+            bug_tag: "linked_exile_reader_missing_linked_write",
+            summary: "Program reads ObjectQuery::LinkedExile across one of its faces, yet all Exile ZoneOps have link_to_source: false.".to_owned(),
+            ir_clue: "LinkedExile with only link_to_source: false".to_owned(),
+        });
+    }
+
+    // Lint 33 (Ratchet: OpeningHandAction::RevealAndExecute delayed event trigger expires turn 1):
+    if let spellwake_engine::program::OpeningHandAction::RevealAndExecute(insns) =
+        &program.opening_hand_action
+        && !oracle_lower.contains("this turn")
+        && !oracle_lower.contains("until end of turn")
+        && insns.iter().any(|ins| {
+            matches!(
+                ins,
+                spellwake_engine::program::Instruction::ScheduleDelayedEventTrigger {
+                    expires: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    ..
+                }
+            )
+        })
+    {
+        hits.push(LintHit {
+            bug_tag: "opening_hand_delayed_event_trigger_expires_eot",
+            summary: "Opening-hand RevealAndExecute delayed event trigger expires UntilEndOfTurn even though Oracle text specifies no end-of-turn duration.".to_owned(),
+            ir_clue: "OpeningHandAction::RevealAndExecute { expires: UntilEndOfTurn }".to_owned(),
+        });
+    }
+
+    // Lint 34 (Ratchet: CR 700.4 SelfObject dies trigger forced to DiesTriggerMode::Creature):
+    if all_programs.iter().any(|prog| {
+        prog.triggered.iter().any(|trig| {
+            matches!(
+                trig.condition.event,
+                spellwake_engine::program::TriggerEvent::Dies {
+                    subject,
+                    mode: spellwake_engine::program::DiesTriggerMode::Creature,
+                } if subject == spellwake_engine::program::ObjectFilter::self_object()
+            )
+        })
+    }) {
+        hits.push(LintHit {
+            bug_tag: "self_dies_trigger_forces_creature_mode",
+            summary: "SelfObject dies trigger lowered with DiesTriggerMode::Creature instead of DiesTriggerMode::Permanent (CR 700.4).".to_owned(),
+            ir_clue: "TriggerEvent::Dies { subject: SelfObject, mode: Creature }".to_owned(),
+        });
+    }
+
+    // Lint 35 (Ratchet: multiplayer "during their turn" trigger lowered as Not(IsYourTurn)):
+    if (oracle_lower.contains("during their turn")
+        || oracle_lower.contains("during each of their turns"))
+        && !oracle_lower.contains("during an opponent's turn")
+        && !oracle_lower.contains("during each opponent's turn")
+        && !oracle_lower.contains("during opponents' turns")
+        && dbg.contains("Not(PlayerIsActivePlayer(Controller))")
+    {
+        hits.push(LintHit {
+            bug_tag: "during_their_turn_trigger_uses_not_your_turn",
+            summary: "Trigger specifies 'during their turn', but compiled IR checks Not(PlayerIsActivePlayer(Controller)) instead of PlayerIsActivePlayer(UniqueRelatedPlayer).".to_owned(),
+            ir_clue: "Not(PlayerIsActivePlayer(Controller))".to_owned(),
+        });
+    }
+
+    // Lint 36 (Ratchet: inline "you may pay <cost> any number of times" dropped RepeatLoop):
+    if oracle_clean_lower.contains("you may pay ")
+        && oracle_clean_lower.contains(" any number of times")
+        && !oracle_clean_lower.contains("as an additional cost")
+        && !dbg.contains("RepeatLoop(")
+    {
+        hits.push(LintHit {
+            bug_tag: "pay_any_number_of_times_not_in_repeat_loop",
+            summary: "Oracle text has 'you may pay <cost> any number of times', but compiled IR contains no RepeatLoop.".to_owned(),
+            ir_clue: "Missing RepeatLoop for repeated inline cost payment".to_owned(),
+        });
+    }
+
     hits
 }
 

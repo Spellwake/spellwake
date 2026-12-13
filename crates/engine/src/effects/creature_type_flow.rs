@@ -8196,11 +8196,24 @@ impl EffectWindow {
                 .map(|c| c.env.players(slot).to_vec())
                 .unwrap_or_default(),
             AffectedPlayers::One(role) => {
-                vec![if role == ResolvingPlayer::Controller {
-                    controller
+                if role == ResolvingPlayer::Controller {
+                    vec![controller]
                 } else {
-                    self.resolving_player_at(role, cursor)?
-                }]
+                    match self.resolving_player_at(role, cursor) {
+                        Ok(seat) => vec![seat],
+                        Err(EffectError::InvalidResolvingPlayer)
+                            if matches!(
+                                role,
+                                ResolvingPlayer::ChosenPlayer
+                                    | ResolvingPlayer::BoundObjectOwner(_)
+                                    | ResolvingPlayer::BoundObjectController(_)
+                            ) =>
+                        {
+                            Vec::new()
+                        }
+                        Err(err) => return Err(err),
+                    }
+                }
             }
             AffectedPlayers::EachPlayer => self.window.participants().to_vec(),
             AffectedPlayers::EachOtherPlayer => self

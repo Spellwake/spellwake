@@ -3209,7 +3209,12 @@ pub(super) fn parse_player_verb_frame(
                 None
             }
         };
-        let _ = ts.eat_phrase(&["any", "number", "of", "times"]);
+        let any_times = ts.eat_phrase(&["any", "number", "of", "times"]);
+        let cost = if any_times {
+            Cost::PayCostAnyNumberOfTimes(Box::new(cost))
+        } else {
+            cost
+        };
         let pay_eff = mutate_player(actor, PlayerMutation::PayCost(cost), Duration::Instant);
         let mut out = if let Some(n) = up_to_times {
             vec![Effect::ForEach {

@@ -179,12 +179,20 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
         if ts.eat_any_phrase(&[
             &["during", "an", "opponent's", "turn"],
             &["during", "each", "opponent's", "turn"],
+        ]) {
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
+                ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+            ));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
             &["during", "their", "turn"],
             &["during", "each", "of", "their", "turns"],
         ]) {
             trigger_time_cond = Some(merge_cond(
                 trigger_time_cond,
-                ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+                ConditionExpr::Flag(ConditionFlag::IsTheirTurn),
             ));
             continue;
         }
@@ -4096,14 +4104,15 @@ fn try_parse_player_trigger_event(
                     }
                 };
                 if ts.eat_word("card")
-                    && ts.eat_any_phrase(&[
+                    && (ts.eat_any_phrase(&[
                         &["each", "turn"],
                         &["in", "a", "turn"],
-                        &["during", "their", "turn"],
-                        &["during", "your", "turn"],
                         &["during", "each", "of", "your", "draw", "steps"],
                         &["during", "each", "of", "their", "draw", "steps"],
-                    ])
+                    ]) || ts.peek_phrase(&["during", "their", "turn"])
+                        || ts.peek_phrase(&["during", "your", "turn"])
+                        || ts.peek_phrase(&["during", "each", "of", "their", "turns"])
+                        || ts.peek_phrase(&["during", "each", "of", "your", "turns"]))
                 {
                     let mut evs = vec![TriggerEvent::NthCardDrawn { player, nth }];
                     if let Some(n2) = nth2 {
@@ -5064,14 +5073,19 @@ fn parse_player_cast_trigger(
             &["during", "each", "opponent's", "turn"],
             &["during", "an", "opponent's", "turn"],
         ]);
+    let ate_their_turn = !ate_your_turn
+        && !ate_opp_turn
+        && ts.eat_any_phrase(&[
+            &["during", "each", "of", "their", "turns"],
+            &["during", "their", "turn"],
+        ]);
     let ate_each_turn = ate_your_turn
         || ate_opp_turn
+        || ate_their_turn
         || ts.eat_any_phrase(&[
             &["each", "turn"],
             &["in", "a", "turn"],
             &["during", "each", "turn"],
-            &["during", "each", "of", "their", "turns"],
-            &["during", "their", "turn"],
         ]);
     if ate_your_turn {
         extra_cond = Some(merge_cond(
@@ -5082,6 +5096,11 @@ fn parse_player_cast_trigger(
         extra_cond = Some(merge_cond(
             extra_cond,
             ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+        ));
+    } else if ate_their_turn {
+        extra_cond = Some(merge_cond(
+            extra_cond,
+            ConditionExpr::Flag(ConditionFlag::IsTheirTurn),
         ));
     }
     // Support trailing `other than your/their first [<inner_flt>] spell ... (each|that) turn` after `during your turn`

@@ -624,7 +624,10 @@ impl EffectWindow {
         next_instruction: Option<&Instruction>,
         mut instruction: Instruction,
     ) -> Result<StepOutcome, EffectError> {
-        if let Instruction::PromptChoice(spec) = &mut instruction
+        if index == 0
+            && instruction_count == 2
+            && matches!(next_instruction, Some(Instruction::ZoneOp(_)))
+            && let Instruction::PromptChoice(spec) = &mut instruction
             && let Some((cost, _, _)) = spec.as_mana_payment_mut()
             && let Some(keyword) = self
                 .execution_bindings(entry.id())
@@ -1718,6 +1721,9 @@ impl EffectWindow {
                     }
                     if !program.card_types.contains(&CardType::Planeswalker) {
                         program.planeswalker_subtypes.clear();
+                        program.printed_loyalty = None;
+                        program.loyalty_is_x = false;
+                        program.loyalty_is_star = false;
                     }
                 } else {
                     program.card_types.extend(extra_types.iter().copied());
@@ -1901,6 +1907,15 @@ impl EffectWindow {
                     }
                     if replace_types && !extra_types.is_empty() {
                         back_slot.card_types = extra_types.clone();
+                        if !back_slot
+                            .card_types
+                            .contains(&crate::program::CardType::Planeswalker)
+                        {
+                            back_slot.planeswalker_subtypes.clear();
+                            back_slot.printed_loyalty = None;
+                            back_slot.loyalty_is_x = false;
+                            back_slot.loyalty_is_star = false;
+                        }
                     } else {
                         back_slot.card_types.extend(extra_types.iter().copied());
                     }
@@ -2475,7 +2490,27 @@ impl EffectWindow {
                     searcher,
                 );
             }
-            let frame = EffectDecision::LibraryTop(self.search_frame(&instruction)?);
+            let frame = match self.search_frame(&instruction) {
+                Ok(lt) => EffectDecision::LibraryTop(lt),
+                Err(EffectError::InvalidResolvingPlayer)
+                    if matches!(
+                        filter.source,
+                        crate::program::SearchSource::MultiZone {
+                            owner: crate::program::ResolvingPlayer::BoundObjectOwner(_)
+                                | crate::program::ResolvingPlayer::BoundObjectController(_),
+                            ..
+                        }
+                    ) =>
+                {
+                    if let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.last_action_succeeded = false;
+                        cursor.results.last_action_count = Some(0.into());
+                    }
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                Err(err) => return Err(err),
+            };
             return Ok(StepOutcome::Pending(frame));
         }
         Ok(StepOutcome::Next(instruction))

@@ -1034,14 +1034,19 @@ pub(super) fn parse_subject_trigger_verb(
         ts.restore(from_cp);
         let (from_zones, exclude_from) = eat_optional_from_zones(ts, true);
         let mut subject = subject;
-        if from_zones.len() == 1
-            && from_owner == Some(ZoneOwner::You)
-            && let SubjectRef::Group(ref mut flt)
-            | SubjectRef::Each(ref mut flt)
-            | SubjectRef::All(ref mut flt) = subject
+        if let SubjectRef::Group(ref mut flt)
+        | SubjectRef::Each(ref mut flt)
+        | SubjectRef::All(ref mut flt) = subject
             && flt.owner.is_none()
         {
-            flt.owner = Some(ControllerRelation::OwnerYou);
+            match z.owner {
+                ZoneOwner::You => flt.owner = Some(ControllerRelation::OwnerYou),
+                ZoneOwner::Opponent => flt.owner = Some(ControllerRelation::OwnerOpponent),
+                _ if from_zones.len() == 1 && from_owner == Some(ZoneOwner::You) => {
+                    flt.owner = Some(ControllerRelation::OwnerYou);
+                }
+                _ => {}
+            }
         }
         return Ok((
             build_zone_change_events(from_zones, exclude_from, Some(z.zone), subject, None),

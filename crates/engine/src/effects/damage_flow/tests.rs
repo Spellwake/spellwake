@@ -533,6 +533,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         )
         .unwrap();
     state.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
+        pending_zone_op_entry_frame: None,
         revealed_piles: None,
         chosen_opponent: None,
         chosen_damage_recipient: None,

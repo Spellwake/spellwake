@@ -1125,6 +1125,7 @@ impl EffectWindow {
                             pending_prompt_reply: None,
                             pending_zone_op_selected: None,
                             pending_zone_op_batch: None,
+                            pending_zone_op_entry_frame: None,
                             chosen_opponent: None,
                             chosen_damage_recipient: None,
                             chosen_damage_source: None,

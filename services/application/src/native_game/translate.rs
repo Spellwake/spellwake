@@ -2125,6 +2125,8 @@ impl NativeScope<'_> {
                         | spellwake_engine::effects::ExileCastAbility::FoundSpell
                         | spellwake_engine::effects::ExileCastAbility::MatchingHand
                         | spellwake_engine::effects::ExileCastAbility::Impulse
+                        | spellwake_engine::effects::ExileCastAbility::ImmediateCast
+                        | spellwake_engine::effects::ExileCastAbility::WhileSearchingLibrary
                 )
             }) =>
             {
@@ -2195,6 +2197,14 @@ impl NativeScope<'_> {
                             .iter()
                             .map(|target| self.target(target))
                             .collect::<Result<_, _>>()?;
+                        result.slot_targets = slot_targets
+                            .iter()
+                            .map(|slot| {
+                                slot.iter()
+                                    .map(|target| self.target(target))
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
                         result.target_division = target_division.clone();
                         result.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
                         result.modes = modes
@@ -2644,15 +2654,24 @@ impl NativeScope<'_> {
                 DecisionReply::LinkedAuraChoice(self.target(target)?)
             }
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::PayAttackCost {
                     life_symbols,
                     payment,
                 },
-            ) if frame.payment().is_some() => DecisionReply::PayAttackCost {
-                life_symbols: life_symbols.as_rules_integer().clone(),
-                mana: plain_payment(payment)?,
-            },
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
+            {
+                DecisionReply::PayAttackCost {
+                    life_symbols: life_symbols.as_rules_integer().clone(),
+                    mana: plain_payment(payment)?,
+                }
+            }
             (
                 RuleFrame::Combat(CombatDecision::Attackers(frame)),
                 PlayerChoice::RedeclareReversingMana { activations },
@@ -2663,11 +2682,28 @@ impl NativeScope<'_> {
                     .collect(),
             ),
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::RedeclareKeepingMana {},
-            ) if frame.payment().is_some() => DecisionReply::RedeclareKeepingMana,
-            (RuleFrame::Combat(CombatDecision::Attackers(frame)), PlayerChoice::Decline {})
-                if frame.payment().is_some() =>
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
+            {
+                DecisionReply::RedeclareKeepingMana
+            }
+            (
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
+                PlayerChoice::Decline {},
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
             {
                 DecisionReply::RedeclareAttackers
             }

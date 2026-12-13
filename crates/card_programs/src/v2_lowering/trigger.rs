@@ -9030,8 +9030,7 @@ fn infer_subject_owner_relation(subject: &v2::SubjectRef) -> Option<PlayerRelati
 
 fn subject_is_creature_or_self(subject: &v2::SubjectRef) -> bool {
     match subject {
-        v2::SubjectRef::SelfObject
-        | v2::SubjectRef::Anaphora(
+        v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::EnchantedCreature
             | v2::AnaphoraRef::EquippedCreature
             | v2::AnaphoraRef::ThatCreature,

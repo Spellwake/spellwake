@@ -4744,10 +4744,7 @@ pub(super) fn append_as_enters_instructions(
             "v2:replacement-as-enters-effect",
         ));
     };
-    if let Some(existing) = perm.as_enters_body.as_mut()
-        && existing.require_condition.is_none()
-        && existing.fallback_dest.is_none()
-    {
+    if let Some(existing) = perm.as_enters_body.as_mut() {
         existing.body.instructions.extend(instructions);
         return Ok(());
     }

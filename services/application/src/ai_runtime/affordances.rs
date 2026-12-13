@@ -345,6 +345,7 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
 
         PlayerDomain::TriggerModes {
             minimum,
+            allow_repeat,
             distinct_targets,
             modes,
             ..
@@ -356,6 +357,7 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                 modes,
                 0,
                 needed,
+                *allow_repeat,
                 *distinct_targets,
                 &mut used_targets,
                 &mut chosen,
@@ -370,6 +372,8 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             mode,
             required,
             eligible,
+            entry_color_offers,
+            entry_reveal_offers,
             ..
         } => match mode {
             PlayerSearchMode::HandGraveyard => Some(PlayerChoice::SearchHandGraveyard {
@@ -397,6 +401,38 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                 } else {
                     Vec::new()
                 };
+                if !objects.is_empty()
+                    && (!entry_color_offers.is_empty() || !entry_reveal_offers.is_empty())
+                {
+                    let colors = objects
+                        .iter()
+                        .filter_map(|obj| {
+                            let offer = entry_color_offers.iter().find(|o| &o.object == obj)?;
+                            let color = *offer.colors.first()?;
+                            Some(crate::player_wire::PlayerSearchEntryColor {
+                                object: obj.clone(),
+                                color,
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    let reveals = objects
+                        .iter()
+                        .filter_map(|obj| {
+                            entry_reveal_offers.iter().find(|o| &o.object == obj)?;
+                            Some(crate::player_wire::PlayerSearchEntryReveal {
+                                object: obj.clone(),
+                                card: None,
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    if !colors.is_empty() || !reveals.is_empty() {
+                        return Some(PlayerChoice::SearchWithEntryChoices {
+                            objects,
+                            colors,
+                            reveals,
+                        });
+                    }
+                }
                 Some(PlayerChoice::Objects { objects })
             }
         },
@@ -448,17 +484,39 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
         } => {
             if let Some(slots) = target_slots {
                 let mut slot_targets = Vec::with_capacity(slots.len());
+                let mut target_division = Vec::new();
                 for slot in slots {
                     let min = usize::from(slot.minimum);
                     if slot.targets.len() < min {
                         return None;
                     }
-                    slot_targets.push(slot.targets.iter().take(min).cloned().collect());
+                    let count = if let Some(total) = slot.division_total {
+                        if min == 0 && total > 0 && !slot.targets.is_empty() {
+                            1
+                        } else {
+                            min.min(usize::from(total))
+                        }
+                    } else {
+                        min
+                    };
+                    if slot.targets.len() < count {
+                        return None;
+                    }
+                    slot_targets.push(slot.targets.iter().take(count).cloned().collect());
+                    if let Some(total) = slot.division_total
+                        && count > 0
+                    {
+                        let count_u16 = u16::try_from(count).unwrap_or(1);
+                        if total >= count_u16 {
+                            target_division.push(total - (count_u16 - 1));
+                            target_division.extend(std::iter::repeat_n(1, count - 1));
+                        }
+                    }
                 }
                 return Some(PlayerChoice::TargetList {
                     targets: Vec::new(),
                     slot_targets,
-                    target_division: Vec::new(),
+                    target_division,
                 });
             }
             let min = rules_count_to_usize(minimum);
@@ -470,6 +528,19 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                 });
             }
             if !secondary_targets.is_empty() {
+                if min >= 2 {
+                    let group = secondary_targets
+                        .iter()
+                        .find(|g| g.targets.len() + 1 >= min)?;
+                    let mut picked = Vec::with_capacity(min);
+                    picked.push(group.primary.clone());
+                    picked.extend(group.targets.iter().take(min - 1).cloned());
+                    return Some(PlayerChoice::TargetList {
+                        targets: picked,
+                        slot_targets: Vec::new(),
+                        target_division: Vec::new(),
+                    });
+                }
                 return Some(PlayerChoice::TargetList {
                     targets: vec![targets.first()?.clone()],
                     slot_targets: Vec::new(),
@@ -585,6 +656,7 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             required,
             single_attacker,
             capped_defenders,
+            prices,
             ..
         } => {
             if required.is_empty() {
@@ -592,11 +664,14 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                     assignments: Vec::new(),
                 });
             }
-            let mut to_assign: Vec<&PlayerHandle> = if *single_attacker {
-                vec![&required[0]]
-            } else {
-                required.iter().collect()
+            let is_priced = |d: &PlayerTarget| {
+                prices.iter().any(|p| {
+                    &p.defender == d
+                        && (p.generic.as_rules_integer().is_positive()
+                            || p.white_phyrexian.as_rules_integer().is_positive())
+                })
             };
+            let mut to_assign: Vec<&PlayerHandle> = required.iter().collect();
             // Assign attackers with fewest legal defenders first so constrained attackers
             // (e.g. only able to attack a capped defender) are not starved by flexible ones.
             to_assign.sort_by_key(|req| {
@@ -608,24 +683,36 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
             let mut used_capped: BTreeSet<Uuid> = BTreeSet::new();
             let mut assignments = Vec::with_capacity(to_assign.len());
             for req in to_assign {
-                let dom = choices.iter().find(|c| &c.attacker == req)?;
-                // Prefer uncapped defenders first; only consume an unused capped defender if
-                // no uncapped defender is legal for this attacker.
-                let defender = dom
+                if *single_attacker && !assignments.is_empty() {
+                    break;
+                }
+                let Some(dom) = choices.iter().find(|c| &c.attacker == req) else {
+                    continue;
+                };
+                // CR 508.1d: a player is never forced to pay a cost to satisfy an attack
+                // requirement, and cannot violate a capped-defender restriction.
+                let legal_free = |d: &&PlayerTarget| -> bool {
+                    if is_priced(d) {
+                        return false;
+                    }
+                    match d {
+                        PlayerTarget::Seat { seat_id } => !used_capped.contains(seat_id),
+                        _ => true,
+                    }
+                };
+                let Some(defender) = dom
                     .defenders
                     .iter()
+                    .filter(|d| legal_free(d))
                     .find(|d| match d {
                         PlayerTarget::Seat { seat_id } => !capped_defenders.contains(seat_id),
                         _ => true,
                     })
-                    .or_else(|| {
-                        dom.defenders.iter().find(|d| match d {
-                            PlayerTarget::Seat { seat_id } => !used_capped.contains(seat_id),
-                            _ => false,
-                        })
-                    })
-                    .or_else(|| dom.defenders.first())?
-                    .clone();
+                    .or_else(|| dom.defenders.iter().find(|d| legal_free(d)))
+                    .cloned()
+                else {
+                    continue;
+                };
                 if let PlayerTarget::Seat { seat_id } = defender
                     && capped_defenders.contains(&seat_id)
                 {
@@ -652,13 +739,20 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                     assignments: Vec::new(),
                 });
             }
-            let mut assignments: Vec<BlockerAssignment> = Vec::with_capacity(required.len());
+            let required_iter: Vec<&PlayerHandle> = if *single_blocker {
+                required.iter().take(1).collect()
+            } else {
+                required.iter().collect()
+            };
+            let mut assignments: Vec<BlockerAssignment> = Vec::with_capacity(required_iter.len());
             let mut assigned_blockers: BTreeSet<PlayerHandle> = BTreeSet::new();
-            for req in required {
-                let dom = choices.iter().find(|c| &c.blocker == req)?;
+            for req in required_iter {
+                let Some(dom) = choices.iter().find(|c| &c.blocker == req) else {
+                    continue;
+                };
                 let need = rules_count_to_usize(&dom.minimum).max(1);
                 if dom.attackers.len() < need {
-                    return None;
+                    continue;
                 }
                 // Prefer attackers without `minimum_if_blocked` (e.g. Menace) so we minimize
                 // forced multi-block recruitments.
@@ -748,6 +842,21 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
                     break;
                 }
             }
+            // Drop any under-satisfied `minimum_if_blocked` (e.g. Menace when fewer than 2
+            // blockers exist or `single_blocker` forbids recruiting a second blocker).
+            for group in minimum_if_blocked {
+                let group_min = rules_count_to_usize(&group.minimum);
+                let count = assignments
+                    .iter()
+                    .filter(|row| row.attackers.contains(&group.attacker))
+                    .count();
+                if count > 0 && count < group_min {
+                    for row in &mut assignments {
+                        row.attackers.retain(|a| a != &group.attacker);
+                    }
+                }
+            }
+            assignments.retain(|row| !row.attackers.is_empty());
             Some(PlayerChoice::Blockers { assignments })
         }
 
@@ -951,6 +1060,7 @@ fn select_trigger_modes(
     modes: &[PlayerImpulseMode],
     start: usize,
     needed: usize,
+    allow_repeat: bool,
     distinct_targets: bool,
     used_targets: &mut BTreeSet<PlayerTarget>,
     chosen: &mut Vec<PlayerCastMode>,
@@ -958,11 +1068,12 @@ fn select_trigger_modes(
     if chosen.len() == needed {
         return true;
     }
-    if start >= modes.len() || modes.len() - start < needed - chosen.len() {
+    if start >= modes.len() || (!allow_repeat && modes.len() - start < needed - chosen.len()) {
         return false;
     }
     for idx in start..modes.len() {
         let mode = &modes[idx];
+        let next_idx = if allow_repeat { idx } else { idx + 1 };
         let available: Vec<&PlayerTarget> = mode
             .targets
             .iter()
@@ -980,8 +1091,9 @@ fn select_trigger_modes(
                 &mut subset,
                 mode.index,
                 modes,
-                idx + 1,
+                next_idx,
                 needed,
+                allow_repeat,
                 distinct_targets,
                 used_targets,
                 chosen,
@@ -999,8 +1111,9 @@ fn select_trigger_modes(
                 });
                 if select_trigger_modes(
                     modes,
-                    idx + 1,
+                    next_idx,
                     needed,
+                    allow_repeat,
                     distinct_targets,
                     used_targets,
                     chosen,
@@ -1018,8 +1131,9 @@ fn select_trigger_modes(
             });
             if select_trigger_modes(
                 modes,
-                idx + 1,
+                next_idx,
                 needed,
+                allow_repeat,
                 distinct_targets,
                 used_targets,
                 chosen,
@@ -1042,6 +1156,7 @@ fn select_multiple_mode_targets(
     modes: &[PlayerImpulseMode],
     next_mode_idx: usize,
     needed: usize,
+    allow_repeat: bool,
     distinct_targets: bool,
     used_targets: &mut BTreeSet<PlayerTarget>,
     chosen: &mut Vec<PlayerCastMode>,
@@ -1059,6 +1174,7 @@ fn select_multiple_mode_targets(
             modes,
             next_mode_idx,
             needed,
+            allow_repeat,
             distinct_targets,
             used_targets,
             chosen,
@@ -1085,6 +1201,7 @@ fn select_multiple_mode_targets(
             modes,
             next_mode_idx,
             needed,
+            allow_repeat,
             distinct_targets,
             used_targets,
             chosen,

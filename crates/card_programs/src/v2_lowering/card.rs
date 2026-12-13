@@ -2777,6 +2777,28 @@ fn body_moves_self_from_hand(body: &[v2::Effect]) -> bool {
     })
 }
 
+fn body_moves_self_from_command_zone(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp { subject, from, .. } => {
+            matches!(subject, v2::SubjectRef::SelfObject)
+                && from.iter().any(|z| z.zone == v2::ZoneKind::CommandZone)
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_moves_self_from_command_zone(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            body_moves_self_from_command_zone(then_body)
+                || body_moves_self_from_command_zone(else_body)
+        }
+        _ => false,
+    })
+}
+
 fn body_moves_self_from_exile(body: &[v2::Effect]) -> bool {
     body.iter().any(|eff| match eff {
         v2::Effect::ZoneOp { subject, from, .. } => {
@@ -4935,7 +4957,20 @@ fn lower_face_v2_inner(
                 }
                 let prev_act_len = program.activated.len();
                 lower_activated_ability(cost, &fused_body, restrictions, &mut program, &mut ctx)?;
-                if body_moves_self_from_exile(&fused_body)
+                if body_moves_self_from_command_zone(&fused_body)
+                    && !body_moves_self_from_graveyard(&fused_body)
+                {
+                    for added in &program.activated[prev_act_len..] {
+                        let existing = program.activation_tables.restrictions.remove(&added.id);
+                        program.activation_tables.restrictions.insert(
+                            added.id,
+                            combine_restrictions(
+                                existing,
+                                ActivationRestriction::OnlyFromCommandZone,
+                            ),
+                        );
+                    }
+                } else if body_moves_self_from_exile(&fused_body)
                     && !body_moves_self_from_graveyard(&fused_body)
                 {
                     for added in &program.activated[prev_act_len..] {
@@ -5731,13 +5766,383 @@ pub fn compile_v2_with_reason(
 
 /// Strictly compile and lower a card via `v2`, optionally consulting `inventory` for
 /// source-authenticated planeswalker loyalty, battle defense, and back-face color indicators.
+fn query_reads_linked_exile(q: &ObjectQuery) -> bool {
+    match q {
+        ObjectQuery::LinkedExile { .. } => true,
+        ObjectQuery::Union(parts) => parts.iter().any(query_reads_linked_exile),
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            query_reads_linked_exile(a) || query_reads_linked_exile(b)
+        }
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            query_reads_linked_exile(source)
+        }
+        _ => false,
+    }
+}
+
+fn instructions_read_linked_exile(insns: &[Instruction]) -> bool {
+    insns.iter().any(|ins| match ins {
+        Instruction::ZoneOp(spec) => query_reads_linked_exile(&spec.source),
+        Instruction::MutateObject(spec) => query_reads_linked_exile(&spec.source),
+        Instruction::PromptChoice(spec) => match &spec.domain {
+            spellwake_engine::toolbox::PromptDomain::Objects { query, .. }
+            | spellwake_engine::toolbox::PromptDomain::Partition { query, .. } => {
+                query_reads_linked_exile(query)
+            }
+            _ => spec
+                .option_branches
+                .iter()
+                .any(|b| instructions_read_linked_exile(&b.instructions)),
+        },
+        Instruction::ApplyContinuous(spec) => {
+            spec.selector.as_ref().is_some_and(query_reads_linked_exile)
+                || match &spec.payload {
+                    spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                        query_reads_linked_exile(donor)
+                    }
+                    _ => false,
+                }
+        }
+        Instruction::RepeatLoop(spec) => instructions_read_linked_exile(&spec.body.instructions),
+        Instruction::ForEach { query, body, .. } => {
+            query_reads_linked_exile(query) || instructions_read_linked_exile(&body.instructions)
+        }
+        Instruction::ForEachPlayerQuery { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body) => {
+            instructions_read_linked_exile(&body.instructions)
+        }
+        Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::ScheduleDelayedEventTrigger { body, .. } => {
+            instructions_read_linked_exile(&body.instructions)
+        }
+        Instruction::StackOp(spec) => match &spec.op {
+            spellwake_engine::toolbox::StackOpKind::ImmediateCast(ic) => {
+                query_reads_linked_exile(&ic.query)
+            }
+            _ => false,
+        },
+        Instruction::MutatePlayer(spec) => match &spec.op {
+            spellwake_engine::toolbox::PlayerMutation::OfferAnyPlayer {
+                cost_body,
+                paid_body,
+                declined_body,
+            } => {
+                instructions_read_linked_exile(&cost_body.instructions)
+                    || instructions_read_linked_exile(&paid_body.instructions)
+                    || declined_body
+                        .as_ref()
+                        .is_some_and(|b| instructions_read_linked_exile(&b.instructions))
+            }
+            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                spellwake_engine::toolbox::RandomEventOp::RollDie { bands, .. },
+            ) => bands
+                .iter()
+                .any(|b| instructions_read_linked_exile(&b.body.instructions)),
+            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                spellwake_engine::toolbox::RandomEventOp::FlipCoins {
+                    win_body,
+                    lose_body,
+                    ..
+                },
+            ) => {
+                win_body
+                    .as_deref()
+                    .is_some_and(|b| instructions_read_linked_exile(&b.instructions))
+                    || lose_body
+                        .as_deref()
+                        .is_some_and(|b| instructions_read_linked_exile(&b.instructions))
+            }
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+fn static_ability_reads_linked_exile(s: &StaticContinuousAbility) -> bool {
+    match s {
+        StaticContinuousAbility::CastPermission { permission, .. } => matches!(
+            permission,
+            spellwake_engine::characteristics::CastPermissionRule::LookAtSourceExiledCards
+                | spellwake_engine::characteristics::CastPermissionRule::ExileMatching {
+                    linked_to_source: true,
+                    ..
+                }
+        ),
+        StaticContinuousAbility::Modifier { rule, .. } => matches!(
+            rule,
+            spellwake_engine::characteristics::StaticModifierRule::HasTextBoxOfExiledWithSelf(_)
+        ),
+        StaticContinuousAbility::DrawRule { rule, .. } => matches!(
+            rule,
+            spellwake_engine::characteristics::StaticDrawRule::DrawFromExiledPile { .. }
+        ),
+        StaticContinuousAbility::Battlefield { parts, .. } => parts.0.iter().any(|p| match p {
+            spellwake_engine::characteristics::StaticPart::InheritExiledCreatureAbilities => true,
+            spellwake_engine::characteristics::StaticPart::Abilities(ab) => ab
+                .granted_triggers
+                .iter()
+                .any(|t| instructions_read_linked_exile(&t.body.instructions)),
+            spellwake_engine::characteristics::StaticPart::GrantTrigger(tr) => {
+                instructions_read_linked_exile(&tr.body.instructions)
+            }
+            spellwake_engine::characteristics::StaticPart::GrantActivated(ab) => {
+                instructions_read_linked_exile(&ab.body.instructions)
+            }
+            spellwake_engine::characteristics::StaticPart::GrantActivatedRestricted {
+                ability,
+                ..
+            } => instructions_read_linked_exile(&ability.body.instructions),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+fn program_reads_linked_exile(program: &Program) -> bool {
+    if let ProgramKind::Spell(spell) = &program.kind
+        && instructions_read_linked_exile(&spell.body.instructions)
+    {
+        return true;
+    }
+    if let ProgramKind::Permanent(perm) = &program.kind
+        && perm
+            .as_enters_body
+            .as_deref()
+            .is_some_and(|b| instructions_read_linked_exile(&b.body.instructions))
+    {
+        return true;
+    }
+    if program
+        .continuous
+        .iter()
+        .chain(&program.additional_battlefield_abilities)
+        .any(static_ability_reads_linked_exile)
+    {
+        return true;
+    }
+    if program
+        .triggered
+        .iter()
+        .any(|t| instructions_read_linked_exile(&t.body.instructions))
+        || program
+            .activated
+            .iter()
+            .any(|a| instructions_read_linked_exile(&a.body.instructions))
+    {
+        return true;
+    }
+    for sub in [
+        program.transform_back.as_deref(),
+        program.nightbound_back.as_deref(),
+        program.modal_back.as_deref(),
+        program.flip_back.as_deref(),
+        program.auxiliary_back.as_deref(),
+        program.siege_back.as_deref(),
+        program.disturb.as_deref().map(|d| &d.back),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if program_reads_linked_exile(sub) {
+            return true;
+        }
+    }
+    false
+}
+
+fn instructions_have_linked_exile_write(insns: &[Instruction]) -> bool {
+    insns.iter().any(|ins| match ins {
+        Instruction::ZoneOp(spec) => matches!(
+            spec.destination,
+            spellwake_engine::toolbox::ZoneDest::Exile {
+                link_to_source: true,
+                ..
+            }
+        ),
+        Instruction::RepeatLoop(spec) => {
+            instructions_have_linked_exile_write(&spec.body.instructions)
+        }
+        Instruction::ForEach { body, .. }
+        | Instruction::ForEachPlayerQuery { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body)
+        | Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::ScheduleDelayedEventTrigger { body, .. } => {
+            instructions_have_linked_exile_write(&body.instructions)
+        }
+        Instruction::PromptChoice(spec) => spec
+            .option_branches
+            .iter()
+            .any(|b| instructions_have_linked_exile_write(&b.instructions)),
+        _ => false,
+    })
+}
+
+fn program_has_linked_exile_write(program: &Program) -> bool {
+    if let ProgramKind::Spell(spell) = &program.kind
+        && instructions_have_linked_exile_write(&spell.body.instructions)
+    {
+        return true;
+    }
+    if let ProgramKind::Permanent(perm) = &program.kind
+        && perm
+            .as_enters_body
+            .as_deref()
+            .is_some_and(|b| instructions_have_linked_exile_write(&b.body.instructions))
+    {
+        return true;
+    }
+    if program
+        .triggered
+        .iter()
+        .any(|t| instructions_have_linked_exile_write(&t.body.instructions))
+        || program
+            .activated
+            .iter()
+            .any(|a| instructions_have_linked_exile_write(&a.body.instructions))
+    {
+        return true;
+    }
+    for sub in [
+        program.transform_back.as_deref(),
+        program.nightbound_back.as_deref(),
+        program.modal_back.as_deref(),
+        program.flip_back.as_deref(),
+        program.auxiliary_back.as_deref(),
+        program.siege_back.as_deref(),
+        program.disturb.as_deref().map(|d| &d.back),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if program_has_linked_exile_write(sub) {
+            return true;
+        }
+    }
+    false
+}
+
+fn mark_exiles_linked_in_instructions(insns: &mut [Instruction]) {
+    for ins in insns {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                if let spellwake_engine::toolbox::ZoneDest::Exile { link_to_source, .. } =
+                    &mut spec.destination
+                {
+                    *link_to_source = true;
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                mark_exiles_linked_in_instructions(&mut spec.body.instructions);
+            }
+            Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body)
+            | Instruction::ScheduleDelayedStepTrigger { body, .. }
+            | Instruction::ScheduleDelayedEventTrigger { body, .. } => {
+                mark_exiles_linked_in_instructions(&mut body.instructions);
+            }
+            Instruction::PromptChoice(spec) => {
+                for b in &mut spec.option_branches {
+                    mark_exiles_linked_in_instructions(&mut b.instructions);
+                }
+            }
+            Instruction::MutatePlayer(spec) => match &mut spec.op {
+                spellwake_engine::toolbox::PlayerMutation::OfferAnyPlayer {
+                    cost_body,
+                    paid_body,
+                    declined_body,
+                } => {
+                    mark_exiles_linked_in_instructions(&mut cost_body.instructions);
+                    mark_exiles_linked_in_instructions(&mut paid_body.instructions);
+                    if let Some(b) = declined_body.as_mut() {
+                        mark_exiles_linked_in_instructions(&mut b.instructions);
+                    }
+                }
+                spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RollDie { bands, .. },
+                ) => {
+                    for b in bands {
+                        mark_exiles_linked_in_instructions(&mut b.body.instructions);
+                    }
+                }
+                spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::FlipCoins {
+                        win_body,
+                        lose_body,
+                        ..
+                    },
+                ) => {
+                    if let Some(b) = win_body.as_deref_mut() {
+                        mark_exiles_linked_in_instructions(&mut b.instructions);
+                    }
+                    if let Some(b) = lose_body.as_deref_mut() {
+                        mark_exiles_linked_in_instructions(&mut b.instructions);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+fn mark_exiles_linked_in_program(program: &mut Program) {
+    if let ProgramKind::Spell(spell) = &mut program.kind {
+        mark_exiles_linked_in_instructions(&mut spell.body.instructions);
+    }
+    if let ProgramKind::Permanent(perm) = &mut program.kind
+        && let Some(b) = perm.as_enters_body.as_deref_mut()
+    {
+        mark_exiles_linked_in_instructions(&mut b.body.instructions);
+    }
+    for t in &mut program.triggered {
+        mark_exiles_linked_in_instructions(&mut t.body.instructions);
+    }
+    for a in &mut program.activated {
+        mark_exiles_linked_in_instructions(&mut a.body.instructions);
+    }
+    if let Some(sub) = program.transform_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.nightbound_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.modal_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.flip_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.auxiliary_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.siege_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(d) = program.disturb.as_deref_mut() {
+        mark_exiles_linked_in_program(&mut d.back);
+    }
+}
+
+/// Post-lowering multi-face linked-exile pass: if any face of a compiled `Program` reads
+/// cards exiled with source (`LinkedExile` / `EXILED_WITH_SOURCE`) and no face marked its
+/// exile instructions `link_to_source: true`, mark those exile destinations linked.
+fn finalize_linked_exile_flags(program: &mut Program) {
+    if program_reads_linked_exile(program) && !program_has_linked_exile_write(program) {
+        mark_exiles_linked_in_program(program);
+    }
+}
+
 pub fn compile_v2_with_inventory(
     card: &InventoryCard,
     inventory: Option<&Inventory>,
     vocab: &CreatureTypeVocabulary,
     loyalty_source_verified: bool,
 ) -> LowerResult<Program> {
-    match card.layout.as_str() {
+    let mut program = match card.layout.as_str() {
         "split" => compile_v2_split(card, vocab),
         "adventure" => compile_v2_adventure(card, vocab),
         "transform" => {
@@ -5773,7 +6178,9 @@ pub fn compile_v2_with_inventory(
             compile_v2_single_face(card, inventory, vocab, loyalty_source_verified)
         }
         _ => Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout")),
-    }
+    }?;
+    finalize_linked_exile_flags(&mut program);
+    Ok(program)
 }
 
 /// Strictly compile a transforming double-faced card via `v2` with source-authenticated back-face
@@ -5786,14 +6193,16 @@ pub fn compile_v2_transforming(
     indicator: Option<&[String]>,
     loyalty_source_verified: bool,
 ) -> Option<Program> {
-    compile_v2_transforming_inner(
+    let mut program = compile_v2_transforming_inner(
         card,
         Some(inventory),
         vocab,
         indicator,
         loyalty_source_verified,
     )
-    .ok()
+    .ok()?;
+    finalize_linked_exile_flags(&mut program);
+    Some(program)
 }
 
 /// Strictly compile a modal double-faced card via `v2` with optional source-authenticated loyalty
@@ -5806,14 +6215,16 @@ pub fn compile_v2_modal_dfc(
     indicator: Option<&[String]>,
     loyalty_source_verified: bool,
 ) -> Option<Program> {
-    compile_v2_modal_dfc_inner(
+    let mut program = compile_v2_modal_dfc_inner(
         card,
         Some(inventory),
         vocab,
         indicator,
         loyalty_source_verified,
     )
-    .ok()
+    .ok()?;
+    finalize_linked_exile_flags(&mut program);
+    Some(program)
 }
 
 /// Strictly compile a single-face planeswalker card via `v2` with source-authenticated loyalty.
@@ -5838,7 +6249,10 @@ pub fn compile_v2_planeswalker(
     if !parsed_tl.card_types.contains(&CardType::Planeswalker) {
         return None;
     }
-    compile_v2_single_face(card, Some(inventory), vocab, loyalty_source_verified).ok()
+    let mut program =
+        compile_v2_single_face(card, Some(inventory), vocab, loyalty_source_verified).ok()?;
+    finalize_linked_exile_flags(&mut program);
+    Some(program)
 }
 
 fn compile_v2_single_face(

@@ -7337,7 +7337,10 @@ impl Condition {
                     by_controller_only: false,
                 },
             ),
-            Self::Dies { object } => TriggerSpec::dies(object_relation(&object)?),
+            Self::Dies { object } => TriggerSpec::new(TriggerEvent::Dies {
+                subject: object_relation(&object)?,
+                mode: DiesTriggerMode::Creature,
+            }),
             Self::BecomesTapped { object } => {
                 TriggerSpec::becomes_tapped(object_relation(&object)?)
             }

@@ -31,6 +31,8 @@ pub enum ActivationRestriction {
     OnlyOpponents,
     /// CR 113.6m: Activate only while this card is in exile owned by the activator (e.g. Torrent Elemental).
     OnlyFromExile,
+    /// CR 113.6m: Activate only while this card is in the command zone owned by the activator (e.g. Derevi, Empyrial Tactician).
+    OnlyFromCommandZone,
     /// CR 113.6m: Activate only while this card is in the activator's hand (e.g. Urban Retreat, Red Herring).
     OnlyFromHand,
     /// Activate while this card is in any zone (e.g. Shellephant).
@@ -198,6 +200,16 @@ impl ActivationRestriction {
         match self {
             Self::OnlyFromExile => true,
             Self::All(items) => items.iter().any(Self::is_only_from_exile),
+            _ => false,
+        }
+    }
+
+    /// Whether this ability can only be activated while its source card is in the command zone (CR 113.6m).
+    #[must_use]
+    pub fn is_only_from_command_zone(&self) -> bool {
+        match self {
+            Self::OnlyFromCommandZone => true,
+            Self::All(items) => items.iter().any(Self::is_only_from_command_zone),
             _ => false,
         }
     }

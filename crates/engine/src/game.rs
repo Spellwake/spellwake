@@ -3746,17 +3746,6 @@ impl GameState {
                         return self.accept_rule_progress(next, facts);
                     }
                 }
-                if state.post_resolution_shuffle_pending() {
-                    let empty = EntropyTape::new(vec![]);
-                    state.preflight_post_resolution_shuffle(
-                        self.random.as_ref().unwrap_or(&empty),
-                    )?;
-                    let (next, entropy, shuffle) = state
-                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
-                    self.random = Some(entropy);
-                    facts.shuffle_journal.push(shuffle);
-                    return self.accept_rule_progress(next, facts);
-                }
                 if state.random_resolution_pending() {
                     let empty = EntropyTape::new(vec![]);
                     let (next, entropy) =

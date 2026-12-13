@@ -1902,6 +1902,36 @@ impl Projection<'_, '_> {
                     },
                 )
             }
+            RuleFrame::Combat(CombatDecision::Blockers(frame)) if frame.payment().is_some() => {
+                let cost = frame
+                    .payment()
+                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let choices: Vec<_> = self.scope.source.attack_mana_choices().cloned().collect();
+                let activations = choices
+                    .into_iter()
+                    .map(|choice| {
+                        let source = self
+                            .visible
+                            .contains(&choice.source)
+                            .then(|| self.visible_object(choice.source))
+                            .transpose()?;
+                        Ok(crate::player_wire::PlayerAttackMana {
+                            id: choice.id.0,
+                            source,
+                            reversible: choice.reversible,
+                            depends_on: choice.dependencies.iter().map(|id| id.0).collect(),
+                        })
+                    })
+                    .collect::<Result<_, NativeProjectionError>>()?;
+                (
+                    DecisionKind::DeclareBlockers,
+                    PlayerDomain::AttackCost {
+                        generic: quantity(&cost.generic)?,
+                        white_phyrexian: quantity(&cost.white_phyrexian)?,
+                        activations,
+                    },
+                )
+            }
             RuleFrame::Combat(CombatDecision::Blockers(frame)) => {
                 let minimum_if_blocked = frame
                     .group_minimums()
@@ -2814,17 +2844,33 @@ impl Projection<'_, '_> {
             }
             RuleFrame::TokenAuraChoice(frame) => Some(self.display.token_preview(frame.preview())?),
             RuleFrame::LinkedAuraChoice(frame) => {
-                self.visible_object(frame.object())?;
+                let hidden_search = match self.visible_object(frame.object()) {
+                    Ok(_) => false,
+                    Err(NativeProjectionError::HiddenReference)
+                        if source
+                            .execution()
+                            .pending_search_entry_subjects()
+                            .is_some_and(|(chooser, subjects)| {
+                                chooser == self.scope.binding.actor
+                                    && subjects.contains(&frame.object())
+                            }) =>
+                    {
+                        true
+                    }
+                    Err(error) => return Err(error),
+                };
                 let object = source
                     .execution()
                     .window()
                     .cards()
                     .get(frame.object())
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
-                let program = source
-                    .execution()
-                    .copiable_program(frame.object())
-                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let program = if hidden_search {
+                    source.execution().base_program(frame.object())
+                } else {
+                    source.execution().copiable_program(frame.object())
+                }
+                .ok_or(NativeProjectionError::MissingNativeValue)?;
                 Some(self.display.object(object, program)?.characteristics.name)
             }
             RuleFrame::UntapKeepTapped(_) => {

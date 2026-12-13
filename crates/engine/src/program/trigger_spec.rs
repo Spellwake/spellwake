@@ -1609,16 +1609,24 @@ impl TriggerSpec {
     /// Creature death trigger ("dies") for objects matching `subject`.
     #[must_use]
     pub const fn dies(subject: ObjectFilter) -> Self {
-        Self::new(TriggerEvent::Dies {
-            subject,
-            mode: DiesTriggerMode::Creature,
-        })
+        let mode = match subject {
+            ObjectFilter::Clause(clause)
+                if matches!(clause.source_relation, super::SourceRelation::SelfObject) =>
+            {
+                DiesTriggerMode::Permanent
+            }
+            _ => DiesTriggerMode::Creature,
+        };
+        Self::new(TriggerEvent::Dies { subject, mode })
     }
 
-    /// Trigger when this creature dies.
+    /// Trigger when this permanent dies (CR 700.4).
     #[must_use]
     pub const fn self_dies() -> Self {
-        Self::dies(ObjectFilter::self_object())
+        Self::new(TriggerEvent::Dies {
+            subject: ObjectFilter::self_object(),
+            mode: DiesTriggerMode::Permanent,
+        })
     }
 
     /// Trigger when a permanent matching `subject` becomes tapped.

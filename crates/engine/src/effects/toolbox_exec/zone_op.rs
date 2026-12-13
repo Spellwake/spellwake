@@ -208,11 +208,17 @@ impl EffectWindow {
                     non_stack_moves.push((id, dest));
                 }
             }
-            let removed_entries: Vec<(crate::stack_window::StackEntryId, SeatId)> = stack_moves
+            let removed_entries: Vec<(
+                crate::stack_window::StackEntryId,
+                SeatId,
+                Option<RulesInteger>,
+            )> = stack_moves
                 .iter()
                 .filter_map(|(id, _)| {
                     self.window.entries().iter().find_map(|e| match e.kind() {
-                        StackKind::CardSpell(obj) if *obj == *id => Some((e.id(), e.controller())),
+                        StackKind::CardSpell(obj) if *obj == *id => {
+                            Some((e.id(), e.controller(), self.entry_spell_mana_value(e.id())))
+                        }
                         _ => None,
                     })
                 })
@@ -227,13 +233,17 @@ impl EffectWindow {
                     movements.push(movement);
                 }
             }
-            for (entry_id, spell_ctrl) in removed_entries {
+            for (entry_id, spell_ctrl, spell_mv) in removed_entries {
                 let spliced = match self.payloads.remove(&entry_id) {
                     Some(StackPayload::Instructions(payload)) => payload.spliced_cards,
                     _ => Vec::new(),
                 };
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
+                    cur.results.counter_target_entry = Some(entry_id);
+                    if let Some(mv) = spell_mv {
+                        cur.results.counter_target_mana_value = Some(mv);
+                    }
                     if !spliced.is_empty() {
                         cur.results.countered_spell_spliced_cards = spliced;
                     }
@@ -2530,6 +2540,9 @@ impl EffectWindow {
                             }
                         }
                         let from_zone = obj.zone();
+                        if from_zone == ObjectZone::Battlefield {
+                            continue;
+                        }
                         let matches_prohibition =
                             |ab: &crate::characteristics::StaticContinuousAbility,
                              rule_ctrl: SeatId,
@@ -2727,6 +2740,28 @@ impl EffectWindow {
                             }
                         }
                         replacement_batch = Some(batch);
+                    }
+
+                    for &(obj_id, dest) in &to_move {
+                        if let ObjectDestination::Battlefield { controller: seat } = dest
+                            && !self.resolution_entry_choices.contains_key(&obj_id)
+                            && let Some(eframe) = self.object_entry_choice_frame(seat, obj_id)?
+                        {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_zone_op_selected =
+                                    Some((selected.clone(), unchosen.clone()));
+                                if let Some(batch) = replacement_batch {
+                                    cur.pending_zone_op_batch =
+                                        Some(Box::new(PendingZoneOpReplacement {
+                                            batch,
+                                            to_move,
+                                            awaiting_confirm_optional: None,
+                                        }));
+                                }
+                                cur.pending_zone_op_entry_frame = Some(eframe.clone());
+                            }
+                            return Ok(StepOutcome::Pending(EffectDecision::EntryChoice(eframe)));
+                        }
                     }
 
                     let before = self.rules_snapshot(None)?;

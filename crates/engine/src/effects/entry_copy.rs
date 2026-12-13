@@ -491,6 +491,9 @@ impl EntryCopyPool {
                 }
                 if !def.card_types.contains(&CardType::Planeswalker) {
                     def.planeswalker_subtypes.clear();
+                    def.printed_loyalty = None;
+                    def.loyalty_is_x = false;
+                    def.loyalty_is_star = false;
                 }
                 if !def.card_types.contains(&CardType::Instant)
                     && !def.card_types.contains(&CardType::Sorcery)

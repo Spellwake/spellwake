@@ -1297,9 +1297,15 @@ impl EffectWindow {
                     && self.pending_attached_choice_decision()?.as_ref() == Some(bound);
                 let linked =
                     !scheme_choice && !attached_choice && self.linked_return_work.is_some();
-                if scheme_choice || attached_choice {
-                    // Validated by equality against `pending_scheme_choice_decision` /
-                    // `pending_attached_choice_decision`.
+                let zone_op_entry = !scheme_choice
+                    && !attached_choice
+                    && !linked
+                    && self
+                        .resolution_cursor()
+                        .and_then(|c| c.pending_zone_op_entry_frame.as_ref())
+                        == Some(bound);
+                if scheme_choice || attached_choice || zone_op_entry {
+                    // Validated by equality against pending scheme / attached / zone_op frame.
                 } else if linked {
                     if self.linked_return_decision()?.as_ref() != Some(frame) {
                         return Err(EffectError::WrongResolutionFrame);
@@ -1357,6 +1363,9 @@ impl EffectWindow {
                         .choices
                         .insert(bound.object, choice);
                     return next.continue_linked_returns(turn);
+                }
+                if zone_op_entry && let Some(cur) = next.resolution_cursor_mut() {
+                    cur.pending_zone_op_entry_frame = None;
                 }
                 next.resolution_entry_choices.insert(bound.object, choice);
                 if next.resolution_cursor().is_none() {

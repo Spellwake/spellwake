@@ -30990,8 +30990,7 @@ fn lower_bind_variable_inner(
                 && value_expr_mentions_anaphora(expr)
                 && let Some(target_subj) = find_first_direct_target(body)
                 && let Ok((bt, tc)) = atoms::lower_subject_to_target(target_subj, ctx)
-                && !(matches!(bt, BodyTarget::Spell { .. })
-                    && matches!(tc, v2::TargetCount::UpTo(1)))
+                && matches!(tc, v2::TargetCount::Exact(1))
             {
                 acc.register_target(bt, tc)?;
                 sync_ctx_target_flags(acc, ctx);

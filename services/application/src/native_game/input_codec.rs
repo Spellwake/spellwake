@@ -11,6 +11,7 @@ use serde_json::value::RawValue;
 mod intent;
 mod locations;
 mod stored_view;
+pub(super) use intent::handles as action_handles;
 use locations::Location;
 pub(super) use stored_view::{
     CachedVerifiedView, RetainedViewSource, load_historical_view, prepare_historical_view,

@@ -2716,6 +2716,30 @@ pub(crate) fn lower_static_into_program(
             {
                 return Err(LoweringError::Unsupported("v2:static-reveal-opening-hand"));
             }
+            // Pregame opening-hand delayed event triggers (e.g. Chancellor of the Annex)
+            // without an explicit "until end of turn" duration persist until they fire
+            // rather than expiring at the end of turn 1.
+            let has_explicit_eot = effect.iter().any(|eff| {
+                matches!(
+                    eff,
+                    v2::Effect::ScopedDuration {
+                        duration: v2::Duration::UntilEndOfTurn,
+                        ..
+                    }
+                )
+            });
+            if !has_explicit_eot {
+                for ins in &mut acc.instructions {
+                    if let spellwake_engine::program::Instruction::ScheduleDelayedEventTrigger {
+                        expires,
+                        ..
+                    } = ins
+                        && *expires == ResolvedDuration::UntilEndOfTurn
+                    {
+                        *expires = ResolvedDuration::NoStatedDuration;
+                    }
+                }
+            }
             program.opening_hand_action =
                 spellwake_engine::program::OpeningHandAction::RevealAndExecute(acc.instructions);
             Ok(())

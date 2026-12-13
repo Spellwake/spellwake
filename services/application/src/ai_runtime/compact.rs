@@ -786,6 +786,30 @@ pub fn compact_prompt_with_knowledge(
                         }
                     }
                 }
+                // Pre-register any stack targets (including currently-resolving stack entries
+                // omitted from `snapshot.stack`) under the `st` prefix so `expand_target_string`
+                // preserves `PlayerTarget::Stack`.
+                fn pre_register_stack_targets(val: &Value, codec: &mut HandleCodec) {
+                    match val {
+                        Value::Array(arr) => {
+                            for item in arr {
+                                pre_register_stack_targets(item, codec);
+                            }
+                        }
+                        Value::Object(map) => {
+                            if map.get("kind").and_then(Value::as_str) == Some("stack")
+                                && let Some(sh) = map.get("handle").and_then(Value::as_str)
+                            {
+                                codec.alias(sh, "st");
+                            }
+                            for child in map.values() {
+                                pre_register_stack_targets(child, codec);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                pre_register_stack_targets(domain, &mut codec);
             }
             let mut d_obj = Map::new();
             d_obj.insert("id".into(), Value::String(short));

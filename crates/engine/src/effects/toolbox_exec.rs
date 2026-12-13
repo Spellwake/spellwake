@@ -3571,6 +3571,9 @@ impl EffectWindow {
             }
             if !copied.card_types.contains(&CardType::Planeswalker) {
                 copied.planeswalker_subtypes.clear();
+                copied.printed_loyalty = None;
+                copied.loyalty_is_x = false;
+                copied.loyalty_is_star = false;
             }
         } else {
             copied

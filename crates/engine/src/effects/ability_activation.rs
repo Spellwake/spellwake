@@ -1410,6 +1410,13 @@ impl EffectWindow {
                 if card.zone() != ObjectZone::Exile || card.owner() != actor {
                     return Err(EffectError::NotAbilitySource);
                 }
+            } else if restriction
+                .as_ref()
+                .is_some_and(|r| r.is_only_from_command_zone())
+            {
+                if card.zone() != ObjectZone::Command || card.owner() != actor {
+                    return Err(EffectError::NotAbilitySource);
+                }
             } else if restriction.as_ref().is_some_and(|r| r.is_only_from_stack()) {
                 if card.zone() != ObjectZone::Stack {
                     return Err(EffectError::NotAbilitySource);
@@ -5362,6 +5369,7 @@ impl EffectWindow {
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
             | ActivationRestriction::OnlyFromExile
+            | ActivationRestriction::OnlyFromCommandZone
             | ActivationRestriction::OnlyFromHand
             | ActivationRestriction::AnyZone
             | ActivationRestriction::OnlyFromStack

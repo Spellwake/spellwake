@@ -526,3 +526,225 @@ fn ante_and_absolutely_removed_zones_project_when_non_empty_and_codec_round_trip
         assert!(serde_json::from_str::<PlayerZoneKind>(wire).unwrap() == kind);
     }
 }
+
+#[test]
+fn resolution_mana_color_non_split_projects_round_trips_and_advances() {
+    let vocab = synthetic_vocabulary();
+    let add_any = Program::instant(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutatePlayer(Box::new(
+                spellwake_engine::toolbox::MutatePlayerSpec::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    spellwake_engine::toolbox::PlayerMutation::AddMana(
+                        spellwake_engine::program::EffectManaYield::Choice {
+                            colors: BTreeSet::from([ManaType::Red, ManaType::Green]),
+                            amount: spellwake_engine::program::ValueExpr::Literal(1.into()),
+                        },
+                    ),
+                ),
+            ))],
+        ),
+    );
+    let state = synthetic_state(
+        vec![card(1, A, ObjectDestination::Hand, add_any)],
+        Arc::clone(&vocab),
+    );
+    let spell_id = state
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .next()
+        .unwrap()
+        .id();
+    let cast = state
+        .advance(spellwake_engine::game::GameInput {
+            basis: state.basis().clone(),
+            actor: A,
+            command: GameCommand::CastUntargeted {
+                spell: spell_id,
+                payment: None,
+            },
+        })
+        .unwrap()
+        .into_state();
+    let p1 = cast
+        .advance(spellwake_engine::game::GameInput {
+            basis: cast.basis().clone(),
+            actor: A,
+            command: GameCommand::Pass,
+        })
+        .unwrap()
+        .into_state();
+    let pending_state = p1
+        .advance(spellwake_engine::game::GameInput {
+            basis: p1.basis().clone(),
+            actor: B,
+            command: GameCommand::Pass,
+        })
+        .unwrap()
+        .into_state();
+    assert!(matches!(
+        pending_state.pending_decision().map(|d| d.frame()),
+        Some(spellwake_engine::game::RuleFrame::ResolutionManaColor(_))
+    ));
+    let mut scope = NativeScope::new(&pending_state, binding(&pending_state, viewer_a())).unwrap();
+    let snap = project(&mut scope, &vocab);
+    assert_eq!(snap.decisions.len(), 1);
+    let fallback = crate::ai_runtime::affordances::fallback_command(&snap)
+        .expect("fallback command for ResolutionManaColor");
+    let prepared = scope
+        .propose(&fallback)
+        .expect("propose ResolutionManaColor");
+    super::input_codec::verify(&scope, &prepared);
+    let next_state = prepared.into_parts().3.into_state();
+    assert!(next_state.pending_decision().is_none());
+}
+
+#[test]
+fn full_stack_bot_vs_bot_soak_projects_compacts_validates_and_round_trips_every_step() {
+    let vocab = synthetic_vocabulary();
+    let one_green = || ManaCost {
+        generic: 0.into(),
+        required: BTreeMap::from([(ManaType::Green, 1.into())]),
+    };
+    let forest = || {
+        Program::land(
+            BTreeSet::from([LandType::Forest]),
+            vec![ManaAbility {
+                id: ManaAbilityId(0),
+                output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Green, 1.into())])),
+            }],
+        )
+    };
+    let bear = || Program::creature(Some(one_green()), 2.into(), 2.into(), BTreeSet::new());
+    let scry_spell = || {
+        Program::sorcery(
+            one_green(),
+            ExecutableBody::new(
+                BodyTarget::None,
+                vec![Instruction::MutatePlayer(Box::new(
+                    spellwake_engine::toolbox::MutatePlayerSpec::new(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        spellwake_engine::toolbox::PlayerMutation::LibraryTop(
+                            spellwake_engine::toolbox::LibraryTopAction::Scry(
+                                spellwake_engine::program::ValueExpr::Literal(2.into()),
+                            ),
+                        ),
+                    ),
+                ))],
+            ),
+        )
+    };
+
+    let mut cards = Vec::new();
+    let mut cid = 1u64;
+    for seat in [A, B] {
+        for _ in 0..2 {
+            cards.push(card(cid, seat, ObjectDestination::Hand, forest()));
+            cid += 1;
+        }
+        cards.push(card(cid, seat, ObjectDestination::Hand, bear()));
+        cid += 1;
+        cards.push(card(cid, seat, ObjectDestination::Hand, scry_spell()));
+        cid += 1;
+        for i in 0..12 {
+            let prog = if i % 2 == 0 { forest() } else { bear() };
+            cards.push(card(cid, seat, ObjectDestination::LibraryTop, prog));
+            cid += 1;
+        }
+    }
+
+    let mut state = synthetic_state(cards, Arc::clone(&vocab));
+    let mut steps_advanced = 0usize;
+    let mut lands_played = 0usize;
+    let mut spells_cast = 0usize;
+    let mut decisions_answered = 0usize;
+
+    for _ in 0..80 {
+        if state.outcome().is_some() {
+            break;
+        }
+        let waiting = super::clocks::waiting(&state, &binding(&state, viewer_a())).unwrap();
+        let actor_seat_id = match waiting {
+            super::clocks::Waiting::Decision(seat) | super::clocks::Waiting::Priority(seat) => seat,
+            super::clocks::Waiting::Terminal => break,
+            super::clocks::Waiting::Blocked => panic!("unexpected blocked state during soak"),
+        };
+        let mut scope = NativeScope::new(&state, binding(&state, actor_seat_id)).unwrap();
+        let snap = project(&mut scope, &vocab);
+        let surface = super::legal_surface::probe_legal_surface(&scope, &snap);
+        let affordances =
+            crate::ai_runtime::affordances::PriorityAffordances::from_legal_surface(&surface);
+        let (compact, _codec) = crate::ai_runtime::compact::compact_prompt_with_affordances(
+            &snap,
+            &affordances,
+            &[],
+            None,
+        )
+        .expect("compact prompt");
+        let _schema = crate::ai_runtime::compact::compact_reply_schema_for_snapshot(&snap);
+        assert!(!compact.is_empty());
+
+        let cmd = if !snap.decisions.is_empty() {
+            decisions_answered += 1;
+            crate::ai_runtime::affordances::fallback_command(&snap)
+                .expect("fallback_command must answer every projected decision")
+        } else if let Some(land_play) = surface
+            .basic_actions
+            .iter()
+            .find(|a| matches!(a, PlayerAction::PlayLand { .. }))
+            .cloned()
+        {
+            lands_played += 1;
+            command(&scope, land_play)
+        } else if let Some(hand_spell) = surface.castable_hand.first().cloned() {
+            let act = PlayerAction::CastUntargeted {
+                source: hand_spell,
+                payment: None,
+            };
+            if scope.propose(&command(&scope, act.clone())).is_ok() {
+                spells_cast += 1;
+                command(&scope, act)
+            } else if let Some(mana_act) = surface
+                .basic_actions
+                .iter()
+                .find(|a| matches!(a, PlayerAction::ActivateMana { .. }))
+                .cloned()
+            {
+                command(&scope, mana_act)
+            } else {
+                crate::ai_runtime::affordances::fallback_command(&snap)
+                    .expect("fallback priority pass")
+            }
+        } else {
+            crate::ai_runtime::affordances::fallback_command(&snap).expect("fallback priority pass")
+        };
+
+        let prepared = scope
+            .propose(&cmd)
+            .expect("every projected legal surface / fallback command must propose cleanly");
+        super::input_codec::verify(&scope, &prepared);
+        state = prepared.into_parts().3.into_state();
+        steps_advanced += 1;
+    }
+
+    assert!(
+        steps_advanced >= 30,
+        "soak should advance at least 30 steps"
+    );
+    assert!(
+        lands_played >= 2,
+        "soak should play lands via legal surface"
+    );
+    assert!(
+        spells_cast >= 1,
+        "soak should cast spells via legal surface"
+    );
+    assert!(
+        decisions_answered >= 2,
+        "soak should answer real combat/scry decisions cleanly"
+    );
+}

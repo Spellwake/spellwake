@@ -1,6 +1,11 @@
 //! Forward control instructions use the existing payload/cursor/journal owners.
 use super::*;
 
+/// Internal binding sentinel used by `RepeatLoop`'s synthetic "Repeat" / "Stop" prompt so
+/// `PromptChoice` does not overwrite the loop's accumulated `last_action_count`.
+pub(super) const REPEAT_LOOP_SENTINEL_BINDING: crate::toolbox::BindingId =
+    crate::toolbox::BindingId(u16::MAX - 3);
+
 impl EffectWindow {
     /// Exact installed trigger-count context, shared by amounts and conditions.
     #[cfg(test)]
@@ -165,6 +170,32 @@ impl EffectWindow {
                         effective_max = u16::try_from(n).unwrap_or(effective_max);
                     }
 
+                    let should_check = spec.completed_iterations > 0 || spec.check_before_first;
+                    if should_check && let Some(cond) = &spec.continue_if {
+                        let passed = self.eval_condition_expr_at(
+                            entry.controller(),
+                            Some(entry),
+                            cond,
+                            self.resolution_cursor(),
+                        )?;
+                        if spec.optional_repeat_by.is_some() && spec.completed_iterations > 0 {
+                            let paid_count = if passed {
+                                usize::from(spec.completed_iterations)
+                            } else {
+                                usize::from(spec.completed_iterations.saturating_sub(1))
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.last_action_count =
+                                    Some(RulesInteger::from_usize(paid_count));
+                                cur.results.last_action_succeeded = paid_count > 0;
+                            }
+                        }
+                        if !passed {
+                            splice_at_from(self, Vec::new())?;
+                            return Ok(true);
+                        }
+                    }
+
                     if spec.completed_iterations >= effective_max {
                         splice_at_from(self, Vec::new())?;
                         return Ok(true);
@@ -186,20 +217,6 @@ impl EffectWindow {
                             cur.env
                                 .bind(rebind.slot, crate::toolbox::ExecValue::Players(seats));
                         }
-                    }
-
-                    let should_check = spec.completed_iterations > 0 || spec.check_before_first;
-                    if should_check
-                        && let Some(cond) = &spec.continue_if
-                        && !self.eval_condition_expr_at(
-                            entry.controller(),
-                            Some(entry),
-                            cond,
-                            self.resolution_cursor(),
-                        )?
-                    {
-                        splice_at_from(self, Vec::new())?;
-                        return Ok(true);
                     }
 
                     let mut next_spec = (**spec).clone();
@@ -241,7 +258,7 @@ impl EffectWindow {
                                     dynamic_count: None,
                                 },
                                 category: crate::toolbox::ChoiceCategory::Generic,
-                                bind_to: crate::toolbox::BindingId(u16::MAX - 3),
+                                bind_to: REPEAT_LOOP_SENTINEL_BINDING,
                                 bind_unchosen: None,
                                 tag_partition: None,
                                 auto_resolve_trivial: false,

@@ -1332,10 +1332,15 @@ impl EffectWindow {
                             .insert((src, chooser), first);
                     }
                     if let Some(cur) = self.resolution_cursor_mut() {
-                        cur.results.last_action_count =
-                            Some(RulesInteger::from_usize(chosen_count));
+                        if spec.bind_to != super::super::control_flow::REPEAT_LOOP_SENTINEL_BINDING
+                        {
+                            cur.results.last_action_count =
+                                Some(RulesInteger::from_usize(chosen_count));
+                            if let Some(&first) = mapped_indices.first() {
+                                cur.results.chosen_option_index = Some(first);
+                            }
+                        }
                         if let Some(&first) = mapped_indices.first() {
-                            cur.results.chosen_option_index = Some(first);
                             cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
                         }
                     }
