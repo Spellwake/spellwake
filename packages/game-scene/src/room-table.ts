@@ -1,10 +1,8 @@
 import { BatchedMesh, Box3, Mesh, type Material, type Object3D } from "three";
 import type { RoomManifest } from "./room-manifest";
+import { ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
 
-// Keep the authored horizontal scale for six seats. Only the table's short
-// axis changes. Two 12.1-unit mats meet at zero, with a narrow lip for seals.
-export const ROOM_SCALE = 41.8 / 29.75;
-export const TABLE_DEPTH = 2 * (12.1 + 2.3);
+export { ROOM_SCALE, TABLE_DEPTH } from "./table-dimensions";
 
 /** Native rooms have their chairs along local X and their table mesh turned
  * a quarter turn. Fit before parenting the model to the rotated world root. */
@@ -13,11 +11,12 @@ export function fitRoomTable(model: Object3D, manifest: RoomManifest) {
   if (!tableObject || !tableDimensionsMeters || manifest.tableMode !== "native") return;
   const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
   const table = model.children.find(node => key(node.name) === key(tableObject));
-  const depth = tableDimensionsMeters[0];
-  if (!table || depth <= 0) return;
+  const [depth, , length] = tableDimensionsMeters;
+  if (!table || depth <= 0 || length <= 0 || worldScale <= 0) return;
   const half = TABLE_DEPTH / (2 * ROOM_SCALE * worldScale);
   const center = tableCenterThree[0];
   const chair = key(manifest.hero?.chairNodePattern ?? "dinnerchair");
+  table.scale.x *= TABLE_LENGTH / (length * ROOM_SCALE * worldScale);
   table.scale.z *= (2 * half) / depth;
   const bounds = new Box3();
   for (const node of model.children) {

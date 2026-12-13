@@ -1,3 +1,4 @@
+import { TABLE_DEPTH, TABLE_LENGTH } from "@spellwake/game-scene/table-dimensions";
 import { describe, expect, test } from "bun:test";
 import type {
   PlayerObject,
@@ -212,6 +213,28 @@ describe("fixed mat geometry", () => {
         expect((p.x - m.x) / unit).toBeCloseTo(sign * x);
         expect((p.y - m.y) / unit).toBeCloseTo(sign * y);
         if (pile === "exile") expect(p.count).toBe(0);
+      }
+    }
+  });
+
+  test.each([2, 3, 4, 5, 6])("all %i places share one seam and fit within the table", (count) => {
+    const players = Array.from({ length: count }, (_, i) =>
+      snapshot.players[i] ?? { ...snapshot.players[0]!, seatId: `extra-${i}` },
+    );
+    for (const viewport of [stage, { width: 390, height: 740 }]) {
+      const { playmats } = layoutTable({ ...snapshot, players }, view, viewport);
+      const scale = 32 / viewport.height;
+      expect(playmats).toHaveLength(count);
+      for (const mat of playmats) {
+        const row = playmats.filter((other) => other.y === mat.y && other !== mat);
+        const offset = Math.abs(mat.x - viewport.width / 2);
+        expect((offset + mat.width / 2) * scale).toBeLessThan(TABLE_LENGTH / 2);
+        expect(Math.abs(mat.y - viewport.height / 2)).toBeCloseTo(mat.height / 2);
+        expect(TABLE_DEPTH / 2 - mat.height * scale).toBeCloseTo(2.3);
+        for (const other of row) expect(Math.abs(mat.x - other.x)).toBeGreaterThan(mat.width);
+        if (count % 2 === 0) {
+          expect(playmats.some((other) => other.y !== mat.y && other.x === mat.x)).toBeTrue();
+        }
       }
     }
   });

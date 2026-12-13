@@ -1,3 +1,4 @@
+import { MAT_DEPTH } from "@spellwake/game-scene/table-dimensions";
 import { isPlayableFromZone } from "./action-wiring";
 import { sameView } from "./snapshot-progress";
 import type {
@@ -473,7 +474,7 @@ function placeOpponentHand(
   // Bound count-only zones by the maximum size of a player projection.
   const count = Math.max(board.hand.length, Math.min(board.handCount, 1000));
   if (!count && !extras.length) return;
-  const world = mat.height / 12.1;
+  const world = mat.height / MAT_DEPTH;
   const width = 3.05;
   const sign = far ? -1 : 1;
   // Hold the true hand on the portrait axis. Shortcuts can use the
@@ -784,7 +785,7 @@ export function layoutTable(
     }
   }
   // Opposing mats share the same seam at every seat count and camera angle.
-  const matHeight = (12.1 * stage.height) / 32;
+  const matHeight = (MAT_DEPTH * stage.height) / 32;
   const unit = matHeight / MAT_HEIGHT;
   const matWidth = matHeight * PLAYMAT_ASPECT;
   const placements: Placement[] = [];
