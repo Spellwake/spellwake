@@ -62,7 +62,7 @@ const CONTEXT_ID = SNAPSHOT.basis.contextId;
 async function waitForTabletopDraw(page: Page): Promise<void> {
   await page.locator("[data-match-table][data-room-id]:not([inert])").waitFor({ timeout: 60_000 });
   const room = await page.locator("[data-match-table]").getAttribute("data-room-id");
-  assertCondition(room === "blackthorn-hall", "Expected Blackthorn Hall, received " + room);
+  assertCondition(room === "sunlit-stacks", "Expected Sunlit Stacks, received " + room);
   await page.waitForFunction(
     () => {
       const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
