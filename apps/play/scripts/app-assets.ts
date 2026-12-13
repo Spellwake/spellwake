@@ -56,6 +56,8 @@ const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merro
 
 export const appAssets = [
   ...sleeveAssets,
+  "cosmetics/wear/paper.webp",
+  "cosmetics/wear/film.webp",
   ...cardBackPrintAssets,
   ...playmatMaterials.flatMap((surface) =>
     (["normal", "roughness", "ao"] as const).map(

@@ -7,7 +7,6 @@
 import * as THREE from "three";
 import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import {
-  CARD_CORNER_RADIUS,
   CARD_HEIGHT,
   CARD_WIDTH,
   createCardSilhouette,
@@ -26,15 +25,16 @@ import {
   type PlaymatTextures,
 } from "./playmats";
 import {
+  applyWear,
   cardWearTierSpec,
+  configureWearMap,
   createCardWearProfile,
-  createCardWearTextures,
   createSleeveWearProfile,
-  createSleeveWearTextures,
+  createWearCardGeometry,
   createWornSleeveGeometries,
-  patchCardFaceMaterial,
-  patchSleeveBackMaterial,
-  patchSleeveFrontMaterial,
+  filmWear,
+  paperWear,
+  wearMapUrl,
   sleeveWearTierSpec,
   type WearTierId,
 } from "./wear-effects";
@@ -76,21 +76,40 @@ export type CosmeticEffect3DHandle = {
 };
 
 type WearSpec = Exclude<CosmeticEffect3DSpec, { mode: "playmat" }>;
+// Both the picker and the rotating studio use the same WebGL renderer.
+const studioMaps = new WeakMap<HTMLImageElement, THREE.Texture>();
+
+function studioMap(image: HTMLImageElement): THREE.Texture {
+  const cached = studioMaps.get(image);
+  if (cached) return cached;
+  const texture = configureWearMap(new THREE.Texture(image));
+  studioMaps.set(image, texture);
+  return texture;
+}
+
 type WearImages = {
+  wear: THREE.Texture | null;
   face: HTMLImageElement;
   back: HTMLImageElement;
   sleeve: HTMLImageElement | null;
 };
 
 async function loadWearImages(spec: WearSpec): Promise<WearImages | null> {
-  const sleeveUrl = spec.mode === "sleeve_wear" ? spec.sleeveBackUrl : undefined;
-  const [face, back, sleeve] = await Promise.all([
+  const sleeveUrl =
+    spec.mode === "sleeve_wear" ? spec.sleeveBackUrl : undefined;
+  const [face, back, sleeve, atlas] = await Promise.all([
     loadCachedImage(spec.cardFaceUrl),
     loadCachedImage(spec.magicBackUrl),
     sleeveUrl ? loadCachedImage(sleeveUrl) : null,
+    spec.tier === "nm"
+      ? null
+      : loadCachedImage(
+          wearMapUrl(spec.mode === "card_wear" ? "paper" : "film"),
+        ),
   ]);
   if (!face || !back || (sleeveUrl && !sleeve)) return null;
-  return { face, back, sleeve };
+  if (spec.tier !== "nm" && !atlas) return null;
+  return { face, back, sleeve, wear: atlas ? studioMap(atlas) : null };
 }
 
 // A torn sleeve must expose the selected card back in both the tile and the orbit view.
@@ -135,60 +154,22 @@ function buildWearMeshes(
       metalness: 0.02,
     });
 
-    if (tierSpec.wear > 0.001 || tierSpec.bend > 0.001) {
-      const frontWear = createCardWearTextures(profile, false, 256, 360);
-      const backWear = createCardWearTextures(profile, true, 256, 360);
-      disposers.push(frontWear.dispose, backWear.dispose);
-      patchCardFaceMaterial(
-        frontMat,
-        {
-          wearAmount: { value: tierSpec.wear },
-          bendAmount: { value: tierSpec.bend },
-          wearMask: { value: frontWear.maskTex },
-        },
-        frontWear.normalTex,
-        tierSpec.wear,
-        tierSpec.bend,
-      );
-      patchCardFaceMaterial(
-        backMat,
-        {
-          wearAmount: { value: tierSpec.wear },
-          bendAmount: { value: tierSpec.bend },
-          wearMask: { value: backWear.maskTex },
-        },
-        backWear.normalTex,
-        tierSpec.wear,
-        tierSpec.bend,
-      );
+    if (images.wear) {
+      const surface = paperWear(images.wear, profile, tierSpec);
+      applyWear(frontMat, surface, false);
+      applyWear(backMat, surface, true);
     }
-
-    const frontGeo = buildSubdividedCardFace(
-      CARD_WIDTH,
-      CARD_HEIGHT,
-      CARD_CORNER_RADIUS,
-      tierSpec.bend,
-      profile,
-      0.0085,
-      false,
-    );
-    const backGeo = buildSubdividedCardFace(
-      CARD_WIDTH,
-      CARD_HEIGHT,
-      CARD_CORNER_RADIUS,
-      tierSpec.bend,
-      profile,
-      -0.0085,
-      true,
-    );
-    const stockGeo = createCardStockGeometry();
+    const {
+      front: frontGeo,
+      back: backGeo,
+      edge,
+    } = createWearCardGeometry(profile, tierSpec.bend);
+    const stockGeo = edge ?? createCardStockGeometry();
 
     const frontMesh = new THREE.Mesh(frontGeo, frontMat);
     const backMesh = new THREE.Mesh(backGeo, backMat);
     pivot.add(frontMesh, backMesh);
-    if (tierSpec.bend <= 0.001) {
-      pivot.add(new THREE.Mesh(stockGeo, stockMat));
-    }
+    pivot.add(new THREE.Mesh(stockGeo, stockMat));
 
     disposers.push(() => {
       frontGeo.dispose();
@@ -206,8 +187,8 @@ function buildWearMeshes(
       tierSpec.cornerBend,
       tierSpec.lipWave,
       false,
-      40,
-      54,
+      images.wear ? 92 : 40,
+      images.wear ? 130 : 54,
     );
     disposers.push(wornGeos.dispose);
 
@@ -272,30 +253,10 @@ function buildWearMeshes(
       side: THREE.DoubleSide,
     });
 
-    if (tierSpec.cornerBend > 0.001 || tierSpec.grimeHaze > 0.001) {
-      const frontWear = createSleeveWearTextures(profile, false, 256, 360);
-      const backWear = createSleeveWearTextures(profile, true, 256, 360);
-      disposers.push(frontWear.dispose, backWear.dispose);
-      const uniforms = {
-        bend: { value: tierSpec.cornerBend },
-        grime: { value: tierSpec.grimeHaze },
-        maskFront: { value: frontWear.maskTex },
-        maskBack: { value: backWear.maskTex },
-      };
-      patchSleeveFrontMaterial(
-        frontFilmMat,
-        uniforms,
-        frontWear.normalTex,
-        tierSpec.cornerBend,
-        tierSpec.grimeHaze,
-      );
-      patchSleeveBackMaterial(
-        backSleeveMat,
-        uniforms,
-        backWear.normalTex,
-        tierSpec.cornerBend,
-        tierSpec.grimeHaze,
-      );
+    if (images.wear) {
+      const surface = filmWear(images.wear, profile, tierSpec);
+      applyWear(frontFilmMat, surface, false);
+      applyWear(backSleeveMat, surface, true);
     }
 
     const frontFilmMesh = new THREE.Mesh(wornGeos.frontFilm, frontFilmMat);
@@ -347,94 +308,6 @@ function playmatPreviewMaterial(spec: PlaymatSpec, { texture: map, maps }: Playm
     sheenRoughness: 0.45,
     envMapIntensity: 0.35,
   });
-}
-
-/** Subdivided rounded card face with subtle physical 3D bend/warp for higher wear tiers. */
-function buildSubdividedCardFace(
-  width: number,
-  height: number,
-  radius: number,
-  bend: number,
-  profile: ReturnType<typeof createCardWearProfile>,
-  zOffset: number,
-  flipBack: boolean,
-): THREE.BufferGeometry {
-  const segX = 28;
-  const segY = 38;
-  const cols = segX + 1;
-  const rows = segY + 1;
-  const pos = new Float32Array(cols * rows * 3);
-  const uv = new Float32Array(cols * rows * 2);
-  const halfW = width * 0.5;
-  const halfH = height * 0.5;
-  const primary = profile.corners[0]!;
-
-  for (let iy = 0; iy < rows; iy++) {
-    const v = iy / segY;
-    for (let ix = 0; ix < cols; ix++) {
-      const u = ix / segX;
-      const idx = iy * cols + ix;
-      let px = (u - 0.5) * width;
-      let py = (v - 0.5) * height;
-      const dx = Math.max(0, Math.abs(px) - (halfW - radius));
-      const dy = Math.max(0, Math.abs(py) - (halfH - radius));
-      const dist = Math.hypot(dx, dy);
-      if (dist > radius && dist > 1e-6) {
-        const pull = (dist - radius) / dist;
-        px -= Math.sign(px) * dx * pull;
-        py -= Math.sign(py) * dy * pull;
-      }
-
-      let warpZ = 0;
-      if (bend > 0.001) {
-        // Gentle center arch + folded corner lift so the wear reads clearly in 3D.
-        const nx = px / halfW;
-        const ny = py / halfH;
-        const arch = (1 - nx * nx * 0.65) * Math.cos(ny * 1.45) * 0.045 * bend;
-        const cx = nx * primary.sx;
-        const cy = ny * primary.sy;
-        const corner = Math.max(0, cx + cy - 1.12);
-        const cornerLift = corner * corner * 0.36 * bend;
-        warpZ = arch + cornerLift;
-        // Bend on the same seeded fold lines as the printed wear on either face.
-        for (const cr of profile.creases) {
-          const x = u - cr.cx;
-          const y = v - cr.cy;
-          const ca = Math.cos(cr.angle);
-          const sa = Math.sin(cr.angle);
-          const along = Math.abs(x * ca + y * sa);
-          const across = Math.abs(y * ca - x * sa);
-          const taper = 1 - THREE.MathUtils.smoothstep(along, cr.halfLen * 0.65, cr.halfLen);
-          warpZ += cr.amp * Math.exp(-across / cr.width) * taper * bend;
-        }
-      }
-
-      pos[idx * 3] = px;
-      pos[idx * 3 + 1] = py;
-      pos[idx * 3 + 2] = zOffset + warpZ;
-      uv[idx * 2] = flipBack ? 1 - (px / width + 0.5) : px / width + 0.5;
-      uv[idx * 2 + 1] = py / height + 0.5;
-    }
-  }
-
-  const indices: number[] = [];
-  for (let iy = 0; iy < segY; iy++) {
-    for (let ix = 0; ix < segX; ix++) {
-      const a = iy * cols + ix;
-      if (flipBack) {
-        indices.push(a, a + cols + 1, a + 1, a, a + cols, a + cols + 1);
-      } else {
-        indices.push(a, a + 1, a + cols + 1, a, a + cols + 1, a + cols);
-      }
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
 }
 
 const PLAYMAT_WIDTH = 4.55;

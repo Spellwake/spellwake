@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SLEEVE_BACK_WEAR_GLSL, type SleeveWearUniforms } from "spellwake-renderer-benchmark/wear-effects";
+import { wearShader, type WearSurface } from "spellwake-renderer-benchmark/wear-effects";
 import type { PremiumSleeveSlug } from "./cosmetic-sleeve-3d";
 
 export const sleeveAssetBase =
@@ -184,7 +184,7 @@ export function specialtyMaterial(
   mode: number,
   lines: THREE.Texture,
   relief: THREE.Texture,
-  wear?: SleeveWearUniforms | null,
+  wear?: WearSurface | null,
 ) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -192,15 +192,15 @@ export function specialtyMaterial(
       mode: { value: mode },
       lines: { value: lines },
       relief: { value: relief },
-      ...(wear ? { uBend: wear.bend, uGrime: wear.grime, uMask: wear.maskBack } : {}),
+      ...wear?.uniforms,
     },
     vertexShader: shaderV,
     fragmentShader: wear
-      ? "uniform float uBend, uGrime; uniform sampler2D uMask;\n" +
+      ? wearShader("film", true) +
         shaderF.replace("gl_FragColor=vec4(col,1.);", `
           vec4 diffuseColor = vec4(col,1.);
-          vec2 vWearUv = st;
-          ${SLEEVE_BACK_WEAR_GLSL}
+          float depthWear, matteWear;
+          swWear(st, diffuseColor, depthWear, matteWear);
           gl_FragColor = diffuseColor;
         `)
       : shaderF,

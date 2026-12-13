@@ -55,18 +55,19 @@ import type { PlaymatEffectSelection } from "spellwake-renderer-benchmark/playma
 import {
   cardWearTierSpec,
   createCardWearProfile,
-  createCardWearTextures,
+  applyWear,
+  configureWearMap,
+  createWearCardGeometry,
   createNestedSleeveStackPlate,
   createSleeveWearProfile,
-  createSleeveWearTextures,
+  filmWear,
   createWornSleeveGeometries,
   normalizeWearSeed,
-  patchCardFaceMaterial,
-  patchSleeveBackMaterial,
-  patchSleeveFrontMaterial,
+  paperWear,
+  wearMapUrl,
   sleeveWearTierSpec,
-  type CardWearUniforms,
-  type SleeveWearUniforms,
+  type WearStock,
+  type WearSurface,
   type WearEffectSelection,
 } from "spellwake-renderer-benchmark/wear-effects";
 import {
@@ -153,6 +154,8 @@ export type LiveSceneCard = {
   deck?: {
     sleeve: CosmeticSleeve3DSpec | null;
     back: CosmeticSleeve3DSpec | null;
+    /** The actual print beneath a torn opaque sleeve. */
+    printedBack?: CosmeticSleeve3DSpec | null | undefined;
     finish: "matte" | "smooth";
     viewer: boolean;
     cardEffect?: WearEffectSelection | undefined;
@@ -703,6 +706,7 @@ type CardActor = {
   surfaceId: string;
   layers: THREE.Mesh[];
   backLayer: THREE.Mesh | null;
+  backingLayer: THREE.Mesh | null;
   frontFilmLayer: THREE.Mesh | null;
   faceMesh: THREE.Mesh;
   faceMaterial: THREE.MeshPhysicalMaterial;
@@ -1314,6 +1318,15 @@ export function mountLiveMatchScene(
     (url) => console.error("Unable to load sleeve texture", url),
   ));
 
+  const wearMaps = new Map<WearStock, THREE.Texture>();
+  function wearMap(stock: WearStock) {
+    const cached = wearMaps.get(stock);
+    if (cached) return cached;
+    const texture = ownTex(configureWearMap(panelLoader.load(wearMapUrl(stock))));
+    wearMaps.set(stock, texture);
+    return texture;
+  }
+
   // Share the expensive textures and material programs within a deck.
   function createDeckSurface(deck: LiveSceneCard["deck"]) {
     const viewer = deck?.viewer ?? true;
@@ -1387,44 +1400,21 @@ export function mountLiveMatchScene(
         )
       : deckBandGeo;
 
-    const cardWearPack = hasCardWear
-      ? createCardWearTextures(createCardWearProfile(cardWearSeed), false)
+    const cardProfile = hasCardWear ? createCardWearProfile(cardWearSeed) : null;
+    const cardWear = cardProfile ? paperWear(wearMap("paper"), cardProfile, cardSpec) : null;
+    const sleeveWear = sleeveWearProfile
+      ? filmWear(wearMap("film"), sleeveWearProfile, sleeveSpec)
       : null;
-    if (cardWearPack) {
-      ownTex(cardWearPack.maskTex);
-      ownTex(cardWearPack.normalTex);
+    // The table compresses the physical curl to keep adjacent cards stackable.
+    // The surface still gets the full crease depth at every grade.
+    const folded = bare && cardProfile && cardSpec.bend
+      ? createWearCardGeometry(cardProfile, cardSpec.bend * 0.06, 0.0096 * CARD_THICKNESS_SCALE, true)
+      : null;
+    if (folded) {
+      ownGeo(folded.front);
+      ownGeo(folded.back);
+      if (folded.edge) ownGeo(folded.edge);
     }
-    const cardWearUniforms: CardWearUniforms | null = cardWearPack
-      ? {
-          wearAmount: { value: cardSpec.wear },
-          bendAmount: { value: Math.min(cardSpec.bend, 0.14) },
-          wearMask: { value: cardWearPack.maskTex },
-        }
-      : null;
-
-    const sleeveWearFrontPack = sleeveWearProfile
-      ? createSleeveWearTextures(sleeveWearProfile, false)
-      : null;
-    const sleeveWearBackPack = sleeveWearProfile
-      ? createSleeveWearTextures(sleeveWearProfile, true)
-      : null;
-    if (sleeveWearFrontPack) {
-      ownTex(sleeveWearFrontPack.maskTex);
-      ownTex(sleeveWearFrontPack.normalTex);
-    }
-    if (sleeveWearBackPack) {
-      ownTex(sleeveWearBackPack.maskTex);
-      ownTex(sleeveWearBackPack.normalTex);
-    }
-    const sleeveWearUniforms: SleeveWearUniforms | null =
-      sleeveWearFrontPack && sleeveWearBackPack
-        ? {
-            bend: { value: sleeveSpec.cornerBend },
-            grime: { value: sleeveSpec.grimeHaze },
-            maskFront: { value: sleeveWearFrontPack.maskTex },
-            maskBack: { value: sleeveWearBackPack.maskTex },
-          }
-        : null;
 
     const stockMat = ownMat(
       new THREE.MeshStandardMaterial({
@@ -1474,15 +1464,7 @@ export function mountLiveMatchScene(
         depthWrite: false,
       }),
     );
-    if (sleeveWearUniforms && sleeveWearFrontPack) {
-      patchSleeveFrontMaterial(
-        sleeveFrontMat,
-        sleeveWearUniforms,
-        sleeveWearFrontPack.normalTex,
-        sleeveSpec.cornerBend,
-        sleeveSpec.grimeHaze,
-      );
-    }
+    if (sleeveWear) applyWear(sleeveFrontMat, sleeveWear, false);
     const deckLayerColor = new THREE.Color(bare ? 0x8c8a7d : sleeveTintHex);
     if (hasSleeveWear) {
       deckLayerColor.lerp(
@@ -1499,7 +1481,7 @@ export function mountLiveMatchScene(
       }),
     );
 
-    const applyMatteBackGrain = !sleeveWearUniforms && useMatteSleeveGrain;
+    const applyMatteBackGrain = !sleeveWear && useMatteSleeveGrain;
     // The printed back is only 0.0003 units above the opaque sleeve stock.
     // Separate the surfaces by depth-buffer steps even at full-table distance.
     const printedBackDepth = {
@@ -1511,7 +1493,7 @@ export function mountLiveMatchScene(
       new THREE.MeshPhysicalMaterial({
         ...printedBackDepth,
         color: 0x192538,
-        roughness: sleeveWearUniforms
+        roughness: sleeveWear
           ? 0.58
           : useMatteSleeveGrain
             ? 0.64
@@ -1527,16 +1509,6 @@ export function mountLiveMatchScene(
         envMapIntensity: 0.28,
       }),
     );
-    if (sleeveWearUniforms && sleeveWearBackPack) {
-      patchSleeveBackMaterial(
-        sleeveBackMat,
-        sleeveWearUniforms,
-        sleeveWearBackPack.normalTex,
-        sleeveSpec.cornerBend,
-        sleeveSpec.grimeHaze,
-      );
-    }
-
     const isMatte = finish === "matte";
     const tintHex = sleeveTintHex;
     const fk = spec?.finishKind;
@@ -1558,7 +1530,7 @@ export function mountLiveMatchScene(
     sleeveSeamMat.roughness = isMatte ? 0.54 : 0.22;
     sleeveSeamMat.needsUpdate = true;
 
-    const allowMatteBack = !sleeveWearUniforms && isMatte;
+    const allowMatteBack = !sleeveWear && isMatte;
     const premiumCfg =
       fk === "premium-pbr" && spec?.premiumSlug
         ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
@@ -1584,7 +1556,7 @@ export function mountLiveMatchScene(
       (premiumCfg !== null && !premiumCfg.isMatte) ||
       (patreonCfg !== null && !patreonCfg.isMatte);
 
-    sleeveBackMat.roughness = sleeveWearUniforms
+    sleeveBackMat.roughness = sleeveWear
       ? 0.58
       : isMetallic
         ? 0.28
@@ -1629,62 +1601,79 @@ export function mountLiveMatchScene(
 
     // The visible reverse and the physical sleeve are independent for clear holders.
     // Keep the wear shader and its uniforms scoped to this deck.
-    let cancelSleevePaint: (() => void) | undefined;
-    let reverse: THREE.Material = sleeveBackMat;
-    const pressed = specialtyFinish(spec?.premiumSlug);
-    const collector = spec?.defaultBackStyle === "spellwake-gilded-store"
-      ? "spellwake_gilded_flagship"
-      : spec?.premiumSlug;
-    if (!spec) {
-      sleeveBackMat.visible = false;
-    } else if (pressed) {
-      const load = (url: string) => {
-        const texture = ownTex(panelLoader.load(url));
-        texture.anisotropy = maxAnisotropy;
-        return texture;
-      };
-      reverse = ownMat(specialtyMaterial(
-        pressed.mode,
-        load(pressed.path + ".svg"),
-        load(pressed.path + ".png"),
-        sleeveWearUniforms,
-      ));
-      Object.assign(reverse, printedBackDepth);
-    } else if (isCardBackPrint(spec.defaultBackStyle)) {
-      applyCardBackPrint(sleeveBackMat, spec.defaultBackStyle, panelLoader, ownTex);
-    } else if (collector) {
-      const material = ownMat(new THREE.MeshPhysicalMaterial(printedBackDepth));
-      applyCollectorPbr(material, collector, panelLoader, ownTex, collectorLight);
-      if (sleeveWearUniforms) {
-        const optics = material.onBeforeCompile;
-        const opticsKey = material.customProgramCacheKey();
-        material.onBeforeCompile = (shader, renderer) => {
-          optics(shader, renderer);
-          sleeveBackMat.onBeforeCompile(shader, renderer);
+    const cancelPaints: Array<() => void> = [];
+    function reverseMaterial(
+      spec: CosmeticSleeve3DSpec | null,
+      sleeveBackMat: THREE.MeshPhysicalMaterial,
+      wear: WearSurface | null,
+    ) {
+      let reverse: THREE.Material = sleeveBackMat;
+      const pressed = specialtyFinish(spec?.premiumSlug);
+      const collector = spec?.defaultBackStyle === "spellwake-gilded-store"
+        ? "spellwake_gilded_flagship"
+        : spec?.premiumSlug;
+      if (!spec) {
+        sleeveBackMat.visible = false;
+      } else if (pressed) {
+        const load = (url: string) => {
+          const texture = ownTex(panelLoader.load(url));
+          texture.anisotropy = maxAnisotropy;
+          return texture;
         };
-        material.customProgramCacheKey = () => opticsKey + sleeveBackMat.customProgramCacheKey();
+        reverse = ownMat(specialtyMaterial(
+          pressed.mode,
+          load(pressed.path + ".svg"),
+          load(pressed.path + ".png"),
+          wear,
+        ));
+        Object.assign(reverse, printedBackDepth);
+      } else if (isCardBackPrint(spec.defaultBackStyle)) {
+        applyCardBackPrint(sleeveBackMat, spec.defaultBackStyle, panelLoader, ownTex);
+      } else if (collector) {
+        const material = ownMat(new THREE.MeshPhysicalMaterial(printedBackDepth));
+        applyCollectorPbr(material, collector, panelLoader, ownTex, collectorLight);
+        reverse = material;
+      } else {
+        const panel = document.createElement("canvas");
+        panel.width = 600;
+        panel.height = 840;
+        const ctx = panel.getContext("2d");
+        if (ctx) {
+          const texture = ownTex(new THREE.CanvasTexture(panel));
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = maxAnisotropy;
+          sleeveBackMat.color.setHex(0xffffff);
+          sleeveBackMat.map = texture;
+          cancelPaints.push(paintCosmeticSleeve2D(ctx, panel.width, panel.height, spec, {
+            magicBackUrl: options.magicBackUrl,
+            onReady: () => {
+              if (lifetime.disposed) return;
+              texture.needsUpdate = true;
+              scheduleRender();
+            },
+          }));
+        }
       }
-      reverse = material;
-    } else {
-      const panel = document.createElement("canvas");
-      panel.width = 600;
-      panel.height = 840;
-      const ctx = panel.getContext("2d");
-      if (ctx) {
-        const texture = ownTex(new THREE.CanvasTexture(panel));
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = maxAnisotropy;
-        sleeveBackMat.color.setHex(0xffffff);
-        sleeveBackMat.map = texture;
-        cancelSleevePaint = paintCosmeticSleeve2D(ctx, panel.width, panel.height, spec, {
-          magicBackUrl: options.magicBackUrl,
-          onReady: () => {
-            if (lifetime.disposed) return;
-            texture.needsUpdate = true;
-            scheduleRender();
-          },
-        });
-      }
+      if (wear && reverse instanceof THREE.MeshPhysicalMaterial) applyWear(reverse, wear, true);
+      return reverse;
+    }
+
+    const print = reverseMaterial(spec, sleeveBackMat, bare || isToploader ? cardWear : sleeveWear);
+    let reverse = print;
+    let backing: THREE.Material | null = null;
+    if (isToploader && sleeveWear) {
+      const clearFilm = ownMat(new THREE.MeshPhysicalMaterial({
+        transparent: true, depthWrite: false, roughness: 0.1, clearcoat: 0.85,
+      }));
+      applyWear(clearFilm, sleeveWear, true);
+      reverse = clearFilm;
+      backing = print;
+    } else if (!bare && !isToploader && sleeveSpec.id === "unplayable" && deck?.printedBack) {
+      backing = reverseMaterial(
+        deck.printedBack,
+        ownMat(new THREE.MeshPhysicalMaterial({ roughness: 0.38 })),
+        cardWear,
+      );
     }
     return {
       bare,
@@ -1699,14 +1688,14 @@ export function mountLiveMatchScene(
       isBandStack,
       deckLayerGeo,
       deckLayerMat,
-      cardWearPack,
-      cardWearUniforms,
+      folded,
+      cardWear,
+      backing,
       hasCardWear,
-      cardSpec,
       hasSleeveWear,
       sleeveSpec,
       effectiveStackLayerStep,
-      cancel: cancelSleevePaint,
+      cancel: () => cancelPaints.forEach((cancel) => cancel()),
     };
   }
   type DeckSurface = ReturnType<typeof createDeckSurface>;
@@ -1717,6 +1706,7 @@ export function mountLiveMatchScene(
           deck.viewer,
           deck.sleeve?.id,
           deck.back?.id,
+          deck.printedBack?.id,
           deck.finish,
           deck.cardEffect?.tier,
           deck.cardEffect?.seed,
@@ -1846,10 +1836,10 @@ export function mountLiveMatchScene(
       sleeveFrontMat,
       wornDeckSleeveGeos,
       wornBoardSleeveGeos,
-      cardWearPack,
-      cardWearUniforms,
+      folded,
+      cardWear,
+      backing,
       hasCardWear,
-      cardSpec,
     } = surface;
     const group = new THREE.Group();
     const layers: THREE.Mesh[] = [];
@@ -1859,12 +1849,12 @@ export function mountLiveMatchScene(
     const activeWornSleeve =
       card.kind === "library" ? wornDeckSleeveGeos : wornBoardSleeveGeos;
     if (bare) {
-      const stockMesh = new THREE.Mesh(stockGeo, stockMat);
+      const stockMesh = new THREE.Mesh(folded?.edge ?? stockGeo, stockMat);
       stockMesh.castShadow = card.zone !== "hand";
       stockMesh.receiveShadow = card.zone !== "hand";
       layers.push(stockMesh);
 
-      const printedBack = new THREE.Mesh(bareBackGeo, sleeveBackMat);
+      const printedBack = new THREE.Mesh(folded?.back ?? bareBackGeo, sleeveBackMat);
       layers.push(printedBack);
       backLayer = printedBack;
     } else if (activeWornSleeve) {
@@ -1896,6 +1886,9 @@ export function mountLiveMatchScene(
       backLayer = sleeveBackMesh;
     }
 
+    const backingLayer = backing ? new THREE.Mesh(bareBackGeo, backing) : null;
+    if (backingLayer) layers.push(backingLayer);
+
     // The pressed sleeve shader reads modelViewMatrix directly and cannot be instanced.
     if (sleeveBackMat instanceof THREE.ShaderMaterial) {
       layers.splice(layers.indexOf(backLayer), 1);
@@ -1922,17 +1915,9 @@ export function mountLiveMatchScene(
         polygonOffsetUnits: -2,
       }),
     );
-    if (cardWearUniforms && cardWearPack) {
-      patchCardFaceMaterial(
-        faceMaterial,
-        cardWearUniforms,
-        cardWearPack.normalTex,
-        cardSpec.wear,
-        Math.min(cardSpec.bend, 0.14),
-      );
-    }
-    const faceMesh = new THREE.Mesh(faceGeo, faceMaterial);
-    faceMesh.position.z = 0.0096 * CARD_THICKNESS_SCALE;
+    if (cardWear) applyWear(faceMaterial, cardWear, false);
+    const faceMesh = new THREE.Mesh(folded?.front ?? faceGeo, faceMaterial);
+    if (!folded) faceMesh.position.z = 0.0096 * CARD_THICKNESS_SCALE;
     group.add(faceMesh);
 
     if (!bare) {
@@ -1959,6 +1944,7 @@ export function mountLiveMatchScene(
     return {
       layers,
       backLayer,
+      backingLayer,
       frontFilmLayer,
       sourceGlow,
       key: card.key,
@@ -2634,6 +2620,7 @@ export function mountLiveMatchScene(
       const showBack = faceDown;
       if (actor.backLayer && actor.backLayer.visible !== showBack) {
         actor.backLayer.visible = showBack;
+        if (actor.backingLayer) actor.backingLayer.visible = showBack;
         layersDirty = true;
       }
       if (actor.frontFilmLayer && actor.frontFilmLayer.visible !== !faceDown) {
@@ -3372,7 +3359,7 @@ export function mountLiveMatchScene(
     for (const part of [...actor.layers, ...actor.group.children]) {
       if (part instanceof THREE.Mesh &&
           (part.material === deck.sleeveBackMat || part.material === deck.sleeveSeamMat ||
-           part.material === deck.sleeveStockMat)) {
+           part.material === deck.backing || part.material === deck.sleeveStockMat)) {
         back.add(part.clone(false));
       }
     }

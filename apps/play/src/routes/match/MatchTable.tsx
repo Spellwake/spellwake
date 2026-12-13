@@ -850,6 +850,7 @@ export function MatchTable({
       decks.set(seatId, {
         sleeve,
         back: resolveDeckSleeve(appearance),
+        printedBack: resolveDeckSleeve({ sleeveId: null, backId: appearance.backId }),
         finish: resolveSleeveFinish(sleeve?.id ?? appearance.sleeveId),
         viewer: seatId === snapshot.viewerSeatId,
         ...(cardTier
