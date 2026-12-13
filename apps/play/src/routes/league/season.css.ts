@@ -552,6 +552,34 @@ export const inspectorBadgeRow = style({
   marginTop: "6px",
 });
 
+export const unplayedCard = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  gap: "14px",
+  padding: "22px 20px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+});
+
+export const unplayedCopy = style({
+  margin: 0,
+  maxWidth: "28ch",
+  fontFamily: t.font.face,
+  fontSize: t.type.sm,
+  lineHeight: 1.45,
+  color: t.ink.muted,
+  textWrap: "balance",
+});
+
+export const inspectorActionRow = style({
+  display: "flex",
+  justifyContent: "center",
+});
+
 export const journeyEndpoints = style({
   display: "flex",
   alignItems: "center",

@@ -458,12 +458,12 @@ function FormatInspector({
       </header>
 
       {unplayed ? (
-        <div className={m.bidAskCard}>
-          <span className={m.bidAskSub}>
+        <div className={s.unplayedCard}>
+          <p className={s.unplayedCopy}>
             {isLimitedRow(row)
               ? `Rank up in scheduled ${row.format.name} events.`
               : "No matches played this season."}
-          </span>
+          </p>
           {isLimitedRow(row) && onOpenEvents && (
             <ActionButton onClick={onOpenEvents}>
               View scheduled events
@@ -604,9 +604,11 @@ function FormatInspector({
             ) : null}
           </div>
           {isLimitedRow(row) && onOpenEvents && (
-            <ActionButton onClick={onOpenEvents}>
-              View scheduled events
-            </ActionButton>
+            <div className={s.inspectorActionRow}>
+              <ActionButton onClick={onOpenEvents}>
+                View scheduled events
+              </ActionButton>
+            </div>
           )}
         </>
       )}
