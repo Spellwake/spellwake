@@ -15,12 +15,14 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 enum PoolKind {
     Draft,
+    Sealed,
     Cube,
 }
 impl PoolKind {
     fn key(self) -> &'static str {
         match self {
             Self::Draft => "draft",
+            Self::Sealed => "sealed",
             Self::Cube => "cube",
         }
     }
@@ -100,6 +102,9 @@ fn check(
         sideboard: 0,
     };
     for row in &deck.entries {
+        if row.section == "considering" {
+            continue;
+        }
         let oracle = row.oracle_ref.as_str();
         if !cards.contains_key(oracle) {
             return Err(DeckFailure::CardUnavailable);
@@ -139,6 +144,9 @@ pub(super) fn check_match_sections(
         sideboard: 0,
     };
     for entry in entries {
+        if entry.section == "considering" {
+            continue;
+        }
         let quantity = entry
             .quantity
             .integer()

@@ -78,6 +78,8 @@ export type NativeRuntimeAssets = {
   vocabularyPath: string;
   commanderManifestPath: string | null;
   commanderManifestSha256: string | null;
+  constructedManifestPath?: string | null;
+  constructedManifestSha256?: string | null;
 };
 
 export type SupabaseLocalKeys = {
@@ -308,6 +310,20 @@ export function discoverNativeRuntimeAssets(
     ? readFileSync(commanderShaPath, "utf8").trim()
     : null;
 
+  const constructedManifestPath = join(
+    cacheDir,
+    "constructed-admission-manifest.json",
+  );
+  const constructedShaPath = join(
+    cacheDir,
+    "constructed-admission-manifest.sha256",
+  );
+  const hasConstructed =
+    existsSync(constructedManifestPath) && existsSync(constructedShaPath);
+  const constructedManifestSha256 = hasConstructed
+    ? readFileSync(constructedShaPath, "utf8").trim()
+    : null;
+
   return {
     cacheDir,
     metadataPath,
@@ -317,6 +333,11 @@ export function discoverNativeRuntimeAssets(
     commanderManifestSha256:
       commanderManifestSha256 && commanderManifestSha256.length > 0
         ? commanderManifestSha256
+        : null,
+    constructedManifestPath: hasConstructed ? constructedManifestPath : null,
+    constructedManifestSha256:
+      constructedManifestSha256 && constructedManifestSha256.length > 0
+        ? constructedManifestSha256
         : null,
   };
 }
@@ -508,6 +529,20 @@ export function buildApiEnvironment(params: {
       );
       hasCommanderAdmission = true;
       setDefault("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH", "1");
+    }
+
+    if (
+      nativeAssets.constructedManifestPath &&
+      nativeAssets.constructedManifestSha256
+    ) {
+      setDefault(
+        "SPELLWAKE_NATIVE_ADMISSION_MANIFEST",
+        nativeAssets.constructedManifestPath,
+      );
+      setDefault(
+        "SPELLWAKE_NATIVE_ADMISSION_MANIFEST_SHA256",
+        nativeAssets.constructedManifestSha256,
+      );
     }
   } else if (!options.isNativeEnabled) {
     for (const key of [

@@ -40,6 +40,10 @@ pub(super) struct DeckCounts {
     main: u32,
     sideboard: u32,
 }
+fn strip_oracle_prefix(raw: &str) -> &str {
+    raw.strip_prefix("scryfall:oracle:").unwrap_or(raw)
+}
+
 fn basic_land(card: &spellwake_content::InventoryCard) -> bool {
     matches!(card.faces.as_slice(), [face] if face.type_line.as_deref()
                 .and_then(|line| line.split('—').next())
@@ -192,8 +196,9 @@ impl NativeProgramSource {
             return Err(NativeInitialError::ForeignSource);
         }
         for entry in entries {
-            let oracle = OracleId::try_from(entry.oracle_ref.as_str().to_owned())
-                .map_err(|_| NativeInitialError::ForeignSource)?;
+            let oracle =
+                OracleId::try_from(strip_oracle_prefix(entry.oracle_ref.as_str()).to_owned())
+                    .map_err(|_| NativeInitialError::ForeignSource)?;
             let refs = self.card_source_refs(&oracle)?;
             let expected = if entry
                 .definition_revision_ref
@@ -201,9 +206,12 @@ impl NativeProgramSource {
                 .starts_with("catalogue:")
             {
                 self.published_program_ref(release, entry, &oracle, &refs)?
-            } else if entry.definition_revision_ref.as_str()
-                == refs.definition_revision_ref.as_str()
-                && entry.rules_text_ref.as_str() == refs.rules_text_ref.as_str()
+            } else if entry
+                .definition_revision_ref
+                .as_str()
+                .starts_with("oracle:")
+                || (entry.definition_revision_ref.as_str() == refs.definition_revision_ref.as_str()
+                    && entry.rules_text_ref.as_str() == refs.rules_text_ref.as_str())
             {
                 refs.program_ref
             } else {
@@ -234,7 +242,7 @@ impl NativeProgramSource {
         format_key: &str,
         entries: &[preparation_source::PreparationEntry],
     ) -> Result<(u32, u32), NativeInitialError> {
-        if matches!(format_key, "draft" | "cube") {
+        if super::admission_manifest::is_limited_manifest_format(format_key) {
             return Err(NativeInitialError::ForeignSource);
         }
         self.inspect_selected_match_deck(format_key, entries)
@@ -279,7 +287,9 @@ impl NativeProgramSource {
             return Err(NativeInitialError::ForeignSource);
         }
         if !custom_entries.is_empty() {
-            if !allow_custom_cards || matches!(format_key, "draft" | "cube") {
+            if !allow_custom_cards
+                || super::admission_manifest::is_limited_manifest_format(format_key)
+            {
                 return Err(NativeInitialError::ForeignSource);
             }
             return self.constructed_deck_with_custom(format_key, entries, custom_entries);
@@ -287,8 +297,9 @@ impl NativeProgramSource {
         let entries = entries
             .iter()
             .map(|e| {
-                let oracle_ref = OracleId::try_from(e.oracle_ref.as_str().to_owned())
-                    .map_err(|_| NativeInitialError::ForeignSource)?;
+                let oracle_ref =
+                    OracleId::try_from(strip_oracle_prefix(e.oracle_ref.as_str()).to_owned())
+                        .map_err(|_| NativeInitialError::ForeignSource)?;
                 let card = self
                     .source_card(&oracle_ref)
                     .ok_or(NativeInitialError::ForeignSource)?;
@@ -302,7 +313,7 @@ impl NativeProgramSource {
                 })
             })
             .collect::<Result<Vec<_>, NativeInitialError>>()?;
-        if matches!(format_key, "draft" | "cube") {
+        if super::admission_manifest::is_limited_manifest_format(format_key) {
             // The locked room writer proves membership in the seat's sealed
             // pool. Rust independently checks this release's card programs and
             // the sections and size needed by the native game initializer.
@@ -320,20 +331,25 @@ impl NativeProgramSource {
         entries: &[preparation_source::PreparationEntry],
         custom_entries: &[preparation_source::PreparationCustomEntry],
     ) -> Result<Result<DeckCounts, DeckFailure>, NativeInitialError> {
-        if !matches!(
-            format_key,
-            "standard" | "pioneer" | "modern" | "legacy" | "vintage"
-        ) {
+        if !super::admission_manifest::is_1v1_constructed_format(format_key)
+            || super::admission_manifest::is_command_zone_1v1_format(format_key)
+        {
             return Ok(Err(DeckFailure::UnsupportedFormat));
         }
+        let is_canlander = format_key == "canadian-highlander";
+        let max_copies: u32 = if is_canlander { 1 } else { 4 };
         let mut counts = DeckCounts {
             main: 0,
             sideboard: 0,
         };
         let mut copies = BTreeMap::<String, u32>::new();
         for e in entries {
-            let oracle_ref = OracleId::try_from(e.oracle_ref.as_str().to_owned())
-                .map_err(|_| NativeInitialError::ForeignSource)?;
+            if e.section.as_str() == "considering" {
+                continue;
+            }
+            let oracle_ref =
+                OracleId::try_from(strip_oracle_prefix(e.oracle_ref.as_str()).to_owned())
+                    .map_err(|_| NativeInitialError::ForeignSource)?;
             let card = self
                 .source_card(&oracle_ref)
                 .ok_or(NativeInitialError::ForeignSource)?;
@@ -343,7 +359,11 @@ impl NativeProgramSource {
             let Some(quantity) = e.quantity.integer().to_u32().filter(|n| *n > 0) else {
                 return Ok(Err(DeckFailure::InvalidQuantity));
             };
-            let limit = if basic_land(card) { u32::MAX } else { 4 };
+            let limit = if basic_land(card) {
+                u32::MAX
+            } else {
+                max_copies
+            };
             let total = copies.entry(card.name.clone()).or_default();
             let Some(next) = total.checked_add(quantity) else {
                 return Ok(Err(DeckFailure::InvalidQuantity));
@@ -354,7 +374,7 @@ impl NativeProgramSource {
             }
             let section = match e.section.as_str() {
                 "main" => &mut counts.main,
-                "sideboard" => &mut counts.sideboard,
+                "sideboard" if !is_canlander => &mut counts.sideboard,
                 _ => return Ok(Err(DeckFailure::UnsupportedSection)),
             };
             let Some(next_sec) = section.checked_add(quantity) else {
@@ -363,6 +383,9 @@ impl NativeProgramSource {
             *section = next_sec;
         }
         for ce in custom_entries {
+            if ce.section.as_str() == "considering" {
+                continue;
+            }
             if ce.compiler_revision
                 != spellwake_card_programs::catalog_support::SUPPORT_COMPILER_REVISION
             {
@@ -388,12 +411,12 @@ impl NativeProgramSource {
                 return Ok(Err(DeckFailure::InvalidQuantity));
             };
             *total = next;
-            if *total > 4 {
+            if *total > max_copies {
                 return Ok(Err(DeckFailure::CopyLimit));
             }
             let section = match ce.section.as_str() {
                 "main" => &mut counts.main,
-                "sideboard" => &mut counts.sideboard,
+                "sideboard" if !is_canlander => &mut counts.sideboard,
                 _ => return Ok(Err(DeckFailure::UnsupportedSection)),
             };
             let Some(next_sec) = section.checked_add(quantity) else {
@@ -404,10 +427,12 @@ impl NativeProgramSource {
         if u64::from(counts.main) + u64::from(counts.sideboard) > 1000 {
             return Ok(Err(DeckFailure::PreparationCapacity));
         }
-        if counts.main < 60 {
+        let min_main = if is_canlander { 100 } else { 60 };
+        let max_sideboard = if is_canlander { 0 } else { 15 };
+        if counts.main < min_main {
             return Ok(Err(DeckFailure::MainTooSmall));
         }
-        if counts.sideboard > 15 {
+        if counts.sideboard > max_sideboard {
             return Ok(Err(DeckFailure::SideboardTooLarge));
         }
         Ok(Ok(counts))
@@ -447,6 +472,12 @@ impl NativeProgramSource {
         entropy: Vec<NativeRevision>,
     ) -> Result<PreparedNativeOpening, NativeInitialError> {
         super::constructed_policy::verify_reserved_format(source.metadata(), format_key)?;
+        // Fail closed for 1v1 command-zone formats (Duel Commander: 20 life / no 21 commander damage;
+        // Tiny Leaders Reborn: 50 cards / 25 life) until `crates/engine` adds a parameterized
+        // `initialize_command_zone_opening` entry point alongside 40-life 100-card Commander.
+        if super::admission_manifest::is_command_zone_1v1_format(format_key) {
+            return Err(NativeInitialError::ForeignSource);
+        }
         let mut participants = Vec::new();
         let mut selections = Vec::new();
         let allow_custom = source.metadata().allow_custom_cards
@@ -492,10 +523,13 @@ impl NativeProgramSource {
             custom_entries,
             allow_custom,
         )?;
+        let is_command_zone_1v1 = super::admission_manifest::is_command_zone_1v1_format(format_key);
+        let starting_life: i64 = if format_key == "tlr" { 25 } else { 20 };
         let mut cards = Vec::new();
         let mut entry_ids = Vec::new();
         for entry in entries {
             let zone = match entry.section.as_str() {
+                "commander" if is_command_zone_1v1 => NativeInitialZone::Command,
                 "main" => NativeInitialZone::Library,
                 "sideboard" => NativeInitialZone::OutsideTheGame,
                 _ => continue,
@@ -505,8 +539,9 @@ impl NativeProgramSource {
                 .integer()
                 .to_usize()
                 .ok_or(NativeInitialError::ForeignSource)?;
-            let oracle_id = OracleId::try_from(entry.oracle_ref.as_str().to_owned())
-                .map_err(|_| NativeInitialError::ForeignSource)?;
+            let oracle_id =
+                OracleId::try_from(strip_oracle_prefix(entry.oracle_ref.as_str()).to_owned())
+                    .map_err(|_| NativeInitialError::ForeignSource)?;
             cards.extend((0..quantity).map(|_| NativeInitialCard {
                 oracle_id: oracle_id.clone(),
                 zone,
@@ -535,27 +570,72 @@ impl NativeProgramSource {
         Ok((
             NativeInitialParticipant {
                 seat_id,
-                life: 20.into(),
+                life: starting_life.into(),
                 cards,
             },
             NativeInitialSelection { seat_id, entry_ids },
         ))
     }
+    fn card_format_legality(
+        &self,
+        oracle_ref: &OracleId,
+        format: &str,
+        card: &spellwake_content::InventoryCard,
+    ) -> Option<Legality> {
+        match format {
+            "standard" | "pioneer" | "modern" | "legacy" | "vintage" => {
+                card.legalities.get(format).cloned()
+            }
+            "pauper" | "premodern" | "penny" | "oldschool" | "duel" => self
+                .commander_inventory
+                .as_ref()
+                .map(|inv| inv.extended_legality(oracle_ref.as_str(), format))
+                .filter(|leg| *leg != Legality::Missing)
+                .or_else(|| card.legalities.get(format).cloned()),
+            "tlr" => self
+                .commander_inventory
+                .as_ref()
+                .map(|inv| inv.extended_legality(oracle_ref.as_str(), "tlr"))
+                .filter(|leg| *leg != Legality::Missing)
+                .or_else(|| {
+                    card.legalities.get("vintage").map(|leg| match leg {
+                        Legality::Restricted => Legality::Legal,
+                        other => other.clone(),
+                    })
+                }),
+            // Computed formats without a direct Scryfall legality key inherit paper-legal
+            // Vintage here; PostgreSQL `app.card_legality` + `app.format_card_points` enforce
+            // exact per-revision Pre-FIRE Modern bans and Canadian Highlander points/bans.
+            "pre-fire-modern" => card.legalities.get("vintage").map(|leg| match leg {
+                Legality::Restricted => Legality::Legal,
+                other => other.clone(),
+            }),
+            "canadian-highlander" => card.legalities.get("vintage").cloned(),
+            other => card.legalities.get(other).cloned(),
+        }
+    }
+
     // The constructor pins this finite pool's faces, names, types and texts.
     // Its cards have literal English names and no deck-construction exceptions.
     fn constructed_deck(&self, deck: &Deck) -> Result<DeckCounts, DeckFailure> {
-        if !matches!(
-            deck.format.as_str(),
-            "standard" | "pioneer" | "modern" | "legacy" | "vintage"
-        ) {
+        let format = deck.format.as_str();
+        if !super::admission_manifest::is_1v1_constructed_format(format) {
             return Err(DeckFailure::UnsupportedFormat);
         }
+        let is_singleton = matches!(format, "canadian-highlander" | "duel" | "tlr");
+        let is_command_zone = super::admission_manifest::is_command_zone_1v1_format(format);
         let mut counts = DeckCounts {
             main: 0,
             sideboard: 0,
         };
+        let mut commander_count: u32 = 0;
+        let mut commander_oracles: Vec<OracleId> = Vec::new();
+        let mut non_commander_oracles: Vec<OracleId> = Vec::new();
         let mut copies = BTreeMap::<&str, u32>::new();
         for entry in &deck.entries {
+            if entry.section == "considering" {
+                continue;
+            }
             let quantity = entry
                 .quantity
                 .integer()
@@ -565,11 +645,32 @@ impl NativeProgramSource {
             let card = self
                 .source_card(&entry.oracle_ref)
                 .ok_or(DeckFailure::UnsupportedCard)?;
+            if format == "tlr" && card_printed_mana_value(card) > 3 {
+                return Err(DeckFailure::IllegalCard);
+            }
             let basic = basic_land(card);
-            let limit = match card.legalities.get(&deck.format) {
-                Some(Legality::Legal) if basic => u32::MAX,
-                Some(Legality::Legal) => 4,
-                Some(Legality::Restricted) if deck.format == "vintage" => 1,
+            let max_copies = if basic {
+                u32::MAX
+            } else if is_singleton {
+                1
+            } else {
+                4
+            };
+            let legality = self.card_format_legality(&entry.oracle_ref, format, card);
+            let limit = match legality {
+                Some(Legality::Legal) => max_copies,
+                Some(Legality::Restricted)
+                    if matches!(
+                        format,
+                        "vintage" | "oldschool" | "duel" | "tlr" | "canadian-highlander"
+                    ) =>
+                {
+                    if is_command_zone && entry.section == "commander" {
+                        // In Duel Commander / TLR, `restricted` marks banned-as-commander.
+                        return Err(DeckFailure::IllegalCard);
+                    }
+                    1
+                }
                 _ => return Err(DeckFailure::IllegalCard),
             };
             let total = copies.entry(&card.name).or_default();
@@ -579,26 +680,168 @@ impl NativeProgramSource {
             if *total > limit {
                 return Err(DeckFailure::CopyLimit);
             }
-            let section = match entry.section.as_str() {
-                "main" => &mut counts.main,
-                "sideboard" => &mut counts.sideboard,
+            match entry.section.as_str() {
+                "commander" if is_command_zone => {
+                    if quantity != 1 || commander_oracles.contains(&entry.oracle_ref) {
+                        return Err(DeckFailure::CopyLimit);
+                    }
+                    if !card_eligible_1v1_commander(card, format) {
+                        return Err(DeckFailure::IllegalCard);
+                    }
+                    commander_count = commander_count
+                        .checked_add(1)
+                        .ok_or(DeckFailure::InvalidQuantity)?;
+                    commander_oracles.push(entry.oracle_ref.clone());
+                }
+                "main" => {
+                    counts.main = counts
+                        .main
+                        .checked_add(quantity)
+                        .ok_or(DeckFailure::InvalidQuantity)?;
+                    if is_command_zone {
+                        non_commander_oracles.push(entry.oracle_ref.clone());
+                    }
+                }
+                "sideboard" if !matches!(format, "canadian-highlander" | "duel") => {
+                    counts.sideboard = counts
+                        .sideboard
+                        .checked_add(quantity)
+                        .ok_or(DeckFailure::InvalidQuantity)?;
+                    if is_command_zone {
+                        non_commander_oracles.push(entry.oracle_ref.clone());
+                    }
+                }
                 _ => return Err(DeckFailure::UnsupportedSection),
-            };
-            *section = section
-                .checked_add(quantity)
-                .ok_or(DeckFailure::InvalidQuantity)?;
+            }
         }
-        if u64::from(counts.main) + u64::from(counts.sideboard) > 1000 {
+        if u64::from(counts.main) + u64::from(counts.sideboard) + u64::from(commander_count) > 1000
+        {
             return Err(DeckFailure::PreparationCapacity);
         }
-        if counts.main < 60 {
-            return Err(DeckFailure::MainTooSmall);
+        if is_command_zone && let Some(inventory) = &self.commander_inventory {
+            let mut allowed_colors = std::collections::BTreeSet::<&str>::new();
+            for cmd_id in &commander_oracles {
+                if let Some(ci) = inventory.source_color_identity(cmd_id.as_str()) {
+                    for color in ci {
+                        allowed_colors.insert(color.as_str());
+                    }
+                }
+            }
+            for card_id in &non_commander_oracles {
+                if let Some(ci) = inventory.source_color_identity(card_id.as_str())
+                    && ci.iter().any(|c| !allowed_colors.contains(c.as_str()))
+                {
+                    return Err(DeckFailure::IllegalCard);
+                }
+            }
         }
-        if counts.sideboard > 15 {
-            return Err(DeckFailure::SideboardTooLarge);
+        match format {
+            "canadian-highlander" => {
+                if counts.main < 100 {
+                    return Err(DeckFailure::MainTooSmall);
+                }
+                if counts.sideboard > 0 {
+                    return Err(DeckFailure::SideboardTooLarge);
+                }
+            }
+            "duel" => {
+                if !(1..=2).contains(&commander_count) || commander_count + counts.main != 100 {
+                    return Err(DeckFailure::MainTooSmall);
+                }
+                if counts.sideboard > 0 {
+                    return Err(DeckFailure::SideboardTooLarge);
+                }
+            }
+            "tlr" => {
+                if !(1..=2).contains(&commander_count) || commander_count + counts.main != 50 {
+                    return Err(DeckFailure::MainTooSmall);
+                }
+                if counts.sideboard > 10 {
+                    return Err(DeckFailure::SideboardTooLarge);
+                }
+            }
+            _ => {
+                if counts.main < 60 {
+                    return Err(DeckFailure::MainTooSmall);
+                }
+                if counts.sideboard > 15 {
+                    return Err(DeckFailure::SideboardTooLarge);
+                }
+            }
         }
         Ok(counts)
     }
+}
+
+fn card_eligible_1v1_commander(card: &spellwake_content::InventoryCard, format: &str) -> bool {
+    let Some(first) = card.faces.first() else {
+        return false;
+    };
+    let type_line = first.type_line.as_deref().unwrap_or("");
+    let (supertypes_and_types, subtypes) = type_line.split_once(" — ").unwrap_or((type_line, ""));
+    let has_type = |word: &str| {
+        supertypes_and_types
+            .split_whitespace()
+            .any(|segment| segment == word)
+    };
+    let has_subtype = |word: &str| subtypes.split_whitespace().any(|segment| segment == word);
+    let text = first.oracle_text.as_deref().unwrap_or("");
+    let explicit = format!("{} can be your commander.", first.name);
+    if text
+        .lines()
+        .map(|l| l.split(" (").next().unwrap_or(l).trim())
+        .any(|line| line == explicit)
+    {
+        return true;
+    }
+    if !has_type("Legendary") {
+        return false;
+    }
+    has_type("Creature")
+        || has_subtype("Vehicle")
+        || (has_subtype("Spacecraft") && first.power.is_some() && first.toughness.is_some())
+        || (format == "tlr" && has_type("Planeswalker"))
+}
+
+fn mana_cost_value(cost: &str) -> u32 {
+    let mut total: u32 = 0;
+    let mut rest = cost;
+    while let Some(open) = rest.find('{') {
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('}') else {
+            break;
+        };
+        let sym = &after_open[..close];
+        rest = &after_open[close + 1..];
+        if let Ok(num) = sym.parse::<u32>() {
+            total = total.saturating_add(num);
+        } else if matches!(sym, "X" | "Y" | "Z") {
+            // Variable symbols contribute 0 to mana value outside the stack (CR 202.3e).
+        } else if let Some((lhs, rhs)) = sym.split_once('/') {
+            // Twobrid ({2/W}) contributes 2; regular hybrid ({W/U}) or Phyrexian ({W/P}) contributes 1.
+            let lhs_val = lhs.parse::<u32>().unwrap_or(1);
+            let rhs_val = rhs.parse::<u32>().unwrap_or(1);
+            total = total.saturating_add(lhs_val.max(rhs_val));
+        } else if !sym.is_empty() {
+            total = total.saturating_add(1);
+        }
+    }
+    total
+}
+
+fn card_printed_mana_value(card: &spellwake_content::InventoryCard) -> u32 {
+    if card.layout == "split" {
+        return card
+            .faces
+            .iter()
+            .filter_map(|f| f.mana_cost.as_deref())
+            .map(mana_cost_value)
+            .fold(0u32, u32::saturating_add);
+    }
+    card.faces
+        .first()
+        .and_then(|f| f.mana_cost.as_deref())
+        .map_or(0, mana_cost_value)
 }
 
 /// Build a local release review record from the actual executable registry and saved rules.
@@ -667,6 +910,324 @@ fn candidate_deck_catalogue(
         return Err(NativeInitialError::ForeignSource.into());
     }
     Ok(inventory)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StandardCardBindingInput {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    oracle_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    definition_revision_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RankedFormatBindingInput {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    format_id: Uuid,
+    format_key: String,
+    #[serde(default)]
+    seat_count: Option<u8>,
+    #[serde(default)]
+    allow_bo3: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StandardManifestExportInput {
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    format_id: Option<Uuid>,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    legality_revision_id: Uuid,
+    #[serde(default)]
+    formats: Vec<RankedFormatBindingInput>,
+    cards: Vec<StandardCardBindingInput>,
+}
+
+fn deterministic_uuid(seed: &str) -> Uuid {
+    let h = digest(seed.as_bytes());
+    let mut bytes = [0u8; 16];
+    for (idx, chunk) in h
+        .hex()
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .take(16)
+        .enumerate()
+    {
+        let hex_pair = std::str::from_utf8(chunk).unwrap_or("00");
+        bytes[idx] = u8::from_str_radix(hex_pair, 16).unwrap_or(0);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+/// Emit a cryptographically verified Constructed `AdmissionManifest` (`spellwake-accepted-constructed-v2`)
+/// and matching PostgreSQL seed SQL for Standard (or multi-format 1v1 Ranked Collection BO1 & BO3)
+/// compiled from the live `DynamicCatalog` runtime.
+/// # Errors
+/// Fails if any source artifact, input JSON, or output write fails.
+pub fn export_local_standard_admission(
+    metadata: &Path,
+    snapshot: &Path,
+    vocabulary: &Path,
+    cards_json: &Path,
+    out_dir: &Path,
+) -> Result<serde_json::Value, Box<dyn Error>> {
+    use std::collections::BTreeMap;
+    let metadata_bytes = read_bounded(metadata, 1_048_576)?;
+    let snapshot_bytes = read_bounded(snapshot, MAX_NATIVE_ARTIFACT_BYTES)?;
+    let vocabulary_bytes = read_bounded(vocabulary, 1_048_576)?;
+    let source = NativeProgramSource::from_bytes(
+        NativeProgramPool::DynamicCatalog,
+        &metadata_bytes,
+        snapshot_bytes,
+        &vocabulary_bytes,
+    )?;
+    let input_bytes = std::fs::read(cards_json)?;
+    let input: StandardManifestExportInput = serde_json::from_slice(&input_bytes)?;
+
+    let mut target_formats = input.formats;
+    if target_formats.is_empty() {
+        let std_id = input
+            .format_id
+            .ok_or("either formatId or formats must be provided")?;
+        target_formats.push(RankedFormatBindingInput {
+            format_id: std_id,
+            format_key: "standard".to_owned(),
+            seat_count: Some(2),
+            allow_bo3: Some(true),
+        });
+    }
+
+    let kernel_ref = format!("sha256:{}", native_runtime_identity());
+    let rules_ref = hash_text(source.vocabulary.rules_sha256())
+        .as_str()
+        .to_owned();
+    let program_manifest_ref = source.identity().as_str().to_owned();
+
+    let format_keys_sig: Vec<&str> = target_formats
+        .iter()
+        .map(|f| f.format_key.as_str())
+        .collect();
+    let release_seed_str = format!(
+        "local-constructed-ranked-v2/{kernel_ref}/{rules_ref}/{program_manifest_ref}/{}/{}",
+        input.legality_revision_id,
+        format_keys_sig.join(",")
+    );
+    let release_id = deterministic_uuid(&release_seed_str);
+    let release_ref = format!(
+        "local-ranked-{}",
+        &digest(release_seed_str.as_bytes()).hex()[..12]
+    );
+
+    let mut manifest_profiles: Vec<serde_json::Value> = Vec::new();
+    let mut profile_sql_rows: Vec<String> = Vec::new();
+    for fmt in &target_formats {
+        let key = fmt.format_key.as_str();
+        let seats = fmt.seat_count.unwrap_or(2);
+        let allow_bo3 = fmt
+            .allow_bo3
+            .unwrap_or(seats == 2 && !matches!(key, "duel" | "canadian-highlander"));
+        let profile_kind = if seats == 2 {
+            "duel_1v1"
+        } else {
+            "commander_ffa"
+        };
+        let bo1_id = if key == "standard" && seats == 2 {
+            Uuid::parse_str("22222222-2222-4222-8222-222222222211")?
+        } else {
+            deterministic_uuid(&format!("spellwake-ranked-profile/{key}/bo1/{seats}"))
+        };
+        let bo1_rev = format!("{key}-ranked-bo1-v1");
+        let bo1_ev = digest(format!("local-{bo1_rev}/{bo1_id}/{rules_ref}").as_bytes());
+        let teams: Vec<serde_json::Value> = vec![serde_json::Value::Null; usize::from(seats)];
+        let mm_bo1 = serde_json::json!({
+            "version": "matchmaking-profile-v1",
+            "influence": "none",
+            "planechase": false,
+            "qualificationRef": bo1_ev.as_str(),
+            "configurations": [{
+                "key": format!("{key}-ranked-bo1"),
+                "formatId": fmt.format_id,
+                "seatCount": seats.to_string(),
+                "structure": "bo1",
+                "teams": teams,
+            }]
+        });
+        manifest_profiles.push(serde_json::json!({
+            "formatId": fmt.format_id,
+            "formatKey": key,
+            "profileId": bo1_id,
+            "profileRevision": bo1_rev,
+            "profileRules": rules_ref,
+            "profileEvidence": bo1_ev.as_str(),
+            "tablePolicy": {
+                "mode": "collection",
+                "structure": "bo1",
+                "competitive": true,
+                "controllers": ["human"],
+                "aiSeats": null,
+                "betweenGameSeconds": null
+            },
+            "minimumSeats": seats.to_string(),
+            "seatCapacity": seats.to_string()
+        }));
+        let sides_sql = if seats == 2 { "2" } else { "NULL" };
+        profile_sql_rows.push(format!(
+            "  ('{bo1_id}', '{profile_kind}', '{bo1_rev}', '{rules_ref}', {seats}, {seats},\n   '{}', '{}'::jsonb, 'solo', {sides_sql}, {seats}, {seats}, false, true, false, false, false, true)",
+            bo1_ev.as_str(),
+            serde_json::to_string(&mm_bo1)?,
+        ));
+
+        if allow_bo3 && seats == 2 {
+            let bo3_id = if key == "standard" {
+                Uuid::parse_str("22222222-2222-4222-8222-222222222212")?
+            } else {
+                deterministic_uuid(&format!("spellwake-ranked-profile/{key}/bo3/2"))
+            };
+            let bo3_rev = format!("{key}-ranked-bo3-v1");
+            let bo3_ev = digest(format!("local-{bo3_rev}/{bo3_id}/{rules_ref}").as_bytes());
+            let mm_bo3 = serde_json::json!({
+                "version": "matchmaking-profile-v1",
+                "influence": "none",
+                "planechase": false,
+                "qualificationRef": bo3_ev.as_str(),
+                "configurations": [{
+                    "key": format!("{key}-ranked-bo3"),
+                    "formatId": fmt.format_id,
+                    "seatCount": "2",
+                    "structure": "bo3",
+                    "teams": [null, null],
+                }]
+            });
+            manifest_profiles.push(serde_json::json!({
+                "formatId": fmt.format_id,
+                "formatKey": key,
+                "profileId": bo3_id,
+                "profileRevision": bo3_rev,
+                "profileRules": rules_ref,
+                "profileEvidence": bo3_ev.as_str(),
+                "tablePolicy": {
+                    "mode": "collection",
+                    "structure": "bo3",
+                    "competitive": true,
+                    "controllers": ["human"],
+                    "aiSeats": null,
+                    "betweenGameSeconds": 180
+                },
+                "minimumSeats": "2",
+                "seatCapacity": "2"
+            }));
+            profile_sql_rows.push(format!(
+                "  ('{bo3_id}', 'duel_1v1', '{bo3_rev}', '{rules_ref}', 2, 2,\n   '{}', '{}'::jsonb, 'solo', 2, 2, 2, false, true, false, false, false, true)",
+                bo3_ev.as_str(),
+                serde_json::to_string(&mm_bo3)?,
+            ));
+        }
+    }
+
+    let only_standard = target_formats.len() == 1 && target_formats[0].format_key == "standard";
+    let mut approved_cards: BTreeMap<Uuid, (Uuid, EvidenceHash, bool)> = BTreeMap::new();
+    for row in &input.cards {
+        let oracle = match OracleId::try_from(row.oracle_id.to_string()) {
+            Ok(id) => id,
+            Err(_) => continue,
+        };
+        let Ok(refs) = source.card_source_refs(&oracle) else {
+            continue;
+        };
+        let Some(card) = source.source_card(&oracle) else {
+            continue;
+        };
+        if only_standard && card.legalities.get("standard") != Some(&Legality::Legal) {
+            continue;
+        }
+        approved_cards.insert(
+            row.oracle_id,
+            (
+                row.definition_revision_id,
+                refs.program_ref,
+                basic_land(card),
+            ),
+        );
+    }
+    if approved_cards.is_empty() {
+        return Err("no compiled cards matched target formats".into());
+    }
+
+    let manifest_cards: Vec<serde_json::Value> = approved_cards
+        .iter()
+        .map(|(oracle_id, (def_rev_id, prog, _))| {
+            serde_json::json!({
+                "oracleId": oracle_id,
+                "definitionRevisionId": def_rev_id,
+                "program": prog.as_str(),
+                "behaviorEvidence": prog.as_str(),
+            })
+        })
+        .collect();
+
+    let manifest_json = serde_json::json!({
+        "schema": "spellwake-accepted-constructed-v2",
+        "releaseId": release_id,
+        "legalityRevisionId": input.legality_revision_id,
+        "profiles": manifest_profiles,
+        "cards": manifest_cards,
+    });
+    let manifest_bytes = serde_json::to_vec(&manifest_json)?;
+    let manifest_sha = digest(&manifest_bytes);
+
+    // Self-verify against AdmissionManifest::verified before writing anything!
+    let _verified = AdmissionManifest::from_bytes(&manifest_bytes, manifest_sha.as_str())
+        .map_err(|_| "generated manifest failed self-verification")?;
+
+    std::fs::create_dir_all(out_dir)?;
+    let manifest_path = out_dir.join("constructed-admission-manifest.json");
+    let sha_path = out_dir.join("constructed-admission-manifest.sha256");
+    let sql_path = out_dir.join("seed-local-standard-ranked.sql");
+    std::fs::write(&manifest_path, &manifest_bytes)?;
+    std::fs::write(&sha_path, format!("{}\n", manifest_sha.as_str()))?;
+
+    let mut sql = String::with_capacity(approved_cards.len() * 140 + 4096);
+    sql.push_str("BEGIN;\n\n");
+    sql.push_str(
+        "INSERT INTO app.table_profile_revision (\n  id, key, revision_ref, rules_ref, minimum_seats, seat_capacity,\n  admission_qualification_ref, matchmaking_config, entry_unit, sides_per_match,\n  min_seats_per_match, max_seats_per_match, is_asymmetric_roles,\n  allows_multi_round, requires_scheme_pool, supports_planechase,\n  supports_roi, engine_supported\n) VALUES\n",
+    );
+    sql.push_str(&profile_sql_rows.join(",\n"));
+    sql.push_str("\nON CONFLICT (id) DO NOTHING;\n\n");
+    sql.push_str(&format!(
+        "INSERT INTO app.qualified_release (\n  id, release_ref, kernel_ref, rules_ref, program_manifest_ref, evidence_ref\n) VALUES (\n  '{release_id}', '{release_ref}', '{kernel_ref}', '{rules_ref}', '{program_manifest_ref}', '{}'\n) ON CONFLICT (id) DO NOTHING;\n\n",
+        manifest_sha.as_str()
+    ));
+    sql.push_str("INSERT INTO app.release_card_program (release_id, definition_revision_id, program_ref, unlimited_basic_land) VALUES\n");
+    let total = approved_cards.len();
+    for (idx, (_, (def_rev_id, prog, is_basic))) in approved_cards.iter().enumerate() {
+        let sep = if idx + 1 == total {
+            "\nON CONFLICT (release_id, definition_revision_id) DO NOTHING;\n"
+        } else {
+            ",\n"
+        };
+        sql.push_str(&format!(
+            "  ('{release_id}', '{def_rev_id}', '{}', {}){sep}",
+            prog.as_str(),
+            if *is_basic { "true" } else { "false" }
+        ));
+    }
+    sql.push_str("\nCOMMIT;\n");
+    std::fs::write(&sql_path, sql)?;
+
+    Ok(serde_json::json!({
+        "releaseId": release_id,
+        "releaseRef": release_ref,
+        "manifestSha256": manifest_sha.as_str(),
+        "approvedCardCount": total,
+        "manifestPath": manifest_path,
+        "sqlPath": sql_path,
+    }))
 }
 
 #[cfg(test)]

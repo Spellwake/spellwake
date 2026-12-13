@@ -6,6 +6,7 @@ import {
   pickHighestRank,
 } from "@spellwake/rank-emblem/spec";
 import {
+  ActionButton,
   CoinAmount,
   Dialog,
   EmptyState,
@@ -14,6 +15,7 @@ import { InspectorStage } from "../../components/stage";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { StageEmpty } from "../../components/StageEmpty";
+import { isLimitedFormat } from "../../data/formats";
 import {
   highestSeasonPayout,
   playedOf,
@@ -50,6 +52,13 @@ type TierTone =
   | "diamond"
   | "mythic"
   | "unranked";
+
+function isLimitedRow(row: FormatRank): boolean {
+  return (
+    row.format.category === "limited" ||
+    (!row.format.category && isLimitedFormat(row.format.name))
+  );
+}
 
 function isUnplayed(row: FormatRank): boolean {
   return (
@@ -371,7 +380,13 @@ function FormatCard({
         )}
 
         <span className={s.formatCardFoot}>
-          <span>{unplayed ? "No matches yet" : recordShort(row.record)}</span>
+          <span>
+            {unplayed
+              ? isLimitedRow(row)
+                ? "Scheduled events"
+                : "No matches yet"
+              : recordShort(row.record)}
+          </span>
           {!unplayed && (
             <span
               className={s.formatCardReward}
@@ -391,11 +406,13 @@ function FormatInspector({
   portrait,
   isPeakFormat,
   peak,
+  onOpenEvents,
 }: {
   row: FormatRank;
   portrait: PortraitData | null;
   isPeakFormat: boolean;
   peak: ReturnType<typeof highestSeasonPayout>;
+  onOpenEvents?: (() => void) | undefined;
 }): ReactElement {
   const unplayed = isUnplayed(row);
   const tier = tierOf(row.rating, row.tier);
@@ -432,7 +449,7 @@ function FormatInspector({
           {!unplayed && (
             <span className={s.ratingBadge}>{ratingText(row.rating)}</span>
           )}
-          {row.format.category === "limited" && (
+          {isLimitedRow(row) && (
             <span className={s.formatBadge} data-tone="limited">
               Limited
             </span>
@@ -443,8 +460,15 @@ function FormatInspector({
       {unplayed ? (
         <div className={m.bidAskCard}>
           <span className={m.bidAskSub}>
-            No matches played this season.
+            {isLimitedRow(row)
+              ? `Rank up in scheduled ${row.format.name} events.`
+              : "No matches played this season."}
           </span>
+          {isLimitedRow(row) && onOpenEvents && (
+            <ActionButton onClick={onOpenEvents}>
+              View scheduled events
+            </ActionButton>
+          )}
         </div>
       ) : (
         <>
@@ -579,6 +603,11 @@ function FormatInspector({
               </div>
             ) : null}
           </div>
+          {isLimitedRow(row) && onOpenEvents && (
+            <ActionButton onClick={onOpenEvents}>
+              View scheduled events
+            </ActionButton>
+          )}
         </>
       )}
     </div>
@@ -616,9 +645,11 @@ function SkeletonCards(): ReactElement {
 export function SeasonPage({
   source,
   portrait = null,
+  onOpenEvents,
 }: {
   source: LeagueSource;
   portrait?: PortraitData | null | undefined;
+  onOpenEvents?: (() => void) | undefined;
 }): ReactElement {
   const isCompact = useShellLayout() === "compact";
   const ranks = source.status === "ready" ? source.ranks : null;
@@ -721,6 +752,7 @@ export function SeasonPage({
               portrait={portrait}
               isPeakFormat={peak?.formatName === selected.format.name}
               peak={peak}
+              onOpenEvents={onOpenEvents}
             />
           </InspectorStage>
         )}
@@ -737,6 +769,14 @@ export function SeasonPage({
             portrait={portrait}
             isPeakFormat={peak?.formatName === selected.format.name}
             peak={peak}
+            onOpenEvents={
+              onOpenEvents
+                ? () => {
+                    setIsInspecting(false);
+                    onOpenEvents();
+                  }
+                : undefined
+            }
           />
         </Dialog>
       )}

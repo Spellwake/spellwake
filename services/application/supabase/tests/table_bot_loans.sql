@@ -25,7 +25,7 @@ BEGIN
     VALUES(host,subject,'Host'||left(md5(subject::text),12),'email_code',now(),'active');
   PERFORM set_config('request.jwt.claims',test_fixture.claims_for_subject(subject)::text,true);
   SELECT id INTO STRICT fmt FROM app.format WHERE key='commander';
-  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4;
+  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4 AND matchmaking_config IS NULL;
   SELECT d.* INTO STRICT source FROM app.deck d JOIN app.ai_system_pool_entry p ON p.deck_id=d.id
     WHERE p.active AND p.stage2_verified AND d.format_id=fmt AND d.mode='open' ORDER BY d.id LIMIT 1;
   INSERT INTO app.deck(account_id,source_kind,mode,format_id,name,back_id,sleeve_id,dice_id)

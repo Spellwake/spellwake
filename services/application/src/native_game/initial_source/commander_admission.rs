@@ -87,6 +87,15 @@ impl CommanderRelease {
         Ok(release)
     }
 
+    pub(in crate::native_game) fn is_ranked_cedh_profile(
+        profile: &crate::native_game::preparation_source::PreparationProfile,
+    ) -> bool {
+        profile.key == "commander_ffa"
+            && profile.revision_ref.as_str() == "commander-ranked-bo1-v1"
+            && profile.minimum_seats == crate::amount::Amount::from(4u64)
+            && profile.seat_capacity == crate::amount::Amount::from(4u64)
+    }
+
     pub(in crate::native_game) fn binds(
         &self,
         source: &NativeProgramSource,
@@ -95,9 +104,11 @@ impl CommanderRelease {
         profile: &crate::native_game::preparation_source::PreparationProfile,
         legality: Uuid,
     ) -> bool {
+        let profile_matches =
+            profile.id == self.profile_id || Self::is_ranked_cedh_profile(profile);
         release.id == self.release_id
             && format == self.format_id
-            && profile.id == self.profile_id
+            && profile_matches
             && profile.qualification_ref.as_str() == self.profile_qualification.as_str()
             && profile.seat_capacity <= crate::amount::Amount::from(6)
             && legality == self.legality_revision_id
@@ -332,12 +343,34 @@ impl CommanderRelease {
             );
             return None;
         }
-        if room.mode != PlayMode::Open
+        let is_ranked_cedh = room.mode == PlayMode::Collection && room.competitive;
+        let mode_and_profile_ok = if is_ranked_cedh {
+            Self::is_ranked_cedh_profile(&terms.profile)
+                && !team_based
+                && !room.allow_custom_cards
+                && terms.slots.len() == 4
+                && terms
+                    .slots
+                    .iter()
+                    .all(|slot| slot.controller_kind == ControllerKind::Human)
+                && terms
+                    .slots
+                    .iter()
+                    .filter_map(|slot| slot.account_id)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    == 4
+        } else {
+            !room.competitive
+                && (room.mode == PlayMode::Open
+                    || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
+                && terms.profile.id == self.profile_id
+                && terms.slots.len() >= 2
+        };
+        if !mode_and_profile_ok
             || room.state != "countdown"
-            || room.competitive
             || room.structure != MatchStructure::Bo1
             || (team_based && distinct_teams.len() < 2)
-            || terms.slots.len() < 2
             || terms.slots.iter().any(|slot| {
                 (!team_based && slot.team_ref.is_some())
                     || (team_based && slot.team_ref.is_none())
@@ -408,14 +441,32 @@ impl CommanderRelease {
             .iter()
             .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
             .collect();
+        let is_ranked_cedh = room.mode == PlayMode::Collection && room.competitive;
+        let mode_and_profile_ok = if is_ranked_cedh {
+            Self::is_ranked_cedh_profile(&terms.profile)
+                && !team_based
+                && !room.allow_custom_cards
+                && terms.slots.len() == 4
+                && terms
+                    .slots
+                    .iter()
+                    .filter_map(|slot| slot.account_id)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    == 4
+        } else {
+            !room.competitive
+                && (room.mode == PlayMode::Open
+                    || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
+                && terms.profile.id == self.profile_id
+        };
         if !self.binds(
             source,
             &terms.release,
             room.format_id,
             &terms.profile,
             terms.legality_revision_id,
-        ) || room.mode != PlayMode::Open
-            || room.competitive
+        ) || !mode_and_profile_ok
             || room.structure != MatchStructure::Bo1
             || (team_based && distinct_teams.len() < 2)
             || terms.slots.iter().any(|slot| {

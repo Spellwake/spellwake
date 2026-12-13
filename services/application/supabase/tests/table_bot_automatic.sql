@@ -32,7 +32,7 @@ BEGIN
     VALUES(host,subject,'Host'||left(md5(subject::text),12),'email_code',now(),'active');
   PERFORM set_config('request.jwt.claims',test_fixture.claims_for_subject(subject)::text,true);
   SELECT id INTO STRICT fmt FROM app.format WHERE key='commander';
-  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4;
+  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4 AND matchmaking_config IS NULL;
   response:=app.select_ai_pool_deck(jsonb_build_object('formatId',fmt,'legalityRevisionId',legality_pin,'releaseId',release_pin));
   IF response->>'found' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'No preset for the game %',response; END IF;
   SELECT * INTO STRICT source FROM app.deck WHERE id=(response->>'deckId')::uuid;

@@ -1267,6 +1267,13 @@
     ]
   },
   {
+    "name": "provision_scheduled_event_match_room",
+    "arguments": "p_event_id uuid, p_seat_participant_ids uuid[], p_structure text, p_profile_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "prune_illegal_ai_system_pool_decks",
     "arguments": "p_format_id uuid, p_legality_revision_id uuid",
     "roles": [

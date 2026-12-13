@@ -132,20 +132,31 @@ pub(crate) fn open_commander_game_with_runtime(
     }
     let allow_custom =
         meta.allow_custom_cards && meta.mode == crate::decks::PlayMode::Open && !meta.competitive;
-    if !manifest.binds(
-        &runtime.programs,
-        &meta.release,
-        meta.format_id,
-        &meta.profile,
-        meta.legality_revision_id,
-    ) || !meta.seats.iter().all(|seat| {
-        manifest.validate_deck_with_custom(
+    let mode_profile_ok = if meta.competitive {
+        meta.mode == crate::decks::PlayMode::Collection
+            && CommanderRelease::is_ranked_cedh_profile(&meta.profile)
+    } else {
+        (meta.mode == crate::decks::PlayMode::Open
+            || (meta.mode == crate::decks::PlayMode::Collection && !meta.allow_custom_cards))
+            && meta.profile.id == manifest.profile_id
+    };
+    if !mode_profile_ok
+        || !manifest.binds(
             &runtime.programs,
-            &seat.entries,
-            &seat.custom_entries,
-            allow_custom,
+            &meta.release,
+            meta.format_id,
+            &meta.profile,
+            meta.legality_revision_id,
         )
-    }) {
+        || !meta.seats.iter().all(|seat| {
+            manifest.validate_deck_with_custom(
+                &runtime.programs,
+                &seat.entries,
+                &seat.custom_entries,
+                allow_custom,
+            )
+        })
+    {
         return Err(invalid().into());
     }
     let context = material
@@ -473,20 +484,31 @@ impl ReleaseOpeningWorker {
         let allow_custom = meta.allow_custom_cards
             && meta.mode == crate::decks::PlayMode::Open
             && !meta.competitive;
-        if !manifest.binds(
-            &runtime.programs,
-            &meta.release,
-            meta.format_id,
-            &meta.profile,
-            meta.legality_revision_id,
-        ) || !meta.seats.iter().all(|seat| {
-            manifest.validate_deck_with_custom(
+        let mode_profile_ok = if meta.competitive {
+            meta.mode == crate::decks::PlayMode::Collection
+                && CommanderRelease::is_ranked_cedh_profile(&meta.profile)
+        } else {
+            (meta.mode == crate::decks::PlayMode::Open
+                || (meta.mode == crate::decks::PlayMode::Collection && !meta.allow_custom_cards))
+                && meta.profile.id == manifest.profile_id
+        };
+        if !mode_profile_ok
+            || !manifest.binds(
                 &runtime.programs,
-                &seat.entries,
-                &seat.custom_entries,
-                allow_custom,
+                &meta.release,
+                meta.format_id,
+                &meta.profile,
+                meta.legality_revision_id,
             )
-        }) {
+            || !meta.seats.iter().all(|seat| {
+                manifest.validate_deck_with_custom(
+                    &runtime.programs,
+                    &seat.entries,
+                    &seat.custom_entries,
+                    allow_custom,
+                )
+            })
+        {
             return Err(invalid().into());
         }
         let context = material

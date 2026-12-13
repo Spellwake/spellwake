@@ -16,8 +16,19 @@ import type { LeagueSource } from "./league-sources";
 
 /** League · This season, backed by the application API. */
 export function SeasonRoute(): ReactElement {
+  const navigate = useNavigate();
   const { portrait } = useConnectedIdentity();
-  return <SeasonPage source={useConnectedLeague(null)} portrait={portrait} />;
+  const openEvents = useCallback(
+    () => void navigate("/league/events"),
+    [navigate],
+  );
+  return (
+    <SeasonPage
+      source={useConnectedLeague(null)}
+      portrait={portrait}
+      onOpenEvents={openEvents}
+    />
+  );
 }
 
 /** League · Scheduled Collection Play Events & Trophies. */
@@ -60,7 +71,19 @@ function Standings({
   useEffect(() => {
     if (chosen && chosen !== wanted) choose(chosen, true);
   }, [chosen, wanted, choose]);
-  return <StandingsPage source={source} format={chosen} onFormat={choose} />;
+  const navigate = useNavigate();
+  const openEvents = useCallback(
+    () => void navigate("/league/events"),
+    [navigate],
+  );
+  return (
+    <StandingsPage
+      source={source}
+      format={chosen}
+      onFormat={choose}
+      onOpenEvents={openEvents}
+    />
+  );
 }
 
 /** League · Standings, backed by the application API. */

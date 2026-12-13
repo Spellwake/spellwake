@@ -55,10 +55,9 @@ impl Table<'_> {
     fn reference(&self, key: &str, seats: Vec<Seat<'_>>) -> Result<String, NativeInitialError> {
         let p = self.profile;
         let r = self.release;
-        if !matches!(
-            key,
-            "standard" | "pioneer" | "modern" | "legacy" | "vintage" | "draft" | "cube"
-        ) {
+        if !super::admission_manifest::is_1v1_constructed_format(key)
+            && !super::admission_manifest::is_limited_manifest_format(key)
+        {
             return Err(NativeInitialError::ForeignSource);
         }
         let selection = Selection {

@@ -21,7 +21,9 @@ pub(super) mod commander_admission;
 mod constructed_policy;
 mod release_candidate;
 pub use constructed_policy::inspect_constructed_room;
-pub use release_candidate::{inspect_limited_deck, inspect_release_candidate};
+pub use release_candidate::{
+    export_local_standard_admission, inspect_limited_deck, inspect_release_candidate,
+};
 mod printed;
 pub use printed::NativePrintedCard;
 mod overlay;

@@ -405,7 +405,10 @@ impl Root {
                 let destination = match card.zone {
                     NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                     NativeInitialZone::Command => ObjectDestination::Command,
-                    NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
+                    // GameState::initialize_opening only seeds in-game library/command objects;
+                    // sideboard cards stay recorded on the Root participant + selection for
+                    // between-game sideboarding without failing game opening.
+                    NativeInitialZone::OutsideTheGame => continue,
                 };
                 let seeded = if let Some(custom_seed) = overlay.as_deref().and_then(|ov| {
                     ov.seed(&card.oracle_id, CardId(next_card), native_seat, destination)
@@ -691,12 +694,36 @@ pub fn prepare_reserved_commander_opening(
 ) -> Result<PreparedNativeOpening, NativeInitialError> {
     use num_traits::ToPrimitive;
     let r = reservation.metadata();
+    let is_ranked_cedh = r.mode == crate::decks::PlayMode::Collection && r.competitive;
+    let distinct_human_accounts = r
+        .seats
+        .iter()
+        .filter(|s| s.controller_kind == crate::match_history::ControllerKind::Human)
+        .filter_map(|s| s.account_id)
+        .collect::<BTreeSet<_>>()
+        .len();
+    let mode_and_seats_ok = if is_ranked_cedh {
+        CommanderRelease::is_ranked_cedh_profile(&r.profile)
+            && r.seats.len() == 4
+            && !r.allow_custom_cards
+            && r.seats.iter().all(|s| {
+                s.controller_kind == crate::match_history::ControllerKind::Human
+                    && s.custom_entries.is_empty()
+            })
+            && distinct_human_accounts == 4
+    } else {
+        !CommanderRelease::is_ranked_cedh_profile(&r.profile)
+            && !r.competitive
+            && (r.mode == crate::decks::PlayMode::Open
+                || (r.mode == crate::decks::PlayMode::Collection
+                    && !r.allow_custom_cards
+                    && r.seats.iter().all(|s| s.custom_entries.is_empty())))
+            && (2..=6).contains(&r.seats.len())
+    };
     if format.key != "commander"
         || format.id != r.format_id
         || !r.game_index.is_zero()
-        || !(2..=6).contains(&r.seats.len())
-        || r.mode != crate::decks::PlayMode::Open
-        || r.competitive
+        || !mode_and_seats_ok
         || r.structure != crate::rooms::configuration::MatchStructure::Bo1
         || !r
             .admission_qualification_ref
@@ -710,6 +737,9 @@ pub fn prepare_reserved_commander_opening(
         return Err(NativeInitialError::ForeignSource);
     }
     let team_based = TableVariant::from_profile_key(&r.profile.key).is_team_based();
+    if is_ranked_cedh && team_based {
+        return Err(NativeInitialError::ForeignSource);
+    }
     let distinct_teams: BTreeSet<&str> = r
         .seats
         .iter()

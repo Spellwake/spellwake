@@ -11,6 +11,7 @@ import {
   enqueueRequest,
   queueChoices,
   queueEntries,
+  queueSeatCounts,
   searchTerms,
   type FindMatchSource,
   type MatchLength,
@@ -20,8 +21,8 @@ import {
 export type Found =
   { to: "table"; roomId: string } | { to: "room"; roomId: string };
 
-/** Total tries at readying the seat of a found match. */
-const READY_ATTEMPTS = 3;
+/** Total tries at readying the seat of a found match (handles 4-player cEDH revision contention). */
+const READY_ATTEMPTS = 8;
 
 /**
  * Finding a match for one of the account's decks. The search is a queue entry
@@ -104,11 +105,25 @@ export function useConnectedFindMatch(
   const choices = useMemo(
     () =>
       saved && !hasCustomCards && !profiles.isPending && configurations.settled
-        ? queueChoices(matchmaking, configurations.byProfile, saved.format.id)
+        ? queueChoices(matchmaking, configurations.byProfile, saved.format.id, mode)
         : hasCustomCards
           ? { single: [], three: [] }
           : null,
-    [saved, hasCustomCards, profiles.isPending, configurations, matchmaking],
+    [saved, hasCustomCards, profiles.isPending, configurations, matchmaking, mode],
+  );
+  const seatCounts = useMemo(
+    () =>
+      saved && !hasCustomCards && !profiles.isPending && configurations.settled
+        ? queueSeatCounts(
+            matchmaking,
+            configurations.byProfile,
+            saved.format.id,
+            mode,
+          )
+        : hasCustomCards
+          ? { single: null, three: null }
+          : null,
+    [saved, hasCustomCards, profiles.isPending, configurations, matchmaking, mode],
   );
 
   const [phase, setPhase] = useState<FindMatchSource["phase"]>("idle");
@@ -117,35 +132,77 @@ export function useConnectedFindMatch(
     intentId: string | null;
     since: number;
     terms: string | null;
+    seatCount: number | null;
   } | null>(null);
 
   // The queue is read while a search runs, and once on opening: a search
-  // started earlier and still waiting is picked up where it stands.
+  // started earlier and still waiting (or already claimed) is picked up where it stands.
+  const readActiveQueueEntries = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!owner || !services) return [];
+      const bearer = await ownerBearer(services, owner);
+      const collected = [];
+      let cursor: string | null = null;
+      for (let page = 0; page < 5; page += 1) {
+        const read = await services.api.queueState(bearer, cursor, 50, signal);
+        if (read.status !== "success" || !Array.isArray(read.data["items"])) {
+          throw new Error("Queue unavailable.");
+        }
+        const batch = queueEntries(read.data["items"]);
+        collected.push(...batch);
+        if (batch.some((e) => e.state === "queued" || e.state === "claimed")) {
+          break;
+        }
+        const next = read.data["nextCursor"];
+        if (typeof next !== "string" || next.length === 0) break;
+        cursor = next;
+      }
+      return collected;
+    },
+    [owner, services],
+  );
+
   const queue = useQuery({
     queryKey: ["matchmaking-queue", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
     refetchInterval: phase === "searching" ? 2000 : false,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return [];
-      const read = await services.api.queueState(
-        await ownerBearer(services, owner),
-        null,
-        50,
-        signal,
-      );
-      if (read.status !== "success" || !Array.isArray(read.data["items"]))
-        throw new Error("Queue unavailable.");
-      return queueEntries(read.data["items"]);
-    },
+    queryFn: ({ signal }) => readActiveQueueEntries(signal),
   });
   const entry = useMemo(
     () =>
       queue.data ? activeEntry(queue.data, search?.intentId ?? null) : null,
     [queue.data, search?.intentId],
   );
+  const recoveredSeatCount = useMemo(() => {
+    if (!entry?.formatId || profiles.isPending || !configurations.settled) {
+      return null;
+    }
+    const entryMode: PlayMode =
+      entry.mode === "collection" ? "collection" : "open";
+    const counts = queueSeatCounts(
+      matchmaking,
+      configurations.byProfile,
+      entry.formatId,
+      entryMode,
+    );
+    if (counts.single !== null && counts.three !== null) {
+      return counts.single === counts.three ? counts.single : null;
+    }
+    return counts.single ?? counts.three;
+  }, [entry, profiles.isPending, configurations, matchmaking]);
   useEffect(() => {
-    if (phase === "idle" && !search && entry?.state === "queued") {
-      setSearch({ intentId: entry.intentId, since: Date.now(), terms: null });
+    if (
+      phase === "idle" &&
+      !search &&
+      (entry?.state === "queued" ||
+        (entry?.state === "claimed" && entry.claimedRoomId))
+    ) {
+      setSearch({
+        intentId: entry.intentId,
+        since: Date.now(),
+        terms: null,
+        seatCount: null,
+      });
       setPhase("searching");
     }
   }, [phase, search, entry]);
@@ -191,6 +248,11 @@ export function useConnectedFindMatch(
           }
         } catch {
           ready = false;
+        }
+        if (!ready && !stopped && attempt + 1 < READY_ATTEMPTS) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, 50 + Math.floor(Math.random() * 120)),
+          );
         }
       }
       if (!stopped)
@@ -240,6 +302,7 @@ export function useConnectedFindMatch(
             const ack = enqueueMatchmakingAckSchema.safeParse(
               sent.data["ack"] ?? sent.data,
             );
+            const activeSeats = seatCounts?.[length] ?? null;
             setSearch({
               intentId: ack.success ? ack.data.intentId : null,
               since: Date.now(),
@@ -247,7 +310,9 @@ export function useConnectedFindMatch(
                 deck.format,
                 length,
                 ranked && mode === "collection",
+                activeSeats,
               ),
+              seatCount: activeSeats,
             });
             setPhase("searching");
             void refetchQueue();
@@ -264,11 +329,27 @@ export function useConnectedFindMatch(
         setPhase("idle");
       })();
     },
-    [owner, services, saved, choices, mode, deck.format, refetchQueue],
+    [owner, services, saved, choices, seatCounts, mode, deck.format, refetchQueue],
   );
 
   const cancel = useCallback(async () => {
-    if (!owner || !services || !entry || entry.state !== "queued") {
+    if (!owner || !services) {
+      setSearch(null);
+      setPhase((current) => (current === "found" ? current : "idle"));
+      return;
+    }
+    let target = entry;
+    // Handle cancellation before the first queue poll has completed so we never
+    // leave an orphaned server-side queue entry running after closing the modal.
+    if (!target && search) {
+      try {
+        const latest = await readActiveQueueEntries();
+        target = activeEntry(latest, search.intentId);
+      } catch {
+        target = null;
+      }
+    }
+    if (!target || (target.state !== "queued" && target.state !== "claimed")) {
       setSearch(null);
       setPhase((current) => (current === "found" ? current : "idle"));
       return;
@@ -276,7 +357,7 @@ export function useConnectedFindMatch(
     try {
       const sent = await services.api.cancelMatchmaking(
         await ownerBearer(services, owner),
-        entry.id,
+        target.id,
         { requestId: crypto.randomUUID() },
       );
       // "Already reserved" means a match was made first: the next read finds it.
@@ -288,13 +369,15 @@ export function useConnectedFindMatch(
       setFailure("Couldn’t cancel the search.");
     }
     void refetchQueue();
-  }, [owner, services, entry, refetchQueue]);
+  }, [owner, services, entry, search, readActiveQueueEntries, refetchQueue]);
 
   return {
     lengths: choices && {
       single: choices.single.length > 0,
       three: choices.three.length > 0,
     },
+    seatCounts,
+    searchingSeatCount: search?.seatCount ?? recoveredSeatCount,
     phase,
     since: search?.since ?? null,
     terms: search?.terms ?? null,

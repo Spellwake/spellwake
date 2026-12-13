@@ -59,6 +59,36 @@ struct ApprovedCard {
     _behavior_evidence: EvidenceHash,
 }
 
+/// Returns `true` for all 13 1v1 Constructed formats supported by `AdmissionManifest`.
+pub(super) fn is_1v1_constructed_format(key: &str) -> bool {
+    matches!(
+        key,
+        "standard"
+            | "pioneer"
+            | "modern"
+            | "legacy"
+            | "vintage"
+            | "pauper"
+            | "premodern"
+            | "penny"
+            | "oldschool"
+            | "pre-fire-modern"
+            | "canadian-highlander"
+            | "duel"
+            | "tlr"
+    )
+}
+
+/// Returns `true` for 1v1 formats that start with a commander in the command zone.
+pub(super) fn is_command_zone_1v1_format(key: &str) -> bool {
+    matches!(key, "duel" | "tlr")
+}
+
+/// Returns `true` for Limited formats supported by `AdmissionManifest`.
+pub(super) fn is_limited_manifest_format(key: &str) -> bool {
+    matches!(key, "draft" | "sealed" | "cube")
+}
+
 impl AdmissionManifest {
     pub(crate) fn release_id(&self) -> Uuid {
         self.release_id
@@ -79,6 +109,10 @@ impl AdmissionManifest {
             }
             _ => Err(ActorError::Configuration),
         }
+    }
+
+    pub(super) fn from_bytes(bytes: &[u8], expected: &str) -> Result<Self, ActorError> {
+        Self::verified(bytes, expected)
     }
 
     fn verified(bytes: &[u8], expected: &str) -> Result<Self, ActorError> {
@@ -102,22 +136,31 @@ impl AdmissionManifest {
             || !manifest.profiles.iter().all(|p| {
                 !p.format_id.is_nil()
                     && !p.profile_id.is_nil()
-                    && matches!(
-                        p.format_key.as_str(),
-                        "standard" | "pioneer" | "modern" | "legacy" | "vintage" | "draft" | "cube"
-                    )
+                    && (is_1v1_constructed_format(p.format_key.as_str())
+                        || is_limited_manifest_format(p.format_key.as_str()))
                     && !p.profile_rules.is_empty()
                     && !p.profile_revision.is_empty()
                     && p.table_policy.is_some() == scoped
-                    && (!matches!(p.format_key.as_str(), "draft" | "cube")
+                    && (!is_limited_manifest_format(p.format_key.as_str())
                         || p.table_policy.as_ref().is_some_and(|policy| {
-                            policy.mode == crate::decks::PlayMode::Open
-                                && policy.structure
-                                    == crate::rooms::configuration::MatchStructure::Bo1
-                                && !policy.competitive
-                                && policy.controllers
-                                    == [crate::match_history::ControllerKind::Human]
+                            if policy.mode == crate::decks::PlayMode::Open {
+                                policy.structure == crate::rooms::configuration::MatchStructure::Bo1
+                                    && !policy.competitive
+                                    && policy.controllers
+                                        == [crate::match_history::ControllerKind::Human]
+                            } else {
+                                policy.mode == crate::decks::PlayMode::Collection
+                                    && (!policy.competitive
+                                        || policy.controllers
+                                            == [crate::match_history::ControllerKind::Human])
+                            }
                         }))
+                    && (!is_command_zone_1v1_format(p.format_key.as_str())
+                        || (p.minimum_seats == crate::amount::Amount::from(2)
+                            && p.seat_capacity == crate::amount::Amount::from(2)))
+                    && p.table_policy.as_ref().is_none_or(|policy| {
+                        !(policy.competitive && policy.mode != crate::decks::PlayMode::Collection)
+                    })
                     && p.minimum_seats >= crate::amount::Amount::from(2)
                     && p.minimum_seats <= p.seat_capacity
                     && p.seat_capacity <= crate::amount::Amount::from(6)
@@ -168,13 +211,19 @@ impl AdmissionManifest {
     // a release, a format, a card program, or the evidence behind that program.
     fn check_entries(&self, entries: &[preparation_source::PreparationEntry]) -> bool {
         entries.iter().all(|e| {
-            Uuid::parse_str(e.oracle_ref.as_str())
+            let oracle_raw = e
+                .oracle_ref
+                .as_str()
+                .strip_prefix("scryfall:oracle:")
+                .unwrap_or(e.oracle_ref.as_str());
+            Uuid::parse_str(oracle_raw)
                 .ok()
                 .and_then(|id| self.approved_card(id))
                 .is_some_and(|card| {
                     card.definition_revision_id == e.definition_revision_id
                         && card.program.as_str() == e.program_ref.as_str()
-                        && e.definition_revision_ref.as_str().starts_with("catalogue:")
+                        && (e.definition_revision_ref.as_str().starts_with("catalogue:")
+                            || e.definition_revision_ref.as_str().starts_with("oracle:"))
                 })
         })
     }
@@ -554,6 +603,65 @@ mod tests {
         assert!(verify(&document).is_err());
         document["profiles"][5]["tablePolicy"]["competitive"] = json!(false);
         document["profiles"][0]["formatKey"] = json!("commander");
+        assert!(verify(&document).is_err());
+    }
+
+    #[test]
+    fn all_13_constructed_1v1_formats_including_duel_commander_verify_for_ranked() {
+        let evidence = digest(b"all 1v1 ranked fixture");
+        let formats = [
+            "standard",
+            "pioneer",
+            "modern",
+            "legacy",
+            "vintage",
+            "pauper",
+            "premodern",
+            "penny",
+            "oldschool",
+            "pre-fire-modern",
+            "canadian-highlander",
+            "duel",
+            "tlr",
+        ];
+        let profiles: Vec<_> = formats
+            .into_iter()
+            .map(|format| {
+                json!({
+                    "formatId": Uuid::new_v4(), "formatKey": format, "profileId": Uuid::new_v4(),
+                    "profileRevision": format!("{format}-ranked-bo1-v1"),
+                    "profileRules": "collection-ranked-1v1",
+                    "profileEvidence": evidence, "minimumSeats": "2", "seatCapacity": "2",
+                    "tablePolicy": {
+                        "mode": "collection", "structure": "bo1", "competitive": true,
+                        "controllers": ["human"]
+                    },
+                })
+            })
+            .collect();
+        let mut document = json!({
+            "schema": "spellwake-accepted-constructed-v2",
+            "releaseId": Uuid::new_v4(),
+            "legalityRevisionId": Uuid::new_v4(),
+            "profiles": profiles,
+            "cards": [{
+                "oracleId": Uuid::new_v4(),
+                "definitionRevisionId": Uuid::new_v4(),
+                "program": evidence,
+                "behaviorEvidence": evidence,
+            }],
+        });
+        let verify = |doc: &serde_json::Value| {
+            let bytes = serde_json::to_vec(doc).unwrap();
+            AdmissionManifest::verified(&bytes, digest(&bytes).as_str())
+        };
+        assert_eq!(verify(&document).unwrap().profiles.len(), 13);
+        // Open mode must never be marked competitive.
+        document["profiles"][11]["tablePolicy"]["mode"] = json!("open");
+        assert!(verify(&document).is_err());
+        // Duel Commander must strictly be 2-seat 1v1.
+        document["profiles"][11]["tablePolicy"]["mode"] = json!("collection");
+        document["profiles"][11]["seatCapacity"] = json!("4");
         assert!(verify(&document).is_err());
     }
 

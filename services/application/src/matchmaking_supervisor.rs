@@ -17,8 +17,18 @@ const MAX_WORK_PAGES: usize = 8;
 const WORK_PAGE_LIMIT: i32 = 100;
 const SOURCE_CHUNK_LIMIT: i32 = 8;
 const MAX_SOURCE_BYTES: usize = 512 * 1024;
-const COMPETITIVE_REMATCH_COOLDOWN: Duration = Duration::from_secs(300);
+const DEFAULT_COMPETITIVE_REMATCH_COOLDOWN: Duration = Duration::from_secs(300);
+const DEFAULT_INITIAL_RATING: i64 = 1000;
 const MAX_RECENT_PAIR_ENTRIES: usize = 16_384;
+
+fn competitive_rematch_cooldown() -> Duration {
+    std::env::var("SPELLWAKE_COMPETITIVE_REMATCH_COOLDOWN_SECONDS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&secs| secs <= 3600)
+        .map(Duration::from_secs)
+        .unwrap_or(DEFAULT_COMPETITIVE_REMATCH_COOLDOWN)
+}
 
 fn ordered_account_pair(a: Uuid, b: Uuid) -> (Uuid, Uuid) {
     if a <= b { (a, b) } else { (b, a) }
@@ -170,6 +180,18 @@ pub fn select_matchmaking_claims_with_cooldown(
     candidates: &[QueueCandidate],
     blocked_competitive_pairs: &BTreeSet<(Uuid, Uuid)>,
 ) -> Vec<ClaimSelection> {
+    select_matchmaking_claims_ranked(candidates, blocked_competitive_pairs, &HashMap::new())
+}
+
+/// Like [`select_matchmaking_claims_with_cooldown`], and orders competitive buckets by
+/// pure season rating (`(account_id, format_id) -> rating`, defaulting to `1000`) so
+/// closest-rated players pair first without inspecting deck contents.
+#[must_use]
+pub fn select_matchmaking_claims_ranked(
+    candidates: &[QueueCandidate],
+    blocked_competitive_pairs: &BTreeSet<(Uuid, Uuid)>,
+    ratings: &HashMap<(Uuid, Uuid), i64>,
+) -> Vec<ClaimSelection> {
     let mut buckets: BTreeMap<BucketKey, Vec<&QueueCandidate>> = BTreeMap::new();
     for candidate in candidates {
         if !(2..=6).contains(&candidate.seat_count) {
@@ -190,14 +212,37 @@ pub fn select_matchmaking_claims_with_cooldown(
     let mut used_intents: BTreeSet<Uuid> = BTreeSet::new();
     let mut claims = Vec::new();
 
-    // Pass 1: pair full human tables in deterministic bucket and queue-entry order.
+    // Pass 1: pair full human tables. Competitive buckets sort by pure rating first
+    // (closest rating neighbors pair together) with deterministic intent/entry tie-break.
     for (bucket, mut entries) in buckets.clone() {
-        entries.sort_by_key(|c| (c.intent_id, c.queue_entry_id));
-        loop {
+        if bucket.competitive {
+            entries.sort_by_key(|c| {
+                (
+                    ratings
+                        .get(&(c.account_id, c.format_id))
+                        .copied()
+                        .unwrap_or(DEFAULT_INITIAL_RATING),
+                    c.intent_id,
+                    c.queue_entry_id,
+                )
+            });
+        } else {
+            entries.sort_by_key(|c| (c.intent_id, c.queue_entry_id));
+        }
+        for anchor_idx in 0..entries.len() {
+            let anchor = entries[anchor_idx];
+            if used_accounts.contains(&anchor.account_id)
+                || used_intents.contains(&anchor.intent_id)
+            {
+                continue;
+            }
             let mut chosen: Vec<&QueueCandidate> = Vec::with_capacity(bucket.seat_count);
             let mut seen_accounts: BTreeSet<Uuid> = BTreeSet::new();
             let mut seen_intents: BTreeSet<Uuid> = BTreeSet::new();
-            for candidate in &entries {
+            seen_accounts.insert(anchor.account_id);
+            seen_intents.insert(anchor.intent_id);
+            chosen.push(anchor);
+            for candidate in &entries[(anchor_idx + 1)..] {
                 if used_accounts.contains(&candidate.account_id)
                     || used_intents.contains(&candidate.intent_id)
                     || seen_accounts.contains(&candidate.account_id)
@@ -224,7 +269,7 @@ pub fn select_matchmaking_claims_with_cooldown(
                 }
             }
             if chosen.len() < bucket.seat_count {
-                break;
+                continue;
             }
             let host_entry_id = chosen[0].queue_entry_id;
             let human_seats = chosen
@@ -308,19 +353,27 @@ impl MatchmakingSupervisor {
     }
 
     fn active_competitive_cooldowns(&self, now: Instant) -> BTreeSet<(Uuid, Uuid)> {
+        let cooldown = competitive_rematch_cooldown();
+        if cooldown.is_zero() {
+            return BTreeSet::new();
+        }
         let Ok(mut guard) = self.recent_competitive_pairs.lock() else {
             return BTreeSet::new();
         };
-        guard.retain(|_, ts| now.saturating_duration_since(*ts) < COMPETITIVE_REMATCH_COOLDOWN);
+        guard.retain(|_, ts| now.saturating_duration_since(*ts) < cooldown);
         guard.keys().copied().collect()
     }
 
     fn record_competitive_pairs(&self, accounts: &[Uuid], now: Instant) {
+        let cooldown = competitive_rematch_cooldown();
+        if cooldown.is_zero() {
+            return;
+        }
         let Ok(mut guard) = self.recent_competitive_pairs.lock() else {
             return;
         };
         if guard.len() > MAX_RECENT_PAIR_ENTRIES {
-            guard.retain(|_, ts| now.saturating_duration_since(*ts) < COMPETITIVE_REMATCH_COOLDOWN);
+            guard.retain(|_, ts| now.saturating_duration_since(*ts) < cooldown);
         }
         for i in 0..accounts.len() {
             for j in (i + 1)..accounts.len() {
@@ -422,7 +475,8 @@ impl MatchmakingSupervisor {
             .map(|c| (c.queue_entry_id, (c.account_id, c.competitive)))
             .collect();
         let blocked_pairs = self.active_competitive_cooldowns(now);
-        let claims = select_matchmaking_claims_with_cooldown(&candidates, &blocked_pairs);
+        let ratings = read_active_season_ratings(&client, &candidates);
+        let claims = select_matchmaking_claims_ranked(&candidates, &blocked_pairs, &ratings);
         for selection in claims {
             let request_id = Uuid::new_v4();
             let payload = json!({
@@ -471,6 +525,99 @@ impl MatchmakingSupervisor {
         }
         Ok(())
     }
+}
+
+#[derive(Deserialize)]
+struct ActiveSeasonRow {
+    id: Uuid,
+}
+
+#[derive(Deserialize)]
+struct ActiveRankRow {
+    account_id: Uuid,
+    format_id: Uuid,
+    rating: Value,
+}
+
+fn read_active_season_ratings(
+    client: &BackendClient,
+    candidates: &[QueueCandidate],
+) -> HashMap<(Uuid, Uuid), i64> {
+    let mut ratings = HashMap::new();
+    let accounts: BTreeSet<Uuid> = candidates
+        .iter()
+        .filter(|c| c.competitive)
+        .map(|c| c.account_id)
+        .collect();
+    let formats: BTreeSet<Uuid> = candidates
+        .iter()
+        .filter(|c| c.competitive)
+        .map(|c| c.format_id)
+        .collect();
+    if accounts.is_empty() || formats.is_empty() {
+        return ratings;
+    }
+    let Ok(season_bytes) = client.select_bytes_bounded(
+        "season",
+        &[
+            ("select", "id".to_owned()),
+            ("state", "eq.active".to_owned()),
+            ("order", "start_at.desc".to_owned()),
+            ("limit", "1".to_owned()),
+        ],
+        4096,
+    ) else {
+        return ratings;
+    };
+    let Ok(seasons) = serde_json::from_slice::<Vec<ActiveSeasonRow>>(&season_bytes) else {
+        return ratings;
+    };
+    let Some(season) = seasons.first() else {
+        return ratings;
+    };
+    let format_filter = format!(
+        "in.({})",
+        formats
+            .iter()
+            .map(Uuid::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let account_list: Vec<Uuid> = accounts.into_iter().collect();
+    for chunk in account_list.chunks(25) {
+        let in_list = format!(
+            "in.({})",
+            chunk
+                .iter()
+                .map(Uuid::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let Ok(rank_bytes) = client.select_bytes_bounded(
+            "rank",
+            &[
+                ("select", "account_id,format_id,rating".to_owned()),
+                ("season_id", format!("eq.{}", season.id)),
+                ("format_id", format_filter.clone()),
+                ("account_id", in_list),
+            ],
+            262_144,
+        ) else {
+            continue;
+        };
+        if let Ok(rows) = serde_json::from_slice::<Vec<ActiveRankRow>>(&rank_bytes) {
+            for row in rows {
+                let parsed = row
+                    .rating
+                    .as_i64()
+                    .or_else(|| row.rating.as_str().and_then(|s| s.parse::<i64>().ok()));
+                if let Some(value) = parsed {
+                    ratings.insert((row.account_id, row.format_id), value);
+                }
+            }
+        }
+    }
+    ratings
 }
 
 fn read_all_queue_work(client: &BackendClient) -> Result<Vec<QueueWorkIntent>, String> {
@@ -598,5 +745,123 @@ mod tests {
             .map(|s| s.queue_entry_id)
             .collect();
         assert_eq!(entries, vec![Uuid::from_u128(101), Uuid::from_u128(103)]);
+    }
+
+    #[test]
+    fn pairs_four_distinct_humans_for_cedh_ranked_by_rating() {
+        let p1 = candidate(1, 10, 101, true, 4, 0);
+        let p2 = candidate(2, 20, 102, true, 4, 0);
+        let p3 = candidate(3, 30, 103, true, 4, 0);
+        let p4 = candidate(4, 40, 104, true, 4, 0);
+        let p5 = candidate(5, 50, 105, true, 4, 0);
+        let fmt = Uuid::from_u128(100);
+        let ratings = HashMap::from([
+            ((p1.account_id, fmt), 1800),
+            ((p2.account_id, fmt), 1100),
+            ((p3.account_id, fmt), 1150),
+            ((p4.account_id, fmt), 1200),
+            ((p5.account_id, fmt), 900),
+        ]);
+        let claims =
+            select_matchmaking_claims_ranked(&[p1, p2, p3, p4, p5], &BTreeSet::new(), &ratings);
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].human_seats.len(), 4);
+        assert!(claims[0].ai_seats.is_empty());
+        let entries: Vec<Uuid> = claims[0]
+            .human_seats
+            .iter()
+            .map(|s| s.queue_entry_id)
+            .collect();
+        // Pure rating ascending: 900 (105), 1100 (102), 1150 (103), 1200 (104); 1800 (101) waits.
+        assert_eq!(
+            entries,
+            vec![
+                Uuid::from_u128(105),
+                Uuid::from_u128(102),
+                Uuid::from_u128(103),
+                Uuid::from_u128(104),
+            ]
+        );
+    }
+
+    #[test]
+    fn cedh_ranked_never_backfills_ai_with_three_humans() {
+        let p1 = candidate(1, 10, 101, true, 4, 3);
+        let p2 = candidate(2, 20, 102, true, 4, 3);
+        let p3 = candidate(3, 30, 103, true, 4, 3);
+        let claims = select_matchmaking_claims(&[p1, p2, p3]);
+        assert!(claims.is_empty());
+    }
+
+    #[test]
+    fn cedh_ranked_rematch_cooldown_blocks_all_pod_pairs() {
+        let sup = MatchmakingSupervisor::new(MatchmakingSupervisorConfig {
+            supabase_base: "http://127.0.0.1:55431".to_owned(),
+            supabase_secret_key: "test".to_owned(),
+            poll_interval: Duration::from_secs(1),
+        });
+        let accounts = [
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+        ];
+        let now = Instant::now();
+        sup.record_competitive_pairs(&accounts, now);
+        let blocked = sup.active_competitive_cooldowns(now);
+        // C(4, 2) = 6 distinct pairs blocked in a 4-player cEDH pod.
+        assert_eq!(blocked.len(), 6);
+        let p1 = candidate(1, 10, 101, true, 4, 0);
+        let p2 = candidate(2, 20, 102, true, 4, 0);
+        let p5 = candidate(5, 50, 105, true, 4, 0);
+        let p6 = candidate(6, 60, 106, true, 4, 0);
+        let p7 = candidate(7, 70, 107, true, 4, 0);
+        // p1 and p2 are on cooldown with each other, so p1 pairs with p5, p6, p7 instead of p2.
+        let claims = select_matchmaking_claims_with_cooldown(&[p1, p2, p5, p6, p7], &blocked);
+        assert_eq!(claims.len(), 1);
+        let entries: Vec<Uuid> = claims[0]
+            .human_seats
+            .iter()
+            .map(|s| s.queue_entry_id)
+            .collect();
+        assert_eq!(
+            entries,
+            vec![
+                Uuid::from_u128(101),
+                Uuid::from_u128(105),
+                Uuid::from_u128(106),
+                Uuid::from_u128(107),
+            ]
+        );
+    }
+
+    #[test]
+    fn cooldown_blocked_anchor_does_not_starve_other_four_player_pod() {
+        let p1 = candidate(1, 10, 101, true, 4, 0);
+        let p2 = candidate(2, 20, 102, true, 4, 0);
+        let p3 = candidate(3, 30, 103, true, 4, 0);
+        let p4 = candidate(4, 40, 104, true, 4, 0);
+        let p5 = candidate(5, 50, 105, true, 4, 0);
+        let mut blocked = BTreeSet::new();
+        // Lowest-rated anchor p1 is on cooldown with everyone else, while p2..p5 are all eligible.
+        for other in [p2.account_id, p3.account_id, p4.account_id, p5.account_id] {
+            blocked.insert(ordered_account_pair(p1.account_id, other));
+        }
+        let claims = select_matchmaking_claims_with_cooldown(&[p1, p2, p3, p4, p5], &blocked);
+        assert_eq!(claims.len(), 1);
+        let entries: Vec<Uuid> = claims[0]
+            .human_seats
+            .iter()
+            .map(|s| s.queue_entry_id)
+            .collect();
+        assert_eq!(
+            entries,
+            vec![
+                Uuid::from_u128(102),
+                Uuid::from_u128(103),
+                Uuid::from_u128(104),
+                Uuid::from_u128(105),
+            ]
+        );
     }
 }

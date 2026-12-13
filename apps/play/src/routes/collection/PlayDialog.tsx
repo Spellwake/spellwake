@@ -4,11 +4,15 @@ import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
-import { ActionButton, Dialog } from "@spellwake/ui";
+import { ActionButton, Dialog, RadioGroup } from "@spellwake/ui";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import type { PlayMode } from "../../decks/deck-sources";
-import type { FindMatchSource, MatchLength } from "../../play/find-match";
+import {
+  LENGTH_LABEL,
+  type FindMatchSource,
+  type MatchLength,
+} from "../../play/find-match";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./play-dialog.css";
 
@@ -54,15 +58,22 @@ export function PlayDialog({
   onClose: () => void;
 }): ReactElement {
   const [stopping, setStopping] = useState(false);
+  const [chosenLength, setChosenLength] = useState<MatchLength>("single");
   useToastFeedback(
     find.failure
       ? [{ id: "find-match-failure", tone: "error", text: find.failure }]
       : [],
   );
   const lengths = find.lengths;
-  const length: MatchLength = lengths?.single ? "single" : "three";
+  const hasBothLengths = !!(lengths?.single && lengths?.three);
+  const length: MatchLength = hasBothLengths
+    ? chosenLength
+    : lengths?.single
+      ? "single"
+      : "three";
   const canQueue = !!lengths && (lengths.single || lengths.three);
   const ranked = mode === "collection";
+  const activeSeatCount = find.seatCounts?.[length] ?? null;
   const QueueIcon = ranked ? Medal : Swords;
   const isStarting = find.phase === "starting";
 
@@ -81,6 +92,8 @@ export function PlayDialog({
         ? player.formatRankSealId
         : player.equippedSealId
       : DEFAULT_UNBADGED_SEAL_ID;
+    const searchingSeats =
+      find.searchingSeatCount ?? (find.terms !== null ? activeSeatCount : null);
     return (
       <Dialog
         open
@@ -112,7 +125,9 @@ export function PlayDialog({
             <p className={s.line}>Taking you to the table…</p>
           ) : (
             <p className={s.line}>
-              Searching for an opponent{" "}
+              {searchingSeats && searchingSeats > 2
+                ? `Searching for ${searchingSeats - 1} opponents`
+                : "Searching for an opponent"}{" "}
               {find.since !== null && <Elapsed since={find.since} />}
             </p>
           )}
@@ -130,39 +145,69 @@ export function PlayDialog({
       onClose={onClose}
       busy={isStarting}
     >
-      <div className={s.choices}>
-        <button
-          type="button"
-          className={s.choice}
-          disabled={isStarting || !canQueue}
-          onClick={() => void find.find(length, ranked)}
-        >
-          <QueueIcon className={s.choiceIcon} aria-hidden="true" />
-          <span className={s.choiceText}>
-            <span className={s.choiceTitle}>{ranked ? "Ranked" : "Find match"}</span>
-            <span className={s.choiceHint}>
-              {find.unavailableReason ?? (lengths === null
-                ? "Checking availability…"
-                : !canQueue
-                  ? `Unavailable for ${deck.format}`
-                  : ranked ? "Play for rank" : "Play unranked")}
+      <div className={s.options}>
+        {hasBothLengths && (
+          <div className={s.lengthRow}>
+            <RadioGroup
+              label="Match length"
+              treatment="chips"
+              value={length}
+              disabled={isStarting}
+              onValueChange={(value) => {
+                if (value === "single" || value === "three") {
+                  setChosenLength(value);
+                }
+              }}
+              options={[
+                { value: "single", label: LENGTH_LABEL.single },
+                { value: "three", label: LENGTH_LABEL.three },
+              ]}
+            />
+          </div>
+        )}
+        <div className={s.choices}>
+          <button
+            type="button"
+            className={s.choice}
+            disabled={isStarting || !canQueue}
+            onClick={() => void find.find(length, ranked)}
+          >
+            <QueueIcon className={s.choiceIcon} aria-hidden="true" />
+            <span className={s.choiceText}>
+              <span className={s.choiceTitle}>{ranked ? "Ranked" : "Find match"}</span>
+              <span className={s.choiceHint}>
+                {find.unavailableReason ?? (lengths === null
+                  ? "Checking availability…"
+                  : !canQueue
+                    ? `Unavailable for ${deck.format}`
+                    : ranked
+                      ? activeSeatCount === 4 &&
+                        deck.format.trim().toLowerCase() === "commander"
+                        ? "4-player cEDH · Play for rank"
+                        : activeSeatCount && activeSeatCount > 2
+                          ? `${activeSeatCount}-player · Play for rank`
+                          : "Play for rank"
+                      : activeSeatCount && activeSeatCount > 2
+                        ? `${activeSeatCount}-player · Play unranked`
+                        : "Play unranked")}
+              </span>
             </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className={s.choice}
-          disabled={isStarting}
-          onClick={onCreateTable}
-        >
-          <Users className={s.choiceIcon} aria-hidden="true" />
-          <span className={s.choiceText}>
-            <span className={s.choiceTitle}>Create table</span>
-            <span className={s.choiceHint}>
-              Host a custom game
+          </button>
+          <button
+            type="button"
+            className={s.choice}
+            disabled={isStarting}
+            onClick={onCreateTable}
+          >
+            <Users className={s.choiceIcon} aria-hidden="true" />
+            <span className={s.choiceText}>
+              <span className={s.choiceTitle}>Create table</span>
+              <span className={s.choiceHint}>
+                Host a custom game
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+        </div>
       </div>
     </Dialog>
   );

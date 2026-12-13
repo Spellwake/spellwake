@@ -5,6 +5,7 @@ import {
   enqueueRequest,
   queueChoices,
   queueEntries,
+  queueSeatCounts,
   searchTerms,
 } from "./find-match";
 
@@ -64,6 +65,74 @@ describe("the tables a format can be queued for", () => {
     expect(queueChoices(profiles, configurations, id(9))).toEqual({
       single: [],
       three: [],
+    });
+  });
+
+  test("excludes Collection-only Ranked queues in Open Play mode", () => {
+    const duelFmt = id(7);
+    const rankedConfigs = new Map([
+      [
+        DUEL,
+        [
+          configuration(0, "duel-ranked-bo1", duelFmt, "2", "bo1"),
+          configuration(1, "duel-ranked-bo3", duelFmt, "2", "bo3"),
+        ],
+      ],
+    ]);
+    expect(queueChoices(profiles, rankedConfigs, duelFmt, "collection")).toEqual({
+      single: [{ profileId: DUEL, configurationKey: "duel-ranked-bo1" }],
+      three: [{ profileId: DUEL, configurationKey: "duel-ranked-bo3" }],
+    });
+    expect(queueChoices(profiles, rankedConfigs, duelFmt, "open")).toEqual({
+      single: [],
+      three: [],
+    });
+  });
+
+  test("reports uniform seat counts per match length, respecting mode scoping", () => {
+    expect(queueSeatCounts(profiles, configurations, MODERN)).toEqual({
+      single: 2,
+      three: 2,
+    });
+    expect(queueSeatCounts(profiles, configurations, COMMANDER)).toEqual({
+      single: 4,
+      three: null,
+    });
+    const cedhConfigs = new Map([
+      [
+        FREE_FOR_ALL,
+        [configuration(0, "commander-ranked-bo1", COMMANDER, "4", "bo1")],
+      ],
+    ]);
+    expect(
+      queueSeatCounts(profiles, cedhConfigs, COMMANDER, "collection"),
+    ).toEqual({ single: 4, three: null });
+    expect(queueSeatCounts(profiles, cedhConfigs, COMMANDER, "open")).toEqual({
+      single: null,
+      three: null,
+    });
+    const mixedConfigs = new Map([
+      [DUEL, [configuration(0, "modern-2", MODERN, "2", "bo1")]],
+      [FREE_FOR_ALL, [configuration(0, "modern-4", MODERN, "4", "bo1")]],
+    ]);
+    expect(queueSeatCounts(profiles, mixedConfigs, MODERN)).toEqual({
+      single: null,
+      three: null,
+    });
+    const nonMatchmakingDifferentSeats = new Map([
+      [DUEL, [configuration(0, "modern-bo1", MODERN, "2", "bo1")]],
+      [PRIVATE_ONLY, [configuration(0, "modern-6p", MODERN, "6", "bo1")]],
+    ]);
+    expect(
+      queueSeatCounts(profiles, nonMatchmakingDifferentSeats, MODERN),
+    ).toEqual({ single: 2, three: null });
+    const invalidSeatConfigs = new Map([
+      [DUEL, [configuration(0, "modern-invalid", MODERN, "1", "bo1")]],
+      [FREE_FOR_ALL, [configuration(0, "modern-nan", MODERN, "abc", "bo3")]],
+    ]);
+    expect(queueSeatCounts(profiles, invalidSeatConfigs, MODERN)).toEqual({
+      single: null,
+      three: null,
     });
   });
 });
@@ -128,6 +197,24 @@ describe("the request that queues a deck", () => {
         choices,
       }),
     ).toBeNull();
+    expect(
+      enqueueRequest({
+        requestId: id(50),
+        mode: "open",
+        ranked: true,
+        deckRevisionId: id(60),
+        choices: [{ profileId: DUEL, configurationKey: "modern-ranked-bo1" }],
+      }),
+    ).toBeNull();
+    expect(
+      enqueueRequest({
+        requestId: id(50),
+        mode: "collection",
+        ranked: false,
+        deckRevisionId: id(60),
+        choices: [{ profileId: DUEL, configurationKey: "modern-ranked-bo1" }],
+      }),
+    ).toBeNull();
   });
 });
 
@@ -180,6 +267,12 @@ describe("the dialog's words", () => {
       "Modern · Best of three · Ranked",
     );
     expect(searchTerms("Modern", "single", false)).toBe("Modern · Single game");
+    expect(searchTerms("Modern", "single", true, 2)).toBe(
+      "Modern · Single game · Ranked",
+    );
+    expect(searchTerms("Commander", "single", true, 4)).toBe(
+      "Commander · 4-player · Single game · Ranked",
+    );
   });
 
   test("say why a search could not start", () => {

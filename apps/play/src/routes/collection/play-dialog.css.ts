@@ -60,6 +60,10 @@ export const options = style({
   flexDirection: "column",
   gap: "18px",
 });
+export const lengthRow = style({
+  display: "flex",
+  justifyContent: "center",
+});
 // The shared chips are sized for a pointer. On a touch screen each is a fingertip tall.
 globalStyle(`${options} label > span`, {
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },

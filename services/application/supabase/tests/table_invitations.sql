@@ -26,7 +26,7 @@ BEGIN
     (host,host_subject,'Host'||left(md5(host::text),12),'email_code',now(),'active'),
     (guest,guest_subject,'Guest'||left(md5(guest::text),12),'email_code',now(),'active');
   SELECT id INTO STRICT fmt FROM app.format WHERE key='commander';
-  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4;
+  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4 AND matchmaking_config IS NULL;
   INSERT INTO app.event(origin,host_account_id,play_mode,title,card_source,tournament_structure,
     table_profile_revision_id,format_id,target_seats,min_seats,allow_ai_bots,visibility,state)
     VALUES('player',host,'open','Commander','constructed','single_match',profile,fmt,2,2,true,'open','lobby')

@@ -964,7 +964,8 @@
         "house_bonus_max_players",
         "anchor_tz",
         "anchor_weekday",
-        "anchor_hour"
+        "anchor_hour",
+        "pod_seeding_mode"
       ],
       "supabase_auth_admin": []
     }
@@ -1894,7 +1895,8 @@
         "draft_pack_number",
         "draft_pick_number",
         "draft_picks_per_pack",
-        "draft_pick_mode"
+        "draft_pick_mode",
+        "pod_seeding_mode"
       ],
       "supabase_auth_admin": []
     }
@@ -4032,7 +4034,8 @@
         "share_host_decks",
         "target_bracket",
         "bracket_intent_notes",
-        "launch_event_id"
+        "launch_event_id",
+        "scheduled_event_id"
       ],
       "service_role": [
         "id",
@@ -4056,7 +4059,8 @@
         "share_host_decks",
         "target_bracket",
         "bracket_intent_notes",
-        "launch_event_id"
+        "launch_event_id",
+        "scheduled_event_id"
       ],
       "supabase_auth_admin": []
     }

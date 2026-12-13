@@ -130,7 +130,7 @@ BEGIN
     END IF;
   END;
   SELECT id INTO STRICT fmt FROM app.format WHERE key='commander';
-  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4;
+  SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4 AND matchmaking_config IS NULL;
   INSERT INTO auth.users(id) VALUES(subject);
   INSERT INTO app.account(id,auth_subject,username,sign_in_method,created_at,state)
     VALUES(host,subject,'Host'||left(md5(subject::text),12),'email_code',now(),'active');
