@@ -39,6 +39,7 @@ import {
   TabBar,
   RangeSlider,
   SelectMenu,
+  isLongOptionList,
   SettingSwitch,
   toast,
 } from "@spellwake/ui";
@@ -477,6 +478,7 @@ export function MatchSettings({
                 <span className={s.settingControl}>
                   <SelectMenu
                     label="Match room"
+                    searchable={isLongOptionList(rooms.length)}
                     value={roomChoice}
                     options={roomSelectOptions}
                     onValueChange={onRoomChange}

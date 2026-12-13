@@ -35,6 +35,7 @@ import {
   ConfirmationDialog,
   MultiSelect,
   SelectMenu,
+  isLongOptionList,
   SplitStageBackdrop,
   TextField,
   Tooltip,
@@ -1674,6 +1675,7 @@ export function CustomCardBuilderPage({
                 <div className={s.printingPickerWrap}>
                   <SelectMenu
                     label="Printing"
+                    searchable={isLongOptionList(printings.length)}
                     size="compact"
                     value={activePrinting.id}
                     options={(() => {
@@ -1709,6 +1711,7 @@ export function CustomCardBuilderPage({
                           return {
                             value: p.id,
                             label,
+                            keywords: [pSet?.code, numPart, p.finish, p.label].join(" "),
                             ...(pSet
                               ? {
                                   leading: (
@@ -1724,6 +1727,7 @@ export function CustomCardBuilderPage({
                         }),
                         {
                           value: ADD_PRINTING_VALUE,
+                          action: true,
                           label: "Add new printing",
                           leading: <Plus size={14} />,
                           dividerBefore: true,
@@ -2163,6 +2167,7 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Set</span>
                       <SelectMenu
                         label="Custom Set"
+                        searchable={isLongOptionList(availableSets.length)}
                         value={activePrinting.setId ?? activeSet?.id ?? NO_SET_VALUE}
                         options={[
                           ...availableSets.map((set) => ({
@@ -2182,6 +2187,7 @@ export function CustomCardBuilderPage({
                             ? [
                                 {
                                   value: EDIT_SET_VALUE,
+                                  action: true,
                                   label: `Edit ${activeSet.name}`,
                                   leading: <Pencil size={14} />,
                                   dividerBefore: true,
@@ -2190,6 +2196,7 @@ export function CustomCardBuilderPage({
                             : []),
                           {
                             value: CREATE_SET_VALUE,
+                            action: true,
                             label: "Create new set",
                             leading: <Plus size={14} />,
                             dividerBefore: !activeSet,
@@ -2307,8 +2314,6 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Border</span>
                       <SelectMenu
                         label="Border color"
-                        searchable
-                        searchPlaceholder="Search borders…"
                         value={activePrinting.borderColor ?? "black"}
                         disabled={
                           activePrinting.frameStyle === "borderless" ||
@@ -2329,8 +2334,6 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Security stamp</span>
                       <SelectMenu
                         label="Security stamp"
-                        searchable
-                        searchPlaceholder="Search security stamps…"
                         value={activePrinting.securityStamp ?? "auto"}
                         options={CUSTOM_SECURITY_STAMPS.map((item) => ({
                           value: item.value,

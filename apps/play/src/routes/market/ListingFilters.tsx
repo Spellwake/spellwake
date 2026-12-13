@@ -74,6 +74,7 @@ export function ListingFilters({
         <div>
           <SelectMenu
             label="Product type"
+            searchable
             value={query.kind}
             options={(Object.keys(KIND_LABELS) as ListingKind[]).map(
               (value) => ({ value, label: KIND_LABELS[value] }),
@@ -99,6 +100,7 @@ export function ListingFilters({
           <div>
             <SelectMenu
               label="Finish"
+              searchable
               value={query.finish}
               options={(Object.keys(FINISH_LABELS) as Finish[]).map(
                 (value) => ({ value, label: FINISH_LABELS[value] }),

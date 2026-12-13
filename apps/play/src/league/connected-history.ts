@@ -72,19 +72,25 @@ export function useConnectedHistory(): HistorySource {
   const [dismissed, setDismissed] = useState(false);
 
   const seasonsRead = useQuery({
-    queryKey: ["league-seasons", owner?.accountId, owner?.sessionId],
+    queryKey: ["league-seasons", owner?.accountId, owner?.sessionId, "history"],
     enabled: !!owner && !!services,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return [];
-      const result = await services.api.seasons(
-        await ownerBearer(services, owner),
-        null,
-        20,
-        signal,
-      );
-      if (result.status !== "success") return [];
-      return seasonPageSchema.parse(result.data).items;
+      const bearer = await ownerBearer(services, owner);
+      const seasons: z.infer<typeof seasonPageSchema>["items"] = [];
+      const seen = new Set<string>();
+      let after: string | null = null;
+      do {
+        const result = await services.api.seasons(bearer, after, 20, signal);
+        if (result.status !== "success") break;
+        const page = seasonPageSchema.parse(result.data);
+        seasons.push(...page.items);
+        after = page.nextCursor;
+        if (!after || seen.has(after)) break;
+        seen.add(after);
+      } while (!signal.aborted);
+      return seasons;
     },
   });
   const seasonOptions: readonly HistorySeasonOption[] = useMemo(

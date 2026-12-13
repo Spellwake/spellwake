@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ActionButton, EmptyState, LoadingState, toast } from "@spellwake/ui";
+import { ActionButton, EmptyState, LoadingState, SelectMenu, toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import * as s from "./moderation.css";
@@ -284,23 +284,23 @@ export function ModerationPage(): ReactElement {
         <div className={s.workspace}>
           <div className={s.panel}>
             <div className={s.toolbar}>
-              <select
-                className={s.select}
-                aria-label="Filter status"
+              <SelectMenu
+                label="Filter status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="open">Open</option>
-                <option value="in_review">In review</option>
-                <option value="resolved_action">Action taken</option>
-                <option value="resolved_warning">Warning issued</option>
-                <option value="dismissed">Dismissed</option>
-                <option value="all">All</option>
-              </select>
+                onValueChange={setStatusFilter}
+                options={[
+                  { value: "open", label: "Open" },
+                  { value: "in_review", label: "In review" },
+                  { value: "resolved_action", label: "Action taken" },
+                  { value: "resolved_warning", label: "Warning issued" },
+                  { value: "dismissed", label: "Dismissed" },
+                  { value: "all", label: "All" },
+                ]}
+              />
               <input
                 type="search"
                 aria-label="Search reports by player or reference"
-                className={s.select}
+                className={s.searchInput}
                 placeholder="Search player or ref…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -534,56 +534,40 @@ export function ModerationPage(): ReactElement {
                 <div className={s.stack}>
                   <h3 className={s.sectionHeading}>Decision</h3>
                   <div className={s.toolbar}>
-                    <select
-                      className={s.select}
-                      aria-label="Resolution outcome"
+                    <SelectMenu
+                      label="Resolution outcome"
                       value={outcome}
-                      onChange={(e) =>
-                        setOutcome(
-                          e.target.value as
-                            | "dismiss"
-                            | "warning"
-                            | "temporary_ban",
-                        )
-                      }
-                    >
-                      <option value="dismiss">Dismiss report</option>
-                      <option value="warning">Issue warning</option>
-                      <option value="temporary_ban">Apply temporary ban</option>
-                    </select>
+                      onValueChange={(value) => setOutcome(value as typeof outcome)}
+                      options={[
+                        { value: "dismiss", label: "Dismiss report" },
+                        { value: "warning", label: "Issue warning" },
+                        { value: "temporary_ban", label: "Apply temporary ban" },
+                      ]}
+                    />
                     {outcome !== "dismiss" && (
-                      <select
-                        className={s.select}
-                        aria-label="Restriction scope"
+                      <SelectMenu
+                        label="Restriction scope"
                         value={scope}
-                        onChange={(e) =>
-                          setScope(e.target.value as RestrictionScope)
-                        }
-                      >
-                        <option value="messaging">Messaging</option>
-                        <option value="matchmaking">Matchmaking</option>
-                        <option value="event_participation">
-                          Event participation
-                        </option>
-                        <option value="hosting">Hosting</option>
-                        <option value="full_suspension">Full suspension</option>
-                      </select>
+                        onValueChange={(value) => setScope(value as RestrictionScope)}
+                        options={[
+                          { value: "messaging", label: "Messaging" },
+                          { value: "matchmaking", label: "Matchmaking" },
+                          { value: "event_participation", label: "Event participation" },
+                          { value: "hosting", label: "Hosting" },
+                          { value: "full_suspension", label: "Full suspension" },
+                        ]}
+                      />
                     )}
                     {outcome === "temporary_ban" && (
-                      <select
-                        className={s.select}
-                        aria-label="Ban duration"
-                        value={durationMinutes}
-                        onChange={(e) =>
-                          setDurationMinutes(Number(e.target.value))
-                        }
-                      >
-                        {DURATION_PRESETS.map((p) => (
-                          <option key={p.minutes} value={p.minutes}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
+                      <SelectMenu
+                        label="Ban duration"
+                        value={String(durationMinutes)}
+                        onValueChange={(value) => setDurationMinutes(Number(value))}
+                        options={DURATION_PRESETS.map(({ minutes, label }) => ({
+                          value: String(minutes),
+                          label,
+                        }))}
+                      />
                     )}
                   </div>
                   {outcome !== "dismiss" && (

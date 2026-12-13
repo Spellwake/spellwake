@@ -27,7 +27,7 @@ import {
 } from "../../league/league-sources";
 import { Portrait } from "../../account/Portrait";
 import { StageEmpty } from "../../components/StageEmpty";
-import { isLimitedFormat } from "../../data/formats";
+import { formatOption, isLimitedFormat } from "../../data/formats";
 import { useArrival } from "../../lib/arrival";
 import { GAP_COPY, LeagueNotice } from "./LeagueParts";
 import { SeasonCountdown } from "./SeasonPage";
@@ -243,11 +243,7 @@ export function StandingsPage({
     [setPlayer],
   );
   const formatSelectOptions = useMemo(
-    () =>
-      formats.map((entry) => ({
-        value: entry.id,
-        label: entry.name,
-      })),
+    () => formats.map((entry) => formatOption(entry.name, entry.id)),
     [formats],
   );
   const seasonEndAt = ready?.season?.endAt ?? null;
@@ -397,6 +393,7 @@ export function StandingsPage({
         <div className={s.compactBar}>
           <SelectMenu
             label="Ranked format"
+            searchable
             value={format ?? formats[0]?.id ?? ""}
             options={formatSelectOptions}
             onValueChange={onFormat}

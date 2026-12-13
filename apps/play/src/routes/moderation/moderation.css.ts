@@ -40,7 +40,7 @@ export const textarea = style({
   },
 });
 
-export const select = style({
+export const searchInput = style({
   width: "100%",
   height: "42px",
   padding: "0 12px",
@@ -110,6 +110,8 @@ export const receiptCode = style({
 
 export const page = style({
   display: "flex",
+  minHeight: 0,
+  overflowY: "auto",
   flexDirection: "column",
   gap: "16px",
   maxWidth: "1280px",

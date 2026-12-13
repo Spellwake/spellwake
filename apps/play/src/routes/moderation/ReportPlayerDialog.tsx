@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { ActionButton, Dialog, toast } from "@spellwake/ui";
+import { ActionButton, Dialog, SelectMenu, toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import * as s from "./moderation.css";
@@ -210,20 +210,15 @@ export function ReportPlayerDialog({
       }
     >
       <div className={s.stack}>
-        <label className={s.fieldGroup}>
+        <div className={s.fieldGroup}>
           <span className={s.label}>Reason</span>
-          <select
-            className={s.select}
+          <SelectMenu
+            label="Reason"
             value={reason}
-            onChange={(e) => setReason(e.target.value as ReportReason)}
-          >
-            {REPORT_REASONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onValueChange={(value) => setReason(value as ReportReason)}
+            options={REPORT_REASONS}
+          />
+        </div>
 
         {selectableMessages.length > 0 && (
           <div className={s.fieldGroup}>

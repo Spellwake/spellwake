@@ -1272,23 +1272,22 @@ export function EventDeckbuildPage(): ReactElement {
         addLabel={(card) =>
           `Add ${card.name} to ${section === "main" ? "Main" : "Sideboard"}`
         }
-        addBlock={(card) =>
-          (section === "main"
+        addBlock={(card, destination = section) =>
+          (destination === "main"
             ? basics[card.spec.symbol]
             : sideBasics[card.spec.symbol]) >= MAX_BASIC_COPIES
             ? `Maximum ${MAX_BASIC_COPIES} copies of ${card.name}.`
             : null
         }
-        onSelect={(card) => {
+        onSelect={(card, source) => {
           setQuantityDraft(null);
           setQuantityError(null);
           setSelection({ origin: "basic", symbol: card.spec.symbol });
-          setPane("inspector");
+          if (source === "click") setPane("inspector");
         }}
-        onAdd={(card) => {
-          const spec = BASIC_LAND_BY_NAME.get(card.name);
-          if (!spec) return;
-          adjustBasic(spec.symbol, 1, false, section);
+        onAdd={(card, destination = section) => {
+          if (destination === "considering") return;
+          adjustBasic(card.spec.symbol, 1, false, destination);
         }}
       />
     </BuilderShell>

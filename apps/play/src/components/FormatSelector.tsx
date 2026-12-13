@@ -1,6 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { SelectMenu } from "@spellwake/ui";
-import { filterFormatsByScope, type FormatScope } from "../data/formats";
+import { filterFormatsByScope, formatOption, type FormatScope } from "../data/formats";
 import type { FormatChoice } from "../decks/deck-sources";
 
 export const ALL_FORMATS_LABEL = "All formats";
@@ -41,10 +41,9 @@ export function FormatSelector({
   const options = useMemo(() => {
     const scoped = filterFormatsByScope(formats, scope);
     const sorted = [...scoped].sort((a, b) => a.name.localeCompare(b.name));
-    const items = sorted.map(({ id, name }) => ({
-      value: valueMode === "id" ? id : name,
-      label: name,
-    }));
+    const items = sorted.map(({ id, name }) =>
+      formatOption(name, valueMode === "id" ? id : name),
+    );
     return includeAll
       ? [{ value: allLabel, label: allLabel }, ...items]
       : items;
@@ -53,6 +52,7 @@ export function FormatSelector({
   return (
     <SelectMenu
       label={label}
+      searchable
       variant={variant}
       value={value}
       options={options}

@@ -2,11 +2,23 @@ import { describe, expect, test } from "bun:test";
 import {
   CONSTRUCTED_FORMAT_NAMES,
   filterFormatsByScope,
+  formatOption,
   isConstructedFormat,
   isLimitedFormat,
 } from "./formats";
 
 describe("format classification", () => {
+  test("format aliases preserve name and ID selections", () => {
+    expect(formatOption("Commander", "fmt-1")).toEqual({
+      value: "fmt-1",
+      label: "Commander",
+      keywords: "edh",
+    });
+    expect(formatOption("Canadian Highlander").keywords).toContain("canlander");
+    expect(formatOption("Pauper Commander").value).toBe("Pauper Commander");
+  });
+
+
   test("classifies Draft and Sealed as limited, never constructed", () => {
     expect(isLimitedFormat("Draft")).toBe(true);
     expect(isLimitedFormat("Sealed")).toBe(true);

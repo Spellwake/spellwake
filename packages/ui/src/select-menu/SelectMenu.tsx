@@ -20,6 +20,7 @@ import {
 } from "@floating-ui/react-dom";
 import { Check, ChevronDown, Search } from "../icons";
 import * as s from "../controls.css";
+import { filterSelectOptions } from "./search-options";
 import { designPixels } from "../design-pixels";
 
 export interface SelectOption {
@@ -33,6 +34,8 @@ export interface SelectOption {
   secondary?: ReactNode;
   /** Optional extra search terms matched when `searchable` is enabled. */
   keywords?: string;
+  /** Keep commands below filtered choices, without selecting them by default. */
+  action?: boolean;
   /** Optional hairline divider rendered immediately above this option in the menu. */
   dividerBefore?: boolean;
   disabled?: boolean;
@@ -77,7 +80,7 @@ function SearchableSelectMenu({
   const listboxId = useId();
   const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
-  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [highlightedValue, setHighlightedValue] = useState<string | null>(null);
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(
     null,
   );
@@ -90,58 +93,18 @@ function SearchableSelectMenu({
   const usesOptionLeading = selectedOption?.leading !== undefined;
   const isCompact = size === "compact";
 
-  const filtered = useMemo(() => {
-    const rawQuery = query.trim();
-    if (!rawQuery) return options;
-
-    // Normalize punctuation/hyphens to spaces so "pre-release" matches "Prerelease"
-    // and multi-word queries like "star prerelease" match "Star Trek Prerelease Pack".
-    const normalize = (s: string) =>
-      s
-        .toLowerCase()
-        .normalize("NFKD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/['’]/g, "")
-        .replace(/[^a-z0-9]+/g, " ")
-        .trim();
-
-    const compact = (s: string) => normalize(s).replace(/\s+/g, "");
-
-    const qNorm = normalize(rawQuery);
-    const qCompact = compact(rawQuery);
-    const tokens = qNorm.split(/\s+/).filter(Boolean);
-    if (tokens.length === 0) return options;
-
-    const scored: Array<{ opt: SelectOption; score: number }> = [];
-    for (const opt of options) {
-      const labelNorm = normalize(opt.label);
-      const hayNorm = `${labelNorm} ${normalize(opt.keywords ?? "")} ${normalize(opt.value)}`;
-      const hayCompact = `${compact(opt.label)} ${compact(opt.keywords ?? "")}`;
-
-      // Every token must match either as a word/substring in normalized text
-      // or inside the space-collapsed compact string (handles "pre-release" <-> "prerelease").
-      const allMatch =
-        tokens.every(
-          (tok) => hayNorm.includes(tok) || hayCompact.includes(tok),
-        ) || (qCompact.length >= 3 && hayCompact.includes(qCompact));
-      if (!allMatch) continue;
-
-      let score = 0;
-      if (labelNorm === qNorm || compact(opt.label) === qCompact) score = 3;
-      else if (
-        labelNorm.startsWith(qNorm) ||
-        compact(opt.label).startsWith(qCompact)
-      )
-        score = 2;
-      else if (labelNorm.includes(qNorm) || compact(opt.label).includes(qCompact))
-        score = 1;
-      scored.push({ opt, score });
-    }
-
-    return scored
-      .sort((a, b) => b.score - a.score)
-      .map((entry) => entry.opt);
-  }, [options, query]);
+  const filtered = useMemo(
+    () => filterSelectOptions(options, query),
+    [options, query],
+  );
+  const defaultValue = query.trim() ? null : value;
+  const current = filtered.findIndex(
+    (opt) => opt.value === (highlightedValue ?? defaultValue) && !opt.disabled,
+  );
+  const firstChoice = filtered.findIndex((opt) => !opt.disabled && !opt.action);
+  const highlightedIndex = current >= 0 ? current : firstChoice;
+  const activeId =
+    highlightedIndex < 0 ? undefined : `${listboxId}-${highlightedIndex}`;
 
   const viewportBoundary =
     typeof document !== "undefined" ? document.documentElement : undefined;
@@ -161,12 +124,12 @@ function SearchableSelectMenu({
         apply({ rects, availableWidth, availableHeight, elements }) {
           const fixedWidth = Math.min(
             Math.max(rects.reference.width, 320),
-            Math.max(240, availableWidth),
+            Math.max(0, availableWidth),
           );
           elements.floating.style.width = `${fixedWidth}px`;
           elements.floating.style.minWidth = `${fixedWidth}px`;
           elements.floating.style.maxWidth = `min(${fixedWidth}px, calc(100vw - 20px))`;
-          elements.floating.style.maxHeight = `${Math.max(180, Math.min(340, availableHeight))}px`;
+          elements.floating.style.maxHeight = `${Math.max(0, Math.min(340, availableHeight))}px`;
         },
       }),
     ],
@@ -199,12 +162,9 @@ function SearchableSelectMenu({
   useEffect(() => {
     if (!open) {
       setQuery("");
+      setHighlightedValue(null);
       return;
     }
-    const activeIdx = filtered.findIndex(
-      (opt) => opt.value === value && !opt.disabled,
-    );
-    setHighlightedIndex(activeIdx >= 0 ? activeIdx : 0);
     const raf = window.requestAnimationFrame(() => {
       searchInputRef.current?.focus({ preventScroll: true });
     });
@@ -212,8 +172,9 @@ function SearchableSelectMenu({
   }, [open]);
 
   useEffect(() => {
-    setHighlightedIndex(0);
-  }, [query]);
+    if (!open || !activeId) return;
+    document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+  }, [open, activeId, query]);
 
   useEffect(() => {
     if (!open) return;
@@ -229,7 +190,7 @@ function SearchableSelectMenu({
       setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
@@ -253,11 +214,12 @@ function SearchableSelectMenu({
 
   const moveHighlight = (delta: 1 | -1) => {
     if (filtered.length === 0) return;
-    let next = highlightedIndex;
+    let next = highlightedIndex < 0 && delta < 0 ? 0 : highlightedIndex;
     for (let step = 0; step < filtered.length; step += 1) {
       next = (next + delta + filtered.length) % filtered.length;
-      if (!filtered[next]?.disabled) {
-        setHighlightedIndex(next);
+      const option = filtered[next];
+      if (option && !option.disabled) {
+        setHighlightedValue(option.value);
         return;
       }
     }
@@ -281,6 +243,12 @@ function SearchableSelectMenu({
         data-variant={variant === "toolbar" ? "toolbar" : undefined}
         data-size={isCompact ? "compact" : undefined}
         data-state={open ? "open" : "closed"}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
         onClick={() => setOpen((prev) => !prev)}
       >
         <span
@@ -355,13 +323,26 @@ function SearchableSelectMenu({
               <input
                 ref={searchInputRef}
                 type="text"
+                role="combobox"
+                aria-expanded="true"
+                aria-autocomplete="list"
+                aria-controls={listboxId}
+                aria-activedescendant={activeId}
+                autoComplete="off"
                 className={s.selectSearchInput}
                 aria-label={`Search ${label}`}
                 placeholder={searchPlaceholder}
                 value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
+                onChange={(event) => {
+                  setQuery(event.currentTarget.value);
+                  setHighlightedValue(null);
+                }}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowDown") {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === "Tab") {
+                    setOpen(false);
+                    triggerElRef.current?.focus({ preventScroll: true });
+                  } else if (event.key === "ArrowDown") {
                     event.preventDefault();
                     moveHighlight(1);
                   } else if (event.key === "ArrowUp") {
@@ -381,23 +362,25 @@ function SearchableSelectMenu({
               aria-label={label}
               className={s.viewport}
             >
-              {filtered.length === 0 ? (
-                <div className={s.selectEmpty}>
+              {filtered.every((opt) => opt.action) && (
+                <div role="status" className={s.selectEmpty}>
                   {options.length === 0 ? emptyMessage : "No matches"}
                 </div>
-              ) : (
+              )}
+              {filtered.length > 0 &&
                 filtered.map((option, idx) => {
                   const isSelected = option.value === value;
                   const isHighlighted = idx === highlightedIndex;
                   return (
                     <Fragment key={option.value}>
-                      {option.dividerBefore && !query.trim() && (
+                      {option.dividerBefore && (!query.trim() || option.action) && (
                         <div
                           className={s.dividerLineHorizontal}
                           style={{ marginBlock: "5px" }}
                         />
                       )}
                       <div
+                        id={`${listboxId}-${idx}`}
                         role="option"
                         aria-selected={isSelected}
                         aria-disabled={option.disabled || undefined}
@@ -406,7 +389,11 @@ function SearchableSelectMenu({
                         data-state={isSelected ? "checked" : "unchecked"}
                         data-highlighted={isHighlighted ? "" : undefined}
                         data-disabled={option.disabled ? "" : undefined}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onMouseMove={() => {
+                          if (!option.disabled && !isHighlighted) {
+                            setHighlightedValue(option.value);
+                          }
+                        }}
                         onMouseDown={(event) => {
                           event.preventDefault();
                           choose(option);
@@ -513,8 +500,7 @@ function SearchableSelectMenu({
                       </div>
                     </Fragment>
                   );
-                })
-              )}
+                })}
             </div>
           </div>,
           targetContainer,
@@ -523,7 +509,15 @@ function SearchableSelectMenu({
   );
 }
 
-export function SelectMenu({
+export function SelectMenu(props: SelectMenuProps) {
+  return props.searchable ? (
+    <SearchableSelectMenu {...props} />
+  ) : (
+    <PlainSelectMenu {...props} />
+  );
+}
+
+function PlainSelectMenu({
   label,
   options,
   leadingIcon,
@@ -531,26 +525,11 @@ export function SelectMenu({
   placeholder,
   variant = "form",
   size = "default",
-  searchable = false,
-  searchPlaceholder,
+  searchable: _searchable,
+  searchPlaceholder: _searchPlaceholder,
+  emptyMessage: _emptyMessage,
   ...props
 }: SelectMenuProps) {
-  if (searchable) {
-    return (
-      <SearchableSelectMenu
-        label={label}
-        options={options}
-        variant={variant}
-        size={size}
-        searchable
-        {...(leadingIcon !== undefined ? { leadingIcon } : {})}
-        {...(valuePrefix !== undefined ? { valuePrefix } : {})}
-        {...(placeholder !== undefined ? { placeholder } : {})}
-        {...(searchPlaceholder !== undefined ? { searchPlaceholder } : {})}
-        {...props}
-      />
-    );
-  }
   const selectedOption = options.find((option) => option.value === props.value);
   const triggerLeading = selectedOption?.leading ?? leadingIcon;
   const usesOptionLeading = selectedOption?.leading !== undefined;

@@ -778,6 +778,20 @@ export function CubeBuilderRoute(): ReactElement {
     if ((!isNew && detailQuery.isError) || !hydratedCube) {
       return { status: "unavailable" };
     }
+    // The previous result set must not be actionable while the query debounces.
+    const searchState = (): "idle" | "loading" | "failed" | "ready" => {
+      if (!hasSearchQuery) return "idle";
+      if (debouncedQuery !== trimmedQuery) return "loading";
+      if (isCollectionCube) {
+        if (
+          collectionCards.status === "loading" ||
+          (matchesUnlimitedBasicQuery && richSearch.isPending)
+        ) return "loading";
+        return collectionCards.status === "unavailable" ? "failed" : "ready";
+      }
+      if (richSearch.isPending) return "loading";
+      return richSearch.isError ? "failed" : "ready";
+    };
     return {
       status: "ready",
       cube: hydratedCube,
@@ -789,21 +803,7 @@ export function CubeBuilderRoute(): ReactElement {
         setColor: setSearchColor,
         type: searchType,
         setType: setSearchType,
-        state:
-          debouncedQuery.length === 0
-            ? "idle"
-            : isCollectionCube
-              ? collectionCards.status === "loading" ||
-                (matchesUnlimitedBasicQuery && richSearch.isPending)
-                ? "loading"
-                : collectionCards.status === "unavailable"
-                  ? "failed"
-                  : "ready"
-              : richSearch.isPending
-                ? "loading"
-                : richSearch.isError
-                  ? "failed"
-                  : "ready",
+        state: searchState(),
         results: searchResults,
       },
       save,
@@ -820,6 +820,8 @@ export function CubeBuilderRoute(): ReactElement {
     hydratedCube,
     appearanceOptions,
     searchQuery,
+    hasSearchQuery,
+    trimmedQuery,
     searchColor,
     searchType,
     debouncedQuery,

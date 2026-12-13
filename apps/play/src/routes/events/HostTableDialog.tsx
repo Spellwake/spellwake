@@ -1,3 +1,4 @@
+import { formatOption } from "../../data/formats";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/icons";
@@ -737,7 +738,7 @@ export function HostTableDialog({
   const formatOptions = useMemo<SelectOption[]>(
     () =>
       formats
-        .map((f) => ({ value: f.id, label: f.name }))
+        .map((f) => formatOption(f.name, f.id))
         .sort((a, b) => a.label.localeCompare(b.label)),
     [formats],
   );
@@ -1404,8 +1405,6 @@ export function HostTableDialog({
                 <span className={s.modalFieldLabel}>Limited event</span>
                 <SelectMenu
                   label="Limited event"
-                  searchable
-                  searchPlaceholder="Search events…"
                   value={limitedType}
                   options={LIMITED_EVENT_OPTIONS}
                   onValueChange={(v) => setLimitedType(v as LimitedEventType)}
@@ -1435,8 +1434,6 @@ export function HostTableDialog({
               <span className={s.modalFieldLabel}>Structure</span>
               <SelectMenu
                 label="Structure"
-                searchable={supportsTournament}
-                searchPlaceholder="Search structure…"
                 value={effectiveStructure}
                 options={STRUCTURE_OPTIONS}
                 disabled={!supportsTournament}
@@ -1448,8 +1445,6 @@ export function HostTableDialog({
               <span className={s.modalFieldLabel}>Seats</span>
               <SelectMenu
                 label="Seats"
-                searchable={hasVariableSeats}
-                searchPlaceholder="Search seats…"
                 value={seatsValue}
                 options={seatOptions}
                 disabled={!hasVariableSeats}

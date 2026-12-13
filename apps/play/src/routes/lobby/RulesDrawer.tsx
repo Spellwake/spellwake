@@ -1,3 +1,4 @@
+import { formatOption } from "../../data/formats";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, X } from "@spellwake/ui/icons";
 import { ActionButton, Dialog, RadioGroup, SelectMenu, toast } from "@spellwake/ui";
@@ -60,6 +61,7 @@ export function RulesDrawer({
     value: string,
     options: readonly string[],
     onPick: (value: string) => void,
+    kind: "format" | "setting" = "setting",
   ): ReactElement => (
     <div className={s.field}>
       <span>{label}</span>
@@ -67,7 +69,10 @@ export function RulesDrawer({
         <SelectMenu
           label={label}
           value={value}
-          options={options.map((option) => ({ value: option, label: option }))}
+          searchable={kind === "format"}
+          options={options.map((option) =>
+            kind === "format" ? formatOption(option) : { value: option, label: option },
+          )}
           onValueChange={onPick}
           disabled={command.isBusy}
         />
@@ -95,12 +100,17 @@ export function RulesDrawer({
   );
   const body = (
     <>
-      {select("Format", draft.format, choices.formats, (format) =>
-        change(
-          isCommanderFormatLabel(format)
-            ? { format }
-            : { format, targetBracket: null, bracketIntentNotes: null },
-        ),
+      {select(
+        "Format",
+        draft.format,
+        choices.formats,
+        (format) =>
+          change(
+            isCommanderFormatLabel(format)
+              ? { format }
+              : { format, targetBracket: null, bracketIntentNotes: null },
+          ),
+        "format",
       )}
       {select(
         "Table rules",

@@ -16,6 +16,7 @@ import {
   EmptyState,
   NotificationDot,
   SelectMenu,
+  isLongOptionList,
   TextField,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -147,11 +148,16 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
     [ready?.packs],
   );
   // The set menu lists the sets owned, and stays the same while searching.
-  const sets = useMemo(
-    () => [...new Set(packs.map((pack) => pack.setName))],
-    [packs],
-  );
-  const chosenSet = setName && sets.includes(setName) ? setName : null;
+  const sets = useMemo(() => {
+    const codesByName = new Map<string, Set<string>>();
+    for (const pack of packs) {
+      const codes = codesByName.get(pack.setName) ?? new Set<string>();
+      if (pack.setCode) codes.add(pack.setCode);
+      codesByName.set(pack.setName, codes);
+    }
+    return codesByName;
+  }, [packs]);
+  const chosenSet = setName && sets.has(setName) ? setName : null;
   const needle = query.trim().toLowerCase();
   const visible = useMemo(() => {
     const filtered = packs.filter(
@@ -298,12 +304,17 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           <div className={s.filterSelect}>
             <SelectMenu
               label="Set"
+              searchable={isLongOptionList(sets.size)}
               variant="toolbar"
               value={chosenSet ?? ALL_SETS}
-              options={[ALL_SETS, ...sets].map((value) => ({
-                value,
-                label: value,
-              }))}
+              options={[
+                { value: ALL_SETS, label: ALL_SETS },
+                ...Array.from(sets, ([name, codes]) => ({
+                  value: name,
+                  label: name,
+                  keywords: [...codes].join(" "),
+                })),
+              ]}
               onValueChange={(value) =>
                 void setSetName(value === ALL_SETS ? null : value)
               }

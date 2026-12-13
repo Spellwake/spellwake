@@ -6,6 +6,7 @@ import {
   QuantityControl,
   RadioGroup,
   SelectMenu,
+  isLongOptionList,
   SettingSwitch,
   TabBar,
 } from "@spellwake/ui";
@@ -499,6 +500,9 @@ export function CubeDraftRulesDialog({
                               label={`Slot ${index + 1} tag`}
                               value={currentKey}
                               options={rowOptions}
+                              searchable={isLongOptionList(
+                                rowOptions.filter((opt) => opt.value !== WILDCARD_TAG).length,
+                              )}
                               onValueChange={(value) => {
                                 const nextTag =
                                   value === WILDCARD_TAG ? null : value;

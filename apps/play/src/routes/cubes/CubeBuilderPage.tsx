@@ -13,6 +13,7 @@ import {
   EmptyState,
   QuantityControl,
   SelectMenu,
+  isLongOptionList,
   TextField,
   Tooltip,
   toast,
@@ -1330,8 +1331,10 @@ function ReadyCubeBuilder({
                 const entryTags = selectedEntry.tags.filter(
                   (t) => t !== CONSIDERING_TAG,
                 );
+                const needle = tagInput.trim().replace(/^#/, "").toLowerCase();
                 const suggestedTags = allTags.filter(
-                  (t) => !entryTags.includes(t),
+                  (tag) =>
+                    !entryTags.includes(tag) && tag.toLowerCase().includes(needle),
                 );
                 return (
                   <div ref={tagDockRef} className={s.inspectorTagDock}>
@@ -1764,6 +1767,7 @@ function ReadyCubeBuilder({
             <span className={s.sortBox}>
               <SelectMenu
                 label="Filter by tag"
+                searchable={isLongOptionList(allTags.length)}
                 leadingIcon={<Tag />}
                 value={tagFilter}
                 options={[
@@ -1849,11 +1853,16 @@ function ReadyCubeBuilder({
         searchWrapRef={searchWrapRef}
         searchListRef={searchListRef}
         addLabel={(card) => `Add ${card.name} to cube`}
-        onSelect={(card, fromArrow) => {
-          commitCubeSelection(selectedId, card, Boolean(fromArrow));
-          if (!fromArrow) setPane("inspector");
+        onSelect={(card, source) => {
+          commitCubeSelection(selectedId, card, source === "arrow");
+          if (source === "click") setPane("inspector");
         }}
-        onAdd={(card) => addCardToCube(card)}
+        onAdd={(card, destination = section) =>
+          addCardToCube(
+            card,
+            destination === "sideboard" ? "considering" : destination,
+          )
+        }
       />
     </BuilderShell>
   );

@@ -33,6 +33,19 @@ export const CONSTRUCTED_FORMAT_NAMES = [
   "Vintage",
 ] as const;
 
+const FORMAT_ALIASES: Readonly<Record<string, string>> = {
+  "canadian highlander": "canlander",
+  commander: "edh",
+  "duel commander": "duel edh 1v1",
+  "pauper commander": "pedh pauper edh",
+  "old school 93/94": "oldschool 9394",
+};
+
+/** Keep both name-based filters and ID-based pickers searchable by common format names. */
+export function formatOption(label: string, value = label) {
+  return { value, label, keywords: FORMAT_ALIASES[label.toLowerCase()] ?? "" };
+}
+
 const LIMITED_FORMAT_PATTERN = /\b(draft|sealed|limited|cube)\b/i;
 const EXCLUDED_DIGITAL_FORMAT_PATTERN =
   /^(alchemy|historic|timeless|brawl|standardbrawl)$/i;
