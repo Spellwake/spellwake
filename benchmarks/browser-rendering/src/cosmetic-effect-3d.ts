@@ -480,10 +480,12 @@ export function mountCosmeticEffect3D(
   let lastY = 0;
   let userDragged = false;
 
+  const liveId = `effect-stage:${spec.mode}:${Math.random().toString(36).slice(2)}`;
   const onPointerDown = (event: PointerEvent): void => {
     if (!event.isPrimary || event.button !== 0) return;
     dragging = true;
     userDragged = true;
+    sharedWebGLStudio.setInteracting(liveId, true);
     lastX = event.clientX;
     lastY = event.clientY;
     displayCanvas.setPointerCapture(event.pointerId);
@@ -510,6 +512,7 @@ export function mountCosmeticEffect3D(
   };
   const endDrag = (): void => {
     dragging = false;
+    sharedWebGLStudio.setInteracting(liveId, false);
     displayCanvas.style.cursor = "grab";
     wakeStage();
   };
@@ -551,7 +554,7 @@ export function mountCosmeticEffect3D(
   const startTime = performance.now();
 
   const unregisterLive = sharedWebGLStudio.registerLive({
-    id: `effect-stage:${spec.mode}:${Math.random().toString(36).slice(2)}`,
+    id: liveId,
     isActive: () => {
       if (disposed) return false;
       if (typeof document !== "undefined" && document.hidden) return false;
@@ -588,7 +591,7 @@ export function mountCosmeticEffect3D(
       camera.position.set(0, lookY + (baseCamY - lookY) * zoomRatio, camZ);
       camera.lookAt(0, lookY, 0);
       pivot.rotation.set(rotX, rotY, 0);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = sharedWebGLStudio.previewDpr(dragging);
       sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -604,6 +607,7 @@ export function mountCosmeticEffect3D(
   return {
     dispose: () => {
       disposed = true;
+      sharedWebGLStudio.setInteracting(liveId, false);
       unregisterLive();
       resizeObserver.disconnect();
       if (typeof document !== "undefined") {

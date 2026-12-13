@@ -110,9 +110,9 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
       start=max(start,closest-pad);
       end=min(end,closest+pad);
       if(end<=start)discard;
-      int steps=${tabletop ? "84" : "128"};
+      int steps=${tabletop ? "32" : "72"};
       float stepSize=(end-start)/float(steps);
-      float shift=.5;
+      float shift=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
       vec3 p=ro+rd*(start+stepSize*shift);
       float t=phase*tau;
       vec3 radiance=vec3(0.);
@@ -158,7 +158,7 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
         float s=max(skin,tongues);
         float fade=falloff*tail*smoothstep(.0,.137,y)*(1.-smoothstep(1.13,1.43,length(p.xz)));
         float base=band((y-.161)/.187)*band(length(p.xz)/.298);
-        float edge=band(s/${tabletop ? ".043" : ".035"});
+        float edge=band(s/${tabletop ? ".043" : ".040"});
         float ribbon=band((s-.012)/.025);
         float fire=smoothstep(-.033,.129,s);
         float rootHeat=1.-smoothstep(.119,.727,y+.121*field.a);
@@ -183,7 +183,7 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
         float opacity=(fire*2.56+edge*1.27+2.74*heart+1.67*front*fire+base*3.)*fade;
         radiance+=trans*light*fade*stepSize*1.81;
         trans*=exp(-opacity*stepSize);
-        if(trans<.004)break;
+        if(trans<.012)break;
       }
       vec3 shine=coal(ro,rd,-1.)+coal(ro,rd,1.);
       radiance+=vec3(.002,.125,.069)*(1.-trans);

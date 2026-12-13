@@ -1965,12 +1965,15 @@ export function mountCosmeticSleeve3D(
   const worldToViewMat = new THREE.Matrix3();
   const cardWorldMat = new THREE.Matrix3();
 
+  const liveId = `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`;
   const onControlsStart = (): void => {
     orbitDragging = true;
+    if (!options.tileFraming) sharedWebGLStudio.setInteracting(liveId, true);
     bumpActive(600);
   };
   const onControlsEnd = (): void => {
     orbitDragging = false;
+    if (!options.tileFraming) sharedWebGLStudio.setInteracting(liveId, false);
     bumpActive(600);
   };
   const onControlsChange = (): void => bumpActive(450);
@@ -2004,7 +2007,7 @@ export function mountCosmeticSleeve3D(
   }
 
   const unregisterLive = sharedWebGLStudio.registerLive({
-    id: `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
+    id: liveId,
     isActive: () => {
       if (disposed || !compiled) return false;
       if (
@@ -2078,7 +2081,9 @@ export function mountCosmeticSleeve3D(
         .applyMatrix3(worldToViewMat)
         .normalize();
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = options.tileFraming
+        ? Math.min(window.devicePixelRatio || 1, 2)
+        : sharedWebGLStudio.previewDpr(orbitDragging);
       const ok = sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -2125,6 +2130,7 @@ export function mountCosmeticSleeve3D(
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (!options.tileFraming) sharedWebGLStudio.setInteracting(liveId, false);
       unregisterLive();
       ro?.disconnect();
       controls.removeEventListener("start", onControlsStart);
@@ -2190,8 +2196,9 @@ export function renderCosmeticSleeveTile3D(
 
     const promise = new Promise<string | null>((resolve) => {
       sleeveTileQueue = sleeveTileQueue.then(
-        () =>
-          new Promise<void>((done) => {
+        async () => {
+          await sharedWebGLStudio.waitUntilNotInteracting();
+          await new Promise<void>((done) => {
             if (
               abortedAll ||
               typeof document === "undefined" ||
@@ -2223,29 +2230,45 @@ export function renderCosmeticSleeveTile3D(
               if (finished) return;
               finished = true;
               if (timeoutId !== null) window.clearTimeout(timeoutId);
-              sharedWebGLStudio.wake();
-              window.requestAnimationFrame(() => {
-                window.requestAnimationFrame(() => {
-                  let dataUrl: string | null = null;
-                  try {
-                    const canvas = host.querySelector("canvas");
-                    if (
-                      canvas &&
-                      canvas.dataset.blitted === "1" &&
-                      canvas.width > 0 &&
-                      canvas.height > 0
-                    ) {
-                      dataUrl = canvas.toDataURL("image/png");
-                      SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
-                    }
-                  } catch {
-                    dataUrl = null;
-                  }
+              const runCapture = (): void => {
+                if (abortedAll) {
                   handle?.dispose();
-                  resolve(dataUrl);
+                  resolve(null);
                   done();
+                  return;
+                }
+                sharedWebGLStudio.wake();
+                window.requestAnimationFrame(() => {
+                  window.requestAnimationFrame(() => {
+                    let dataUrl: string | null = null;
+                    try {
+                      const canvas = host.querySelector("canvas");
+                      if (
+                        canvas &&
+                        canvas.dataset.blitted === "1" &&
+                        canvas.width > 0 &&
+                        canvas.height > 0
+                      ) {
+                        const webp = canvas.toDataURL("image/webp", 0.9);
+                        dataUrl = webp.startsWith("data:image/webp")
+                          ? webp
+                          : canvas.toDataURL("image/png");
+                        SLEEVE_TILE_3D_CACHE.set(key, dataUrl);
+                      }
+                    } catch {
+                      dataUrl = null;
+                    }
+                    handle?.dispose();
+                    resolve(dataUrl);
+                    done();
+                  });
                 });
-              });
+              };
+              if (sharedWebGLStudio.isInteracting()) {
+                void sharedWebGLStudio.waitUntilNotInteracting().then(runCapture);
+              } else {
+                runCapture();
+              }
             };
 
             handle = mountCosmeticSleeve3D({
@@ -2264,7 +2287,8 @@ export function renderCosmeticSleeveTile3D(
               onTexturesLoaded: capture,
             });
             timeoutId = window.setTimeout(abortEarly, 15000);
-          }),
+          });
+        },
       );
     }).finally(() => {
       SLEEVE_TILE_3D_INFLIGHT.delete(key);

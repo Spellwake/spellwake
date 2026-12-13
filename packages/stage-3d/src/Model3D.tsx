@@ -356,8 +356,9 @@ export function Model3D({
     }
 
     // 2. Register with the single shared WebGL studio loop (sleeps at 0% GPU when idle).
+    const liveId = `${entryId}:${subjectKey}`;
     const unregister = sharedWebGLStudio.registerLive({
-      id: `${entryId}:${subjectKey}`,
+      id: liveId,
       isActive: () => {
         if (cancelled) return false;
         if (st.needsLiveBuild && !subject && !buildingLive) {
@@ -405,7 +406,7 @@ export function Model3D({
           dtSec,
         );
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = sharedWebGLStudio.previewDpr(st.dragging);
         sharedWebGLStudio.renderAndBlit(
           scene,
           camera,
@@ -475,6 +476,7 @@ export function Model3D({
     const onPointerDown = (e: PointerEvent): void => {
       if (!orbit || !e.isPrimary || e.button !== 0) return;
       st.dragging = true;
+      sharedWebGLStudio.setInteracting(liveId, true);
       st.lastClientX = e.clientX;
       st.lastClientY = e.clientY;
       try {
@@ -488,6 +490,7 @@ export function Model3D({
     const onPointerUp = (e: PointerEvent): void => {
       if (!st.dragging) return;
       st.dragging = false;
+      sharedWebGLStudio.setInteracting(liveId, false);
       try {
         canvas.releasePointerCapture(e.pointerId);
       } catch {
@@ -527,6 +530,7 @@ export function Model3D({
       visibilityObserver?.disconnect();
       visibilityObserver = null;
       stillAbort.abort();
+      sharedWebGLStudio.setInteracting(liveId, false);
       unregister();
       ro?.disconnect();
       canvas.removeEventListener("pointerenter", onPointerEnter);

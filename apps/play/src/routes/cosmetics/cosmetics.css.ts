@@ -231,13 +231,8 @@ export const stageBottomOverlay = style({
       zIndex: -1,
       pointerEvents: "none",
       background:
-        "radial-gradient(72% 84% at 50% 74%, rgba(16, 19, 26, 0.5) 0%, rgba(16, 19, 26, 0.22) 56%, transparent 100%)",
-      backdropFilter: "blur(16px) saturate(1.06)",
-      WebkitBackdropFilter: "blur(16px) saturate(1.06)",
-      WebkitMaskImage:
-        "radial-gradient(74% 82% at 50% 74%, #000 42%, rgba(0, 0, 0, 0.55) 68%, transparent 100%)",
-      maskImage:
-        "radial-gradient(74% 82% at 50% 74%, #000 42%, rgba(0, 0, 0, 0.55) 68%, transparent 100%)",
+        /* token-allow: radial bottom scrim over live 3D canvas (no backdrop-filter blur to keep orbit drag smooth) */
+        "radial-gradient(78% 92% at 50% 82%, rgba(11, 14, 21, 0.82) 0%, rgba(11, 14, 21, 0.44) 56%, transparent 100%)",
     },
   },
   "@media": {

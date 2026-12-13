@@ -5072,6 +5072,11 @@ export type BuildDice3DAssemblyOptions = {
   d6HalfSize?: number;
   coinRadius?: number;
   includeLights?: boolean;
+  /**
+   * Use glossy translucent glass on the live match tabletop instead of Three.js
+   * physical `transmission` so rolling dice never trigger a full-scene second pass.
+   */
+  fastTabletop?: boolean;
 };
 
 export type BuiltDice3DAssembly = {
@@ -5115,6 +5120,7 @@ export function buildDice3DAssembly(
     d6HalfSize = 0.39,
     coinRadius = 0.42,
     includeLights = true,
+    fastTabletop = false,
   } = options;
 
   const track = createResourceTracker();
@@ -5270,7 +5276,7 @@ export function buildDice3DAssembly(
                 ),
                 roughnessMap: a.roughnessMap,
                 metalnessMap: a.metalnessMap,
-                ...(matCfg.transmission !== undefined
+                ...(matCfg.transmission !== undefined && !fastTabletop
                   ? { transmissionMap: a.transmissionMap }
                   : {}),
                 roughness: 1.0,
@@ -5306,21 +5312,52 @@ export function buildDice3DAssembly(
               }
             : {}),
           ...(matCfg.transmission !== undefined
-            ? {
-                transmission: matCfg.transmission,
-                ior: matCfg.ior ?? 1.5,
-                thickness: matCfg.thickness ?? 1.0,
-                attenuationColor: new THREE.Color(
-                  matCfg.attenuationColorHex ?? 0x0c3478,
-                ),
-                attenuationDistance: matCfg.attenuationDistance ?? 2.0,
-              }
+            ? fastTabletop
+              ? {
+                  transparent: true,
+                  opacity: a ? 1.0 : 0.42,
+                  depthWrite: false,
+                  ior: matCfg.ior ?? 1.5,
+                  reflectivity: 0.95,
+                  specularIntensity: 1.0,
+                  envMapIntensity: (matCfg.envMapIntensity ?? 1.1) * 1.35,
+                }
+              : {
+                  transmission: matCfg.transmission,
+                  ior: matCfg.ior ?? 1.5,
+                  thickness: matCfg.thickness ?? 1.0,
+                  attenuationColor: new THREE.Color(
+                    matCfg.attenuationColorHex ?? 0x0c3478,
+                  ),
+                  attenuationDistance: matCfg.attenuationDistance ?? 2.0,
+                }
             : {}),
-          ...(matCfg.envMapIntensity !== undefined
+          ...(matCfg.envMapIntensity !== undefined &&
+          !(matCfg.transmission !== undefined && fastTabletop)
             ? { envMapIntensity: matCfg.envMapIntensity }
             : {}),
         }),
       );
+
+      if (matCfg.transmission !== undefined && fastTabletop && a) {
+        // Keep engraved metallic numerals 100% opaque while making glass body panels translucent.
+        const glassMaskTex = a.transmissionMap;
+        const prevCompile = m.onBeforeCompile;
+        const prevKey = m.customProgramCacheKey;
+        m.onBeforeCompile = (shader, renderer) => {
+          prevCompile.call(m, shader, renderer);
+          shader.uniforms.uFastGlassMask = { value: glassMaskTex };
+          shader.fragmentShader =
+            `uniform sampler2D uFastGlassMask;\n` +
+            shader.fragmentShader.replace(
+              "#include <map_fragment>",
+              `#include <map_fragment>
+              float swGlassMask = texture2D(uFastGlassMask, vMapUv).g;
+              diffuseColor.a *= mix(1.0, 0.38, swGlassMask);`,
+            );
+        };
+        m.customProgramCacheKey = () => prevKey.call(m) + ":fast-tabletop-glass";
+      }
 
       if (spec.archetype === "moonstone") applyMoonstoneAdularescenceShader(m);
       else if (spec.archetype === "labradorite") applyLabradoriteShader(m);
@@ -5645,6 +5682,7 @@ export function mountCosmeticDice3D(
     d6HalfSize: 0.33,
     coinRadius: 0.38,
     includeLights: true,
+    fastTabletop: true,
   });
 
   const d20Pivot = new THREE.Group();
@@ -5757,6 +5795,7 @@ export function mountCosmeticDice3D(
 
   applyFrame(phase);
 
+  const liveId = `dice-stage:${spec.id}:${Math.random().toString(36).slice(2)}`;
   let activeUntilMs = performance.now() + 600;
   let orbitDragging = false;
   const bumpActive = (ms = 550): void => {
@@ -5765,10 +5804,12 @@ export function mountCosmeticDice3D(
   };
   const onControlsStart = (): void => {
     orbitDragging = true;
+    sharedWebGLStudio.setInteracting(liveId, true);
     bumpActive(600);
   };
   const onControlsEnd = (): void => {
     orbitDragging = false;
+    sharedWebGLStudio.setInteracting(liveId, false);
     bumpActive(600);
   };
   const onControlsChange = (): void => bumpActive(450);
@@ -5799,7 +5840,7 @@ export function mountCosmeticDice3D(
   }
 
   const unregisterLive = sharedWebGLStudio.registerLive({
-    id: `dice-stage:${spec.id}:${Math.random().toString(36).slice(2)}`,
+    id: liveId,
     isActive: () => {
       if (disposed || !compiled) return false;
       if (typeof document !== "undefined" && document.hidden) return false;
@@ -5823,7 +5864,7 @@ export function mountCosmeticDice3D(
 
       applyFrame(phase);
       controls.update();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = sharedWebGLStudio.previewDpr(orbitDragging);
       sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -5863,6 +5904,7 @@ export function mountCosmeticDice3D(
     dispose() {
       if (disposed) return;
       disposed = true;
+      sharedWebGLStudio.setInteracting(liveId, false);
       unregisterLive();
       ro.disconnect();
       controls.removeEventListener("start", onControlsStart);
@@ -5895,6 +5937,7 @@ export function createCosmeticDiceTileSubject(
     d6HalfSize: 0.33,
     coinRadius: 0.38,
     includeLights: true,
+    fastTabletop: true,
   });
 
   const root = new THREE.Group();

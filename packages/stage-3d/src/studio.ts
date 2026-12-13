@@ -161,6 +161,12 @@ class SharedWebGLStudio {
   private readonly stillBitmapCache = new Map<string, ImageBitmap>();
   private readonly stillQueue: Array<() => void> = [];
   private readonly liveEntries = new Map<string, LiveStudioEntry>();
+  private readonly activeInteractions = new Set<string>();
+  private readonly idleInteractionWaiters = new Set<() => void>();
+  private readonly targetCtxCache = new WeakMap<
+    HTMLCanvasElement,
+    CanvasRenderingContext2D
+  >();
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private visibilityBound = false;
@@ -193,13 +199,14 @@ class SharedWebGLStudio {
       const renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: true,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: "high-performance",
       });
       // Unblock KHR_parallel_shader_compile: Three.js defaults checkShaderErrors to
       // true, which synchronously calls getProgramInfoLog right after linkProgram and
       // stalls the main thread 1-3.5s on Windows ANGLE/D3D11 during cold shader compile.
       renderer.debug.checkShaderErrors = false;
+      renderer.transmissionResolutionScale = 0.5;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.08;
@@ -325,6 +332,61 @@ class SharedWebGLStudio {
     return () => {
       this.liveEntries.delete(entry.id);
     };
+  }
+
+  /**
+   * Mark a live stage as actively being dragged/orbited so background still
+   * tile captures pause until the user releases the pointer.
+   */
+  setInteracting(id: string, interacting: boolean): void {
+    const wasInteracting = this.activeInteractions.size > 0;
+    if (interacting) {
+      this.activeInteractions.add(id);
+    } else {
+      this.activeInteractions.delete(id);
+    }
+    const isNowInteracting = this.activeInteractions.size > 0;
+    if (wasInteracting && !isNowInteracting) {
+      const waiters = Array.from(this.idleInteractionWaiters);
+      this.idleInteractionWaiters.clear();
+      for (const resolve of waiters) resolve();
+      if (this.stillQueue.length > 0 || this.liveEntries.size > 0) {
+        this.wake();
+      }
+    }
+  }
+
+  /** Returns true while any live 3D stage is actively being dragged or orbited. */
+  isInteracting(): boolean {
+    return this.activeInteractions.size > 0;
+  }
+
+  /** Resolves immediately when no live 3D stage is actively dragging, or once drags end. */
+  waitUntilNotInteracting(signal?: AbortSignal): Promise<void> {
+    if (this.activeInteractions.size === 0 || signal?.aborted) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        this.idleInteractionWaiters.delete(finish);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      this.idleInteractionWaiters.add(finish);
+      signal?.addEventListener("abort", finish, { once: true });
+    });
+  }
+
+  /**
+   * Balanced DPR for shared-studio 3D previews: crisp Retina resolution at rest
+   * (`<= 1.5`) and lower fillrate (`<= 1.25`) while actively orbiting/dragging.
+   */
+  previewDpr(interacting = false): number {
+    const raw = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    return Math.min(raw, interacting ? 1.25 : 1.5);
   }
 
   /** Wake the shared RAF loop when an entry becomes active (e.g. on hover). */
@@ -467,10 +529,35 @@ class SharedWebGLStudio {
     srcY: number,
   ): Promise<ImageBitmap> {
     const renderer = this.getRenderer();
-    if (!renderer) {
+    if (!renderer || typeof document === "undefined") {
       return Promise.reject(new Error("Shared WebGL studio renderer unavailable."));
     }
-    return createImageBitmap(renderer.domElement, 0, srcY, pixelW, pixelH);
+    if (!this.scratchCanvas) {
+      this.scratchCanvas = document.createElement("canvas");
+    }
+    const scratch = this.scratchCanvas;
+    if (scratch.width !== pixelW || scratch.height !== pixelH) {
+      scratch.width = pixelW;
+      scratch.height = pixelH;
+    }
+    const ctx = scratch.getContext("2d");
+    if (!ctx) {
+      return Promise.reject(new Error("Shared WebGL scratch canvas unavailable."));
+    }
+    // Blit synchronously before WebGL discards the drawing buffer.
+    ctx.clearRect(0, 0, pixelW, pixelH);
+    ctx.drawImage(
+      renderer.domElement,
+      0,
+      srcY,
+      pixelW,
+      pixelH,
+      0,
+      0,
+      pixelW,
+      pixelH,
+    );
+    return createImageBitmap(scratch);
   }
 
   /** Render a single scene into a 2D canvas using the shared WebGL renderer. */
@@ -498,8 +585,13 @@ class SharedWebGLStudio {
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
 
-    const ctx = targetCanvas.getContext("2d");
-    if (!ctx) return false;
+    let ctx = this.targetCtxCache.get(targetCanvas);
+    if (!ctx) {
+      const created = targetCanvas.getContext("2d");
+      if (!created) return false;
+      this.targetCtxCache.set(targetCanvas, created);
+      ctx = created;
+    }
     ctx.clearRect(0, 0, pixelW, pixelH);
     ctx.drawImage(
       renderer.domElement,
@@ -534,24 +626,27 @@ class SharedWebGLStudio {
         }
       }
 
-      // Process queued stills within a tight frame budget so scrolling never janks.
-      const budgetStart = performance.now();
-      while (this.stillQueue.length > 0) {
-        const job = this.stillQueue.shift();
-        if (job) {
-          try {
-            job();
-          } catch {
-            // Isolate individual still render failures.
+      // Process queued stills within a tight frame budget so scrolling never janks,
+      // and pause offscreen tile renders while the user is actively dragging a live stage.
+      if (this.activeInteractions.size === 0) {
+        const budgetStart = performance.now();
+        while (this.stillQueue.length > 0) {
+          const job = this.stillQueue.shift();
+          if (job) {
+            try {
+              job();
+            } catch {
+              // Isolate individual still render failures.
+            }
           }
-        }
-        if (performance.now() - budgetStart >= STILL_FRAME_BUDGET_MS) {
-          break;
+          if (performance.now() - budgetStart >= STILL_FRAME_BUDGET_MS) {
+            break;
+          }
         }
       }
     }
 
-    if (anyActive || this.stillQueue.length > 0) {
+    if (anyActive || (this.stillQueue.length > 0 && this.activeInteractions.size === 0)) {
       this.rafId = window.requestAnimationFrame(this.tick);
     }
   };
