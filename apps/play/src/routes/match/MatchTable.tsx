@@ -52,6 +52,7 @@ import {
 } from "../../cosmetics/use-active-playmat";
 import { useAccountSummary } from "../../data/account";
 import { useActiveWearEffects } from "../../cosmetics/use-wear-effects";
+import { playmatEffectIdOf } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
 import { BoardSeatCrest } from "./BoardSeatCrest";
 import type { CardMark } from "./combat";
@@ -101,6 +102,17 @@ function resolveRim(
 const offscreenHitNodes = new WeakSet<HTMLElement>();
 
 const snapHalfPx = (value: number): number => Math.round(value * 2) * 0.5;
+
+/** Deterministic pattern seed in 1..9999 for per-seat playmat effects. */
+function seatCosmeticSeed(seatId: string, salt: string): number {
+  let hash = 2166136261;
+  const input = `${seatId}:${salt}`;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 9999) + 1;
+}
 
 function positionHitAnchor(
   node: HTMLElement,
@@ -812,12 +824,25 @@ export function MatchTable({
 
   const scenePlaymats = useMemo(
     () =>
-      layout.playmats.map((mat) => ({
-        ...mat,
-        playmatId: cosmeticsOverride
-          ? undefined
-          : seatAppearances?.get(mat.seatId)?.playmatId,
-      })),
+      layout.playmats.map((mat) => {
+        const appearance = seatAppearances?.get(mat.seatId);
+        const playmatEffectId =
+          !cosmeticsOverride && appearance?.playmatEffectId
+            ? playmatEffectIdOf(appearance.playmatEffectId)
+            : undefined;
+        return {
+          ...mat,
+          playmatId: cosmeticsOverride ? undefined : appearance?.playmatId,
+          ...(playmatEffectId
+            ? {
+                playmatEffect: {
+                  id: playmatEffectId,
+                  seed: seatCosmeticSeed(mat.seatId, "playmat"),
+                },
+              }
+            : {}),
+        };
+      }),
     [layout.playmats, cosmeticsOverride, seatAppearances],
   );
 

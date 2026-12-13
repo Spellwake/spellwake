@@ -93,6 +93,18 @@ test("Wick round-trips through the appearance contract and can be removed", () =
   expect(appearanceSchema.safeParse({ ...legacy, petId: "Wick" }).success).toBe(
     false,
   );
+  const withEffects = appearanceSchema.parse({
+    ...legacy,
+    cardEffectId: "e0000001-0001-4000-8000-000000000003",
+    sleeveEffectId: "e0000002-0001-4000-8000-000000000004",
+    playmatEffectId: "e0000004-0001-4000-8000-000000000006",
+  });
+  expect(withEffects.cardEffectId).toBe("e0000001-0001-4000-8000-000000000003");
+  expect(withEffects.sleeveEffectId).toBe("e0000002-0001-4000-8000-000000000004");
+  expect(withEffects.playmatEffectId).toBe("e0000004-0001-4000-8000-000000000006");
+  expect(
+    appearanceSchema.safeParse({ ...legacy, cardEffectId: "not-a-uuid" }).success,
+  ).toBe(false);
 });
 
 test("only owned pets resolve and ownership alone never auto-equips Wick", () => {

@@ -148,6 +148,8 @@ export type LiveScenePlaymat = {
   seatId: string;
   /** Omitted by legacy views. Null explicitly selects the standard seat mat. */
   playmatId?: string | null | undefined;
+  /** Optional per-seat playmat effect (overrides viewer default when supplied). */
+  playmatEffect?: PlaymatEffectSelection | undefined;
   /** Center X in stage CSS pixels. */
   x: number;
   /** Center Y in stage CSS pixels. */
@@ -1279,6 +1281,8 @@ export function mountLiveMatchScene(
       seatIndex: number;
       isViewer: boolean;
       playmatId: string | null | undefined;
+      playmatEffectId: string | undefined;
+      playmatEffectSeed: number | undefined;
       cosmeticVersion: number;
     }
   >();
@@ -2335,12 +2339,17 @@ export function mountLiveMatchScene(
         : resolvePlaymat(matSpec.playmatId);
       if (!resolvedSpec) continue;
       activePlaymats.add(matSpec.seatId);
+      const effectivePlaymatEffect =
+        matSpec.playmatEffect ??
+        (matSpec.isViewer ? activePlaymatEffect : undefined);
       let entry = seatPlaymats.get(matSpec.seatId);
       if (
         !entry ||
         entry.seatIndex !== matSpec.seatIndex ||
         entry.playmatId !== matSpec.playmatId ||
         entry.isViewer !== matSpec.isViewer ||
+        entry.playmatEffectId !== effectivePlaymatEffect?.id ||
+        entry.playmatEffectSeed !== effectivePlaymatEffect?.seed ||
         (matSpec.isViewer && entry.cosmeticVersion !== playmatCosmeticVersion)
       ) {
         if (entry) removeSeatPlaymat(matSpec.seatId);
@@ -2365,7 +2374,10 @@ export function mountLiveMatchScene(
           cancel: cancelArt,
         } = createPlaymatThreeTexture(resolvedSpec, {
           assetBaseUrl: activePlaymatAssetBaseUrl ?? "/",
-          effect: matSpec.isViewer ? activePlaymatEffect : undefined,
+          effect:
+            effectivePlaymatEffect && effectivePlaymatEffect.id !== "clean"
+              ? effectivePlaymatEffect
+              : undefined,
           onReady: () => {
             group.visible = true;
             finishPlaymatLoad(true);
@@ -2478,6 +2490,8 @@ export function mountLiveMatchScene(
           seatIndex: matSpec.seatIndex,
           isViewer: matSpec.isViewer,
           playmatId: matSpec.playmatId,
+          playmatEffectId: effectivePlaymatEffect?.id,
+          playmatEffectSeed: effectivePlaymatEffect?.seed,
           cosmeticVersion: playmatCosmeticVersion,
         };
         seatPlaymats.set(matSpec.seatId, entry);

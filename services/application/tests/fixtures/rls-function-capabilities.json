@@ -2781,6 +2781,13 @@
     ]
   },
   {
+    "name": "resolve_bot_appearance",
+    "arguments": "p_seat_id uuid, p_free jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "resolve_or_ensure_card_asset",
     "arguments": "p_external_printing_ref text, p_finish text",
     "roles": [

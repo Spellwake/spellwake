@@ -147,6 +147,9 @@ fn free(config: &ApiConfig) -> AppearanceSelection {
         dice_id: config.defaults[2],
         playmat_id: None,
         pet_id: None,
+        card_effect_id: None,
+        sleeve_effect_id: None,
+        playmat_effect_id: None,
     }
 }
 fn fresh_actor(auth: &ActorClient, token: &str, previous: &RequestActor) -> Outcome<RequestActor> {

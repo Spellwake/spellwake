@@ -13,6 +13,9 @@ fn free() -> AppearanceSelection {
         dice_id: id(12),
         playmat_id: None,
         pet_id: None,
+        card_effect_id: None,
+        sleeve_effect_id: None,
+        playmat_effect_id: None,
     }
 }
 fn fixture() -> Value {
