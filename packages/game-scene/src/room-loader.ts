@@ -26,6 +26,8 @@ export type LoadedRoomInstance = {
   readonly manifest: RoomManifest;
   readonly root: THREE.Group;
   readonly envTexture: THREE.Texture;
+  /** Maps bound by onBeforeCompile, outside ordinary material properties. */
+  readonly detailMaps: readonly THREE.Texture[];
   readonly envRotationY: number;
   applySettings(profile: GraphicsProfile, mode: RenderLightingMode): void;
   alignChairsToSeatCount(seatCount: number): void;
@@ -968,6 +970,10 @@ export async function loadBakedRoom(
         manifest,
         root,
         envTexture,
+          detailMaps: [
+            ...(tableDetail ? Object.values(tableDetail) : []),
+            ...(floorDetail ? [floorDetail.height] : []),
+          ],
         envRotationY: manifest.recommendedYawRad + Math.PI,
         applySettings,
         alignChairsToSeatCount,

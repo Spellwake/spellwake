@@ -21,12 +21,14 @@ use crate::player_wire::{
     PlayerTarget, PlayerZoneKind, RulesCount,
 };
 use spellwake_engine::{
+    actions::TimingError,
     characteristics::{EvaluatedCharacteristics, ObjectCharacteristics},
     game::{DecisionReply, GameCommand, GameInput, RuleFrame},
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
     priority::PriorityPhase,
     program::{CardType, ExileAction, Program, Supertype},
     stack_window::WindowPhase,
+    turn::TurnError,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
@@ -1114,8 +1116,10 @@ pub fn probe_legal_surface(
 
         let native_prog = native_program(scope, &object.handle);
 
-        // Lands can be played from Hand, Graveyard, Exile, Library, Command (even opponent's exiled land!).
-        if zone != PlayerZoneKind::Battlefield
+        // CR 305.3 applies even to flash lands and lands played from other zones.
+        // Leave the separate mana and spell probes available on opponents' turns.
+        if scope.source.execution().window().active_player() == scope.binding.actor
+            && zone != PlayerZoneKind::Battlefield
             && zone != PlayerZoneKind::Stack
             && is_potential_land(object, native_char, native_prog)
             && let Some(land_act) = probe_land_play(scope, object, &own_hand_handles)
@@ -1473,8 +1477,22 @@ fn probe_land_play(
     let basic = PlayerAction::PlayLand {
         source: object.handle.clone(),
     };
-    if propose_single(scope, &basic).is_ok() {
+    let Err(error) = propose_single(scope, &basic) else {
         return Some(basic);
+    };
+    // All three land commands check the same turn allowance and land timing
+    // before processing an entry choice. Keep probing other lands: a flash
+    // land can be legal in the exact window where an ordinary land failed.
+    if matches!(
+        error.native_error(),
+        Some(
+            GameError::Turn(TurnError::LandLimitReached)
+                | GameError::Effect(EffectError::Timing(
+                    TimingError::MainPhaseRequired | TimingError::StackNotEmpty
+                ))
+        )
+    ) {
+        return None;
     }
     // Entry-color lands (e.g. "As ~ enters, choose a color").
     for color in [

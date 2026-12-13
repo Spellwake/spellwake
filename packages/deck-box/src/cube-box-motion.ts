@@ -196,8 +196,10 @@ export async function mountCubeBoxMotion(
 ): Promise<CubeBoxMotion> {
   options.signal?.throwIfAborted();
 
-  const surface = createBoxSurface(Math.min(window.devicePixelRatio, 1.5), () =>
-    draw(),
+  const surface = await createBoxSurface(
+    Math.min(window.devicePixelRatio, 1.5),
+    () => draw(),
+    options.signal,
   );
   const canvas = surface.canvas;
   canvas.setAttribute("aria-label", "Animated 3D leather cube vault");

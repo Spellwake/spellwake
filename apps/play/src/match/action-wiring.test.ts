@@ -38,6 +38,7 @@ import {
   inspectionAbilities,
   isActivatableEmblem,
   isPlayableFromZone,
+  priorityWaitLabel,
   resolveObjectZoneType,
   singleBattlefieldAbility,
   abilityActionLabel,
@@ -50,6 +51,20 @@ const VIEWER_SEAT = "11111111-1111-4111-8111-111111111111";
 const OPPONENT_SEAT = "22222222-2222-4222-8222-222222222222";
 const GAME_ID = "33333333-3333-4333-8333-333333333333";
 const CONTEXT_ID = "44444444-4444-4444-8444-444444444444";
+
+test("the Pass slot follows priority, never the active player or an unknown seat ID", () => {
+  const view = makeSnapshot([]);
+  const names = new Map([[OPPONENT_SEAT, "Sapphire Warden"]]);
+  expect(priorityWaitLabel(view, names)).toBeNull();
+  view.turn!.prioritySeatIds = [OPPONENT_SEAT];
+  expect(priorityWaitLabel(view, names)).toBe("Waiting for Sapphire Warden…");
+  expect(priorityWaitLabel(view, new Map())).toBe("Waiting for play…");
+  view.turn!.prioritySeatIds = [OPPONENT_SEAT, VIEWER_SEAT];
+  expect(priorityWaitLabel(view, names)).toBeNull();
+  view.turn!.prioritySeatIds = [];
+  expect(priorityWaitLabel(view, names)).toBe("Waiting for play…");
+  expect(priorityWaitLabel({ ...view, turn: null }, names)).toBeNull();
+});
 
 test("a block link can keep its token slot without identifying a command target", () => {
   const view = (handles: string[]) => {

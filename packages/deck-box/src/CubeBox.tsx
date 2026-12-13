@@ -78,12 +78,15 @@ function MountedCubeBox({
     if (!element) return;
     // Resizing a canvas clears it. Read the closed frame in the same draw
     // callback so a later resize can't put a transparent frame in the cache.
-    const saveSnapshot = (): void => {
+    let capturing = false;
+    const saveSnapshot = async (signal: AbortSignal): Promise<void> => {
       if (isOpen.current || element.dataset.openProgress !== "0.0000") return;
       const key = snapshotKey;
-      if (getBoxSnapshot(key)) return;
-      const url = captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
-      if (url) {
+      if (capturing || getBoxSnapshot(key)) return;
+      capturing = true;
+      const url = await captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
+      capturing = false;
+      if (url && !signal.aborted) {
         setBoxSnapshot(key, url);
         setCachedSnapshot(url);
       }
@@ -100,7 +103,7 @@ function MountedCubeBox({
           onDraw: (cacheable) => {
             if (signal.aborted) return;
             setHasPainted(true);
-            if (cacheable) saveSnapshot();
+            if (cacheable) void saveSnapshot(signal);
           },
         });
       },

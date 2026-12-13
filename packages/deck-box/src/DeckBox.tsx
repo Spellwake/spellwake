@@ -80,6 +80,7 @@ function MountedDeckBox({
     setHasPainted(false);
     const element = host.current;
     if (!element) return;
+    let capturing = false;
     const resource = createViewportResource<BoxMotion>({
       parallel: false,
       load: async (signal) => {
@@ -98,12 +99,14 @@ function MountedDeckBox({
             if (signal.aborted) return;
             setHasPainted(true);
             const key = snapshotKey;
-            if (!cacheable || isOpen.current || getBoxSnapshot(key)) return;
-            const url = captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
-            if (url) {
+            if (!cacheable || capturing || isOpen.current || getBoxSnapshot(key)) return;
+            capturing = true;
+            void captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH).then((url) => {
+              capturing = false;
+              if (!url || signal.aborted) return;
               setBoxSnapshot(key, url);
               setCachedSnapshot(url);
-            }
+            });
           },
         });
       },

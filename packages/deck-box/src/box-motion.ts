@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { contactShadow } from "./leather-finish";
-import { createBoxSurface } from "./box-renderer";
+import { createBoxSurface, prepareBoxRoom } from "./box-renderer";
 import {
   createBoxTextures,
   preloadSharedBoxInputs,
@@ -42,9 +42,10 @@ export async function mountBoxMotion(
 ): Promise<BoxMotion> {
   options.signal?.throwIfAborted();
   // Every box is drawn by the page's one renderer into its own canvas.
-  const surface = createBoxSurface(
+  const surface = await createBoxSurface(
     Math.min(window.devicePixelRatio, options.collection ? 1.5 : 2),
     () => draw(),
+    options.signal,
   );
   const canvas = surface.canvas;
   canvas.setAttribute(
@@ -404,6 +405,8 @@ export async function mountBoxMotion(
     }
     options.signal?.throwIfAborted();
     scene.add(model);
+    await surface.prepare(scene, camera, textures.uploads);
+    options.signal?.throwIfAborted();
     flap.add(rear, front);
     addJointGuide(rear, 0xe4b66c);
     addJointGuide(front, 0x83d9e4);
@@ -492,6 +495,7 @@ export async function preloadDeckBoxAssets(
   artworkUrl: string,
 ): Promise<void> {
   await Promise.all([
+    prepareBoxRoom(),
     preparedModel(modelUrl),
     preloadSharedBoxInputs(artworkUrl),
   ]);

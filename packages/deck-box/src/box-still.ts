@@ -139,7 +139,7 @@ function renderStill(
       // A visible shelf item may have populated the same key during a cold start.
       const liveFrame = getBoxSnapshot(key);
       if (liveFrame || cacheable === null) return liveFrame;
-      const url = captureBoxSnapshot(host, BOX_SNAPSHOT_WIDTH);
+      const url = await captureBoxSnapshot(host, BOX_SNAPSHOT_WIDTH);
       if (url && cacheable) setBoxSnapshot(key, url);
       return url;
     } catch {

@@ -105,6 +105,7 @@ import {
   isActivatableEmblem,
   isLandObject,
   canPlayNow,
+  priorityWaitLabel,
   resolveObjectZoneType,
   type SpecialActionItem,
 } from "../../match/action-wiring";
@@ -1859,6 +1860,11 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                   )
                 }
                 watching={watching}
+                waitingLabel={
+                  !watching && !declaring && !source.chooseOpening && heartbeat.status === "live"
+                    ? priorityWaitLabel(snapshot, seatNames)
+                    : null
+                }
                 skipActive={priorityShortcuts.yieldMode !== "none"}
                 skipDisabled={Boolean(
                   declaring ||
@@ -1912,7 +1918,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                       } }
                     : null}
                 status={
-                  heartbeat.isWarning
+                  heartbeat.status !== "live"
                     ? heartbeat.label
                     : declaring
                       ? declaring.status

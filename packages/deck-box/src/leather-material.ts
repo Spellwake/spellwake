@@ -4,6 +4,13 @@ import { leatherGrain, wearPattern } from "./leather-finish";
 /** UV1 measures the hide in model units, independently of the UV0 print. */
 export const LEATHER_TILES_PER_UNIT = 2;
 
+/** Put the next cold material job after a paint, without queuing work per box every frame. */
+export function yieldForPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(resolve, 0));
+  });
+}
+
 export type LeatherMaps = {
   grain: CanvasRenderingContext2D;
   normalMap: THREE.Texture;
@@ -68,8 +75,9 @@ export function loadLeatherMaps(assetRoot: string): Promise<LeatherMaps> {
     boxImage(new URL("materials/leather-normal.jpg", root).href),
     boxImage(new URL("materials/leather-roughness.jpg", root).href),
   ])
-    .then(([color, normal, roughness]) => {
+    .then(async ([color, normal, roughness]) => {
       const grain = leatherGrain(color, normal, roughness);
+      await yieldForPaint();
       const grainMap = new THREE.CanvasTexture(grain.canvas);
       const normalMap = new THREE.Texture(normal);
       const roughnessMap = new THREE.Texture(roughness);

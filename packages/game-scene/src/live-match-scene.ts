@@ -1,4 +1,5 @@
 import { CardLayers } from "./card-layers";
+import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
 import { handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
 import { seatPets } from "./seat-pets";
@@ -951,6 +952,10 @@ export function mountLiveMatchScene(
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
   let dirty = true;
+  // Server snapshots, art and cosmetic models can arrive after room load.
+  // Coalesce changes into one link pass, never one per card or animation tick.
+  let materialsChanged = false;
+  let linkingMaterials = false;
   let rafId = 0;
   let lastTick = 0;
   let cameraPose: TablePose = { x:0, z:0, distance:tableCameraDistance(), pitch:0.45, overview:false };
@@ -983,6 +988,7 @@ export function mountLiveMatchScene(
     deckBoxColors: options.deckBoxColors,
     diceStyle: options.diceStyle ?? "cream",
     onUpdate: () => {
+      materialsChanged = true;
       boardShadowCheckNeeded = true;
       scheduleRender();
     },
@@ -994,6 +1000,7 @@ export function mountLiveMatchScene(
     camera,
     activePlaymatAssetBaseUrl ?? "/",
     () => {
+      materialsChanged = true;
       boardShadowCheckNeeded = true;
       scheduleRender();
     },
@@ -1005,6 +1012,7 @@ export function mountLiveMatchScene(
         glbBaseUrl: options.sealGlbBaseUrl,
         buildGems: options.buildSealGems,
         onDirty: () => {
+          materialsChanged = true;
           boardShadowCheckNeeded = true;
           forceProject = true;
           scheduleRender();
@@ -1757,6 +1765,7 @@ export function mountLiveMatchScene(
         actor.faceSourceKey !== sourceKey || actor.faceMaterial.map === texture
       ) return;
       actor.faceMaterial.map = texture;
+      materialsChanged = true;
       actor.faceMaterial.color.setHex(0xffffff);
       actor.faceMaterial.needsUpdate = true;
       if (print && print.finish !== "nonfoil") {
@@ -2376,6 +2385,7 @@ export function mountLiveMatchScene(
           settled = true;
           pendingPlaymatLoads = Math.max(0, pendingPlaymatLoads - 1);
           if (shouldRender && !lifetime.disposed) {
+            materialsChanged = true;
             scheduleRender();
           }
           // Wait for sibling seats to register even when the compositor is synchronous.
@@ -2455,6 +2465,7 @@ export function mountLiveMatchScene(
             mat.roughnessMap = maps.roughnessMap;
             mat.aoMap = maps.aoMap;
             mat.needsUpdate = true;
+            materialsChanged = true;
             scheduleRender();
           });
         }
@@ -2624,6 +2635,7 @@ export function mountLiveMatchScene(
           ].join("|")
         : `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`;
       if (actor.faceSourceKey !== nextSourceKey) {
+        materialsChanged = true;
         actor.releaseFoil?.();
         actor.releaseFoil = undefined;
         actor.faceSourceKey = nextSourceKey;
@@ -2766,6 +2778,7 @@ export function mountLiveMatchScene(
       layersDirty = true;
     }
     if (layersDirty) {
+      materialsChanged = true;
       cardLayers.rebuild(actors.values());
     }
 
@@ -2897,7 +2910,21 @@ export function mountLiveMatchScene(
 
   function renderFrame(now: number): void {
     rafId = 0;
-    if (lifetime.disposed || waitingForRoom) return;
+    if (lifetime.disposed || waitingForRoom || linkingMaterials) return;
+
+    const roomSignal = roomLoadAbort?.signal;
+    if (materialsChanged && roomSignal && !roomSignal.aborted) {
+      materialsChanged = false;
+      renderer.compile(scene, camera);
+      if (hasPendingPrograms(renderer)) {
+        linkingMaterials = true;
+        void preparePrograms(renderer, roomSignal, renderer.getContext()).finally(() => {
+          linkingMaterials = false;
+          scheduleRender();
+        });
+        return;
+      }
+    }
 
     const frameCpuStart = performance.now();
     playmatGlintTime.value = now * 0.001;
@@ -3167,56 +3194,36 @@ export function mountLiveMatchScene(
       latestState = null;
       applyState(current);
     }
-    // Pre-compile all custom Cycles lightmap & PBR shaders off-thread via
-    // KHR_parallel_shader_compile so the Spellwake morph loader never freezes
-    // on a synchronous ~800ms shader-compile stall on the first render frame.
     options.onLoadProgress?.(0.92);
-    if (typeof renderer.compileAsync === "function") {
-      try {
-        await renderer.compileAsync(scene, camera);
-      } catch {
-        // Fallback to standard first-frame compilation on drivers without parallel compile.
-      }
+    if (waitingForRoom) {
+      const gl = renderer.getContext();
+      // Start linking during uploads. The room, hand and playmats can all
+      // change shader variants while the previous links are still running.
+      const { detailMaps } = loadedRoom;
+      renderer.compile(scene, camera);
+      await prepareSurfaces(renderer, scene, detailMaps, signal);
+      if ("fenceSync" in gl) await drainUploads(gl, signal);
+      await preparePrograms(renderer, signal, gl, () => {
+        materialsChanged = false;
+        renderer.compile(scene, camera);
+      });
+    } else {
+      await renderer.compileAsync(scene, camera);
     }
     if (lifetime.disposed || signal.aborted) {
       return { status: "fail", reason: "Room load superseded" };
     }
-    // Avoid one large group of first-frame GPU uploads. Work only on
-    // decoded static 2D textures owned by this room. Table cards may
-    // change and dispose their textures between animation frames.
-    if (waitingForRoom) {
-      const pending = new Set<THREE.Texture>();
-      roomContainer.traverseVisible((node) => {
-        if (!(node instanceof THREE.Mesh)) return;
-        for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
-          for (const value of Object.values(mat)) {
-            if (value instanceof THREE.Texture && value.image && !value.isRenderTargetTexture &&
-                !Array.isArray(value.image) && value.version > 0) pending.add(value);
-          }
-        }
-      });
-      let slice = performance.now();
-      for (const texture of pending) {
-        if (signal.aborted || lifetime.disposed) return { status: "fail", reason: "Room load superseded" };
-        renderer.initTexture(texture);
-        if (performance.now() - slice > 6) {
-          await new Promise<void>((resolve) => {
-            const finish = () => {
-              signal.removeEventListener("abort", finish);
-              cancelAnimationFrame(frame);
-              resolve();
-            };
-            const frame = requestAnimationFrame(finish);
-            signal.addEventListener("abort", finish, { once: true });
-          });
-          slice = performance.now();
-        }
-      }
-      if (signal.aborted || lifetime.disposed) return { status: "fail", reason: "Room load superseded" };
-      waitingForRoom = false;
+    const firstDraw = waitingForRoom;
+    waitingForRoom = false;
+    if (firstDraw) {
+      // Draw in the same task as the final material check. Letting another
+      // frame slip in here can attach an unlinked shader before the first draw.
+      cancelAnimationFrame(rafId);
+      renderFrame(performance.now());
+    } else {
+      scheduleRender();
     }
     options.onLoadProgress?.(1.0);
-    scheduleRender();
 
     return { status: "success", data: { roomId: request.roomId } };
   }

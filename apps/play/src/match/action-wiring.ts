@@ -6,6 +6,21 @@ import type {
 } from "@spellwake/application-contracts";
 import type { MatchActionCommand } from "./match-sources";
 
+/** Name only a confirmed responder. The active player may not have priority. */
+export function priorityWaitLabel(
+  snapshot: Pick<PlayerSnapshot, "turn" | "decisions" | "viewerSeatId">,
+  seatNames: ReadonlyMap<string, string>,
+): string | null {
+  if (!snapshot.turn) return null;
+  const seats = snapshot.decisions.length
+    ? [...new Set(snapshot.decisions.flatMap((d) => d.respondingSeatIds))]
+    : snapshot.turn.prioritySeatIds;
+  if (seats.includes(snapshot.viewerSeatId)) return null;
+  const name = seats.length === 1 && seats[0] && seatNames.get(seats[0])?.trim();
+  if (name) return `Waiting for ${name}…`;
+  return seats.length > 1 ? "Waiting for players…" : "Waiting for play…";
+}
+
 export type PlayableZoneKind =
   | "hand"
   | "exile"

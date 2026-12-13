@@ -683,16 +683,19 @@ export const primaryActionBtn = style({
 export const waitActionLabel = style({
   flex: 1,
   minWidth: 0,
-  height: "42px",
-  padding: "0 16px",
+  boxSizing: "border-box",
+  height: "54px",
+  padding: "0 8px",
   borderRadius: t.radius.pill,
   border: `1px solid ${glassEdge}`,
   ...navigationGlass,
-  color: t.ink.muted,
-  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.1 ${t.font.face}`,
   display: "grid",
   placeItems: "center",
-  whiteSpace: "nowrap",
+  textAlign: "center",
+  textWrap: "balance",
+  overflowWrap: "anywhere",
 });
 
 export const skipBtn = style({

@@ -13,6 +13,7 @@ import {
   LEATHER_TILES_PER_UNIT,
   loadLeatherMaps,
   setLeatherSurface,
+  yieldForPaint,
   type LeatherMaps,
 } from "./leather-material";
 import { makeFrameRamp } from "./color-blend";
@@ -160,7 +161,7 @@ async function glyphPair(
 }
 
 function trimGlyph(source: HTMLImageElement): Glyph {
-  const ctx = surface(source.naturalHeight, source.naturalWidth);
+  const ctx = surface(source.naturalHeight, source.naturalWidth, { willReadFrequently: true });
   ctx.drawImage(source, 0, 0);
   const { width, height } = ctx.canvas;
   const pixels = ctx.getImageData(0, 0, width, height).data;
@@ -605,7 +606,7 @@ function bakeToolingMaps(
       const gx = (tl + 2 * ml + bl - (tr + 2 * mr + br)) * 0.125 * slopeGain;
       const gy = (bl + 2 * bc + br - (tl + 2 * tc + tr)) * 0.125 * slopeGain;
       const gz = 1.0;
-      const invLen = 1.0 / Math.hypot(gx, gy, gz);
+      const invLen = 1.0 / Math.sqrt(gx * gx + gy * gy + 1);
 
       const i4 = (yc + x) * 4;
       nData[i4] = Math.round((gx * invLen * 0.5 + 0.5) * 255);
@@ -818,7 +819,9 @@ const frontToolingCache = new Map<
 
 /** Preloads shared leather PBR maps, mana glyphs, and wear masks in parallel with the GLB. */
 export function preloadSharedBoxInputs(artworkUrl: string): Promise<void> {
-  return sharedInputs(artworkUrl).then(() => {
+  return sharedInputs(artworkUrl).then(async () => {
+    if (sharedLiner) return;
+    await yieldForPaint();
     linerMaps();
   });
 }
@@ -850,6 +853,7 @@ function sharedInputs(artworkUrl: string): Promise<SharedInputs> {
       ),
       boxImage(artwork(artworkUrl, "logo.svg")),
     ]);
+    await yieldForPaint();
     const inkMask = leatherInkMask();
     return {
       leather,
@@ -902,6 +906,8 @@ function linerMaps(): LinerMaps {
 }
 
 export type BoxTextures = {
+  /** Initial material inputs, including textures bound by the leather shader. */
+  uploads: readonly THREE.Texture[];
   frameState: () => "ready" | "pending";
   /** Returns true when the appearance changed and textures were repainted. */
   repaint: (appearance: BoxAppearance) => boolean;
@@ -954,7 +960,7 @@ export async function createBoxTextures(
 
   const frontToolNorm = surface(SIZE, SIZE);
   const frontToolAR = surface(SIZE, SIZE);
-  const frontManaMask = surface(SIZE, SIZE);
+  const frontManaMask = surface(SIZE, SIZE, { willReadFrequently: true });
   const tintScratch = surface(256, 256);
 
   const maps = [front, wrap, plain, liner].map((ctx) => {
@@ -1098,8 +1104,8 @@ export async function createBoxTextures(
       `,
       );
     };
-    result.customProgramCacheKey = () =>
-      `waxed-leather-v7-${toolingNormalMap ? "tool" : "plain"}-${dynamicFlapShadow ? "dyn" : "stat"}`;
+    // Tooling and flap shadow selection are uniforms, not shader variants.
+    result.customProgramCacheKey = () => "waxed-leather-v7";
     return result;
   };
 
@@ -1208,11 +1214,14 @@ export async function createBoxTextures(
     const sig = appearanceSignature(appearance);
     if (sig === lastPaintSignature) return false;
     lastPaintSignature = sig;
-    paint(appearance);
+    const steps = paint(appearance);
+    while (!steps.next().done) {
+      // A live change must replace every material together before the next draw.
+    }
     return true;
   }
 
-  function paint({ colors, faceArt }: BoxAppearance): void {
+  function* paint({ colors, faceArt }: BoxAppearance): Generator<void> {
     const ordered = MANA_ORDER.filter((color) => colors.includes(color));
     const isGold = ordered.length >= 3;
     const codes = isGold ? ["gold"] : ordered.length ? ordered : ["C"];
@@ -1234,6 +1243,7 @@ export async function createBoxTextures(
 
     paintCircularMagnetShade(front, FRONT_MAGNETS, 0.24);
     paintCircularMagnetShade(liner, LINER_MAGNETS, 0.28);
+    yield;
 
     const source = faceArt ? faceImageLoaded.get(faceArt) : null;
     if (source) {
@@ -1433,6 +1443,7 @@ export async function createBoxTextures(
       cellLeft += cellW + cellGap;
     }
 
+    yield;
     const symKey = symCodes.join("");
     let cachedTooling = frontToolingCache.get(symKey);
     if (!cachedTooling) {
@@ -1465,9 +1476,19 @@ export async function createBoxTextures(
     frontToolARTex.needsUpdate = true;
   }
 
-  repaint(initialAppearance ?? DEFAULT_APPEARANCE);
+  // Initial geometry, dye, cover and tooling are independent blocking jobs.
+  // Let input through between them. No texture becomes visible until all finish.
+  lastPaintSignature = appearanceSignature(latest);
+  const initial = paint(latest);
+  do {
+    await yieldForPaint();
+  } while (!signal?.aborted && !initial.next().done);
 
   return {
+    uploads: [
+      normalMap, roughnessMap, leather.wearMap, leather.grainMap,
+      linerToolNormTex, linerToolARTex, frontToolNormTex, frontToolARTex, ...maps,
+    ],
     repaint,
     frameState: () => {
       const url = latest.faceArt;

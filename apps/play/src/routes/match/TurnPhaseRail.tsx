@@ -56,6 +56,8 @@ export interface TurnPhaseRailProps {
   onToggleStop: (stopKey: string) => void;
   /** Primary priority or declaration action (Pass / Resolve / Attack / etc.). */
   primary?: RailAction | null | undefined;
+  /** Live server-confirmed wait in the same space as Pass. */
+  waitingLabel?: string | null;
   /** Optional secondary action (Cancel / Back) floating above the phase track. */
   secondary?: RailAction | null | undefined;
   /** Optional quiet status note (Full Control, Yield EOT, targeting note, or degraded connection). */
@@ -86,6 +88,7 @@ export function TurnPhaseRail({
   stops,
   onToggleStop,
   primary,
+  waitingLabel,
   secondary,
   status,
   statusTone = "neutral",
@@ -177,6 +180,10 @@ export function TurnPhaseRail({
             >
               {primary.pending ? "…" : primary.label}
             </button>
+          ) : waitingLabel ? (
+            <span className={s.waitActionLabel} role="status">
+              {waitingLabel}
+            </span>
           ) : null}
 
           {!watching && onToggleSkip && (!skipDisabled || skipActive) && (
