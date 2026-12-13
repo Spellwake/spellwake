@@ -4,7 +4,7 @@ import { petForId, type PetSpec, type SeatPet } from "./pets";
 
 /** Share geometry and texture memory across matching seats, with independent poses. */
 export function seatPets(
-  scene: T.Scene,
+  scene: T.Object3D,
   canvas: HTMLCanvasElement,
   camera: T.PerspectiveCamera,
   base: string,

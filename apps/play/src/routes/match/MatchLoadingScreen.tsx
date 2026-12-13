@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { useSetAtom } from "jotai";
-import type { PlayerSnapshot, TableOpening } from "@spellwake/application-contracts";
-import { OpeningChoice } from "./OpeningRoll";
+import { useMemo, useState, type ReactElement } from "react";
+import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
 import type { Portrait as AccountPortrait } from "../../account/account-sources";
 import { TableSeatAvatar } from "../events/TableAvatar";
-import { tableLineup, useTableLineup, type LaunchLineup, type LaunchSeat } from "../../match/table-lineup";
+import { useTableLineup, type LaunchLineup, type LaunchSeat } from "../../match/table-lineup";
 import { Portrait } from "../../account/Portrait";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
@@ -126,8 +124,6 @@ function LoadingSeatCard({
  */
 export function MatchLoadingScreen({
   ready = false,
-  opening,
-  refreshOpening,
   viewerLoadProgress,
   lineup: launching,
   seatLoadProgress,
@@ -139,8 +135,6 @@ export function MatchLoadingScreen({
   spectating = false,
 }: {
   ready?: boolean;
-  opening?: TableOpening;
-  refreshOpening?: (() => void) | undefined;
   lineup?: LaunchLineup | undefined;
   /** Real 0..1 asset loading progress for the viewer's client (room + playmats). */
   viewerLoadProgress?: number;
@@ -157,20 +151,6 @@ export function MatchLoadingScreen({
   spectating?: boolean | undefined;
 }): ReactElement {
   const carried = useTableLineup();
-  const setLineup = useSetAtom(tableLineup);
-  // The opening belongs only to the initial connection. Let the current
-  // overlay finish fading, but never replay dice on a later room reload.
-  const overlay = useRef<HTMLDivElement>(null);
-  const roll = opening ?? (!spectating && !launching ? carried?.roll : undefined);
-  useEffect(() => {
-    if (!ready || !carried?.roll || spectating) return;
-    const retire = () => setLineup(current =>
-      current === carried ? { ...current, roll: undefined } : current,
-    );
-    const fades = overlay.current?.getAnimations().map(animation => animation.finished) ?? [];
-    void Promise.allSettled(fades).then(retire);
-    return retire;
-  }, [ready, carried, spectating, setLineup]);
   const lineup = launching ?? carried;
   const seats = lineup?.seats.map((player) => player.id) ?? snapshot?.players.map((player) => player.seatId) ?? [];
   const viewerId = lineup ? lineup.seats.find((p) => p.accountId === lineup.viewer)?.id : snapshot?.viewerSeatId;
@@ -204,18 +184,15 @@ export function MatchLoadingScreen({
 
   return (
     <div
-      ref={overlay}
       className={s.overlay}
       data-ready={ready ? "true" : "false"}
-      role={roll ? undefined : "status"}
-      aria-live={roll ? undefined : "polite"}
-      aria-label={ready || roll ? undefined : `${heading} · ${subheading}`}
+      role="status"
+      aria-live="polite"
+      aria-label={ready ? undefined : `${heading} · ${subheading}`}
       aria-hidden={ready}
     >
       <FireflySwarmCanvas active={!ready} className={s.firefliesCanvas} />
-      {roll ? (
-        <OpeningChoice key={roll.gameId} opening={roll} refresh={refreshOpening} />
-      ) : <div className={s.inner}>
+      <div className={s.inner}>
         <header className={s.header}>
           <div className={s.logoWrap} aria-hidden="true">
             <SpellwakeLogo active={!ready} mode="loader" className={s.logo} />
@@ -266,7 +243,7 @@ export function MatchLoadingScreen({
             );
           })}
         </div>
-      </div>}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { CardLayers } from "./card-layers";
+import { OpeningRoll, type OpeningDie } from "./opening-roll";
 import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
 import { handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
@@ -363,6 +364,9 @@ export type LiveMatchSceneHandle = {
   setCosmetics(next: LiveMatchCosmeticsUpdate): void;
   setRoom(request: RoomMountRequest): Promise<SceneResult<{ roomId: string }>>;
   triggerEffect(event: SceneEffectEvent): boolean;
+  /** Prepare equipped d20s, supply a callback to play, or pass null to clear.
+   * A callback on clear runs after the camera reaches the gameplay layout. */
+  setOpeningRoll(dice: readonly OpeningDie[] | null, onSettled?: () => void): void;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
   /** Roll any die from the player's equipped 3D polyhedral set (d4, d6, d8, d10, d12, d20). */
@@ -826,7 +830,7 @@ export function mountLiveMatchScene(
   scene.add(roomContainer);
 
   const vfx = new SceneVfxManager();
-  scene.add(vfx.group);
+  boardGroup.add(vfx.group);
 
   // Studio tabletop lighting tuned so card art and rules text stay crisp without washout.
   const hemiLight = new THREE.HemisphereLight(0xfff7e7, 0x1c2028, 0.85);
@@ -972,6 +976,12 @@ export function mountLiveMatchScene(
   let shakeDuration = 0;
   let shakeStrength = 0;
   let latestState: LiveMatchSceneState | null = null;
+  let openingRoll: OpeningRoll | null = null;
+  let reveal: {
+    roll: OpeningRoll | null;
+    phase: "prepare" | "ready" | "moving";
+    onRevealed: () => void;
+  } | null = null;
   let loadedRoom: LoadedRoomInstance | null = null;
   let roomLoadAbort: AbortController | null = null;
   let pendingPlaymatLoads = 0;
@@ -995,7 +1005,7 @@ export function mountLiveMatchScene(
   });
   boardGroup.add(tabletopProps.group);
   const companions = seatPets(
-    scene,
+    boardGroup,
     canvas,
     camera,
     activePlaymatAssetBaseUrl ?? "/",
@@ -1020,7 +1030,7 @@ export function mountLiveMatchScene(
       })
     : null;
   if (seatSealsRig) {
-    scene.add(seatSealsRig.group);
+    boardGroup.add(seatSealsRig.group);
   }
 
   // Lightweight smoothed telemetry counters
@@ -1034,7 +1044,7 @@ export function mountLiveMatchScene(
   const actors = new Map<string, CardActor>();
   const seatPlaymatGroup = new THREE.Group();
   seatPlaymatGroup.name = "spellwake-seat-playmats";
-  scene.add(seatPlaymatGroup);
+  boardGroup.add(seatPlaymatGroup);
   const PLAYMAT_UNIT_W = 24 / 14;
   const PLAYMAT_UNIT_H = 1;
   // Preserve the contact plane used by the cards, pets and seat props.
@@ -2066,10 +2076,12 @@ export function mountLiveMatchScene(
   // Input updates often arrive while a glide is running. Only a new frame
   // destination can restart the flight. A grab interrupts it at the visible pose.
   function syncCamera(state: LiveMatchSceneState, cut: boolean): void {
-    const next = frameTable(matPoses, state, activeFovDeg);
+    const next = openingRoll
+      ? openingRoll.frame(currentStage.width, currentStage.height, activeFovDeg)
+      : frameTable(matPoses, state, activeFovDeg);
     const prior = destination;
     destination = next;
-    if (cut || reducedMotion || !prior) {
+    if (openingRoll || cut || reducedMotion || !prior) {
       glide = dragOrigin = null;
       cameraPose = next;
     } else if (state.cameraDrag && state.tilted) {
@@ -2311,7 +2323,7 @@ export function mountLiveMatchScene(
     if (nextFreeLook !== freeLookEnabled) {
       freeLookEnabled = nextFreeLook;
       orbitControls.enabled = freeLookEnabled;
-      handGroup.visible = !freeLookEnabled;
+      handGroup.visible = !freeLookEnabled && !openingRoll;
       if (freeLookEnabled) {
         orbitControls.target.set(0, 0, 0);
         orbitControls.update();
@@ -2537,7 +2549,8 @@ export function mountLiveMatchScene(
     for (const seatId of seatPlaymats.keys()) {
       if (!activePlaymats.has(seatId)) removeSeatPlaymat(seatId);
     }
-    reportPlaymatsReady();
+    // The opening roll reserves the room before the gameplay layout arrives.
+    if (state.playmats?.length || state.cards.length) reportPlaymatsReady();
 
     const activeKeys = new Set<string>();
     const flame = usesFlame(activeQuality, reducedMotion);
@@ -2916,14 +2929,31 @@ export function mountLiveMatchScene(
     if (materialsChanged && roomSignal && !roomSignal.aborted) {
       materialsChanged = false;
       renderer.compile(scene, camera);
-      if (hasPendingPrograms(renderer)) {
+      const warmBoard = reveal?.phase === "prepare" ? reveal : null;
+      if (warmBoard || hasPendingPrograms(renderer)) {
         linkingMaterials = true;
-        void preparePrograms(renderer, roomSignal, renderer.getContext()).finally(() => {
+        const gl = renderer.getContext();
+        const warm = async () => {
+          if (warmBoard) {
+            await prepareSurfaces(renderer, scene, [], roomSignal);
+            if ("fenceSync" in gl) await drainUploads(gl, roomSignal);
+            warmBoard.phase = "ready";
+          }
+          await preparePrograms(renderer, roomSignal, gl);
+        };
+        void warm().finally(() => {
           linkingMaterials = false;
           scheduleRender();
         });
         return;
       }
+    }
+
+    // Never spend the camera move waiting for a late card shader. Its
+    // first visible frame starts after all initial gameplay materials link.
+    if (reveal && reveal.phase !== "moving") {
+      reveal.phase = "moving";
+      if (glide) glide = { ...glide, start: now, duration: fastMode ? 300 : 620 };
     }
 
     const frameCpuStart = performance.now();
@@ -2974,7 +3004,7 @@ export function mountLiveMatchScene(
       if (cameraMoved || forceProject) {
         applyCamera(cameraPose, shakeX, shakeY);
         loadedRoom?.setOverheadCutaway(
-          camera.position.y > 26 || latestState?.tilted === false,
+          !!openingRoll || camera.position.y > 26 || latestState?.tilted === false,
         );
       }
     }
@@ -3092,6 +3122,22 @@ export function mountLiveMatchScene(
 
     collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
+    if (openingRoll) {
+      if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
+      boardMoved = true;
+    }
+    if (reveal) {
+      const progress = glide && !freeLookEnabled ? (now - glide.start) / glide.duration : 1;
+      if (reveal.roll) {
+        for (const mat of matPoses) {
+          const entry = seatPlaymats.get(mat.seatId);
+          if (entry) entry.group.position.z = reveal.roll.matZ(mat.cz, mat.mh, progress);
+        }
+        reveal.roll.recede(progress);
+      }
+      handGroup.position.y = THREE.MathUtils.smoothstep(progress, 0.5, 1) - 1;
+      boardMoved = true;
+    }
     if (tabletopProps.hasActive) {
       tabletopProps.step(dt);
       boardMoved = true;
@@ -3103,6 +3149,13 @@ export function mountLiveMatchScene(
 
     if (currentStage.width > 0 && currentStage.height > 0) {
       renderer.render(scene, camera);
+      openingRoll?.afterDraw();
+      if (reveal && (!glide || freeLookEnabled)) {
+        const finished = reveal;
+        reveal = null;
+        finished.roll?.dispose();
+        finished.onRevealed();
+      }
       if (forceProject || cameraMoved || handMoved || boardMoved) {
         forceProject = false;
         projectActors();
@@ -3364,6 +3417,8 @@ export function mountLiveMatchScene(
     vfx.dispose();
     companions.dispose();
     tabletopProps.dispose();
+    openingRoll?.dispose();
+    reveal?.roll?.dispose();
     seatSealsRig?.dispose();
     orbitControls.dispose();
     for (const surface of deckSurfaces.values()) surface.cancel?.();
@@ -3477,6 +3532,29 @@ export function mountLiveMatchScene(
     },
     setCosmetics,
     setRoom,
+    setOpeningRoll(dice, onSettled) {
+      if (lifetime.disposed) return;
+      if (!dice?.length || !openingRoll?.matches(dice)) {
+        if (!openingRoll && !dice?.length && !onSettled) return;
+        const next = dice?.length ? new OpeningRoll(dice) : null;
+        reveal?.roll?.dispose();
+        reveal = !next && onSettled
+          ? { roll: openingRoll, phase: "prepare", onRevealed: onSettled }
+          : null;
+        if (!reveal) openingRoll?.dispose();
+        openingRoll = next;
+        if (next) scene.add(next.group);
+        // Three compiles hidden groups, so incoming gameplay can link
+        // while the dice remain on an uncluttered stretch of walnut.
+        boardGroup.visible = !next;
+        handGroup.position.y = 0;
+        handGroup.visible = !freeLookEnabled && !next;
+        boardShadowCheckNeeded = forceProject = materialsChanged = true;
+        if (latestState && currentStage.height > 0) syncCamera(latestState, false);
+      }
+      if (onSettled) openingRoll?.play(onSettled);
+      scheduleRender();
+    },
     triggerEffect(event: SceneEffectEvent): boolean {
       const triggered = vfx.trigger(event);
       if (event.kind === "damage-hit") {

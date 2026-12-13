@@ -1,4 +1,5 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useReducedMotion } from "motion/react";
 import type {
   PlayerDecision,
   PlayerObject,
@@ -7,6 +8,7 @@ import { ActionButton } from "@spellwake/ui";
 import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { MatchCardFace } from "./MatchCardFace";
+import { dealOpeningCards, homeLibrary } from "./opening-deal";
 import * as s from "./opening.css";
 
 type Answer = Extract<
@@ -23,24 +25,41 @@ export function OpeningHand({
   faceOf,
   inspect,
   answer,
-  result,
+  deal = false,
+  backUrl,
+  fastMode = false,
   hidden = false,
 }: {
-  decision: PlayerDecision;
+  /** The hand may already be visible before our turn in mulligan order. */
+  decision: PlayerDecision | null;
   cards: readonly PlayerObject[];
   prints: MatchPrints;
   pending: boolean;
   faceOf: (card: PlayerObject) => string | undefined;
   inspect: (card: PlayerObject, rect: DOMRect) => void;
   answer: (response: Answer) => void;
-  result?: ReactNode;
+  /** The table has just launched and its projected library is visible. */
+  deal?: boolean;
+  backUrl?: string | undefined;
+  fastMode?: boolean;
   hidden?: boolean;
 }) {
-  const domain = decision.domain;
-  const bottom = domain.kind === "objects" ? domain : null;
+  const domain = decision?.domain;
+  const bottom = domain?.kind === "objects" ? domain : null;
   const limit = Number(bottom?.maximum ?? 0);
   const [order, setOrder] = useState<string[]>([]);
   const [over, setOver] = useState(false);
+  const hand = useRef<HTMLDivElement>(null);
+  const dealt = useRef(false);
+  const reduced = useReducedMotion();
+  useLayoutEffect(() => {
+    // Consume a launch even if motion is off or the player is viewing another
+    // board. Returning to this decision should show the cards immediately.
+    if (!deal || dealt.current || decision?.kind === "bottom" || !cards.length)
+      return;
+    dealt.current = true;
+    if (hand.current && !fastMode && !reduced) dealOpeningCards(hand.current);
+  }, [deal, decision?.kind, cards.length, fastMode, reduced]);
   const drop = useRef<HTMLDivElement>(null);
   const pointer = useRef<{
     x: number;
@@ -59,9 +78,7 @@ export function OpeningHand({
     });
   };
   const onTarget = (e: PointerEvent) => {
-    const library = e.currentTarget
-      .closest("[data-opening]")
-      ?.parentElement?.querySelector("[data-home-library]");
+    const library = homeLibrary(e.currentTarget);
     return [drop.current, library].some((node) => {
       const rect = node?.getBoundingClientRect();
       return (
@@ -90,14 +107,13 @@ export function OpeningHand({
     >
       <div className={s.focus}>
         <header className={s.heading}>
-          {result}
           <h2 className={s.title}>
             {bottom
               ? `Put ${limit} ${limit === 1 ? "card" : "cards"} on the bottom of your library`
               : "Opening hand"}
           </h2>
         </header>
-        <div className={s.hand}>
+        <div ref={hand} className={s.hand}>
           {cards.map((card) => {
             const id = card.handle;
             const index = order.indexOf(id);
@@ -111,6 +127,11 @@ export function OpeningHand({
                 type="button"
                 key={id}
                 className={s.face}
+                style={
+                  backUrl && !bottom
+                    ? { transformStyle: "preserve-3d" }
+                    : undefined
+                }
                 aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
                 aria-pressed={bottom ? index >= 0 : undefined}
                 disabled={pending}
@@ -166,13 +187,33 @@ export function OpeningHand({
                 ) : (
                   name
                 )}
+                {backUrl && !bottom && (
+                  <img
+                    data-deal-back=""
+                    src={backUrl}
+                    className={s.image}
+                    draggable={false}
+                    alt=""
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      backfaceVisibility: "hidden",
+                      transform: "rotateY(180deg) translateZ(0.5px)",
+                    }}
+                  />
+                )}
                 {index >= 0 && <span className={s.number}>{index + 1}</span>}
               </button>
             );
           })}
         </div>
         <div className={s.actions}>
-          {domain.kind === "options" &&
+          {!domain && (
+            <span role="status" className={s.waiting}>
+              Waiting for opening decisions…
+            </span>
+          )}
+          {domain?.kind === "options" &&
             domain.options.map((option) => (
               <ActionButton
                 key={option.handle}

@@ -88,7 +88,27 @@ test("an ambiguous network failure only recovers the matching live game", async 
   await elapse(2_000);
   expect(await unreachable).toEqual(lost);
   const refusal = { status: "fail", data: { event: "Rejected" } } as const;
-  expect(await followLaunch(refusal, launch)).toEqual(refusal);
+  expect(await followLaunch(refusal, { ...launch, eventId: "other" })).toEqual(refusal);
+  expect(await followLaunch(refusal, { ...launch, session: async () => running })).toEqual(refusal);
+});
+
+test("a conflicting host start observes a concurrent admission without another POST", async () => {
+  const refusal = { status: "fail", data: { event: "Rejected" } } as const;
+  const reserved = { ...active, activeMatch: { ...active.activeMatch!, state: "ready" } };
+  let reads = 0;
+  const launch = {
+    eventId: "table", signal: new AbortController().signal,
+    session: async () => ++reads === 1 ? reserved : active,
+    start: async () => { throw new Error("Never repeat a rejected start"); },
+  };
+  const admission = followLaunch(refusal, launch);
+  await elapse(1_000);
+  expect(await admission).toEqual(opened);
+  expect(reads).toBe(2);
+  expect(await followLaunch(refusal, launch)).toEqual(opened);
+  const rejected = followLaunch(refusal, { ...launch, session: async () => reserved });
+  await elapse(2_000);
+  expect(await rejected).toEqual(refusal);
 });
 
 test("fresh selection is visible after failed reads, but never for a different event", async () => {

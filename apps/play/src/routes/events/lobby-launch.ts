@@ -50,15 +50,23 @@ export async function followLaunch(
   const finishBy = prepareUntil + 125_000;
   let choiceUntil: number | undefined;
   let missedReads = 0;
+  let conflictReads = 0;
   while (!signal.aborted) {
-    if (result.status === "fail" ||
-        (result.status === "success" && result.data.preparing !== true)) return result;
+    if (result.status === "success" && result.data.preparing !== true) return result;
 
     const current = await launchRead(session(), signal).catch(() => null);
     if (signal.aborted) return null;
     const match = current?.activeMatch;
     if (match?.eventId === eventId && match.state === "active") {
       return { status: "success", data: { state: "running", matchId: match.matchId } };
+    }
+    // The lifecycle worker can open the reservation while the host POST
+    // returns a conflict. Only a matching live session can supersede it.
+    // Never repeat a rejected mutation or wait on an unrelated reservation.
+    if (result.status === "fail") {
+      if (match?.eventId !== eventId || match.state !== "ready" || ++conflictReads >= 4) return result;
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      continue;
     }
     const event = current?.activeSyncEvent;
     const choosing = awaitingStarter(current, eventId);

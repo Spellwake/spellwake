@@ -95,7 +95,13 @@ export type Sideboard = {
 
 export type MatchSource =
   | { status: SourceGap | "idle" }
-  | { status: "opening"; eventId: string }
+  | {
+      status: "opening";
+      matchId: string;
+      opening: TableOpening;
+      refresh: () => void;
+      onLeave: () => void;
+    }
   | {
       status: "ready";
       matchId: string | null;

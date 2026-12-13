@@ -901,7 +901,9 @@ globalStyle(seatMenu + " button[role=menuitem]", {
   minHeight: "54px",
   justifyContent: "flex-start",
 });
-globalStyle(seal + "[data-bot=true] [data-seal]", { transform: "scale(1.17)" });
+// Only the 3D model needs magnification to match the baked portrait ring
+// underneath it during the fade-in when a bot joins.
+globalStyle(seal + "[data-bot=true] [data-seal] canvas", { transform: "scale(1.17)" });
 globalStyle(lineup + "[data-assigned=true]", { paddingBottom: "1.6%" });
 globalStyle(lineup + "[data-large=true] " + person + "::before", {
   inset: "-23% -24% -25%",

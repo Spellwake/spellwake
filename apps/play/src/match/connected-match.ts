@@ -1,5 +1,6 @@
 import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lobbyOpening } from "./opening-roll";
 import { useTableLineup } from "./table-lineup";
 import { canFollowPayment, continuePayment, paymentOffer, paymentTaps, plannedColor } from "./automatic-payment";
 import { formatBotName, isGenericBotName } from "../lib/bot-names";
@@ -701,7 +702,7 @@ export function useConnectedMatch(
     },
   });
 
-  const lineup = useTableLineup(target?.matchId ?? null);
+  const lineup = useTableLineup(target?.matchId ?? latestMatch.data?.matchId ?? explicitMatchId);
   const bots = useMemo(() => {
     const bySeat = new Map<string, { name: string; tier: string | null }>();
     for (const raw of seatsQuery.data ?? []) {
@@ -1421,17 +1422,20 @@ export function useConnectedMatch(
   const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
     queryKey: ["match-active-session", owner?.accountId, sessionMatch, target?.gameId],
     enabled: !!owner && !!services && (!!sessionMatch || !!directTarget),
-    refetchInterval: (query) => !target &&
-      query.state.data?.activeMatch?.matchId === sessionMatch &&
-      query.state.data?.activeMatch?.state === "ready" ? 1500 : false,
+    refetchInterval: (query) => !target && (
+      (latestMatch.data && "reserved" in latestMatch.data) ||
+      (query.state.data?.activeMatch?.matchId === sessionMatch &&
+        query.state.data?.activeMatch?.state === "ready")
+    ) ? 1500 : false,
     staleTime: 30_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const res = await services.api.readMyActiveSession(
         await ownerBearer(services, owner),
-        signal,
+        AbortSignal.any([signal, AbortSignal.timeout(5000)]),
       );
-      return res.status === "success" ? res.data : null;
+      if (res.status !== "success") throw new Error("Could not read match session.");
+      return res.data;
     },
   });
 
@@ -1470,10 +1474,19 @@ export function useConnectedMatch(
   );
   const opening = sessionMatchData && sessionMatchData.matchId === resolvedMatchId
     ? sessionMatchData.opening : undefined;
+  if (!target && opening && sessionMatchData?.state === "ready" && sessionMatchData.eventId) {
+    return {
+      status: "opening",
+      matchId: sessionMatchData.matchId,
+      opening: lineup ? lobbyOpening(opening, lineup.seats) : opening,
+      refresh: () => {
+        void activeSessionQuery.refetch();
+        void latestMatch.refetch();
+      },
+      onLeave,
+    };
+  }
   if (!target) {
-    if (opening && sessionMatchData?.state === "ready" && sessionMatchData.eventId) {
-      return { status: "opening", eventId: sessionMatchData.eventId };
-    }
     if (roomHandoff.isLoading || latestMatch.isLoading || activeSessionQuery.isLoading ||
         (latestMatch.data && "reserved" in latestMatch.data) ||
         (roomHandoff.data?.state === "admitted" && !roomHandoff.data.game?.contextId))
@@ -1481,7 +1494,7 @@ export function useConnectedMatch(
     if (latestMatch.isError || explicitMatchId) return { status: "unavailable" };
     return { status: "idle" };
   }
-  if (directTarget && !target.matchId && activeSessionQuery.isLoading) return { status: "loading" };
+  if (((directTarget && !target.matchId) || (lineup?.arriving && !lineup.roll)) && activeSessionQuery.isLoading) return { status: "loading" };
   if (!snapshot) return { status: connectionState === "ended" ? "unavailable" : "loading" };
 
   const isSingleGame = matchMetaQuery.data

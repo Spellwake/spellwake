@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
@@ -128,34 +128,58 @@ export const actions = style({
   boxShadow: t.shadow.panel,
   pointerEvents: "auto",
 });
-export const results = style({
-  display: "flex",
-  flexWrap: "wrap",
+export const waiting = style({
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.3 ${t.font.display}`,
+  paddingInline: "12px",
+  display: "grid",
   alignItems: "center",
-  justifyContent: "center",
-  gap: "clamp(8px, 2vw, 40px)",
-  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
-  selectors: {
-    '&[data-compact="true"]': { fontSize: t.type.md, gap: "18px" },
+  minHeight: "2.6em",
+});
+export const liveTable = style({ display: "contents" });
+export const concealHud = style([liveTable, { visibility: "hidden" }]);
+globalStyle(`${concealHud} [data-match-table] canvas`, {
+  visibility: "visible",
+});
+export const rollStage = style({
+  position: "fixed",
+  inset: 0,
+  overflow: "clip",
+});
+export const rollPanel = style({
+  position: "absolute",
+  inset: "auto 0 0",
+  textAlign: "center",
+  color: t.ink.ivory,
+  background: `linear-gradient(transparent, ${t.glass.panel} 40%)`,
+  padding: "7dvh 2vw max(4dvh, env(safe-area-inset-bottom))",
+  maxHeight: "48dvh",
+  overflowY: "auto",
+  "@media": {
+    "(max-height: 510px)": { paddingBlock: "3dvh 2dvh" },
   },
 });
-export const roll = style({
-  textAlign: "center",
+export const rollFocus = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
+  gap: "min(2dvh, 18px)",
+});
+export const results = style({
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  gap: "4px clamp(12px, 2vw, 40px)",
+  font: `500 ${t.type.md}/1.2 ${t.font.display}`,
+  "@media": {
+    "(max-width: 640px), (max-height: 510px)": { fontSize: t.type.sm },
+  },
+});
+export const roll = style({
   overflowWrap: "anywhere",
   color: t.ink.secondary,
   selectors: {
     '&[data-winner="true"]': { color: t.ink.goldBright },
-    [`${results}[data-compact="true"] &`]: { flexDirection: "row", gap: "6px" },
-  },
-});
-export const die = style({
-  width: "min(20dvh, 24vw, 220px)",
-  height: "auto",
-  selectors: {
-    [`${results}[data-compact="true"] &`]: { width: "60px" },
   },
 });
 export const drop = style({

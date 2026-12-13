@@ -1,11 +1,20 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { type TableOpening } from "@spellwake/application-contracts";
-import { paintCosmeticDice2D, resolveDice3DSpec } from "@spellwake/game-scene";
-import { ActionButton, toast } from "@spellwake/ui";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
+import type { TableOpening } from "@spellwake/application-contracts";
+import { ActionButton, toast, useAllowsControlMotion } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { formatBotName } from "../../lib/bot-names";
-import { openingScores } from "../../match/opening-roll";
+import { openingDice, type RolledSeat } from "../../match/opening-roll";
+import { useTableLineup } from "../../match/table-lineup";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import type { TableRoom } from "./RequiredRoom";
+import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import * as s from "./opening.css";
 
 function seatName(seat: TableOpening["seats"][number]) {
@@ -15,67 +24,13 @@ function seatName(seat: TableOpening["seats"][number]) {
   );
 }
 
-function Die({ diceId, face }: { diceId: string; face: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const spec = resolveDice3DSpec(diceId);
-  useLayoutEffect(() => {
-    const context = canvas.current?.getContext("2d");
-    if (spec && context) paintCosmeticDice2D(context, 256, 256, spec, face);
-  }, [spec, face]);
-  if (!spec) return <span>{face}</span>;
-  return (
-    <canvas
-      ref={canvas}
-      width={256}
-      height={256}
-      className={s.die}
-      role="img"
-      aria-label={`Rolled ${face}`}
-    />
-  );
-}
-
-export function RollResults({
+function OpeningChoice({
   opening,
-  compact = false,
-}: {
-  opening: TableOpening;
-  compact?: boolean;
-}) {
-  const scores = openingScores(opening);
-  if (!scores) return null;
-  return (
-    <div
-      className={s.results}
-      data-compact={compact}
-      aria-label="Opening rolls"
-    >
-      {opening.seats.map((seat) => {
-        const rolls = scores.get(seat.seatId)!;
-        return (
-          <div
-            key={seat.seatId}
-            className={s.roll}
-            data-winner={seat.seatId === opening.chooserSeatId}
-          >
-            <Die diceId={seat.diceId} face={rolls.at(-1)!} />
-            <span>
-              {seatName(seat)}
-              {rolls.length > 1 && ` · ${rolls.join(" → ")}`}
-              {compact && opening.firstSeatId === seat.seatId && " plays first"}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export function OpeningChoice({
-  opening,
+  seats,
   refresh,
 }: {
   opening: TableOpening;
+  seats: readonly RolledSeat[];
   refresh?: (() => void) | undefined;
 }) {
   const { state, services } = useAccount();
@@ -113,21 +68,31 @@ export function OpeningChoice({
     }
   };
   return (
-    <section className={s.presentation} aria-label="Starting player">
-      <div className={s.focus}>
+    <section className={s.rollPanel} aria-label="Starting player">
+      <div className={s.rollFocus}>
         <h2 className={s.title} role="status">
           {first
             ? `${seatName(first)} plays first`
             : canChoose
               ? "Who plays first?"
-              : chooser && refresh
+              : chooser
                 ? `${seatName(chooser)} chooses who plays first`
                 : "Opening roll"}
         </h2>
-        <RollResults opening={opening} />
+        <div className={s.results} aria-label="Opening rolls">
+          {seats.map(({ seat, faces }) => (
+            <span
+              key={seat.seatId}
+              className={s.roll}
+              data-winner={seat.seatId === opening.chooserSeatId}
+            >
+              {seatName(seat)} · {faces.join(" → ")}
+            </span>
+          ))}
+        </div>
         {canChoose && (
           <div className={s.actions}>
-            {opening.seats.map((seat) => {
+            {seats.map(({ seat }) => {
               const self = seat.seatId === opening.chooserSeatId;
               return (
                 <ActionButton
@@ -149,5 +114,144 @@ export function OpeningChoice({
         )}
       </div>
     </section>
+  );
+}
+
+/** The game has a room and committed rolls before it has a playable context.
+ * Keep the same dice across polling, choice submission and admission. */
+export function OpeningTable({
+  room,
+  opening,
+  refresh,
+  children,
+}: {
+  room: TableRoom;
+  opening: TableOpening;
+  refresh?: (() => void) | undefined;
+  children:
+    | ((
+        renderer: TableRenderer,
+        ready: (value: boolean) => void,
+        arrived: boolean,
+      ) => ReactElement)
+    | null;
+}) {
+  const lineup = useTableLineup();
+  const [seats] = useState(() =>
+    openingDice(
+      opening,
+      lineup?.seats.findIndex((player) => player.accountId === lineup.viewer) ??
+        (opening.yourChoice
+          ? opening.seats.findIndex((s) => s.seatId === opening.chooserSeatId)
+          : 0),
+    ),
+  );
+  const [ready, setReady] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const [shown, setShown] = useState(false);
+  const [boardReady, setBoardReady] = useState(false);
+  const [arrived, setArrived] = useState(false);
+  const clearing = useRef(false);
+  const [progress, setProgress] = useState(0);
+  const motion = useAllowsControlMotion();
+  const { request, preferences, onFailure } = room;
+  const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
+  const { host, renderer } = useTableRenderer({}, onFailure, {
+    onLoadProgress: setProgress,
+  });
+  const scene = renderer?.scene;
+  // A late live layout can take several frames to build. Do not start it
+  // mid-throw, when the dice need an uninterrupted frame budget.
+  const live = !!children && settled;
+  useLayoutEffect(() => {
+    const node = host.current;
+    if (!node || !scene || live) return;
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = node;
+      if (width && height)
+        scene.update({
+          stage: { width, height },
+          cards: [],
+          hoveredKey: null,
+          tilted: true,
+          reducedMotion: !motion,
+          fastMode: spikeFastMode,
+          seatCount: seats.length,
+          graphicsQuality,
+          cameraAngle,
+        });
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(node);
+    return () => resize.disconnect();
+  }, [
+    host,
+    scene,
+    live,
+    seats,
+    motion,
+    spikeFastMode,
+    graphicsQuality,
+    cameraAngle,
+  ]);
+  useLayoutEffect(() => {
+    if (!scene || !renderer || clearing.current) return;
+    let disposed = false;
+    try {
+      if (!seats.length) throw new Error("Invalid opening rolls");
+      scene.setOpeningRoll(seats);
+      void renderer
+        .load(request)
+        .then((result) => {
+          if (disposed) return;
+          if (result.status === "fail") onFailure(result.reason);
+          else {
+            setReady(true);
+            scene.setOpeningRoll(seats, () => setSettled(true));
+          }
+        })
+        .catch((error) => {
+          if (!disposed) onFailure(error);
+        });
+    } catch (error) {
+      onFailure(error);
+    }
+    return () => {
+      disposed = true;
+      scene.setOpeningRoll(null);
+    };
+  }, [scene, renderer, request, onFailure, seats]);
+  useEffect(() => {
+    if (!settled) return;
+    const timer = window.setTimeout(
+      () => setShown(true),
+      spikeFastMode ? 260 : 950,
+    );
+    return () => window.clearTimeout(timer);
+  }, [settled, spikeFastMode]);
+  useEffect(() => {
+    if (!scene || !shown || !boardReady || clearing.current) return;
+    clearing.current = true;
+    scene.setOpeningRoll(null, () => setArrived(true));
+  }, [scene, shown, boardReady]);
+  return (
+    <>
+      {live && renderer ? (
+        <div className={arrived ? s.liveTable : s.concealHud}>
+          {children(renderer, setBoardReady, arrived)}
+        </div>
+      ) : (
+        <div ref={host} className={s.rollStage} aria-hidden="true" />
+      )}
+      {!arrived && (
+        <div className={s.rollStage} data-opening-table="">
+          <MatchLoadingScreen ready={ready} viewerLoadProgress={progress} />
+          {settled && (
+            <OpeningChoice opening={opening} seats={seats} refresh={refresh} />
+          )}
+        </div>
+      )}
+    </>
   );
 }

@@ -14,7 +14,7 @@ import {
   Settings,
   Swords,
 } from "@spellwake/ui/icons";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   parseHarnessScreenshotRequest,
@@ -35,6 +35,7 @@ import {
   designPixels,
   EmptyState,
   NotificationDot,
+  useAllowsControlMotion,
   TextField,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -123,7 +124,9 @@ import * as hud from "./match-hud.css";
 import * as s from "./match.css";
 
 import { OpeningHand } from "./OpeningHand";
-import { RollResults } from "./OpeningRoll";
+import { OpeningTable } from "./OpeningRoll";
+import type { TableRenderer } from "./use-table-renderer";
+import { useTableOpening } from "../../match/table-lineup";
 
 const ICON = designPixels(22);
 
@@ -555,7 +558,13 @@ export function useLowerDock() {
   return { ...dock, trayHeight: 0 };
 }
 
-function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): ReactElement {
+function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
+  source: ReadyMatch;
+  room: TableRoom;
+  prepared?: TableRenderer;
+  onBoardReady?: (ready: boolean) => void;
+  arrived?: boolean;
+}): ReactElement {
   const dock = useLowerDock();
   const { snapshot, seatNames, seatBadges, prints } = source;
   // Once the game is over nothing more is asked or offered at this table.
@@ -704,7 +713,10 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
-  const [tableReady, setTableReady] = useState(false);
+  const [loaded, setTableReady] = useState(false);
+  const tableReady = loaded && arrived;
+  const [deal, setDeal] = useState<{ back: string | undefined }>();
+  const motion = useAllowsControlMotion();
   const [viewerLoadProgress, setViewerLoadProgress] = useState(0.14);
   useEffect(() => {
     setViewerLoadProgress(0.14);
@@ -853,7 +865,25 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     (activeDecision.kind === "mulligan" && activeDecision.domain.kind === "options") ||
     (activeDecision.kind === "bottom" && activeDecision.domain.kind === "objects")
   ) ? activeDecision : null;
-  const presentingHand = Boolean(openingHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId);
+  // The game deals to everyone before soliciting keeps in turn order.
+  // A later seat can inspect those same cards while waiting for its offer.
+  const [awaitingOffer, setAwaitingOffer] = useState(!!prepared);
+  useEffect(() => {
+    if (activeDecision || snapshot.turn || result) setAwaitingOffer(false);
+  }, [activeDecision, snapshot.turn, result]);
+  const previewHand = awaitingOffer && !activeDecision && !snapshot.turn && !result &&
+    objectsIn(zoneByType.viewerHand).length > 0;
+  const hasOpeningHand = Boolean(openingHand || previewHand);
+  const presentingHand = hasOpeningHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId;
+  // Capture the equipped back once while the dice are still on the table.
+  // The deal begins only after the camera has reached the library.
+  useEffect(() => {
+    if (!prepared || arrived || !loaded) return;
+    if (motion && !preferences.spikeFastMode && hasOpeningHand && !deal) {
+      setDeal({ back: prepared.scene.libraryBack(snapshot.viewerSeatId) });
+    }
+    onBoardReady?.(true);
+  }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, deal, snapshot.viewerSeatId]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
     .filter((line) => line.tone === "copper" && (line.directional || !combat.ui))
@@ -1639,7 +1669,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
 
   return (
     <>
-      <MatchLoadingScreen
+      {!prepared && <MatchLoadingScreen
         ready={tableReady}
         viewerLoadProgress={viewerLoadProgress}
         snapshot={snapshot}
@@ -1651,7 +1681,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
             ? `Game ${source.series.gameNumber} · Preparing table`
             : "Preparing table"
         }
-      />
+      />}
       <ImmersiveFrame
         inert={!tableReady}
         playersLabel="Players"
@@ -1709,7 +1739,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                 camera.visit({ kind: "seat", seatId });
               }}
             />
-            {(viewingOtherSeat || (openingHand && !presentingHand)) && !result && (
+            {(viewingOtherSeat || (hasOpeningHand && !presentingHand)) && !result && (
               <div className={overlay.returnSeatWrap} data-return-seat="">
                 <button
                   type="button"
@@ -1718,7 +1748,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                     camera.visit({ kind: "seat", seatId: snapshot.viewerSeatId })
                   }
                 >
-                  {openingHand ? "Return to opening hand" : "Return to your board"}
+                  {hasOpeningHand ? "Return to opening hand" : "Return to your board"}
                 </button>
               </div>
             )}
@@ -1792,7 +1822,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                   {heartbeat.label}
                 </span>
               )}
-              {!result && !snapshot.turn && !activeDecision && !source.chooseOpening && !heartbeat.isWarning && (
+              {!result && !snapshot.turn && !activeDecision && !previewHand && !source.chooseOpening && !heartbeat.isWarning && (
                 <span className={hud.bottomHudStatus} role="status">
                   {heartbeat.status === "live" ? "Waiting for opening decisions…" :
                     heartbeat.status === "ended" ? "Table connection ended" : heartbeat.label}
@@ -1937,6 +1967,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         }
       >
         <MatchTable
+          prepared={prepared}
           snapshot={tableSnapshot}
           view={tableView}
           openingFrame={openingFrame && !previewView}
@@ -2068,22 +2099,24 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
             )}
           </div>
         )}
-        {openingHand && (
+        {hasOpeningHand && arrived && (
           <OpeningHand
             prints={prints}
             hidden={!presentingHand}
-            key={openingHand.decision}
+            key={openingHand?.kind === "bottom" ? openingHand.decision : "opening"}
             decision={openingHand}
-            result={source.opening && openingHand.kind === "mulligan" && (
-              <RollResults opening={source.opening} compact />
-            )}
+            deal={!!deal}
+            backUrl={deal?.back}
+            fastMode={preferences.spikeFastMode}
             cards={objectsIn(zoneByType.viewerHand)}
             pending={source.commandPending}
             faceOf={artFor}
             inspect={handleCardInspect}
-            answer={(response) => void source.sendAction({
-              kind: "choose", decision: openingHand.decision, response,
-            })}
+            answer={(response) => {
+              if (openingHand) void source.sendAction({
+                kind: "choose", decision: openingHand.decision, response,
+              });
+            }}
           />
         )}
         <ManaFlight player={viewerPlayer} origin={manaOrigin} fast={preferences.spikeFastMode} />
@@ -2293,8 +2326,28 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
 
 export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   const navigate = useNavigate();
-  if (source.status === "opening") {
-    return <Navigate to={`/events/${encodeURIComponent(source.eventId)}`} replace />;
+  const reserved = source.status === "opening" ? source : null;
+  const game = source.status === "ready" ? source : null;
+  const { opening, matchId } = useTableOpening(source);
+  if (opening && matchId && (reserved || game || source.status === "loading")) {
+    return (
+      <RequiredRoom
+        key={opening.gameId}
+        seed={matchId}
+        seatCount={opening.seats.length}
+        loading={<MatchLoadingScreen />}
+        onBack={reserved?.onLeave ?? game?.onLeave ?? (() => void navigate("/open-play/tables"))}
+      >
+        {room => (
+          <OpeningTable room={room} opening={opening} refresh={reserved?.refresh}>
+            {game ? (renderer, onBoardReady, arrived) => (
+              <LiveMatch source={game} room={room} prepared={renderer}
+                onBoardReady={onBoardReady} arrived={arrived} />
+            ) : null}
+          </OpeningTable>
+        )}
+      </RequiredRoom>
+    );
   }
   if (source.status === "loading") {
     return <MatchLoadingScreen subtitle="Connecting to table" />;

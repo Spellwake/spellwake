@@ -7,7 +7,6 @@ import type { ManaColor } from "@spellwake/deck-box";
 import type { ActiveMatchSummary, EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
 import { ActionButton, EmptyState, LoadingState, toast } from "@spellwake/ui";
 import { displayedOpening, launchRoll, lobbyOpening } from "../../match/opening-roll";
-import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
 import { StageEmpty } from "../../components/StageEmpty";
 import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { useAccount } from "../../auth/AccountProvider";
@@ -28,7 +27,7 @@ import type { JoinTableConfirmPayload } from "./JoinTableDialog";
 import { preloadRouteChunk, routeLoaders } from "../route-preload";
 import { matchPath } from "./event-paths";
 import { blocksReadiness, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
-import { awaitingStarter, followLaunch, launchRead } from "./lobby-launch";
+import { followLaunch, launchRead } from "./lobby-launch";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
 
@@ -603,8 +602,7 @@ export function UnifiedEventLobbyRoute({
     polledEventRaw.active_match_id.length > 0
       ? polledEventRaw.active_match_id
       : null;
-  // During play/draw the table has a reserved game, but the live context
-  // doesn't exist yet. Keep the original host launch mounted until it does.
+  // A reservation can accept play/draw before a playable context exists.
   const awaitingLaunch = canQueryLive && !invitation && polledEventState === "running" &&
     polledStructure === "single_match" && !polledActiveMatchId;
   const openingKey = ["table-opening", eventId, owner?.accountId] as const;
@@ -633,21 +631,11 @@ export function UnifiedEventLobbyRoute({
   const sessionMatch = openingSession.data?.activeMatch;
   const sessionMatchId = awaitingLaunch && sessionMatch?.eventId === eventId &&
     sessionMatch?.state === "active" ? sessionMatch.matchId : null;
-  const reservedGame = awaitingLaunch && sessionMatch?.eventId === eventId &&
-    sessionMatch?.state === "ready" ? sessionMatch.opening : null;
-  const pendingChoice = !reservedGame?.firstSeatId && !!eventId &&
-    awaitingStarter(openingSession.data, eventId);
-  // A host returning to a reserved game can still finish the choice. Once
-  // chosen, allow opening-choice and the lifecycle worker to complete before
-  // surfacing manual recovery for a genuinely interrupted launch.
-  const [stalledGame, setStalledGame] = useState<string | null>(null);
-  const reservedId = reservedGame?.gameId;
-  useEffect(() => {
-    setStalledGame(null);
-    if (!reservedId || busyAction === "start" || pendingChoice) return;
-    const timer = window.setTimeout(() => setStalledGame(reservedId), 15_000);
-    return () => window.clearTimeout(timer);
-  }, [reservedId, busyAction, pendingChoice]);
+  // awaitingStarter is private to the host. Every seated player needs the
+  // authenticated reservation, including a non-host who won the roll.
+  const choosingMatchId = awaitingLaunch && sessionMatch?.eventId === eventId &&
+    sessionMatch?.state === "ready" && sessionMatch.opening && !sessionMatch.opening.firstSeatId
+      ? sessionMatch.matchId : null;
   const polledHostIsSpectator =
     polledEventRaw?.host_is_spectator === true &&
     Boolean(
@@ -688,6 +676,7 @@ export function UnifiedEventLobbyRoute({
         carryLineup({
           ...publicLineup(String(polledEventRaw?.title ?? ""), owner.accountId, players),
           matchId: id,
+          arriving: true,
           roll: roll && lobbyOpening(roll, players),
         });
       }
@@ -706,12 +695,11 @@ export function UnifiedEventLobbyRoute({
       return;
     }
     if (polledEventState === "running" && polledStructure === "single_match") {
-      const activeId = polledActiveMatchId ?? sessionMatchId;
+      const activeId = polledActiveMatchId ?? sessionMatchId ?? (polledHostIsSpectator ? null : choosingMatchId);
       if (activeId) {
         void enterTable(activeId);
       }
-      // Never bounce single-match tables through the multi-round Tournament Hub;
-      // remain on the lobby launching state until activeMatchId resolves.
+      // Single matches go straight to their table, including reserved games.
       return;
     }
     if (
@@ -743,6 +731,7 @@ export function UnifiedEventLobbyRoute({
     navigate,
     polledActiveMatchId,
     sessionMatchId,
+    choosingMatchId,
     polledCardSource,
     polledEventState,
     polledHostIsSpectator,
@@ -912,20 +901,6 @@ export function UnifiedEventLobbyRoute({
         <StageEmpty>
           <LoadingState label="Loading table…">{null}</LoadingState>
         </StageEmpty>
-      );
-    }
-
-    const needsResume = parsedTable.isHost && stalledGame === reservedId;
-    const roll = reservedGame ?? launchRoll(openingSession.data?.display, eventId, polledActiveMatchId ?? sessionMatchId);
-    if (roll && !needsResume && parsedTable.state === "running" && !removedAtDeadline) {
-      return (
-        <MatchLoadingScreen
-          opening={lobbyOpening(roll, participants)}
-          refreshOpening={reservedGame ? () => {
-            void openingSession.refetch();
-            void eventDetailQuery.refetch();
-          } : undefined}
-        />
       );
     }
 

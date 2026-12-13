@@ -68,3 +68,19 @@ export function launchRoll(
       (match.state !== "ready" && match.state !== "active")) return undefined;
   return { ...match.opening, yourChoice: false };
 }
+
+export type RolledSeat = {
+  seat: TableOpening["seats"][number];
+  diceId: string;
+  faces: readonly number[];
+};
+
+/** Resolve ties in server order before rotating the display to the viewer. */
+export function openingDice(opening: TableOpening, viewerIndex: number): RolledSeat[] {
+  const scores = openingScores(opening);
+  if (!scores) return [];
+  const seats = opening.seats.map(seat => ({
+    seat, diceId: seat.diceId, faces: scores.get(seat.seatId)!,
+  }));
+  return viewerIndex > 0 ? [...seats.slice(viewerIndex), ...seats.slice(0, viewerIndex)] : seats;
+}

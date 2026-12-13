@@ -1,5 +1,6 @@
 import { useCallback, type ReactElement } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useAccount } from "../auth/AccountProvider";
 import { MatchPage } from "../routes/match/MatchPage";
 import { useConnectedMatch } from "./connected-match";
 
@@ -25,5 +26,13 @@ function ConnectedMatch(): ReactElement {
 
 /** Live match route backed by the connected application service. */
 export function MatchRoute(): ReactElement {
-  return <ConnectedMatch />;
+  const { state } = useAccount();
+  const { gameId } = useParams();
+  const [params] = useSearchParams();
+  // Never carry a snapshot, opening or stream cursor across accounts or tables.
+  const key = JSON.stringify([
+    state.status === "ready" ? state.session.accountId : null,
+    params.get("match"), gameId ?? params.get("game"), params.get("context"), params.get("room"),
+  ]);
+  return <ConnectedMatch key={key} />;
 }

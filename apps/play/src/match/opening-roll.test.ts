@@ -3,7 +3,7 @@ import {
   tableOpeningSchema,
   openingChoiceResponseSchema,
 } from "@spellwake/application-contracts";
-import { displayedOpening, launchRoll, lobbyOpening, openingScores } from "./opening-roll";
+import { displayedOpening, launchRoll, lobbyOpening, openingDice, openingScores } from "./opening-roll";
 
 const seatIds = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-00000000000${n}`,
@@ -98,4 +98,19 @@ test("opening rolls preserve the sorted lobby identities through rerolls", () =>
   expect(result.seats.map((s) => s.name)).toEqual(["Player", "Onyx", "Alchemist", "Chronicle"]);
   expect(openingScores(result)).toEqual(openingScores(roll));
   expect(lobbyOpening(roll, players.slice(1))).toBe(roll);
+});
+
+test("viewer-first dice retain the owner and every tied roll before rotating", () => {
+  const custom = {
+    ...opening, seats: opening.seats.map((seat, i) => ({ ...seat, diceId: seatIds[i]! })),
+  };
+  expect(openingDice(custom, 3).map(({ seat, diceId, faces }) =>
+    [seat.seatId, diceId, faces],
+  )).toEqual([
+    [seatIds[3]!, seatIds[3]!, [19, 8, 12]],
+    [seatIds[0]!, seatIds[0]!, [7]],
+    [seatIds[1]!, seatIds[1]!, [19, 8, 1]],
+    [seatIds[2]!, seatIds[2]!, [4]],
+  ]);
+  expect(openingDice({ ...opening, chooserSeatId: seatIds[0]! }, 0)).toEqual([]);
 });

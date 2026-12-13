@@ -143,7 +143,6 @@ export {
   createBeveledD6Geometry,
   createDoubleSidedCoinGeometry,
   mountCosmeticDice3D,
-  paintCosmeticDice2D,
   renderCosmeticDiceTile3D,
   resolveDice3DSpec,
   type BuildDice3DAssemblyOptions,

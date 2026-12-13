@@ -15,7 +15,6 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import {
-  mountLiveMatchScene,
   type CameraAngleMode,
   type CameraEventCue,
   type GraphicsQuality,
@@ -31,12 +30,10 @@ import {
   type SceneMetrics,
 } from "@spellwake/game-scene";
 import {
-  buildSealGemOverlays,
   DEFAULT_UNBADGED_SEAL_ID,
-  type PortraitSealId,
 } from "@spellwake/rank-emblem";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
-import { sealGlbBaseUrl } from "../../account/seal-assets";
+import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import {
   CARD_RATIO,
@@ -50,14 +47,13 @@ import {
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
-import { MAGIC_CARD_BACK_URL, resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { resolveSleeveFinish } from "../../cosmetics/card-backs";
 import {
   useActiveDiceId,
   useActivePlaymat,
   useActivePlaymatEffect,
 } from "../../cosmetics/use-active-playmat";
 import { useAccountSummary } from "../../data/account";
-import { useActiveWearEffects } from "../../cosmetics/use-wear-effects";
 import { wearTierOf } from "../../cosmetics/wear-effects";
 import { playmatEffectIdOf } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
@@ -285,6 +281,7 @@ function heldCardClip(card: ProjectedCardRect | undefined) {
  * and cast-target lines align pixel-accurately with the 3D meshes.
  */
 export function MatchTable({
+  prepared,
   snapshot,
   view,
   openingFrame = false,
@@ -338,6 +335,7 @@ export function MatchTable({
   onCancelTargeting,
   onPile,
 }: {
+  prepared?: TableRenderer | undefined;
   snapshot: PlayerSnapshot;
   view: TableView;
   openingFrame?: boolean;
@@ -427,17 +425,7 @@ export function MatchTable({
   onPile: (pile: "library" | "graveyard" | "exile", seatId: string, back?: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
-  const onMetricsRef = useRef(onMetrics);
-  onMetricsRef.current = onMetrics;
-  const onSceneHandleRef = useRef(onSceneHandle);
-  onSceneHandleRef.current = onSceneHandle;
-  const onRoomFailureRef = useRef(onRoomFailure);
-  onRoomFailureRef.current = onRoomFailure;
-  const onLoadProgressRef = useRef(onLoadProgress);
-  onLoadProgressRef.current = onLoadProgress;
-
   const projectedRef = useRef<ReadonlyMap<string, ProjectedCardRect>>(
     new Map(),
   );
@@ -445,13 +433,8 @@ export function MatchTable({
     ReadonlyMap<string, ProjectedCardRect>
   >(() => new Map());
   const [stage, setStage] = useState({ width: 0, height: 0 });
-  const [mountedScene, setMountedScene] = useState<LiveMatchSceneHandle | null>(
-    null,
-  );
   const [readyScene, setReadyScene] = useState<LiveMatchSceneHandle | null>(null);
   const [readyUrl, setReadyUrl] = useState<string | null>(null);
-  const roomReady = mountedScene !== null && readyScene === mountedScene &&
-    readyUrl === roomRequest.manifestUrl;
   const [playmatsReady, setPlaymatsReady] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggedCard, setDraggedCard] = useState<LiveDraggedCard | null>(null);
@@ -507,7 +490,6 @@ export function MatchTable({
   const defaultPlaymatId = useActivePlaymat();
   const defaultPlaymatEffect = useActivePlaymatEffect();
   const defaultDiceStyle = useActiveDiceId();
-  const { cardEffect, sleeveEffect } = useActiveWearEffects();
 
   // In a game these are the entitlement-checked selections from the accepted
   // deck. A null playmat is meaningful, even if the viewer owns another mat.
@@ -537,25 +519,6 @@ export function MatchTable({
     deck?.diceId ??
     defaultDiceStyle ??
     undefined;
-
-  const initialCosmeticsRef = useRef({
-    backSpec,
-    sleeveFinish,
-    sleeveSpec,
-    playmatId,
-    playmatEffect,
-    deckBoxColors,
-    diceStyle,
-  });
-  initialCosmeticsRef.current = {
-    backSpec,
-    sleeveFinish,
-    sleeveSpec,
-    playmatId,
-    playmatEffect,
-    deckBoxColors,
-    diceStyle,
-  };
 
   const crestNodes = useRef(new Map<string, HTMLElement>());
   const hitLayer = useRef<HTMLDivElement>(null);
@@ -638,71 +601,29 @@ export function MatchTable({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const controller = new AbortController();
-    let handle: LiveMatchSceneHandle | null = null;
-    let raf1 = 0;
-    let raf2 = 0;
-    // Give the full-screen loading screen and Spellwake morph loader 2 painted
-    // frames to begin animating smoothly before WebGL initialization starts.
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (controller.signal.aborted) return;
-        const initial = initialCosmeticsRef.current;
-        try {
-          handle = mountLiveMatchScene(canvas, {
-            waitForRoom: true,
-            backSpec: initial.backSpec,
-            magicBackUrl: MAGIC_CARD_BACK_URL,
-            sleeveFinish: initial.sleeveFinish,
-            sleeveSpec: initial.sleeveSpec,
-            cardEffect,
-            sleeveEffect,
-            playmatId: initial.playmatId,
-            playmatEffect: initial.playmatEffect,
-            playmatAssetBaseUrl: import.meta.env.BASE_URL,
-            deckBoxColors: initial.deckBoxColors,
-            diceStyle: initial.diceStyle,
-            sealGlbBaseUrl: sealGlbBaseUrl(),
-            buildSealGems: (sealId) =>
-              buildSealGemOverlays(sealId as PortraitSealId),
-            onProject: handleProject,
-            onPlaymatsReady: () => setPlaymatsReady(true),
-            onLoadProgress: (fraction) => onLoadProgressRef.current?.(fraction),
-            onMetrics: (metrics) => onMetricsRef.current?.(metrics),
-            signal: controller.signal,
-          });
-        } catch (error) {
-          onRoomFailureRef.current(error);
-          return;
-        }
-        sceneRef.current = handle;
-        setMountedScene(handle);
-        onSceneHandleRef.current?.(handle);
-      });
-    });
+  const { renderer, host } = useTableRenderer(
+    { backSpec, sleeveFinish, sleeveSpec, playmatId, playmatEffect, deckBoxColors, diceStyle },
+    onRoomFailure,
+    {
+      onProject: handleProject,
+      onPlaymatsReady: () => setPlaymatsReady(true),
+      onLoadProgress: (value) => onLoadProgress?.(value),
+      onMetrics: (value) => onMetrics?.(value),
+    },
+    prepared,
+  );
+  const mountedScene = renderer?.scene ?? null;
+  const roomReady = mountedScene !== null && readyScene === mountedScene &&
+    readyUrl === roomRequest.manifestUrl;
+  useLayoutEffect(() => {
+    if (!mountedScene) return;
+    sceneRef.current = mountedScene;
+    onSceneHandle?.(mountedScene);
     return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-      controller.abort();
-      if (handle) {
-        handle.dispose();
-        if (sceneRef.current === handle) {
-          sceneRef.current = null;
-          setMountedScene(null);
-          onSceneHandleRef.current?.(null);
-        }
-      }
+      sceneRef.current = null;
+      onSceneHandle?.(null);
     };
-  }, [
-    handleProject,
-    cardEffect.tier,
-    cardEffect.seed,
-    sleeveEffect.tier,
-    sleeveEffect.seed,
-  ]);
+  }, [mountedScene, onSceneHandle]);
 
   // Incremental cosmetics hot-swap (zero WebGL teardown when changing sleeves, playmats, deck box, or dice).
   useEffect(() => {
@@ -729,10 +650,10 @@ export function MatchTable({
   ]);
 
   useEffect(() => {
-    if (!mountedScene) return;
+    if (!mountedScene || !renderer) return;
     let cancelled = false;
     setReadyScene(null);
-    void mountedScene.setRoom(roomRequest).then(
+    void renderer.load(roomRequest).then(
       (result) => {
         if (cancelled) return;
         if (result.status === "fail") onRoomFailure(result.reason);
@@ -748,7 +669,7 @@ export function MatchTable({
     return () => {
       cancelled = true;
     };
-  }, [mountedScene, roomRequest, onRoomFailure]);
+  }, [mountedScene, renderer, roomRequest, onRoomFailure]);
 
   // Safety guard: once the room has settled, never let a missing playmat image hold the veil indefinitely.
   useEffect(() => {
@@ -981,7 +902,7 @@ export function MatchTable({
     const resolving = last.stack.length > snapshot.stack.length ? last.stack.at(-1) : undefined;
     const resolvingCard = resolving && last.visibleObjects.find((obj) => obj.handle === resolving.sourceObject);
     const entryRect = priorStack.current;
-    const bounds = canvasRef.current?.getBoundingClientRect();
+    const bounds = root.current?.getBoundingClientRect();
     return visiblePlacements.map((placement) => {
       const { kind, zone } = placement;
       const object = visibleObject(placement);
@@ -1200,10 +1121,6 @@ export function MatchTable({
     graphicsQuality,
     cameraAngle,
     freeLook,
-    cardEffect.tier,
-    cardEffect.seed,
-    sleeveEffect.tier,
-    sleeveEffect.seed,
   ]);
 
   // Taps can also be attacks or costs. Mana feedback follows actual pool gains.
@@ -1277,7 +1194,7 @@ export function MatchTable({
     const anchored = object && !(pile && shortcuts.has(object.handle));
     // The accessible hit strip can be much smaller than the raised card.
     const sourceRect = (button: HTMLButtonElement) => {
-      const bounds = canvasRef.current?.getBoundingClientRect();
+      const bounds = root.current?.getBoundingClientRect();
       const card = projectedRef.current.get(placement.key);
       if (!bounds || !card) return button.getBoundingClientRect();
       return new DOMRect(bounds.left + card.left, bounds.top + card.top, card.width, card.height);
@@ -1584,7 +1501,7 @@ export function MatchTable({
               : "Board"
       }
     >
-      <canvas ref={canvasRef} className={s.canvas} aria-hidden="true" />
+      <div ref={host} aria-hidden="true" />
       {hoverUrl && hoverRect && (
         <img alt="" draggable={false} src={hoverUrl} className={s.hoverFace}
           style={{

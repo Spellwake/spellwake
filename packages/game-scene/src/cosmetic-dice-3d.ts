@@ -110,14 +110,6 @@ export type CosmeticDice3DSpec = {
   badge: string;
   glowHex: string;
   archetype: Dice3DArchetype;
-  /** Preview swatch palette for fast 2D gallery tiles */
-  tilePalette: {
-    body: string;
-    highlight: string;
-    shadow: string;
-    ink: string;
-    accent: string;
-  };
   atlas?: DiceAtlasConfig;
   coin: DiceCoinConfig;
   /** Material tuning for solid/gem/glass dice */
@@ -178,13 +170,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Free Default",
     glowHex: "#d8c49e",
     archetype: "solid",
-    tilePalette: {
-      body: "#ece2ce",
-      highlight: "#fff9ec",
-      shadow: "#b5a488",
-      ink: "#3a2a1c",
-      accent: "#c9a560",
-    },
     atlas: {
       seed: 11,
       surfaceStyle: "ivory",
@@ -235,13 +220,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Free Default",
     glowHex: "#8ea0bc",
     archetype: "solid",
-    tilePalette: {
-      body: "#252e3d",
-      highlight: "#3b475c",
-      shadow: "#121720",
-      ink: "#e8c888",
-      accent: "#d4b36a",
-    },
     atlas: {
       seed: 22,
       surfaceStyle: "slate",
@@ -293,13 +271,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Patreon Tier I",
     glowHex: "#f2a944",
     archetype: "solid",
-    tilePalette: {
-      body: "#1b243b",
-      highlight: "#334266",
-      shadow: "#0e1320",
-      ink: "#e2be78",
-      accent: "#f2a944",
-    },
     atlas: {
       seed: 201,
       surfaceStyle: "slate",
@@ -356,13 +327,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Patreon Tier II",
     glowHex: "#54d4ff",
     archetype: "moonstone",
-    tilePalette: {
-      body: "#2e5d74",
-      highlight: "#6be4ff",
-      shadow: "#142c3b",
-      ink: "#e8f4ff",
-      accent: "#7ce6ff",
-    },
     atlas: {
       seed: 202,
       surfaceStyle: "moonstone",
@@ -421,13 +385,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Patreon Tier III",
     glowHex: "#44b8ff",
     archetype: "liquid-core",
-    tilePalette: {
-      body: "#123478",
-      highlight: "#42d4ff",
-      shadow: "#081436",
-      ink: "#f2d68a",
-      accent: "#5ef6ff",
-    },
     atlas: {
       seed: 203,
       surfaceStyle: "glass",
@@ -495,13 +452,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Patreon Tier IV",
     glowHex: "#b45aff",
     archetype: "astrolabe-cage",
-    tilePalette: {
-      body: "#20153a",
-      highlight: "#dce8ff",
-      shadow: "#0e091b",
-      ink: "#e8c987",
-      accent: "#b45aff",
-    },
     cage: {
       primaryColorHex: 0xdce4f0,
       primaryMetalness: 0.96,
@@ -548,13 +498,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Patreon Tier V",
     glowHex: "#e61938",
     archetype: "filigree-cage",
-    tilePalette: {
-      body: "#22060d",
-      highlight: "#dfb256",
-      shadow: "#120306",
-      ink: "#ffe298",
-      accent: "#e61938",
-    },
     cage: {
       primaryColorHex: 0xdfb256,
       primaryMetalness: 0.97,
@@ -603,13 +546,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#ff5c1a",
     archetype: "solid",
-    tilePalette: {
-      body: "#19161a",
-      highlight: "#3a2520",
-      shadow: "#0c090c",
-      ink: "#ff9e3d",
-      accent: "#ff5c1a",
-    },
     atlas: {
       seed: 91,
       surfaceStyle: "slate",
@@ -668,13 +604,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#e6d8bc",
     archetype: "solid",
-    tilePalette: {
-      body: "#f2efe9",
-      highlight: "#ffffff",
-      shadow: "#c6beb2",
-      ink: "#c99e42",
-      accent: "#e2be6c",
-    },
     atlas: {
       seed: 31,
       surfaceStyle: "marble",
@@ -725,13 +654,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#d4b36a",
     archetype: "solid",
-    tilePalette: {
-      body: "#121318",
-      highlight: "#2b2c36",
-      shadow: "#07080b",
-      ink: "#e8c46c",
-      accent: "#d4b36a",
-    },
     atlas: {
       seed: 32,
       surfaceStyle: "onyx",
@@ -782,13 +704,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#d7b77c",
     archetype: "solid",
-    tilePalette: {
-      body: "#14203e",
-      highlight: "#263c72",
-      shadow: "#0a1124",
-      ink: "#f2d488",
-      accent: "#d7b77c",
-    },
     atlas: {
       seed: 92,
       surfaceStyle: "slate",
@@ -841,13 +756,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#10d4ba",
     archetype: "labradorite",
-    tilePalette: {
-      body: "#1b2028",
-      highlight: "#10d4ba",
-      shadow: "#0c0f14",
-      ink: "#f7d98e",
-      accent: "#18e6cc",
-    },
     atlas: {
       seed: 44,
       surfaceStyle: "labradorite",
@@ -906,13 +814,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#4ec2ff",
     archetype: "moonstone",
-    tilePalette: {
-      body: "#92a9c4",
-      highlight: "#d6f0ff",
-      shadow: "#4e6888",
-      ink: "#1b2840",
-      accent: "#4ec2ff",
-    },
     atlas: {
       seed: 33,
       surfaceStyle: "moonstone",
@@ -971,13 +872,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#62e8cc",
     archetype: "dichroic",
-    tilePalette: {
-      body: "#3a3860",
-      highlight: "#62e8cc",
-      shadow: "#1e1a36",
-      ink: "#f6fbff",
-      accent: "#d668b8",
-    },
     atlas: {
       seed: 93,
       surfaceStyle: "moonstone",
@@ -1037,13 +931,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#2cc8ff",
     archetype: "liquid-core",
-    tilePalette: {
-      body: "#0c3478",
-      highlight: "#2cc8ff",
-      shadow: "#061638",
-      ink: "#f2f8ff",
-      accent: "#ffd872",
-    },
     atlas: {
       seed: 77,
       surfaceStyle: "glass",
@@ -1111,13 +998,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#ff5a14",
     archetype: "living-flame",
-    tilePalette: {
-      body: "#3d1b12",
-      highlight: "#ff9e36",
-      shadow: "#1a0a06",
-      ink: "#ffd478",
-      accent: "#ff5a14",
-    },
     atlas: {
       seed: 66,
       surfaceStyle: "glass",
@@ -1179,13 +1059,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#e61938",
     archetype: "filigree-cage",
-    tilePalette: {
-      body: "#4a0a16",
-      highlight: "#dcb977",
-      shadow: "#1e040a",
-      ink: "#f7deab",
-      accent: "#e61938",
-    },
     cage: {
       primaryColorHex: 0xdcb977,
       primaryMetalness: 0.95,
@@ -1232,13 +1105,6 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     badge: "Store",
     glowHex: "#46b8ff",
     archetype: "astrolabe-cage",
-    tilePalette: {
-      body: "#202734",
-      highlight: "#e0be78",
-      shadow: "#10141c",
-      ink: "#f0d088",
-      accent: "#46b8ff",
-    },
     cage: {
       primaryColorHex: 0x3a4352,
       primaryMetalness: 0.92,
@@ -2491,8 +2357,12 @@ function getIcosahedronTopology(radius = 1.0): IcosahedronTopology {
   return { verts: rawVerts, faces, faceNumbers, edges };
 }
 
-function computeD20HeroQuaternion(topo: IcosahedronTopology): THREE.Quaternion {
-  const fIdx = topo.faceNumbers.indexOf(20);
+const unitD20 = getIcosahedronTopology();
+
+function orientD20(face: number, targetN: THREE.Vector3, worldUp: THREE.Vector3): THREE.Quaternion {
+  const topo = unitD20;
+  const fIdx = topo.faceNumbers.indexOf(face);
+  if (fIdx < 0) throw new RangeError("Expected a d20 face from 1 to 20");
   const [a, b, c] = topo.faces[fIdx]!;
   const va = topo.verts[a]!;
   const vb = topo.verts[b]!;
@@ -2513,8 +2383,6 @@ function computeD20HeroQuaternion(topo: IcosahedronTopology): THREE.Quaternion {
 
   const mLocal = new THREE.Matrix4().makeBasis(localRight, localUp, normal);
 
-  const targetN = new THREE.Vector3(-0.11, 0.14, 0.984).normalize();
-  const worldUp = new THREE.Vector3(0, 1, 0);
   const targetR = new THREE.Vector3().crossVectors(worldUp, targetN).normalize();
   const targetU = new THREE.Vector3().crossVectors(targetN, targetR).normalize();
   const mTarget = new THREE.Matrix4().makeBasis(targetR, targetU, targetN);
@@ -2524,6 +2392,22 @@ function computeD20HeroQuaternion(topo: IcosahedronTopology): THREE.Quaternion {
     mLocal.clone().transpose(),
   );
   return new THREE.Quaternion().setFromRotationMatrix(mRot);
+}
+
+/** Turn the numbered atlas triangle towards +Y with its apex away from the player. */
+export function d20Landing(face: number): THREE.Quaternion {
+  return orientD20(face, new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1));
+}
+
+/** Support height of a unit-radius d20 above the tabletop during a tumble. */
+export function d20Height(rotation: THREE.Quaternion): number {
+  const { x, y, z, w } = rotation;
+  const a = 2 * (x * y + w * z);
+  const b = 1 - 2 * (x * x + z * z);
+  const c = 2 * (y * z - w * x);
+  let height = 0;
+  for (const v of unitD20.verts) height = Math.max(height, -(v.x * a + v.y * b + v.z * c));
+  return height;
 }
 
 /**
@@ -5208,7 +5092,11 @@ export type BuiltDice3DAssembly = {
   dispose(): void;
 };
 
-const SHARED_D20_HERO_QUAT = computeD20HeroQuaternion(getIcosahedronTopology(0.86));
+const SHARED_D20_HERO_QUAT = orientD20(
+  20,
+  new THREE.Vector3(-0.11, 0.14, 0.984).normalize(),
+  new THREE.Vector3(0, 1, 0),
+);
 
 /**
  * Build a complete 3D dice assembly (chamfered D20 + optional chamfered D6 +
@@ -6178,161 +6066,4 @@ export function renderCosmeticDiceTile3D(
   } catch {
     return null;
   }
-}
-
-// =============================================================================
-// 10. FAST ZERO-WEBGL 2D TILE PAINTER FOR COSMETICS GALLERY CARDS
-// =============================================================================
-
-/**
- * Lightweight 2D canvas painter for gallery tiles (no WebGL context per tile).
- * Draws a faceted icosahedral d20 silhouette with each set's authentic material
- * palette, glow aura, and 20-face emblem, plus a mini coin accent.
- */
-export function paintCosmeticDice2D(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  spec: CosmeticDice3DSpec,
-  rolledFace?: number,
-): void {
-  const { body, highlight, shadow, ink, accent } = spec.tilePalette;
-  const cx = width * 0.5;
-  const cy = height * 0.48;
-  const R = Math.min(width, height) * 0.38;
-
-  ctx.clearRect(0, 0, width, height);
-
-  // Subtle ambient glow halo matching the set's plinth glow
-  const glow = ctx.createRadialGradient(cx, cy, R * 0.15, cx, cy, R * 1.45);
-  glow.addColorStop(0, `${spec.glowHex}55`);
-  glow.addColorStop(0.55, `${spec.glowHex}1c`);
-  glow.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
-
-  // Outer hexagonal silhouette of a d20 viewed head-on
-  const outer: [number, number][] = [];
-  for (let i = 0; i < 6; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 3;
-    outer.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
-  }
-  // Central upright equilateral triangle face (the 20 face)
-  const innerR = R * 0.58;
-  const tri: [number, number][] = [
-    [cx, cy - innerR],
-    [cx + innerR * Math.sin(Math.PI / 3), cy + innerR * 0.5],
-    [cx - innerR * Math.sin(Math.PI / 3), cy + innerR * 0.5],
-  ];
-
-  // Fill outer d20 body with directional lighting gradient
-  const bodyGrad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-  bodyGrad.addColorStop(0, highlight);
-  bodyGrad.addColorStop(0.48, body);
-  bodyGrad.addColorStop(1, shadow);
-
-  ctx.save();
-  ctx.beginPath();
-  outer.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.closePath();
-  ctx.fillStyle = bodyGrad;
-  ctx.fill();
-
-  // Subtle facet shading on side triangles
-  const facetPairs: [number, number, number, string][] = [
-    [0, 1, 0, "rgba(255,255,255,0.16)"],
-    [1, 2, 1, "rgba(0,0,0,0.14)"],
-    [2, 3, 1, "rgba(0,0,0,0.28)"],
-    [3, 4, 2, "rgba(0,0,0,0.22)"],
-    [4, 5, 2, "rgba(255,255,255,0.06)"],
-    [5, 0, 0, "rgba(255,255,255,0.22)"],
-  ];
-  for (const [oA, oB, tIdx, fill] of facetPairs) {
-    ctx.beginPath();
-    ctx.moveTo(outer[oA]![0], outer[oA]![1]);
-    ctx.lineTo(outer[oB]![0], outer[oB]![1]);
-    ctx.lineTo(tri[tIdx]![0], tri[tIdx]![1]);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-  }
-
-  // Hollow cage or glowing core center treatment
-  if (
-    spec.archetype === "filigree-cage" ||
-    spec.archetype === "astrolabe-cage" ||
-    spec.archetype === "living-flame" ||
-    spec.archetype === "liquid-core"
-  ) {
-    const coreGrad = ctx.createRadialGradient(cx, cy + R * 0.04, 2, cx, cy + R * 0.04, innerR * 0.82);
-    coreGrad.addColorStop(0, accent);
-    coreGrad.addColorStop(0.55, `${spec.glowHex}99`);
-    coreGrad.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = coreGrad;
-    ctx.beginPath();
-    ctx.arc(cx, cy + R * 0.04, innerR * 0.78, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Crisp beveled facet wireframe ridges
-  const isCage =
-    spec.archetype === "filigree-cage" || spec.archetype === "astrolabe-cage";
-  ctx.strokeStyle = isCage ? highlight : `${ink}55`;
-  ctx.lineWidth = isCage ? 2.4 : 1.15;
-  ctx.lineJoin = "round";
-  ctx.beginPath();
-  outer.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.closePath();
-  ctx.stroke();
-
-  // Connect outer vertices to inner triangle
-  const spokes: [number, number][] = [
-    [0, 0],
-    [1, 0],
-    [1, 1],
-    [2, 1],
-    [3, 1],
-    [3, 2],
-    [4, 2],
-    [5, 2],
-    [5, 0],
-  ];
-  ctx.beginPath();
-  for (const [oIdx, tIdx] of spokes) {
-    ctx.moveTo(outer[oIdx]![0], outer[oIdx]![1]);
-    ctx.lineTo(tri[tIdx]![0], tri[tIdx]![1]);
-  }
-  ctx.moveTo(tri[0]![0], tri[0]![1]);
-  ctx.lineTo(tri[1]![0], tri[1]![1]);
-  ctx.lineTo(tri[2]![0], tri[2]![1]);
-  ctx.closePath();
-  ctx.stroke();
-
-  // The picker presents a set. During a game draw only its d20, with the
-  // recorded face from the server.
-  const label = String(rolledFace ?? 20);
-  ctx.font = `700 ${Math.round(R * 0.44)}px Georgia, "Palatino Linotype", serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "rgba(0,0,0,0.45)";
-  ctx.fillText(label, cx + 1, cy + R * 0.08 + 1);
-  ctx.fillStyle = ink;
-  ctx.fillText(label, cx, cy + R * 0.08);
-  ctx.restore();
-  if (rolledFace !== undefined) return;
-
-  // Mini matching d2 coin badge at bottom-right
-  const coinR = R * 0.28;
-  const coinX = cx + R * 0.78;
-  const coinY = cy + R * 0.68;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(coinX, coinY, coinR, 0, Math.PI * 2);
-  ctx.fillStyle = spec.coin.faceColor;
-  ctx.fill();
-  ctx.strokeStyle = spec.coin.collarColor;
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-  drawSpellwakeLogoVector(ctx, coinX, coinY, coinR / 44, spec.coin.emblemColor);
-  ctx.restore();
 }
