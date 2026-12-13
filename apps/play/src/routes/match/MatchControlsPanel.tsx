@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useAtom } from "jotai";
 import { Camera, RotateCcw } from "@spellwake/ui/icons";
-import { SelectMenu, SettingSwitch, toast } from "@spellwake/ui";
+import { RadioGroup, SelectMenu, SettingSwitch, toast } from "@spellwake/ui";
 import {
   DEFAULT_MATCH_CONTROLS,
   GAMEPAD_GLYPH_OPTIONS,
@@ -273,33 +273,20 @@ export function MatchControlsPanel({
 
   return (
     <div className={s.settingGroup} role="tabpanel" aria-label="Controls">
-      <div
-        className={s.controlsDeviceBar}
-        role="group"
-        aria-label="Input device"
-      >
-        <button
-          type="button"
-          className={s.controlsDeviceButton}
-          aria-pressed={device === "keyboard"}
-          onClick={() => {
+      <div className={s.controlsDeviceBar}>
+        <RadioGroup
+          treatment="segmented"
+          label="Input device"
+          value={device}
+          onValueChange={(next) => {
             setListeningAction(null);
-            setDevice("keyboard");
+            setDevice(next);
           }}
-        >
-          Keyboard
-        </button>
-        <button
-          type="button"
-          className={s.controlsDeviceButton}
-          aria-pressed={device === "controller"}
-          onClick={() => {
-            setListeningAction(null);
-            setDevice("controller");
-          }}
-        >
-          Controller
-        </button>
+          options={[
+            { value: "keyboard", label: "Keyboard" },
+            { value: "controller", label: "Controller" },
+          ]}
+        />
       </div>
 
       {device === "controller" && (

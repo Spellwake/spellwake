@@ -192,6 +192,40 @@ try {
         },
       );
     }
+    await runCheck(
+      "segmented radios preserve focus, eligibility and independent values",
+      async () => {
+        await page.goto(origin + "?view=AS-R04");
+        const view = page.getByRole("radiogroup", { name: "View mode" });
+        const cards = view.getByRole("radio", { name: "Cards" });
+        await cards.check();
+        await page.keyboard.press("Tab");
+        const single = page.getByRole("radio", { name: "Single game" });
+        assertCondition(
+          await single.evaluate((el) => el === document.activeElement),
+          "Tab skipped the checked option",
+        );
+        await page.keyboard.press("ArrowRight");
+        const three = page.getByRole("radio", { name: "Best of three" });
+        assertCondition(
+          (await three.isChecked()) && (await cards.isChecked()),
+          "Selection leaked across groups",
+        );
+        const disabled = page.getByRole("radio", { name: "On", exact: true });
+        assertCondition(
+          await disabled.isDisabled(),
+          "Unavailable option is enabled",
+        );
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("ArrowRight");
+        assertCondition(
+          await page
+            .getByRole("radio", { name: "Off", exact: true })
+            .isChecked(),
+          "Selected a disabled option",
+        );
+      },
+    );
   } finally {
     await context.close();
   }

@@ -504,38 +504,6 @@ export const filterRow = style({
   gap: "14px",
   flexWrap: "wrap",
 });
-export const filterToggle = style({
-  position: "relative",
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "3px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  background: "rgba(12, 15, 22, 0.68)",
-  flexShrink: 0,
-});
-export const filterTab = style({
-  position: "relative",
-  appearance: "none",
-  minHeight: "36px",
-  padding: "0 20px",
-  border: "1px solid transparent",
-  borderRadius: "999px",
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.72)",
-  font: `500 14.5px/1 ${shellTokens.sans}`,
-  cursor: "pointer",
-  transition: "color 150ms ease",
-  selectors: {
-    "&:hover:not([aria-selected='true'])": {
-      color: "#f2deb0",
-    },
-    '&[aria-selected="true"]': {
-      color: "#fff3d2",
-    },
-    "&:focus-visible": focus,
-  },
-});
 export const searchWrap = style({
   flex: "1 1 200px",
   maxWidth: "300px",

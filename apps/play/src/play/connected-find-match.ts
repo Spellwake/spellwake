@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { enqueueMatchmakingAckSchema } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { READ_ATTEMPTS } from "../collection/connected-inventory";
@@ -15,6 +20,7 @@ import {
   searchTerms,
   type FindMatchSource,
   type MatchLength,
+  type QueueEntry,
 } from "./find-match";
 
 /** Where a found match leads: the table, or its room if the seat could not be readied. */
@@ -23,6 +29,7 @@ export type Found =
 
 /** Total tries at readying the seat of a found match (handles 4-player cEDH revision contention). */
 const READY_ATTEMPTS = 8;
+const AVAILABILITY_INTERVAL = 15_000;
 
 /**
  * Finding a match for one of the account's decks. The search is a queue entry
@@ -36,6 +43,7 @@ export function useConnectedFindMatch(
   onFound: (found: Found) => void,
 ): FindMatchSource {
   const { state, services } = useAccount();
+  const queryClient = useQueryClient();
   const session = state.status === "ready" ? state.session : null;
   const owner = useMemo(
     () =>
@@ -58,7 +66,9 @@ export function useConnectedFindMatch(
   const profiles = useQuery({
     queryKey: ["table-profiles", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
-    staleTime: Infinity,
+    // A policy flip can make whole profiles available or unavailable.
+    refetchOnMount: "always",
+    refetchInterval: AVAILABILITY_INTERVAL,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to play.");
@@ -71,28 +81,45 @@ export function useConnectedFindMatch(
       return result.data.items;
     },
   });
+  const refetchProfiles = profiles.refetch;
   const matchmaking = useMemo(
     () => (profiles.data ?? []).filter((profile) => profile.hasMatchmaking),
     [profiles.data],
   );
   const configurations = useQueries({
-    queries: matchmaking.map((profile) => ({
-      queryKey: ["profile-configurations", owner?.accountId, profile.id],
-      enabled: !!owner && !!services,
-      staleTime: Infinity,
-      retry: READ_ATTEMPTS - 1,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!owner || !services) throw new Error("Sign in to play.");
-        const result = await services.api.profileConfigurations(
-          await ownerBearer(services, owner),
-          owner.accountId,
-          profile.id,
-          signal,
-        );
-        if (result.status !== "success") throw new Error("Rules unavailable.");
-        return [profile.id, result.data.items] as const;
-      },
-    })),
+    queries: matchmaking.map((profile) =>
+      queryOptions({
+        queryKey: ["profile-configurations", owner?.accountId, profile.id],
+        enabled: !!owner && !!services,
+        // A shared profile can also gain or lose a length without disappearing.
+        // Only poll descriptors relevant to this deck, not every format.
+        staleTime: (query) =>
+          query.state.data?.[1].some(
+            (item) => item.formatId === saved?.format.id,
+          )
+            ? AVAILABILITY_INTERVAL
+            : Infinity,
+        refetchInterval: (query) =>
+          query.state.data?.[1].some(
+            (item) => item.formatId === saved?.format.id,
+          )
+            ? AVAILABILITY_INTERVAL
+            : false,
+        retry: READ_ATTEMPTS - 1,
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          if (!owner || !services) throw new Error("Sign in to play.");
+          const result = await services.api.profileConfigurations(
+            await ownerBearer(services, owner),
+            owner.accountId,
+            profile.id,
+            signal,
+          );
+          if (result.status !== "success")
+            throw new Error("Rules unavailable.");
+          return [profile.id, result.data.items] as const;
+        },
+      }),
+    ),
     combine: (results) => ({
       failed: results.some((result) => result.isError),
       settled: results.every((result) => !result.isPending),
@@ -105,11 +132,23 @@ export function useConnectedFindMatch(
   const choices = useMemo(
     () =>
       saved && !hasCustomCards && !profiles.isPending && configurations.settled
-        ? queueChoices(matchmaking, configurations.byProfile, saved.format.id, mode)
+        ? queueChoices(
+            matchmaking,
+            configurations.byProfile,
+            saved.format.id,
+            mode,
+          )
         : hasCustomCards
           ? { single: [], three: [] }
           : null,
-    [saved, hasCustomCards, profiles.isPending, configurations, matchmaking, mode],
+    [
+      saved,
+      hasCustomCards,
+      profiles.isPending,
+      configurations,
+      matchmaking,
+      mode,
+    ],
   );
   const seatCounts = useMemo(
     () =>
@@ -123,7 +162,14 @@ export function useConnectedFindMatch(
         : hasCustomCards
           ? { single: null, three: null }
           : null,
-    [saved, hasCustomCards, profiles.isPending, configurations, matchmaking, mode],
+    [
+      saved,
+      hasCustomCards,
+      profiles.isPending,
+      configurations,
+      matchmaking,
+      mode,
+    ],
   );
 
   const [phase, setPhase] = useState<FindMatchSource["phase"]>("idle");
@@ -162,8 +208,12 @@ export function useConnectedFindMatch(
     [owner, services],
   );
 
+  const queueKey = useMemo(
+    () => ["matchmaking-queue", owner?.accountId, owner?.sessionId] as const,
+    [owner?.accountId, owner?.sessionId],
+  );
   const queue = useQuery({
-    queryKey: ["matchmaking-queue", owner?.accountId, owner?.sessionId],
+    queryKey: queueKey,
     enabled: !!owner && !!services,
     refetchInterval: phase === "searching" ? 2000 : false,
     queryFn: ({ signal }) => readActiveQueueEntries(signal),
@@ -193,6 +243,7 @@ export function useConnectedFindMatch(
   useEffect(() => {
     if (
       phase === "idle" &&
+      queue.isFetchedAfterMount &&
       !search &&
       (entry?.state === "queued" ||
         (entry?.state === "claimed" && entry.claimedRoomId))
@@ -205,11 +256,13 @@ export function useConnectedFindMatch(
       });
       setPhase("searching");
     }
-  }, [phase, search, entry]);
+  }, [phase, search, entry, queue.isFetchedAfterMount]);
 
   // Matched: ready this seat in the match's room, then go to the table.
   const matchedRoom =
-    phase === "searching" && entry && entry.state !== "queued"
+    (phase === "searching" || phase === "found") &&
+    entry &&
+    entry.state !== "queued"
       ? entry.claimedRoomId
       : null;
   const found = useRef(onFound);
@@ -318,26 +371,50 @@ export function useConnectedFindMatch(
             void refetchQueue();
             return;
           }
-          setFailure(
-            sent.status === "fail"
-              ? enqueueFailure(sent.data)
-              : "Couldn’t start the search.",
-          );
+          if (sent.status === "fail" && "choice" in sent.data) {
+            void refetchProfiles();
+            for (const { profileId } of choices[length]) {
+              void queryClient.invalidateQueries({
+                queryKey: [
+                  "profile-configurations",
+                  owner.accountId,
+                  profileId,
+                ],
+              });
+            }
+            setFailure(
+              "This match option is no longer available. Please check your selection.",
+            );
+          } else {
+            setFailure(
+              sent.status === "fail"
+                ? enqueueFailure(sent.data)
+                : "Couldn’t start the search.",
+            );
+          }
         } catch {
           setFailure("Couldn’t start the search.");
         }
         setPhase("idle");
       })();
     },
-    [owner, services, saved, choices, seatCounts, mode, deck.format, refetchQueue],
+    [
+      owner,
+      services,
+      saved,
+      choices,
+      seatCounts,
+      mode,
+      deck.format,
+      refetchQueue,
+      refetchProfiles,
+      queryClient,
+    ],
   );
 
   const cancel = useCallback(async () => {
-    if (!owner || !services) {
-      setSearch(null);
-      setPhase((current) => (current === "found" ? current : "idle"));
-      return;
-    }
+    if (!owner || !services) return false;
+    setFailure(null);
     let target = entry;
     // Handle cancellation before the first queue poll has completed so we never
     // leave an orphaned server-side queue entry running after closing the modal.
@@ -346,13 +423,18 @@ export function useConnectedFindMatch(
         const latest = await readActiveQueueEntries();
         target = activeEntry(latest, search.intentId);
       } catch {
-        target = null;
+        setFailure("Couldn’t cancel the search.");
+        return false;
       }
     }
-    if (!target || (target.state !== "queued" && target.state !== "claimed")) {
+    if (!target) {
       setSearch(null);
       setPhase((current) => (current === "found" ? current : "idle"));
-      return;
+      return true;
+    }
+    if (target.state !== "queued" && target.state !== "claimed") {
+      void refetchQueue();
+      return false;
     }
     try {
       const sent = await services.api.cancelMatchmaking(
@@ -362,14 +444,32 @@ export function useConnectedFindMatch(
       );
       // "Already reserved" means a match was made first: the next read finds it.
       if (sent.status === "success") {
+        // Retire the acknowledged intent before idle recovery can see an older poll.
+        const canceledIntent = target.intentId;
+        await queryClient.cancelQueries({ queryKey: queueKey });
+        queryClient.setQueryData<QueueEntry[]>(queueKey, (rows) =>
+          rows?.filter((row) => row.intentId !== canceledIntent),
+        );
         setSearch(null);
         setPhase("idle");
+        void refetchQueue();
+        return true;
       } else setFailure("Couldn’t cancel the search.");
     } catch {
       setFailure("Couldn’t cancel the search.");
     }
     void refetchQueue();
-  }, [owner, services, entry, search, readActiveQueueEntries, refetchQueue]);
+    return false;
+  }, [
+    owner,
+    services,
+    entry,
+    search,
+    readActiveQueueEntries,
+    refetchQueue,
+    queryClient,
+    queueKey,
+  ]);
 
   return {
     lengths: choices && {
@@ -384,7 +484,8 @@ export function useConnectedFindMatch(
     failure,
     unavailableReason: hasCustomCards
       ? "Custom cards require a table"
-      : !choices?.single.length && !choices?.three.length &&
+      : !choices?.single.length &&
+          !choices?.three.length &&
           (profiles.isError || configurations.failed || library.isError)
         ? "Matchmaking unavailable"
         : !saved && !library.isPending && !hasNextPage

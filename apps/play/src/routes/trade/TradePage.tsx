@@ -5,7 +5,6 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { motion } from "motion/react";
 import NumberFlow from "@number-flow/react";
 import {
   ArrowLeftRight,
@@ -21,6 +20,7 @@ import {
   ConfirmationDialog,
   EmptyState,
   QuantityControl,
+  RadioGroup,
   TabBar,
   TextField,
   TradeClosedNotice,
@@ -676,39 +676,16 @@ function Room({
           hideLabel
           treatment="compact-form"
         />
-        <div
-          className={s.segmentedTrack}
-          role="group"
-          aria-label="Item category"
-        >
-          {(
-            [
-              { value: "card", label: "Cards" },
-              { value: "pack", label: "Sealed" },
-            ] as const
-          ).map((option) => {
-            const active = itemFilter === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                className={s.segmentedBtn}
-                aria-pressed={active}
-                onClick={() => setItemFilter(option.value)}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="trade-picker-segment"
-                    className={s.segmentedPill}
-                    transition={{ type: "spring", stiffness: 520, damping: 38 }}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className={s.segmentedLabel}>{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <RadioGroup
+          treatment="segmented"
+          label="Item category"
+          value={itemFilter}
+          onValueChange={setItemFilter}
+          options={[
+            { value: "card", label: "Cards" },
+            { value: "pack", label: "Sealed" },
+          ]}
+        />
       </div>
 
       <div

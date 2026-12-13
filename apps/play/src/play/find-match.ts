@@ -189,6 +189,6 @@ export type FindMatchSource = {
   /** Set when the last step failed; cleared by the next. */
   failure: string | null;
   find: (length: MatchLength, ranked: boolean) => void;
-  /** Stops the search. Resolves once it has stopped or cannot be. */
-  cancel: () => Promise<void>;
+  /** True when the search has stopped and the dialog can safely close. */
+  cancel: () => Promise<boolean>;
 };

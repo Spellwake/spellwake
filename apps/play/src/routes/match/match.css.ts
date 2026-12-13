@@ -282,46 +282,7 @@ export const controlsSectionHeading = style({
     },
   },
 });
-export const controlsDeviceBar = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  gap: "6px",
-  padding: "4px",
-  margin: "2px 6px 10px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.recessed,
-});
-export const controlsDeviceButton = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "6px",
-  height: "32px",
-  padding: "0 10px",
-  borderRadius: t.radius.sm,
-  border: `1px solid transparent`,
-  background: "transparent",
-  color: t.ink.secondary,
-  font: `500 ${t.type.xs}/1.15 ${t.font.face}`,
-  cursor: "pointer",
-  selectors: {
-    "&:hover": {
-      color: t.ink.ivory,
-      background: t.chrome.hover,
-    },
-    '&[aria-pressed="true"]': {
-      background: t.chrome.selected,
-      borderColor: t.chrome.selectedBorder,
-      color: t.ink.goldBright,
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
+export const controlsDeviceBar = style({ margin: "2px 6px 10px" });
 export const controllerStatusValue = style({
   font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
   color: t.ink.primary,

@@ -1,11 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
+import { dividerTokens } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
-
-const focus = {
-  outline: `2px solid ${t.color.focus}`,
-  outlineOffset: "2px",
-} as const;
 
 /**
  * Matches CosmeticsDialog (`cosmetics.css.ts`) and AccountSettingsDialog
@@ -230,59 +225,6 @@ export const tabStrip = style({
       pointerEvents: "none",
     },
   },
-});
-
-export const pillGroup = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "2px",
-  padding: "2px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.1)",
-  background: "rgba(255, 255, 255, 0.025)",
-  flexShrink: 0,
-});
-
-export const inlinePillTab = style({
-  position: "relative",
-  appearance: "none",
-  minHeight: "34px",
-  padding: "0 16px",
-  border: "1px solid transparent",
-  borderRadius: "999px",
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.72)",
-  font: `500 14px/1 ${shellTokens.sans}`,
-  cursor: "pointer",
-  transition: "color 150ms ease",
-  selectors: {
-    "&:hover:not([aria-pressed='true'])": {
-      color: "#f2deb0",
-    },
-    '&[aria-pressed="true"]': {
-      color: "#fff3d2",
-    },
-    "&:focus-visible": focus,
-  },
-});
-
-export const pillPlate = style({
-  position: "absolute",
-  inset: -1,
-  zIndex: 0,
-  borderRadius: "999px",
-  background:
-    "linear-gradient(180deg, rgba(246, 233, 211, 0.18), rgba(214, 184, 124, 0.1))",
-  boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.56)",
-  pointerEvents: "none",
-});
-
-export const pillLabel = style({
-  position: "relative",
-  zIndex: 1,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
 });
 
 export const scrollBody = style({

@@ -861,6 +861,7 @@ export const facet = style({
 });
 export const facetHead = style({
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
@@ -910,48 +911,6 @@ export const quiet = style({
   color: "#cfc4b1",
 });
 
-/** Color or Color identity: two segments, animated sliding warm-ivory pill. */
-export const segments = style({
-  position: "relative",
-  display: "grid",
-  gridTemplateColumns: "auto auto",
-  padding: "3px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  borderRadius: "999px",
-  background: "#10131a",
-});
-export const segment = style({
-  position: "relative",
-  appearance: "none",
-  minHeight: "34px",
-  padding: "0 13px",
-  border: 0,
-  borderRadius: "999px",
-  background: "none",
-  color: "#aca69a",
-  fontFamily: t.font.face,
-  fontSize: "13.5px",
-  fontWeight: 500,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  userSelect: "none",
-  WebkitUserSelect: "none",
-  transition: "color 160ms ease, background-color 160ms ease",
-  selectors: {
-    "&:hover": { color: "#f6f2e8" },
-    "&:focus-visible": focus,
-    '&[aria-checked="true"]': {
-      backgroundColor: "#efe9d8",
-      color: "#14120e",
-      fontWeight: 600,
-    },
-  },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
-export const segmentLabel = style({
-  position: "relative",
-  zIndex: 1,
-});
 export const symbols = style({ display: "flex", gap: "14px" });
 export const symbol = style({
   appearance: "none",

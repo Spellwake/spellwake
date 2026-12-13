@@ -50,6 +50,23 @@ const configurations = new Map([
 ]);
 
 describe("the tables a format can be queued for", () => {
+  test("a live policy change overrides previously cached ranked descriptors", () => {
+    const cached = new Map([
+      [DUEL, [configuration(0, "modern-ranked-bo1", MODERN, "2", "bo1")]],
+      [PRIVATE_ONLY, [configuration(0, "modern-ranked-bo3", MODERN, "2", "bo3")]],
+    ]);
+    for (const enabled of [false, true, false]) {
+      const current = [profile(DUEL, true), profile(PRIVATE_ONLY, enabled)];
+      const choices = queueChoices(current, cached, MODERN, "collection");
+      expect(choices.single).toHaveLength(1);
+      expect(choices.three).toHaveLength(enabled ? 1 : 0);
+      expect(queueSeatCounts(current, cached, MODERN, "collection")).toEqual({
+        single: 2,
+        three: enabled ? 2 : null,
+      });
+    }
+  });
+
   test("are its configurations on matchmaking profiles, by match length", () => {
     expect(queueChoices(profiles, configurations, MODERN)).toEqual({
       single: [{ profileId: DUEL, configurationKey: "modern-bo1" }],

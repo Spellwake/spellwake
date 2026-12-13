@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import { Checkbox, MultiSelect, TextField } from "@spellwake/ui";
+import { Checkbox, MultiSelect, RadioGroup, TextField } from "@spellwake/ui";
 import {
   CARD_COLORS,
   CARD_TYPES,
@@ -243,28 +243,17 @@ export function CardFilters({
             <h3 className={s.facetLabel} id={`${id}-color`}>
               Color
             </h3>
-            <div className={s.segments} role="radiogroup" aria-label="Match by">
-              {(
-                [
-                  ["color", "Color"],
-                  ["identity", "Color identity"],
-                ] as const
-              ).map(([mode, label]) => {
-                const active = query.colorMode === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={s.segment}
-                    onClick={() => onChange({ colorMode: mode })}
-                  >
-                    <span className={s.segmentLabel}>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <RadioGroup
+              treatment="segmented"
+              segmentSize="compact"
+              label="Match by"
+              value={query.colorMode}
+              onValueChange={(colorMode) => onChange({ colorMode })}
+              options={[
+                { value: "color", label: "Color" },
+                { value: "identity", label: "Color identity" },
+              ]}
+            />
           </div>
           <div className={s.symbols} role="group" aria-label="Colors">
             {CARD_COLORS.map((color: CardColor) => (

@@ -1,13 +1,15 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Medal, Swords, Users } from "@spellwake/ui/icons";
+import { DeckBoxStill } from "@spellwake/deck-box";
+import { DECK_BOX_MODEL_URL, type PlayProps } from "./DeckShelfPage";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
+  portraitSealLabel,
   type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
-import { ActionButton, Dialog, RadioGroup } from "@spellwake/ui";
+import { ActionButton, Dialog, RadioGroup, SplitStageBackdrop } from "@spellwake/ui";
+import { Plus } from "@spellwake/ui/icons";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
-import type { PlayMode } from "../../decks/deck-sources";
 import {
   LENGTH_LABEL,
   type FindMatchSource,
@@ -31,25 +33,20 @@ function Elapsed({ since }: { since: number }): ReactElement {
   );
 }
 
-/**
- * Only Collection queues are competitive. Both modes can host a table.
- */
+/** Collection decks can enter a ranked queue or host a table. */
 export function PlayDialog({
   deck,
-  mode,
   find,
   player,
   onCreateTable,
   onClose,
 }: {
-  deck: { name: string; format: string };
-  mode: PlayMode;
+  deck: PlayProps["deck"];
   find: FindMatchSource;
-  /** Optional player portrait and seals; ranked matchmaking always uses formatRankSealId. */
+  /** Ranked matchmaking uses the seal for the selected format. */
   player?:
     | {
         portrait: PortraitData | null;
-        equippedSealId: PortraitSealId;
         formatRankSealId: PortraitSealId;
       }
     | undefined;
@@ -72,33 +69,27 @@ export function PlayDialog({
       ? "single"
       : "three";
   const canQueue = !!lengths && (lengths.single || lengths.three);
-  const ranked = mode === "collection";
   const activeSeatCount = find.seatCounts?.[length] ?? null;
-  const QueueIcon = ranked ? Medal : Swords;
   const isStarting = find.phase === "starting";
 
   const stop = (then?: () => void) => {
     setStopping(true);
-    void find.cancel().finally(() => {
+    void find.cancel().then((canceled) => {
       setStopping(false);
-      then?.();
+      if (canceled) then?.();
     });
   };
 
   if (find.phase === "searching" || find.phase === "found") {
     const isFound = find.phase === "found";
-    const queueSealId: PortraitSealId = player
-      ? mode === "collection"
-        ? player.formatRankSealId
-        : player.equippedSealId
-      : DEFAULT_UNBADGED_SEAL_ID;
+    const queueSealId = player?.formatRankSealId ?? DEFAULT_UNBADGED_SEAL_ID;
     const searchingSeats =
       find.searchingSeatCount ?? (find.terms !== null ? activeSeatCount : null);
     return (
       <Dialog
         open
         size="compact"
-        title={isFound ? "Match found" : ranked ? "Finding a ranked match" : "Finding a match"}
+        title={isFound ? "Match found" : "Finding a ranked match"}
         {...(find.terms ? { subtitle: find.terms } : {})}
         // Closing the dialog ends the search with it; a found match is not left.
         onClose={() => (isFound ? undefined : stop(onClose))}
@@ -136,77 +127,93 @@ export function PlayDialog({
     );
   }
 
+  const seal = player?.formatRankSealId ?? DEFAULT_UNBADGED_SEAL_ID;
+  const rank =
+    seal === DEFAULT_UNBADGED_SEAL_ID ? "No rank yet" : portraitSealLabel(seal);
+  const detail =
+    find.unavailableReason ??
+    (lengths === null
+      ? "Checking availability…"
+      : !canQueue
+        ? `Unavailable for ${deck.format}`
+        : activeSeatCount === 4 &&
+            deck.format.trim().toLowerCase() === "commander"
+          ? "4-player cEDH"
+          : activeSeatCount && activeSeatCount > 2
+            ? `${activeSeatCount}-player`
+            : null);
+
   return (
     <Dialog
       open
-      size="standard"
+      chrome="bare"
+      className={s.dialog}
       title={`Play ${deck.name}`}
-      subtitle={deck.format}
       onClose={onClose}
       busy={isStarting}
     >
-      <div className={s.options}>
-        {hasBothLengths && (
-          <div className={s.lengthRow}>
+      <div className={s.split}>
+        <div className={s.showcase}>
+          <SplitStageBackdrop artUrl={deck.appearance.faceArt} />
+          <DeckBoxStill
+            className={s.box}
+            appearance={deck.appearance}
+            modelUrl={DECK_BOX_MODEL_URL}
+            artworkUrl={import.meta.env.BASE_URL}
+          />
+        </div>
+        <div className={s.controls}>
+          <div className={s.heading}>
+            <div className={s.title} title={deck.name}>
+              {deck.name}
+            </div>
+            <div className={s.detail}>{deck.format}</div>
+          </div>
+          <div className={s.rank}>
+            <Portrait
+              portrait={player?.portrait ?? null}
+              sealId={seal}
+              diameter={78}
+            />
+            <div>
+              <div className={s.rankName}>{rank}</div>
+              {detail && <div className={s.detail}>{detail}</div>}
+            </div>
+          </div>
+          {hasBothLengths && (
             <RadioGroup
+              treatment="segmented"
               label="Match length"
-              treatment="chips"
-              value={length}
               disabled={isStarting}
-              onValueChange={(value) => {
-                if (value === "single" || value === "three") {
-                  setChosenLength(value);
-                }
-              }}
+              value={length}
+              onValueChange={setChosenLength}
               options={[
                 { value: "single", label: LENGTH_LABEL.single },
                 { value: "three", label: LENGTH_LABEL.three },
               ]}
             />
+          )}
+          <div className={s.actions}>
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              className={s.primary}
+              pending={isStarting}
+              disabled={!canQueue}
+              onClick={() => void find.find(length, true)}
+            >
+              Play ranked
+            </ActionButton>
+            <button
+              type="button"
+              className={s.create}
+              disabled={isStarting}
+              onClick={onCreateTable}
+            >
+              <Plus className={s.plus} aria-hidden="true" />
+              Create table
+            </button>
           </div>
-        )}
-        <div className={s.choices}>
-          <button
-            type="button"
-            className={s.choice}
-            disabled={isStarting || !canQueue}
-            onClick={() => void find.find(length, ranked)}
-          >
-            <QueueIcon className={s.choiceIcon} aria-hidden="true" />
-            <span className={s.choiceText}>
-              <span className={s.choiceTitle}>{ranked ? "Ranked" : "Find match"}</span>
-              <span className={s.choiceHint}>
-                {find.unavailableReason ?? (lengths === null
-                  ? "Checking availability…"
-                  : !canQueue
-                    ? `Unavailable for ${deck.format}`
-                    : ranked
-                      ? activeSeatCount === 4 &&
-                        deck.format.trim().toLowerCase() === "commander"
-                        ? "4-player cEDH · Play for rank"
-                        : activeSeatCount && activeSeatCount > 2
-                          ? `${activeSeatCount}-player · Play for rank`
-                          : "Play for rank"
-                      : activeSeatCount && activeSeatCount > 2
-                        ? `${activeSeatCount}-player · Play unranked`
-                        : "Play unranked")}
-              </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={s.choice}
-            disabled={isStarting}
-            onClick={onCreateTable}
-          >
-            <Users className={s.choiceIcon} aria-hidden="true" />
-            <span className={s.choiceText}>
-              <span className={s.choiceTitle}>Create table</span>
-              <span className={s.choiceHint}>
-                Host a custom game
-              </span>
-            </span>
-          </button>
         </div>
       </div>
     </Dialog>
