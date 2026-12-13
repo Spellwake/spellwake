@@ -5,11 +5,14 @@ import type {
   PlayerObject,
 } from "@spellwake/application-contracts";
 import { ActionButton } from "@spellwake/ui";
+import { assignInlineVars } from "@vanilla-extract/dynamic";
 import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { MatchCardFace } from "./MatchCardFace";
 import { dealOpeningCards, homeLibrary } from "./opening-deal";
 import * as s from "./opening.css";
+import * as progress from "./match-progress.css";
+import * as stage from "./decision-stage.css";
 
 type Answer = Extract<
   Parameters<ReadyMatch["sendAction"]>[0],
@@ -25,6 +28,8 @@ export function OpeningHand({
   faceOf,
   inspect,
   answer,
+  firstSeatId,
+  viewerSeatId,
   deal = false,
   backUrl,
   fastMode = false,
@@ -38,6 +43,8 @@ export function OpeningHand({
   faceOf: (card: PlayerObject) => string | undefined;
   inspect: (card: PlayerObject, rect: DOMRect) => void;
   answer: (response: Answer) => void;
+  firstSeatId?: string | null | undefined;
+  viewerSeatId: string;
   /** The table has just launched and its projected library is visible. */
   deal?: boolean;
   backUrl?: string | undefined;
@@ -49,6 +56,7 @@ export function OpeningHand({
   const limit = Number(bottom?.maximum ?? 0);
   const [order, setOrder] = useState<string[]>([]);
   const [over, setOver] = useState(false);
+  const [peeking, setPeeking] = useState(false);
   const hand = useRef<HTMLDivElement>(null);
   const dealt = useRef(false);
   const reduced = useReducedMotion();
@@ -99,22 +107,36 @@ export function OpeningHand({
 
   // Keep the bottom order while the player checks another board or overview.
   if (hidden) return null;
+  const options = domain?.kind === "options" ? domain.options : [];
+  const keep = options.find((option) => /^keep\b/i.test(option.label));
+  const count =
+    ["zero", "one", "two", "three", "four", "five", "six", "seven"][limit] ??
+    limit;
   return (
     <section
       className={s.presentation}
       data-opening=""
+      data-peeking={peeking}
+      onKeyDown={(event) => {
+        if (peeking && event.key === "Escape") {
+          event.stopPropagation();
+          setPeeking(false);
+        }
+      }}
       aria-label="Opening hand"
     >
-      <div className={s.focus}>
-        <header className={s.heading}>
-          <h2 className={s.title}>
-            {bottom
-              ? `Put ${limit} ${limit === 1 ? "card" : "cards"} on the bottom of your library`
+      <div className={s.focus} aria-hidden={peeking}>
+        <h2 className={s.heading} role="status">
+          {bottom
+            ? `Put ${count} ${limit === 1 ? "card" : "cards"} on the bottom`
+            : firstSeatId === viewerSeatId
+              ? "You play first"
               : "Opening hand"}
-          </h2>
-        </header>
+        </h2>
         <div ref={hand} className={s.hand}>
-          {cards.map((card) => {
+          {cards.map((card, slot) => {
+            const arc =
+              cards.length > 1 ? (2 * slot) / (cards.length - 1) - 1 : 0;
             const id = card.handle;
             const index = order.indexOf(id);
             const name =
@@ -127,11 +149,11 @@ export function OpeningHand({
                 type="button"
                 key={id}
                 className={s.face}
-                style={
-                  backUrl && !bottom
-                    ? { transformStyle: "preserve-3d" }
-                    : undefined
-                }
+                style={assignInlineVars({
+                  [s.tilt]: `${arc * 11}deg`,
+                  [s.sag]: `${arc * arc * 16}%`,
+                  [s.spread]: `${96 / Math.max(cards.length, 7)}vw`,
+                })}
                 aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
                 aria-pressed={bottom ? index >= 0 : undefined}
                 disabled={pending}
@@ -202,56 +224,54 @@ export function OpeningHand({
                     }}
                   />
                 )}
-                {index >= 0 && <span className={s.number}>{index + 1}</span>}
+                {index >= 0 && limit > 1 && (
+                  <span className={s.number}>{index + 1}</span>
+                )}
               </button>
             );
           })}
         </div>
-        <div className={s.actions}>
+        <div className={progress.actions} ref={drop} data-over={over}>
           {!domain && (
             <span role="status" className={s.waiting}>
               Waiting for opening decisions…
             </span>
           )}
-          {domain?.kind === "options" &&
-            domain.options.map((option) => (
-              <ActionButton
-                key={option.handle}
-                treatment="form"
-                emphasis={
-                  option.label.toLowerCase().startsWith("keep")
-                    ? "primary"
-                    : "neutral"
-                }
-                disabled={pending}
-                onClick={() =>
-                  answer({ kind: "option", option: option.handle })
-                }
-              >
-                {option.label}
-              </ActionButton>
-            ))}
+          {[
+            ...options.filter((option) => option !== keep),
+            ...(keep ? [keep] : []),
+          ].map((option) => (
+            <ActionButton
+              key={option.handle}
+              className={option === keep ? progress.next : progress.other}
+              disabled={pending}
+              onClick={() => answer({ kind: "option", option: option.handle })}
+            >
+              {option.label}
+            </ActionButton>
+          ))}
           {bottom && (
-            <>
-              <div className={s.drop} ref={drop} data-over={over} role="status">
-                Library bottom · {order.length}/{limit}
-              </div>
-              <ActionButton
-                treatment="form"
-                emphasis="primary"
-                disabled={
-                  pending ||
-                  order.length < Number(bottom.minimum) ||
-                  order.length > limit
-                }
-                onClick={() => answer({ kind: "objects", objects: order })}
-              >
-                Confirm
-              </ActionButton>
-            </>
+            <ActionButton
+              className={progress.next}
+              disabled={
+                pending ||
+                order.length < Number(bottom.minimum) ||
+                order.length > limit
+              }
+              onClick={() => answer({ kind: "objects", objects: order })}
+            >
+              Confirm
+            </ActionButton>
           )}
         </div>
       </div>
+      <ActionButton
+        treatment="compact-form"
+        className={stage.peek}
+        onClick={() => setPeeking(!peeking)}
+      >
+        {peeking ? "Return to hand" : "View battlefield"}
+      </ActionButton>
     </section>
   );
 }

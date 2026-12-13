@@ -1,7 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { playerTargetKey } from "@spellwake/application-contracts";
-import { ActionButton } from "@spellwake/ui";
-import { Check } from "@spellwake/ui/icons";
+
 import {
   modeRange,
   modesReady,
@@ -12,15 +11,8 @@ import {
   toggledModeTarget,
   type ModesDraft,
 } from "../../match/decision-drafts";
-import {
-  Card,
-  range,
-  type Domain,
-  type Names,
-  type Shared,
-} from "./DecisionCard";
+import { range, type Domain, type Names, type Shared } from "./DecisionCard";
 import { DecisionStage, type StageChoice } from "./DecisionStage";
-import * as s from "./match.css";
 
 type Trigger = Domain<"trigger-modes">;
 type Mode = Trigger["modes"][number];
@@ -79,7 +71,6 @@ export function TriggerModes({
   const mode = current && offered.get(current.mode);
   if (aim !== null && current && mode) {
     const [least, most] = modeRange(mode);
-    const direct = least === 1 && most === 1;
     const last = !draft.slice(aim + 1).some(needsTarget);
     const title =
       draft.length > 1
@@ -89,79 +80,45 @@ export function TriggerModes({
       target,
       enabled: modeTargetOpen(domain, draft, mode.index, target, aim),
     }));
-    const first = options.findIndex(({ enabled }) => enabled);
+
     return (
-      <Card
+      <DecisionStage
         key={aim}
-        label="Choose targets"
         title={title}
-        subject={mode.label && !direct ? requirement(mode) : undefined}
-      >
-        <div className={s.decisionRow}>
-          {options.map(({ target, enabled }, index) => {
-            const key = playerTargetKey(target);
-            const chosen = current.targets.some(
-              (other) => playerTargetKey(other) === key,
+        face={face}
+        pending={pending}
+        selected={current.targets.map(playerTargetKey)}
+        choices={options.map(({ target, enabled }) => ({
+          id: playerTargetKey(target),
+          label: labelOf(target),
+          disabled: !enabled,
+        }))}
+        onChoose={(id) => {
+          const chosen = options.find(
+            ({ target }) => playerTargetKey(target) === id,
+          );
+          if (chosen?.enabled)
+            setDraft(
+              toggledModeTarget(domain, draft, mode.index, chosen.target, aim),
             );
-            return (
-              <ActionButton
-                key={key}
-                autoFocus={index === first}
-                aria-pressed={chosen}
-                icon={chosen ? <Check /> : null}
-                disabled={pending || !enabled}
-                onClick={() => {
-                  const picks =
-                    direct && chosen
-                      ? draft
-                      : toggledModeTarget(
-                          domain,
-                          draft,
-                          mode.index,
-                          target,
-                          aim,
-                        );
-                  if (direct) advance(picks, aim);
-                  else setDraft(picks);
-                }}
-              >
-                {labelOf(target)}
-              </ActionButton>
-            );
-          })}
-        </div>
-        <div className={s.decisionRow}>
-          <ActionButton
-            autoFocus={first === -1}
-            disabled={pending}
-            onClick={() => {
-              const previous = draft.findLastIndex(
-                (pick, at) => at < aim && needsTarget(pick),
-              );
-              if (previous < 0) setFocusId(String(mode.index));
-              setAim(previous < 0 ? null : previous);
-            }}
-          >
-            Back
-          </ActionButton>
-          {!direct && (
-            <ActionButton
-              emphasis="primary"
-              pending={pending}
-              disabled={
-                current.targets.length < least ||
-                (last && !modesReady(domain, draft))
-              }
-              onClick={() => advance(draft, aim)}
-            >
-              {last ? "Confirm" : "Next"}
-            </ActionButton>
-          )}
-        </div>
-      </Card>
+        }}
+        onBack={() => {
+          const previous = draft.findLastIndex(
+            (pick, at) => at < aim && needsTarget(pick),
+          );
+          if (previous < 0) setFocusId(String(mode.index));
+          setAim(previous < 0 ? null : previous);
+        }}
+        next={{
+          enabled:
+            current.targets.length >= least &&
+            current.targets.length <= most &&
+            (!last || modesReady(domain, draft)),
+          onActivate: () => advance(draft, aim),
+        }}
+      />
     );
   }
-
   const direct = domain.minimum === 1 && domain.maximum === 1;
   const repeat = domain.allowRepeat && domain.maximum > 1;
   const selected = draft.map(({ mode }) => String(mode));

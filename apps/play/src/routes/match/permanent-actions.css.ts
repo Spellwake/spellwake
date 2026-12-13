@@ -8,31 +8,29 @@ export const layer = style({
   zIndex: 1,
   pointerEvents: "auto",
 });
-export const mana = style({
-  display: "inline-block",
-  width: "1em",
-  height: "1em",
-  marginInline: "0.08em",
-  verticalAlign: "-0.12em",
-});
 export const wheel = style({
   position: "absolute",
-  width: "108PX",
-  height: "108PX",
+  boxSizing: "border-box",
   transform: "translate(-50%, -50%)",
   borderRadius: "50%",
   overflow: "hidden",
-  border: `2px solid ${glassEdge}`,
+  border: `2px solid ${t.ink.inverse}`,
   background: t.glass.elevated,
   boxShadow: t.shadow.modal,
 });
 export const hub = style({
   position: "absolute",
-  inset: "30%",
+  inset: "34%",
+  display: "grid",
+  placeItems: "center",
   borderRadius: "50%",
   background: t.glass.elevated,
   border: `1px solid ${glassEdge}`,
   boxShadow: t.shadow.card,
+});
+globalStyle(`${hub} img`, {
+  width: "79%",
+  height: "79%",
 });
 export const color = style({
   position: "absolute",
@@ -41,16 +39,27 @@ export const color = style({
   cursor: "pointer",
   padding: 0,
   selectors: {
+    "&:first-child:nth-last-child(3)::after": {
+      content: '""',
+      position: "absolute",
+      inset: "0 50% 0 auto",
+      width: "2PX",
+      background: t.ink.inverse,
+    },
     '&[data-symbol="W"]': {
       background: "#f8f1d5" /* token-allow: white mana */,
     },
     '&[data-symbol="U"]': {
-      background: "#83c4ed" /* token-allow: blue mana */,
+      background:
+        "linear-gradient(135deg,#cff1ff,#84b5db 85%)" /* token-allow: blue mana */,
     },
     '&[data-symbol="B"]': {
       background: "#ab9baa" /* token-allow: black mana */,
     },
-    '&[data-symbol="R"]': { background: "#ec8e72" /* token-allow: red mana */ },
+    '&[data-symbol="R"]': {
+      background:
+        "linear-gradient(225deg,#ffc7a4,#d8866c 85%)" /* token-allow: red mana */,
+    },
     '&[data-symbol="G"]': {
       background: "#88c7a1" /* token-allow: green mana */,
     },
@@ -63,7 +72,7 @@ export const color = style({
 });
 globalStyle(`${color} img`, {
   position: "absolute",
-  width: "25PX",
-  height: "25PX",
+  width: "26%",
+  height: "26%",
   transform: "translate(-50%, -50%)",
 });

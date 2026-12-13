@@ -369,27 +369,32 @@ describe("combat actions", () => {
     onAll: () => {},
   };
 
-  test("All Attack and No Attacks perform separate actions before selection", () => {
+  test("All Attack only drafts and the round button skips only if legal", () => {
     const initial = combatActions({ ...actions, kind: "attackers" });
     expect(initial.primary.label).toBe("All Attack");
     expect(initial.primary.onActivate).toBe(actions.onAll);
-    expect(initial.secondary?.label).toBe("No Attacks");
-    expect(initial.secondary?.onActivate).toBe(actions.onSkip);
+    expect(initial.secondary).toBeNull();
+    expect(initial.skip?.label).toBe("Skip attacking");
+    expect(initial.skip?.onActivate).toBe(actions.onSkip);
     const forced = combatActions({
       ...actions,
       kind: "attackers",
       onSkip: null,
     });
-    expect(forced.secondary).toBeNull();
+    expect(forced.skip).toBeNull();
+    const restricted = combatActions({ ...actions, kind: "attackers", onAll: null });
+    expect(restricted.primary.disabled).toBe(true);
+    expect(restricted.skip?.onActivate).toBe(actions.onSkip);
   });
 
   for (const kind of ["attackers", "blockers"] as const) {
     test(`${kind} cancel only clears the draft and never submits an empty declaration`, () => {
-      const cancel = kind === "attackers" ? "Cancel Attacks" : "Cancel Blocks";
+      const cancel = kind === "attackers" ? "Cancel" : "Cancel Blocks";
       const aiming = combatActions({ ...actions, kind, choosing: true });
       expect(aiming.primary.label).toBe(cancel);
       expect(aiming.primary.onActivate).toBe(actions.onClear);
       expect(aiming.secondary).toBeNull();
+      expect(aiming.skip).toBeFalsy();
       const selected = combatActions({
         ...actions,
         kind,
@@ -400,8 +405,16 @@ describe("combat actions", () => {
         kind === "attackers" ? "2 Attackers" : "2 Blockers",
       );
       expect(selected.primary.onActivate).toBe(actions.onDeclare);
-      expect(selected.secondary?.label).toBe(cancel);
-      expect(selected.secondary?.onActivate).toBe(actions.onClear);
+      if (kind === "attackers") {
+        expect(selected.secondary).toBeNull();
+        expect(selected.skip?.onActivate).toBe(actions.onSkip);
+        const pending = combatActions({ ...actions, kind, count: 2, choosing: true });
+        expect(pending.skip).toBeNull();
+        expect(pending.primary.onActivate).toBe(actions.onClear);
+      } else {
+        expect(selected.secondary?.label).toBe(cancel);
+        expect(selected.secondary?.onActivate).toBe(actions.onClear);
+      }
       const busy = combatActions({
         ...actions,
         kind,
@@ -410,7 +423,7 @@ describe("combat actions", () => {
         busy: true,
       });
       expect(busy.primary.disabled).toBe(true);
-      expect(busy.secondary?.disabled).toBe(true);
+      expect((kind === "attackers" ? busy.skip : busy.secondary)?.disabled).toBe(true);
     });
   }
 

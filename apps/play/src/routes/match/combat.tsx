@@ -70,6 +70,10 @@ export interface CombatUi {
   onSeat: (seatId: string) => boolean;
   primary: MatchAction;
   secondary: MatchAction | null;
+  /** Skip only this attack declaration, including after a tentative selection. */
+  skip?: MatchAction | null;
+  /** Individual picks keep selection order. A group reads across the board. */
+  badges?: { handles: readonly string[]; grouped: boolean };
   /** Payment puts the way out first and the paying action after it. */
   layout?: "turn" | "payment";
   status: string | null;
@@ -90,6 +94,7 @@ export function useCombat(
   const block = domain?.kind === "blockers" ? domain : null;
   const key = decision?.decision ?? null;
   const [attackDraft, setAttackDraft] = useState<AttackDraft>(EMPTY_ATTACK);
+  const [grouped, setGrouped] = useState(false);
   const [blockDraft, setBlockDraft] = useState<BlockDraft>(EMPTY_BLOCK);
   const [changed, setChanged] = useState(false);
   const [sent, setSent] = useState<{
@@ -126,6 +131,7 @@ export function useCombat(
     if (key !== lastKey.current) {
       lastKey.current = key;
       setAttackDraft(EMPTY_ATTACK);
+      setGrouped(false);
       setBlockDraft(EMPTY_BLOCK);
       setChanged(false);
       if (key) setNote(null);
@@ -260,6 +266,7 @@ export function useCombat(
           attack.choices.some((c) => c.attacker === attacker && c.defenders.length > 1)))
           lines.push({
             from: `card:${attacker}`,
+            directional: target.kind === "seat",
             to:
               target.kind === "seat"
                 ? `seat:${target.seatId}`
@@ -272,6 +279,7 @@ export function useCombat(
         seatMarks,
         offeredSeats,
         lines,
+        badges: { handles: [...attackDraft.assigned.keys()], grouped },
         onCard: (object) => {
           if (commandPending) return true;
           const asTarget = targets.find(
@@ -288,6 +296,7 @@ export function useCombat(
           )
             return false;
           edited();
+          if (!attackDraft.assigned.size) setGrouped(false);
           setAttackDraft((draft) =>
             attackWithCreature(draft, attack, object.handle),
           );
@@ -314,11 +323,12 @@ export function useCombat(
             all &&
             (() => {
               edited();
+              setGrouped(true);
               setAttackDraft(all);
             }),
           onClear: () => {
             edited();
-            setAttackDraft(EMPTY_ATTACK);
+            setAttackDraft(cancelPending);
           },
           onDeclare: () =>
             submit(
@@ -346,7 +356,7 @@ export function useCombat(
             ? "Attack selection changed."
             : attackDraft.pending
               ? "Choose a defender"
-              : "Choose attackers"),
+              : null),
       };
     }
     if (block) {
@@ -459,6 +469,7 @@ export function useCombat(
     attack,
     block,
     attackDraft,
+    grouped,
     blockDraft,
     changed,
     commandPending,
@@ -534,8 +545,10 @@ function CombatAim({
 export function CombatLines({
   lines,
   follow,
+  badges,
 }: {
   lines: readonly CombatLine[];
+  badges?: CombatUi["badges"];
   /** Changes whenever the cards may have moved. */
   follow: unknown;
 }): ReactElement {
@@ -555,18 +568,20 @@ export function CombatLines({
       setHover(null);
     };
   }, [hasDirectional]);
-  const anchorNames = [
-    ...new Set(
-      lines.flatMap((line) => [
+  const numbered = badges?.handles ?? [];
+  const anchorNames = [...new Set([
+      ...numbered.map((handle) => "card:" + handle),
+      ...lines.flatMap((line) => [
         line.from,
         ...(line.tone === "preview" ? [] : [line.to]),
         ...(line.to.startsWith("seat:")
           ? [`seat-board:${line.to.slice(5)}`]
           : []),
       ]),
-    ),
-  ];
+    ])];
   const { rects, width, height } = useAnchors(root, anchorNames, follow);
+  const left = (handle: string) => rects.get("card:" + handle)?.left ?? Infinity;
+  const order = badges?.grouped ? [...numbered].sort((a, b) => left(a) - left(b)) : numbered;
   const point = (name: string) =>
     resolveAnchorTargetPoint(rects, width, height, name);
   return (
@@ -592,6 +607,19 @@ export function CombatLines({
           </marker>
         ))}
       </defs>
+      {order.map((handle, index) => {
+        const rect = rects.get("card:" + handle);
+        if (!rect) return null;
+        const r = Math.max(9, Math.min(15, rect.width * 0.14));
+        return (
+          <g key={handle} transform={`translate(${rect.right - 3} ${rect.top + 3})`}>
+            <circle r={r} className={combatStyle.badge} />
+            <text textAnchor="middle" dy=".35em" className={combatStyle.ordinal}>
+              {index + 1}
+            </text>
+          </g>
+        );
+      })}
       {lines.map((line) => {
         const from = point(line.from);
         if (!from) return null;

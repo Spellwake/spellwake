@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { manaSymbolDataUrl } from "@spellwake/card-renderer/mana-symbols";
 import type {
   PlayerDecision,
   PlayerObject,
@@ -12,8 +13,9 @@ import {
 import type { ReadyMatch } from "../../match/match-sources";
 import type { CombatUi, CardMark } from "./combat";
 import { manaSymbols } from "../../match/seat-counters";
+import { manaSectors, manaWheelPosition } from "../../match/mana-wheel";
 import { useAnchors } from "./anchors";
-import { DecisionStage, type StageChoice } from "./DecisionStage";
+import { DecisionStage, RulesText, type StageChoice } from "./DecisionStage";
 import * as s from "./permanent-actions.css";
 
 type Ability = PlayerObject["abilities"][number];
@@ -159,15 +161,7 @@ type Actions =
       choose: (option: string) => void;
     };
 
-function wedge(index: number, count: number) {
-  if (count === 1) return "none";
-  const points = ["50% 50%"];
-  for (let step = 0; step <= 8; step++) {
-    const angle = ((index + step / 8) * 2 * Math.PI) / count;
-    points.push(`${50 - 60 * Math.sin(angle)}% ${50 - 60 * Math.cos(angle)}%`);
-  }
-  return `polygon(${points.join(",")})`;
-}
+const tap = manaSymbolDataUrl("{T}");
 
 /** A generic handle can use printed text only when its line is unambiguous.
  * Never bind the Nth projected ability to the Nth line on the card. */
@@ -215,27 +209,6 @@ function abilityText(object: PlayerObject, ability: Ability) {
   return { cost, label: label === "Activate" ? "Activate ability" : label };
 }
 
-function abilityCost(cost: string) {
-  return cost.split(/(\{[WUBRGC]\})/).map((part, index) => {
-    const mana = Object.values(manaSymbols).find(
-      (entry) => part === `{${entry.symbol}}`,
-    );
-    return mana ? (
-      <img
-        key={index}
-        className={s.mana}
-        alt={mana.label}
-        src={`/mana-symbols/${mana.symbol}.svg`}
-      />
-    ) : (
-      part
-        .replaceAll("{T}", "Tap")
-        .replaceAll("{Q}", "Untap")
-        .replace(/\{(\d+|X)\}/g, "$1")
-    );
-  });
-}
-
 type PermanentActionsProps = {
   source: string | null;
   origin: DOMRect | null;
@@ -263,7 +236,7 @@ export function PermanentActions(props: PermanentActionsProps): ReactElement {
     return {
       id: ability.handle,
       label: duplicate ? `${label} ${index + 1}` : label,
-      cost: cost ? abilityCost(cost) : undefined,
+      cost: cost ? <RulesText text={cost} /> : undefined,
     };
   });
   return (
@@ -299,7 +272,11 @@ function ManaWheel({
 }: PermanentActionsProps & { options: readonly Choice[] }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const name = "card:" + source;
-  const { rects } = useAnchors(root, source ? [name] : [], follow);
+  const { rects, width, height } = useAnchors(
+    root,
+    source ? [name] : [],
+    follow,
+  );
   const rect = rects.get(name) ?? origin;
   useEffect(() => {
     if (actions.kind !== "activate") return;
@@ -309,8 +286,6 @@ function ManaWheel({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [actions]);
-  const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-  const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
   useEffect(() => {
     const el = root.current;
     const previous = document.activeElement;
@@ -356,42 +331,42 @@ function ManaWheel({
         className={s.wheel}
         role="group"
         aria-label="Choose a mana color"
-        style={{
-          left: `clamp(63px, ${x}px, 100% - 63px)`,
-          top: `clamp(72px, ${y}px, 100% - 72px)`,
-        }}
+        style={manaWheelPosition(
+          rect,
+          width || window.innerWidth,
+          height || window.innerHeight,
+        )}
       >
-        {options.map((option, index) => {
-          const n = options.length;
-          const a = ((index + 0.5) * 2 * Math.PI) / n;
-          const radius = n === 1 ? 0 : 34;
-          return (
-            <button
-              type="button"
-              key={option.handle}
-              disabled={pending}
-              aria-label={option.label}
-              className={s.color}
-              data-symbol={option.symbol}
-              style={{ clipPath: wedge(index, n) }}
-              onClick={() =>
-                actions.kind === "color"
-                  ? actions.choose(option.handle)
-                  : actions.choose(actions.abilities[index]!)
-              }
-            >
-              <img
-                alt=""
-                src={`/mana-symbols/${option.symbol}.svg`}
-                style={{
-                  left: `${50 - radius * Math.sin(a)}%`,
-                  top: `${50 - radius * Math.cos(a)}%`,
-                }}
-              />
-            </button>
-          );
-        })}
-        {options.length > 1 && <span aria-hidden="true" className={s.hub} />}
+        {manaSectors(options).map(({ option, clipPath, left, top }) => (
+          <button
+            type="button"
+            key={option.handle}
+            disabled={pending}
+            aria-label={option.label}
+            className={s.color}
+            data-symbol={option.symbol}
+            style={{ clipPath }}
+            onClick={() => {
+              if (actions.kind === "color")
+                return actions.choose(option.handle);
+              const ability = actions.abilities.find(
+                (item) => item.handle === option.handle,
+              );
+              if (ability) actions.choose(ability);
+            }}
+          >
+            <img
+              alt=""
+              src={`/mana-symbols/${option.symbol}.svg`}
+              style={{ left, top }}
+            />
+          </button>
+        ))}
+        {options.length > 1 && (
+          <span aria-hidden="true" className={s.hub}>
+            {tap && <img alt="" src={tap} />}
+          </span>
+        )}
       </div>
     </div>
   );

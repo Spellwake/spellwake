@@ -418,14 +418,6 @@ export const bottomHudWrap = style({
   },
 });
 
-export const bottomHudMetaRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  gap: "8px",
-  flexWrap: "wrap",
-});
-
 export const bottomHudStatus = style({
   padding: "4px 10px",
   borderRadius: t.radius.pill,
@@ -443,48 +435,34 @@ export const bottomHudStatus = style({
   },
 });
 
-export const bottomHudSecondaryBtn = style({
-  appearance: "none",
-  padding: "8px 16px",
-  minHeight: "36px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  ...navigationGlass,
-  color: t.ink.ivory,
-  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
-  letterSpacing: "0.02em",
-  cursor: "pointer",
+export const tableStatus = style([bottomHudStatus, {
+  position: "fixed",
+  top: "calc(env(safe-area-inset-top) + clamp(64PX, 10vh, 92PX))",
   selectors: {
     [compactPortrait]: {
-      minHeight: "44px",
-      backgroundImage: `linear-gradient(${t.chrome.selected}, ${t.chrome.selected})`,
-    },
-    "&:hover:not(:disabled)": {
-      borderColor: t.chrome.selectedBorder,
-      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
-    },
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+      top: "calc(env(safe-area-inset-top) + 144PX)",
+      width: "max-content",
     },
   },
-});
+  fontSize: t.type.md,
+  padding: "6px 16px",
+  left: "50%",
+  transform: "translateX(-50%)",
+  maxWidth: "min(80vw, 480px)",
+  textAlign: "center",
+  pointerEvents: "none",
+}]);
 
-/** Locks the phase track pill and the Pass + Skip action row to the exact same width. */
 export const bottomHudDock = style({
-  width: "280px",
+  width: "280PX",
   maxWidth: "100%",
   display: "flex",
   flexDirection: "column",
   alignItems: "stretch",
-  gap: "8px",
+  gap: "8PX",
   "@media": {
     [touchPointer]: {
-      width: "256px",
+      width: "256PX",
     },
   },
   selectors: {
@@ -541,8 +519,8 @@ export const phaseStepBtn = style({
   appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "44px",
-  height: "44px",
+  width: "44PX",
+  height: "44PX",
   padding: 0,
   border: 0,
   background: "transparent",
@@ -591,7 +569,7 @@ export const phaseStepBtn = style({
 // Keep the tooltip and stop marker independent of the lit icon.
 globalStyle(`${phaseStepBtn}[data-active="true"] > svg`, {
   transform: "scale(1.18)",
-  filter: `drop-shadow(0 0 8px ${t.ink.gold})`,
+  filter: `drop-shadow(0 0 8PX ${t.ink.gold})`,
 });
 
 export const phaseStepTooltip = style({
@@ -600,7 +578,7 @@ export const phaseStepTooltip = style({
   left: "50%",
   translate: "-50% 0",
   transform: "translateY(3px)",
-  padding: "4px 8px",
+  padding: "4px 8PX",
   borderRadius: t.radius.sm,
   background: t.glass.elevated,
   backdropFilter: t.glass.blurControl,
@@ -634,19 +612,19 @@ export const phaseStepTooltip = style({
 });
 
 export const actionRow = style({
-  display: "flex",
-  justifyContent: "flex-end",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) 54PX",
   selectors: { "&:empty": { display: "none" } },
   alignItems: "center",
   width: "100%",
-  gap: "8px",
+  gap: "8PX",
 });
 
 export const primaryActionBtn = style({
   flex: 1,
   minWidth: 0,
-  height: "54px",
-  padding: "0 18px",
+  height: "54PX",
+  padding: "0 18PX",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.chrome.selectedBorder}`,
   background: t.color.primaryFill,
@@ -684,8 +662,8 @@ export const waitActionLabel = style({
   flex: 1,
   minWidth: 0,
   boxSizing: "border-box",
-  height: "54px",
-  padding: "0 8px",
+  height: "54PX",
+  padding: "0 8PX",
   borderRadius: t.radius.pill,
   border: `1px solid ${glassEdge}`,
   ...navigationGlass,
@@ -699,8 +677,9 @@ export const waitActionLabel = style({
 });
 
 export const skipBtn = style({
-  width: "54px",
-  height: "54px",
+  gridColumn: 2,
+  width: "54PX",
+  height: "54PX",
   flexShrink: 0,
   borderRadius: "50%",
   appearance: "none",
@@ -728,7 +707,7 @@ export const skipBtn = style({
       background: t.ink.gold,
       color: t.ink.inverse,
       /* token-allow: active yield skip button gold halo */
-      boxShadow: "0 0 18px rgba(226, 196, 137, 0.5)",
+      boxShadow: "0 0 18PX rgba(226, 196, 137, 0.5)",
     },
     "&:disabled": {
       opacity: 0.42,
@@ -749,10 +728,9 @@ export const stackFrame = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "8px",
-  padding: "10px 10px 10px",
+  padding: "0 16PX 16PX",
   borderRadius: t.radius.lg,
-  border: `1px solid ${glassEdge}`,
+  border: `1PX solid ${glassEdge}`,
   ...navigationGlass,
   pointerEvents: "auto",
   "@media": {
@@ -767,20 +745,88 @@ export const stackFrame = style({
   },
 });
 
+// Reserve a slot beside the scrollable player strip, never over a card.
+const compactStack = `:root[data-shell="compact"][data-orientation="portrait"]:has(${stackFrame}[data-folded])`;
+globalStyle(`${compactStack} ${seatScroller}`, { marginRight: "calc(min(112PX,31vw) + 8PX)" });
+globalStyle(`${compactStack} ${seatRow}`, { gridAutoColumns: "50cqi" });
+globalStyle(`${compactStack} ${seatCard}`, {
+  gridTemplateColumns: "min(26PX,22cqi) minmax(0,1fr) auto",
+  padding: "0 5PX",
+  gap: "4PX",
+});
+globalStyle(`${compactStack} ${seatLife}`, { fontSize: t.type.xl });
+globalStyle(`${stackFrame}[data-folded]`, {
+  padding: 0,
+  width: "min(112PX,31vw)",
+  boxSizing: "border-box",
+  alignItems: "stretch",
+});
+export const stackHeading = style({
+  display: "flex",
+  alignItems: "center",
+  alignSelf: "stretch",
+  minWidth: 0,
+});
+const stackControl = style({
+  appearance: "none",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  color: t.ink.secondary,
+  font: `600 ${t.type.sm}/1.1 ${t.font.display}`,
+  cursor: "pointer",
+  minHeight: "44PX",
+  ":focus-visible": { outline: `2PX solid ${t.color.focus}`, borderRadius: t.radius.md },
+});
+export const stackInspect = style([stackControl, { flex: 1 }]);
+export const stackExpand = style([stackControl, {
+  display: "grid",
+  placeItems: "center",
+  minWidth: "40PX",
+  selectors: {
+    '&[aria-expanded="false"]': {
+      width: "100%",
+      padding: "6PX 8PX",
+      gridTemplateColumns: "minmax(0,1fr) auto",
+      rowGap: "3PX",
+      textTransform: "uppercase",
+      letterSpacing: "0.07em",
+    },
+  },
+}]);
+globalStyle(`${stackExpand} small`, {
+  gridColumn: "1 / -1",
+  color: t.ink.ivory,
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
+  textTransform: "none",
+  letterSpacing: 0,
+  width: "100%",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
 // The shared stack fades in new cards. A local spell is already visible
 // when it leaves the hand, including while the server assigns its handle.
 globalStyle(`${stackFrame} [data-travelling]`, { opacity: "1 !important" });
 
 export const stackWatermarkBtn = style({
   appearance: "none",
+  display: "flex",
+  alignItems: "center",
+  gap: "12PX",
+  width: "100%",
+  height: "46PX",
   border: 0,
   background: "transparent",
   padding: "0 4px",
   cursor: "pointer",
-  font: `600 ${t.type.xs}/1 ${t.font.display}`,
+  font: `600 ${t.type.lg}/1 ${t.font.display}`,
   letterSpacing: "0.24em",
   textTransform: "uppercase",
-  color: t.ink.secondary,
+  color: t.ink.muted,
+  "::before": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
+  "::after": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
   /* token-allow: subtle debossed letterpress imprint */
   textShadow:
     "0 -1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06)",

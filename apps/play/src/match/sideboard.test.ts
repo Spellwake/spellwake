@@ -3,6 +3,7 @@ import {
   changed,
   counts,
   moveCard,
+  retrySideboardRevision,
   samePool,
   sideboardCards,
   withSideboard,
@@ -90,6 +91,20 @@ describe("a deck's main deck and sideboard", () => {
 });
 
 describe("the same cards", () => {
+  test("moves the selected printing only, even when names match", () => {
+    const other = { ...entries[0]!, printingId: SHOCK };
+    const pool = [...entries, other];
+    const cards = sideboardCards(pool, nameOf);
+    const moved = moveCard(cards, `${BOLT}/${PRINT}`, "side");
+    const saved = withSideboard(pool, moved);
+    expect(saved).toContainEqual(other);
+    expect(saved).toContainEqual({
+      ...entries[0]!,
+      section: "sideboard",
+      quantity: "1",
+    });
+    expect(samePool(pool, saved)).toBe(true);
+  });
   test("is false once a card is added or taken out", () => {
     expect(
       samePool(entries, [
@@ -104,4 +119,18 @@ describe("the same cards", () => {
     ).toBe(false);
     expect(samePool(entries, entries.slice(1))).toBe(false);
   });
+});
+
+test("retry a saved sideboard only during the decision that saved it", () => {
+  const saved = {
+    savedRevisionId: "revision-3",
+    savedForDecisionId: "after-game-1",
+  };
+  expect(retrySideboardRevision(saved, "after-game-1")).toBe("revision-3");
+  expect(retrySideboardRevision(saved, "after-game-2")).toBeNull();
+  expect(retrySideboardRevision(saved, null)).toBeNull();
+  expect(
+    retrySideboardRevision({ savedRevisionId: "older-save" }, "after-game-1"),
+  ).toBeNull();
+  expect(retrySideboardRevision(null, "after-game-1")).toBeNull();
 });

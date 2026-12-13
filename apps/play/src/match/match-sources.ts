@@ -86,6 +86,13 @@ export type MatchSeries = {
 export type Sideboard = {
   /** The deck as the next game would use it; null while it is read. */
   cards: readonly SideboardCard[] | null;
+  /** The owner's exact printings, including cards not on the battlefield. */
+  prints?: MatchPrints;
+  fixedSize?: boolean;
+  edit?: () => void;
+  retryRead?: () => void;
+  /** Retry only the qualified reply for this prepared match list. */
+  retryStart?: () => void;
   /** The fewest cards the main deck may hold: as many as it began the match with. */
   minimumMain: number;
   /** Saves the list and starts the next game with it. */

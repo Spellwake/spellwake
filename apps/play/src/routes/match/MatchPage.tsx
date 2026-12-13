@@ -12,7 +12,6 @@ import {
   Comments,
   Lock,
   Settings,
-  Swords,
 } from "@spellwake/ui/icons";
 import { useNavigate } from "react-router-dom";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -36,7 +35,6 @@ import {
   EmptyState,
   NotificationDot,
   useAllowsControlMotion,
-  TextField,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
@@ -57,7 +55,7 @@ import {
 import { DamagePills, DamageSources, useDamage } from "./damage";
 import { MatchStack, useStackReading } from "./stack";
 import { ManaFlight } from "./ManaFlight";
-import { currentObject, sameStackPrefix } from "../../match/automatic-payment";
+import { currentObject } from "../../match/automatic-payment";
 import { evaluateConnectionHeartbeat } from "../../match/connection-heartbeat";
 import {
   applyPriorityShortcut,
@@ -83,11 +81,13 @@ import {
 import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
 import { DecisionOptions } from "./DecisionOptions";
-import { DecisionStage } from "./DecisionStage";
+import { CardZone, DecisionCardChoice, ManaSplit, NumberChoice } from "./DecisionCard";
+import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
-import { PermanentActions, colorChoices, fixedColors, useAbilityTarget } from "./PermanentActions";
+import { PermanentActions, colorChoices, useAbilityTarget } from "./PermanentActions";
+import { useTableChoice } from "./use-table-choice";
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
@@ -154,6 +154,7 @@ function targetLabel(
 function DecisionPanel({
   decision,
   subjectFace,
+  faceByName,
   faceOf,
   search,
   onMark,
@@ -165,6 +166,7 @@ function DecisionPanel({
 }: {
   decision: PlayerDecision;
   subjectFace: string | undefined;
+  faceByName: ReadyMatch["faceByName"];
   faceOf: (obj: PlayerObject) => string | undefined;
   search: ReadyMatch["searchChoices"];
   onMark: (handle: string | null) => void;
@@ -181,26 +183,23 @@ function DecisionPanel({
   ) => void;
 }): ReactElement {
   const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
-  const [selectedAttackers, setSelectedAttackers] = useState<
-    Record<string, PlayerTarget>
-  >({});
-  const [selectedBlockers, setSelectedBlockers] = useState<
-    Record<string, string[]>
-  >({});
   const [chosenNumber, setChosenNumber] = useState<string>(() =>
     decision.domain.kind === "number" ? decision.domain.minimum : "0",
   );
 
   const d = decision.domain;
+  const face = decision.subjectLabel ? { name: decision.subjectLabel, src: subjectFace } : null;
 
   if (BUILT_ANSWERS.has(d.kind))
     return (
       <DecisionAnswer
+        subjectFace={subjectFace}
+        faceByName={faceByName}
         decision={decision}
         faceOf={(handle) => {
           const object = objects.get(handle);
           return object?.identity.kind === "known"
-            ? { name: objectName(object), src: faceOf(object) } : null;
+            ? { name: objectName(object), src: faceOf(object), rulesText: object.identity.characteristics.rulesText } : null;
         }}
         pool={pool}
         nameOf={(handle) => {
@@ -226,25 +225,24 @@ function DecisionPanel({
         />
       );
     }
-    return <DecisionOptions decision={decision} domain={d} search={search} pending={pending} onChoose={onChoose} />;
+    return <DecisionOptions subjectFace={subjectFace} decision={decision} domain={d} search={search} pending={pending} onChoose={onChoose} />;
   }
 
   if (d.kind === "targets") {
     return (
-      <div className={s.decisionCard} role="region" aria-label="Choose target">
-        <p className={s.decisionTitle}>Choose a target</p>
-        <div className={s.decisionRow}>
-          {d.targets.map((t, idx) => (
-            <ActionButton
-              key={idx}
-              disabled={pending}
-              onClick={() => onChoose({ kind: "target", target: t })}
-            >
-              {targetLabel(t, objects, seatNames)}
-            </ActionButton>
-          ))}
-        </div>
-      </div>
+      <DecisionStage
+        title="Choose a target"
+        face={face}
+        choices={d.targets.map((target, index) => ({
+          id: String(index),
+          label: targetLabel(target, objects, seatNames),
+        }))}
+        pending={pending}
+        onChoose={(index) => {
+          const target = d.targets[Number(index)];
+          if (target) onChoose({ kind: "target", target });
+        }}
+      />
     );
   }
 
@@ -254,7 +252,7 @@ function DecisionPanel({
     const toggle = (handle: string) => {
       setSelectedHandles((curr) => {
         if (curr.includes(handle)) return curr.filter((h) => h !== handle);
-        if (curr.length >= max) return [...curr.slice(1), handle];
+        if (curr.length >= max) return max === 1 ? [handle] : curr;
         return [...curr, handle];
       });
     };
@@ -269,11 +267,14 @@ function DecisionPanel({
     const valid =
       selectedHandles.length >= min && selectedHandles.length <= max;
     return (
-      <div className={s.decisionCard} role="region" aria-label="Choose cards">
-        <p className={s.decisionTitle}>
-          {d.priorVotes ? "Cast your vote" : instructions[decision.kind] ?? `Choose ${countLabel}`}
-          {decision.subjectLabel && ` · ${decision.subjectLabel}`}
-        </p>
+      <DecisionWorkspace
+        title={d.priorVotes ? "Cast your vote" : instructions[decision.kind] ?? `Choose ${countLabel}`}
+        face={face}
+        pending={pending}
+        wide
+        enabled={valid}
+        onConfirm={() => onChoose({ kind: "objects", objects: selectedHandles })}
+      >
         {[...(d.priorVotes ?? []), ...(d.priorChoices ?? [])].map(({ seatId, object }, index) => {
           const obj = objects.get(object);
           return (
@@ -282,194 +283,57 @@ function DecisionPanel({
             </span>
           );
         })}
-        <div className={s.decisionRow}>
-          {d.objects.map((handle) => {
+        <CardZone title={`${selectedHandles.length} of ${max} selected`}>
+          {d.objects.map((handle, i) => {
             const obj = objects.get(handle);
-            const active = selectedHandles.includes(handle);
+            const selected = selectedHandles.includes(handle);
+            const name = obj ? objectName(obj) : `Card ${i + 1}`;
             return (
-              <ActionButton
+              <DecisionCardChoice
                 key={handle}
-                aria-pressed={active}
-                disabled={pending}
+                face={{ name, src: obj ? faceOf(obj) : undefined }}
+                selected={selected}
+                disabled={pending || (!selected && max !== 1 && selectedHandles.length >= max)}
                 onClick={() => toggle(handle)}
-              >
-                {active ? "✓ " : ""}
-                {obj ? objectName(obj) : handle}
-              </ActionButton>
+              />
             );
           })}
-          <ActionButton
-            disabled={pending || !valid}
-            onClick={() =>
-              onChoose({ kind: "objects", objects: selectedHandles })
-            }
-          >
-            Confirm ({selectedHandles.length})
-          </ActionButton>
-        </div>
-      </div>
-    );
-  }
-
-  if (d.kind === "attackers") {
-    const toggleAttacker = (attacker: string, defender: PlayerTarget) => {
-      setSelectedAttackers((curr) => {
-        if (curr[attacker]) {
-          const next = { ...curr };
-          delete next[attacker];
-          return next;
-        }
-        return { ...curr, [attacker]: defender };
-      });
-    };
-    const assignments = Object.entries(selectedAttackers).map(
-      ([attacker, defender]) => ({ attacker, defender }),
-    );
-    return (
-      <div
-        className={s.decisionCard}
-        role="region"
-        aria-label="Declare attackers"
-      >
-        <p className={s.decisionTitle}>Declare attackers</p>
-        <div className={s.decisionRow}>
-          {d.choices.map((choice) => {
-            const obj = objects.get(choice.attacker);
-            const def = choice.defenders[0]!;
-            const active = Boolean(selectedAttackers[choice.attacker]);
-            return (
-              <ActionButton
-                key={choice.attacker}
-                disabled={pending}
-                onClick={() => toggleAttacker(choice.attacker, def)}
-              >
-                <Swords size={16} aria-hidden="true" />
-                {active ? "Attacking: " : ""}
-                {obj ? objectName(obj) : choice.attacker} →{" "}
-                {targetLabel(def, objects, seatNames)}
-              </ActionButton>
-            );
-          })}
-          <ActionButton
-            disabled={pending}
-            onClick={() => onChoose({ kind: "attackers", assignments })}
-          >
-            {assignments.length > 0
-              ? `Attack with ${assignments.length}`
-              : "No attacks"}
-          </ActionButton>
-        </div>
-      </div>
-    );
-  }
-
-  if (d.kind === "blockers") {
-    const toggleBlocker = (blocker: string, attacker: string) => {
-      setSelectedBlockers((curr) => {
-        const list = curr[blocker] ?? [];
-        const nextList = list.includes(attacker)
-          ? list.filter((a) => a !== attacker)
-          : [...list, attacker];
-        const next = { ...curr };
-        if (nextList.length === 0) delete next[blocker];
-        else next[blocker] = nextList;
-        return next;
-      });
-    };
-    const assignments = Object.entries(selectedBlockers).map(
-      ([blocker, attackers]) => ({ blocker, attackers }),
-    );
-    return (
-      <div
-        className={s.decisionCard}
-        role="region"
-        aria-label="Declare blockers"
-      >
-        <p className={s.decisionTitle}>Declare blockers</p>
-        <div className={s.decisionRow}>
-          {d.choices.map((choice) => {
-            const blockerObj = objects.get(choice.blocker);
-            return choice.attackers.map((attacker) => {
-              const attObj = objects.get(attacker);
-              const active = (selectedBlockers[choice.blocker] ?? []).includes(
-                attacker,
-              );
-              return (
-                <ActionButton
-                  key={`${choice.blocker}-${attacker}`}
-                  disabled={pending}
-                  onClick={() => toggleBlocker(choice.blocker, attacker)}
-                >
-                  {active ? "✓ " : ""}
-                  {blockerObj
-                    ? objectName(blockerObj)
-                    : choice.blocker} blocks{" "}
-                  {attObj ? objectName(attObj) : attacker}
-                </ActionButton>
-              );
-            });
-          })}
-          <ActionButton
-            disabled={pending}
-            onClick={() => onChoose({ kind: "blockers", assignments })}
-          >
-            {assignments.length > 0
-              ? `Block (${assignments.length})`
-              : "No blocks"}
-          </ActionButton>
-        </div>
-      </div>
+        </CardZone>
+      </DecisionWorkspace>
     );
   }
 
   if (d.kind === "number") {
     const parsed = parseRulesInteger(chosenNumber);
-    const minBig = BigInt(d.minimum);
-    const maxBig = BigInt(d.maximum);
-    const min = Number(d.minimum);
-    const max = Number(d.maximum);
-    const valid = parsed !== null && parsed >= minBig && parsed <= maxBig;
+    const valid = parsed !== null && parsed >= BigInt(d.minimum) && parsed <= BigInt(d.maximum);
+    const input = { minimum: d.minimum, maximum: d.maximum, value: chosenNumber, onChange: setChosenNumber, disabled: pending };
     return (
-      <div className={s.decisionCard} role="region" aria-label="Choose number">
-        <p className={s.decisionTitle}>
-          {d.manaSplit
-            ? `Choose ${d.manaSplit[0]} / ${d.manaSplit[1]} split (${d.minimum} to ${d.maximum})`
-            : `Choose a number (${d.minimum} to ${d.maximum})`}
-        </p>
-        <div className={s.decisionRow}>
-          <TextField
-            label="Chosen number"
-            hideLabel
-            type="number"
-            treatment="compact-form"
-            min={Number.isSafeInteger(min) ? min : undefined}
-            max={Number.isSafeInteger(max) ? max : undefined}
-            value={chosenNumber}
-            onValueChange={setChosenNumber}
-            style={{ width: 96 }}
-          />
-          <ActionButton
-            disabled={pending || !valid}
-            onClick={() =>
-              parsed !== null &&
-              onChoose({ kind: "number", value: parsed.toString() })
-            }
-          >
-            Confirm
-          </ActionButton>
-        </div>
-      </div>
+      <DecisionWorkspace
+        title={d.manaSplit ? "Split mana" : "Choose a number"}
+        face={face}
+        enabled={valid}
+        pending={pending}
+        onConfirm={() => { if (parsed !== null && valid) onChoose({ kind: "number", value: parsed.toString() }); }}
+      >
+        {d.manaSplit
+          ? <ManaSplit {...input} colors={d.manaSplit} />
+          : <NumberChoice {...input} label="Chosen number" />}
+      </DecisionWorkspace>
     );
   }
 
   if (d.kind === "legend") {
     const first = d.conflicts[0]!;
     return (
-      <div className={s.decisionCard} role="region" aria-label="Legend rule">
-        <p className={s.decisionTitle}>
-          Choose which legendary permanent to keep
-        </p>
-        <div className={s.decisionRow}>
+      <DecisionWorkspace
+        title="Choose a legendary permanent to keep"
+        face={face}
+        enabled={!!selectedHandles[0]}
+        pending={pending}
+        onConfirm={() => selectedHandles[0] && onChoose({
+          kind: "legend", conflict: first.conflict, keep: selectedHandles[0],
+        })}
+      >
           {first.objects.map((handle, index) => {
             const obj = objects.get(handle);
             const selected = selectedHandles[0] === handle;
@@ -496,33 +360,12 @@ function DecisionPanel({
               </ActionButton>
             );
           })}
-          <ActionButton
-            emphasis="primary"
-            disabled={pending || !selectedHandles[0]}
-            onClick={() => selectedHandles[0] && onChoose({
-              kind: "legend", conflict: first.conflict, keep: selectedHandles[0],
-            })}
-          >
-            Keep selected
-          </ActionButton>
-        </div>
-      </div>
+      </DecisionWorkspace>
     );
   }
 
-  return (
-    <div className={s.decisionCard} role="region" aria-label="Decision">
-      <p className={s.decisionTitle}>Pending decision: {decision.kind}</p>
-      <div className={s.decisionRow}>
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "decline" })}
-        >
-          Decline / Continue
-        </ActionButton>
-      </div>
-    </div>
-  );
+  // Attacks, blocks and divided damage are handled by their table controls.
+  return <></>;
 }
 
 /**
@@ -621,8 +464,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
     ReadonlySet<string>
   >(() => new Set());
   const [pendingPass, setPendingPass] = useState(false);
-  // Only yield to the stack the player saw. A new response or a decision stops it.
-  const [resolveQueue, setResolveQueue] = useState<ReadyMatch["snapshot"] | null>(null);
 
   // Clear optimistic states the instant a fresh authoritative snapshot arrives.
   useEffect(() => {
@@ -877,13 +718,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
       );
   const [decisionMark, setDecisionMark] = useState<{ id: string; handle: string } | null>(null);
   const marked = decisionMark && decisionMark.id === activeDecision?.decision ? decisionMark.handle : null;
-  const resolvingStack = !!resolveQueue && !activeDecision && !commandError &&
-    !priorityShortcuts.fullControl && !priorityShortcuts.holdFullControlOnce &&
-    sameStackPrefix(resolveQueue, snapshot);
-  useEffect(() => {
-    if (!resolvingStack) setResolveQueue(null);
-    else setResolveQueue(snapshot);
-  }, [resolvingStack, snapshot]);
 
   const openingHand = activeDecision && (
     (activeDecision.kind === "mulligan" && activeDecision.domain.kind === "options") ||
@@ -991,7 +825,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
   );
   // What is being declared, assigned or cast on the table, if anything.
   const abilityTarget = useAbilityTarget(source, castCancelBlocked);
-  const declaring: CombatUi | null = combat.ui ?? damage ?? casting.ui ?? abilityTarget.ui;
+  const tableChoice = useTableChoice(activeDecision ?? null, source, objectByHandle);
+  const declaring: CombatUi | null = combat.ui ?? damage ?? tableChoice?.ui ?? casting.ui ?? abilityTarget.ui;
   const reading = useStackReading(snapshot);
   const follow = `${tableView.kind === "seat" ? tableView.seatId : "table"}:${snapshot.throughEventSequence}:${dock.clearBottom}`;
 
@@ -1237,7 +1072,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
     _zoneKind: "hand" | "battlefield" | "command" | "exile",
     rect: DOMRect,
   ) => {
-    if (declaring?.onCard(obj) || abilityTarget.ui) return;
+    if (declaring?.onCard(obj) || abilityTarget.ui || tableChoice) return;
     handleCardInspect(obj, rect);
   };
 
@@ -1354,7 +1189,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         controls: matchControls,
       });
       if (!command) return;
-      if (command.kind === "cancel_yields") setResolveQueue(null);
       if (command.kind === "cancel_yields" && chatOpen) {
         return;
       }
@@ -1453,14 +1287,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
     disabled: !tableReady || watching || chatOpen,
     modalOpen: modalBlockingShortcuts,
     targetingActive: casting.prompt !== null || declaring !== null,
-    onCancelTargeting: casting.activeSource ? casting.cancel : undefined,
+    onCancelTargeting: abilityTarget.ui ? abilityTarget.cancel : casting.activeSource ? casting.cancel : undefined,
     onInspectCard: (handle) => {
       if (objectByHandle.has(handle)) {
         setInspection({handle});
       }
     },
     onPriorityCommand: (command) => {
-      if (command.kind === "cancel_yields") setResolveQueue(null);
       if (command.kind === "pass_or_resolve") {
         if (
           hasPriority &&
@@ -1527,8 +1360,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
       currentStepKey: snapshot.turn?.step ?? null,
     });
     if (
-      (autoPass || (resolvingStack && hasPriority && !declaring && !modalBlockingShortcuts &&
-        !casting.activeSource && !source.chooseOpening)) &&
+      autoPass && !modalBlockingShortcuts && !casting.activeSource &&
       lastAutoPassedSeqRef.current !== snapshot.throughEventSequence
     ) {
       lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
@@ -1555,7 +1387,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
     activeDecision,
     activationSource,
     releaseHeld,
-    resolvingStack,
     modalBlockingShortcuts,
     casting.activeSource,
     casting.dividing,
@@ -1846,7 +1677,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                   })}
                 </div>
               )}
-            {damage && <DamageSources sources={damage.sources} />}
             <div className={s.sideDecisions}>
               {!result && heartbeat.isWarning && (!snapshot.turn || (activeDecision && !declaring)) && (
                 <span className={hud.bottomHudStatus} data-tone="warning" role="status">
@@ -1863,26 +1693,16 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                 </span>
               )}
               {source.chooseOpening && !activeDecision && !result && (
-                <div className={s.decisionCard}>
-                  <p className={s.decisionTitle}>Choose play or draw</p>
-                  <div className={s.decisionRow}>
-                    <ActionButton
-                      disabled={source.commandPending}
-                      onClick={() => void source.chooseOpening?.(true)}
-                    >
-                      Play first
-                    </ActionButton>
-                    <ActionButton
-                      disabled={source.commandPending}
-                      onClick={() => void source.chooseOpening?.(false)}
-                    >
-                      Draw first
-                    </ActionButton>
-                  </div>
-                </div>
+                <DecisionStage
+                  title="Choose play or draw"
+                  choices={[{id:"play", label:"Play first"}, {id:"draw", label:"Draw first"}]}
+                  pending={source.commandPending}
+                  onChoose={(id) => void source.chooseOpening?.(id === "play")}
+                />
               )}
               {activeDecision && !manaChoices && !openingHand && !declaring && !casting.dividing && (
                 <DecisionPanel
+                  faceByName={source.faceByName}
                   subjectFace={activeDecision.subjectLabel ? source.faceByName?.get(activeDecision.subjectLabel) : undefined}
                   key={activeDecision.decision}
                   decision={activeDecision}
@@ -1909,12 +1729,12 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
             {result ? (
               !bandShown && (
                 <GameEndPanel
+                  onReturn={() => { setChatOpen(false); setResultRaised(true); }}
                   result={result}
                   series={series}
-                  onLeave={source.onLeave}
                 />
               )
-            ) : snapshot.turn && (!activeDecision || declaring) ? (
+            ) : snapshot.turn && (!activeDecision || declaring) && !casting.modeChoice && !actionSheet && !source.chooseOpening && !activationSource ? (
               <TurnPhaseRail
                 phase={snapshot.turn?.phase ?? null}
                 step={snapshot.turn?.step ?? null}
@@ -1950,12 +1770,10 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                   )
                 }
                 primary={
-                  watching || (activationSource && !fixedColors(activationOptions)) || casting.modeChoice
+                  watching
                     ? null
                     : releaseHeld
                       ? { label: "Cancel", onActivate: releaseHeld }
-                    : activationSource
-                      ? { label: "Cancel", onActivate: () => setActivation(null) }
                     : declaring
                       ? declaring.primary
                       : hasPriority && !activeDecision && !source.chooseOpening
@@ -1972,19 +1790,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                           }
                         : null
                 }
-                secondary={declaring ? declaring.secondary : resolvingStack
-                  ? { label: "Cancel", onActivate: () => setResolveQueue(null) }
-                  : !watching && hasPriority && !activeDecision && !priorityShortcuts.fullControl &&
-                      !priorityShortcuts.holdFullControlOnce && !modalBlockingShortcuts && !source.commandPending &&
-                      snapshot.stack.length > 1
-                    ? { label: "Resolve All", onActivate: () => {
-                        setResolveQueue(snapshot);
-                        handlePassPriority();
-                      } }
-                    : null}
+                secondary={declaring?.secondary}
+                skip={declaring?.skip}
                 status={
                   heartbeat.status !== "live"
                     ? heartbeat.label
+                    : releaseHeld
+                      ? "Release to play"
                     : declaring
                       ? declaring.status
                       : activeDecision
@@ -2021,7 +1833,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
           isPlayable={playableNow}
           presentingHand={presentingHand}
           handTucked={
-            casting.prompt !== null || combat.ui !== null || damage !== null
+            casting.prompt !== null || declaring !== null
           }
           targetingActive={casting.prompt !== null || declaring !== null}
           onChangeView={camera.visit}
@@ -2044,9 +1856,9 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                     t.kind === "seat" ? [t.seatId] : [],
                   ),
                 )
-              : combat.ui
+              : declaring
                 ? new Set(
-                    [...combat.ui.seatMarks.entries()]
+                    [...declaring.seatMarks.entries()]
                       .filter(([, mark]) => mark === "assigned")
                       .map(([seatId]) => seatId),
                   )
@@ -2139,6 +1951,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         )}
         {hasOpeningHand && arrived && (
           <OpeningHand
+            firstSeatId={source.opening?.firstSeatId}
+            viewerSeatId={snapshot.viewerSeatId}
             prints={prints}
             hidden={!presentingHand}
             key={openingHand?.kind === "bottom" ? openingHand.decision : "opening"}
@@ -2158,8 +1972,11 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
           />
         )}
         <ManaFlight player={viewerPlayer} origin={manaOrigin} fast={preferences.spikeFastMode} />
-        <CombatLines lines={declaring?.lines ?? combat.confirmed} follow={follow} />
+        <CombatLines badges={declaring?.badges} lines={declaring?.lines ?? combat.confirmed} follow={follow} />
         <CastPrompt prompt={casting.prompt} />
+        {damage && !damage.status && (
+          <div className={s.damageHeader}><DamageSources sources={damage.sources} /></div>
+        )}
         <DamagePills
           pills={damage?.pills ?? casting.pills}
           // A spell's shares stand above their cards, as approved (DC-02).
@@ -2202,9 +2019,9 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
           targets={
             casting.stackTargets.size > 0
               ? { ids: casting.stackTargets, choose: casting.chooseStack }
-              : abilityTarget.stack
+              : tableChoice?.stack ?? abilityTarget.stack
           }
-          locked={casting.ui !== null || abilityTarget.ui !== null || !!releaseHeld}
+          locked={!!tableChoice || casting.ui !== null || abilityTarget.ui !== null || !!releaseHeld}
           suspended={!!releaseHeld || !!activationSource || !!manaChoices}
           aside={casting.sourceFace !== null}
           follow={follow}
@@ -2222,6 +2039,9 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         />
         {result && (
           <GameEndBand
+            formatName={source.formatName}
+            faceByName={source.faceByName}
+            prints={prints}
             open={bandShown}
             result={result}
             series={series}
@@ -2306,6 +2126,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
       />
 
       <ActionSheet
+        faceOf={artFor}
         request={actionSheet}
         snapshot={snapshot}
         seatNames={seatNames}

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ActionButton, OriginalCardFace } from "@spellwake/ui";
 import { Check, Minus, Plus } from "@spellwake/ui/icons";
+import { manaSymbolDataUrl } from "@spellwake/card-renderer/mana-symbols";
+import { manaSymbols } from "../../match/seat-counters";
 import * as s from "./decision-stage.css";
 
 export type StageChoice = {
@@ -13,7 +15,14 @@ export type StageChoice = {
 
 type StageProps = {
   title: string;
-  face?: { name: string; src?: string | null | undefined } | null | undefined;
+  face?:
+    | {
+        name: string;
+        rulesText?: string | undefined;
+        src?: string | null | undefined;
+      }
+    | null
+    | undefined;
   choices: readonly StageChoice[];
   selected?: readonly string[];
   focusId?: string | null | undefined;
@@ -28,22 +37,39 @@ type StageProps = {
     | undefined;
 };
 
-/** Keep the native modal open during a peek so the exposed table stays read-only. */
-export function DecisionStage({
+export type ChoiceFace = NonNullable<StageProps["face"]>;
+
+type WorkspaceProps = Pick<
+  StageProps,
+  "title" | "face" | "pending" | "onCancel" | "onBack" | "focusId"
+> & {
+  children: ReactNode;
+  wide?: boolean;
+  many?: boolean;
+  enabled: boolean;
+  onConfirm: () => void;
+  confirmLabel?: string;
+  label?: string;
+};
+
+/** Preserve input focus, draft and scroll while the live table is read-only. */
+export function DecisionWorkspace({
   title,
   face,
-  choices,
-  selected = [],
-  focusId,
   pending = false,
-  onChoose,
-  onRemove,
-  onBack,
   onCancel,
-  next,
-}: StageProps) {
+  onBack,
+  focusId,
+  children,
+  wide = false,
+  many = false,
+  enabled,
+  onConfirm,
+  confirmLabel = "Confirm",
+  label,
+}: WorkspaceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const lastControl = useRef<HTMLButtonElement | null>(null);
+  const lastControl = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
   const initialFocus = useRef(focusId);
   const [peeking, setPeeking] = useState(false);
   useLayoutEffect(() => {
@@ -56,7 +82,9 @@ export function DecisionStage({
     const initial = Array.from(buttons).find(
       (button) => button.dataset.choice === initialFocus.current,
     );
-    (initial ?? buttons[0])?.focus();
+    if (initial) initial.focus();
+    else if (!(document.activeElement instanceof HTMLInputElement))
+      buttons[0]?.focus();
     return () => node.close();
   }, []);
 
@@ -73,36 +101,13 @@ export function DecisionStage({
     if (peeking) setPeeking(false);
     else if (!pending) (onBack ?? onCancel)?.();
   };
-  const multi = Boolean(next || onRemove);
-  const hasCard = !!face?.src;
-  const labels = new Map(choices.map(({ id, label }) => [id, label]));
-  const actions = (
-    <div className={s.actions}>
-      {onBack && (
-        <ActionButton disabled={pending} onClick={onBack}>
-          Back
-        </ActionButton>
-      )}
-      {onCancel && (
-        <ActionButton disabled={pending} onClick={onCancel}>
-          Cancel
-        </ActionButton>
-      )}
-      {next && (
-        <ActionButton
-          className={s.next}
-          disabled={pending || !next.enabled}
-          onClick={next.onActivate}
-        >
-          {next.label ?? "Next"}
-        </ActionButton>
-      )}
-    </div>
-  );
+
+  const hasCard = !wide && !!face?.src;
   return (
     <dialog
       ref={dialog}
-      aria-label={peeking ? "View battlefield" : title}
+      aria-label={peeking ? "View battlefield" : (label ?? title)}
+      data-decision-stage="true"
       className={s.stage}
       data-peeking={peeking}
       onCancel={(event) => {
@@ -115,18 +120,23 @@ export function DecisionStage({
         className={s.content}
         aria-hidden={peeking}
         onFocusCapture={(event) => {
-          if (event.target instanceof HTMLButtonElement)
+          if (
+            event.target instanceof HTMLButtonElement ||
+            event.target instanceof HTMLInputElement
+          )
             lastControl.current = event.target;
         }}
       >
-        <h1 className={s.heading}>{title}</h1>
+        <h1 className={s.heading} data-long={title.length > 28}>
+          {title}
+        </h1>
         <div
           className={s.comparison}
           data-has-card={hasCard}
-          data-many={choices.length >= 4}
-          data-multi={multi}
+          data-many={many}
+          data-wide={wide}
         >
-          {face?.src && (
+          {hasCard && face?.src && (
             <div className={s.card}>
               <OriginalCardFace
                 image={{
@@ -138,92 +148,44 @@ export function DecisionStage({
               />
             </div>
           )}
-          <div className={s.right}>
+          {wide ? (
+            children
+          ) : (
             <div className={s.scroll}>
               {!hasCard && face?.name && (
                 <p className={s.sourceName}>{face.name}</p>
               )}
-              {choices.map(
-                ({ id, label, cost, disabled, unavailableReason }) => {
-                  const count = selected.filter((pick) => pick === id).length;
-                  const inactive = pending || disabled || !!unavailableReason;
-                  return (
-                    <div
-                      className={s.option}
-                      key={id}
-                      data-picked={count > 0}
-                      data-repeat={!!onRemove}
-                    >
-                      <button
-                        type="button"
-                        data-choice={id}
-                        className={s.effect}
-                        disabled={inactive}
-                        aria-pressed={
-                          multi && !onRemove ? count > 0 : undefined
-                        }
-                        onClick={() => onChoose(id)}
-                      >
-                        <span>
-                          {cost != null && (
-                            <>
-                              <strong>{cost}</strong> —{" "}
-                            </>
-                          )}
-                          {label}
-                          {unavailableReason && (
-                            <small className={s.reason}>
-                              {unavailableReason}
-                            </small>
-                          )}
-                        </span>
-                        {multi && !onRemove && <Check aria-hidden="true" />}
-                      </button>
-                      {onRemove && (
-                        <div className={s.stepper}>
-                          <button
-                            type="button"
-                            data-choice={id}
-                            aria-label={`One fewer: ${label}`}
-                            disabled={pending || !count}
-                            onClick={() => onRemove(id)}
-                          >
-                            <Minus />
-                          </button>
-                          <span>{count}</span>
-                          <button
-                            type="button"
-                            aria-label={`One more: ${label}`}
-                            disabled={inactive}
-                            onClick={() => onChoose(id)}
-                          >
-                            <Plus />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                },
-              )}
-              {multi && selected.length > 0 && (
-                <ol
-                  className={s.order}
-                  aria-label="Selected modes"
-                  aria-live="polite"
-                >
-                  {selected.map((id, index) => (
-                    <li key={index}>
-                      <span aria-hidden="true">{index + 1}</span>
-                      {labels.get(id)}
-                    </li>
-                  ))}
-                </ol>
-              )}
+              {children}
             </div>
-            {multi && actions}
-          </div>
+          )}
         </div>
-        {!multi && actions}
+        <div className={s.actions}>
+          {onBack && (
+            <ActionButton
+              className={s.cancel}
+              disabled={pending}
+              onClick={onBack}
+            >
+              Back
+            </ActionButton>
+          )}
+          {onCancel && (
+            <ActionButton
+              className={s.cancel}
+              disabled={pending}
+              onClick={onCancel}
+            >
+              Cancel
+            </ActionButton>
+          )}
+          <ActionButton
+            className={s.next}
+            disabled={!enabled || pending}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </ActionButton>
+        </div>
       </div>
       <ActionButton
         treatment="compact-form"
@@ -233,5 +195,149 @@ export function DecisionStage({
         {peeking ? "Return to choice" : "View battlefield"}
       </ActionButton>
     </dialog>
+  );
+}
+
+/** Render only the mana glyphs present in the approved runtime set. */
+export function RulesText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\{[^{}]+\})/g).map((part, index) => {
+        const mana = Object.values(manaSymbols).find(
+          (m) => part.toUpperCase() === "{" + m.symbol + "}",
+        );
+        const symbol =
+          !mana && part.startsWith("{") ? manaSymbolDataUrl(part) : null;
+        return symbol ? (
+          <img
+            key={index}
+            className={s.mana}
+            src={symbol}
+            alt={
+              part === "{T}"
+                ? "Tap"
+                : part === "{Q}"
+                  ? "Untap"
+                  : part.slice(1, -1)
+            }
+          />
+        ) : mana ? (
+          <img
+            key={index}
+            className={s.mana}
+            src={"/mana-symbols/" + mana.symbol + ".svg"}
+            alt={mana.label}
+          />
+        ) : (
+          part
+        );
+      })}
+    </>
+  );
+}
+
+/** Single picks stay editable until confirmation, just like multiple picks. */
+export function DecisionStage({
+  title,
+  face,
+  choices,
+  selected = [],
+  focusId,
+  pending = false,
+  onChoose,
+  onRemove,
+  onBack,
+  onCancel,
+  next,
+}: StageProps) {
+  const [single, setSingle] = useState(selected[0]);
+  const picked = next ? selected : single != null ? [single] : [];
+  const current = choices.find(
+    (choice) =>
+      choice.id === single && !choice.disabled && !choice.unavailableReason,
+  );
+  const labels = new Map(choices.map(({ id, label }) => [id, label]));
+  return (
+    <DecisionWorkspace
+      title={title}
+      face={face}
+      pending={pending}
+      onBack={onBack}
+      onCancel={onCancel}
+      focusId={focusId}
+      many={choices.length >= 4}
+      enabled={next?.enabled ?? !!current}
+      onConfirm={() => {
+        if (next) next.onActivate();
+        else if (current) onChoose(current.id);
+      }}
+    >
+      {choices.map(({ id, label, cost, disabled, unavailableReason }) => {
+        const count = picked.filter((pick) => pick === id).length;
+        const inactive = pending || disabled || !!unavailableReason;
+        return (
+          <div
+            className={s.option}
+            key={id}
+            data-picked={count > 0}
+            data-repeat={!!onRemove}
+          >
+            <button
+              type="button"
+              data-choice={id}
+              className={s.effect}
+              disabled={inactive}
+              aria-pressed={!onRemove ? count > 0 : undefined}
+              onClick={() => (next ? onChoose(id) : setSingle(id))}
+            >
+              <span>
+                {cost != null && (
+                  <>
+                    <strong>{cost}</strong>:{" "}
+                  </>
+                )}
+                <RulesText text={label} />
+                {unavailableReason && (
+                  <small className={s.reason}>{unavailableReason}</small>
+                )}
+              </span>
+              {!onRemove && <Check aria-hidden="true" />}
+            </button>
+            {onRemove && (
+              <div className={s.stepper}>
+                <button
+                  type="button"
+                  data-choice={id}
+                  aria-label={`One fewer: ${label}`}
+                  disabled={pending || !count}
+                  onClick={() => onRemove(id)}
+                >
+                  <Minus />
+                </button>
+                <span>{count}</span>
+                <button
+                  type="button"
+                  aria-label={`One more: ${label}`}
+                  disabled={inactive}
+                  onClick={() => onChoose(id)}
+                >
+                  <Plus />
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {onRemove && (
+        <ol className={s.order} aria-label="Selected modes" aria-live="polite">
+          {selected.map((id, index) => (
+            <li key={index}>
+              <span aria-hidden="true">{index + 1}</span>
+              {labels.get(id)}
+            </li>
+          ))}
+        </ol>
+      )}
+    </DecisionWorkspace>
   );
 }

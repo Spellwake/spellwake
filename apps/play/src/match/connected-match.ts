@@ -11,6 +11,8 @@ import {
   cardArtProfileSchema,
   identifierSchema,
   matchDetailSchema,
+  gamePageSchema,
+  decisionPageSchema,
   type AppearanceSelection,
   type CustomCardRevisionView,
   type PlayerCommand,
@@ -332,8 +334,9 @@ export function useConnectedMatch(
     enabled: finished && !!owner && !!services && !!target?.matchId,
     refetchInterval: (query) => (query.state.data?.settled ? false : 2000),
     queryFn: async ({ signal }) => {
-      const unread = { standing: null, settled: false };
-      if (!owner || !services || !target?.matchId) return unread;
+      // Throw on incomplete polls so a transient outage keeps the prior decision and draft.
+      const unread = new Error("Couldn’t read match progress.");
+      if (!owner || !services || !target?.matchId) throw unread;
       const bearer = await ownerBearer(services, owner);
       const [detailRes, gamesRes, decisionsRes] = await Promise.all([
         services.api.matchDetail(bearer, target.matchId, signal),
@@ -344,21 +347,27 @@ export function useConnectedMatch(
         detailRes.status === "success"
           ? matchDetailSchema.safeParse(detailRes.data)
           : null;
-      if (!detail?.success || gamesRes.status !== "success") return unread;
+      if (!detail?.success) throw unread;
       if (detail.data.match.structure === "bo1")
         return { standing: null, settled: true };
-      const items = (data: Record<string, unknown>) =>
-        Array.isArray(data["items"]) ? (data["items"] as unknown[]) : [];
+      if (gamesRes.status !== "success" || decisionsRes.status !== "success") throw unread;
+      const games = gamePageSchema.parse(gamesRes.data);
+      const decisions = decisionPageSchema.parse(decisionsRes.data);
+      if (
+        games.matchId !== target.matchId ||
+        decisions.matchId !== target.matchId ||
+        games.accountId !== owner.accountId ||
+        decisions.accountId !== owner.accountId
+      ) throw unread;
       const standing = seriesStanding(
         detail.data,
-        gameRows(items(gamesRes.data)),
-        decisionsRes.status === "success"
-          ? ownDecisions(items(decisionsRes.data))
-          : [],
+        gameRows(games.items),
+        ownDecisions(decisions.items),
         target.gameId,
         seatCount,
       );
-      return { standing, settled: standing?.next.kind === "over" };
+      if (!standing) throw unread;
+      return { standing, settled: standing.next.kind === "over" };
     },
   });
   const standing = standingQuery.data?.standing ?? null;
@@ -380,35 +389,11 @@ export function useConnectedMatch(
     });
   }, [started, matchId]);
 
-  // Starting the next game at once means answering with the deck already
-  // being played. The room this match came from is where that deck is named.
   const deciding = standing?.next.kind === "deciding" ? standing.next : null;
-  const playedDeck = useQuery({
-    queryKey: ["match-played-deck", owner?.accountId, params.roomId],
-    enabled: !!deciding && !!owner && !!services && isUuid(params.roomId),
-    staleTime: Infinity,
-    queryFn: async ({ signal }): Promise<string | null> => {
-      if (!owner || !services || !isUuid(params.roomId)) return null;
-      const res = await services.api.roomEnrichedDetail(
-        await ownerBearer(services, owner),
-        params.roomId,
-        signal,
-      );
-      if (res.status !== "success") return null;
-      return (
-        res.data.slots.find((slot) => slot.accountId === owner.accountId)
-          ?.deckRevisionId ?? null
-      );
-    },
-  });
   const [answer, setAnswer] = useState<{
     decisionId: string;
     state: "pending" | "failed";
   } | null>(null);
-  // The list the next game keeps: the one chosen after an earlier game, or
-  // the one the match began with.
-  const deckRevisionId =
-    deciding?.lastChosenRevisionId ?? playedDeck.data ?? null;
   const refetchStanding = standingQuery.refetch;
   const answerWith = useCallback(
     async (selectedRevisionId: string): Promise<boolean> => {
@@ -438,16 +423,13 @@ export function useConnectedMatch(
     },
     [owner, services, deciding, refetchStanding],
   );
+  const { revisionId: deckRevisionId, sideboard } = useConnectedSideboard({
+    decisionId: deciding?.decisionId ?? null,
+    answer: answerWith,
+  });
   const ready = useCallback(async () => {
     if (deckRevisionId) await answerWith(deckRevisionId);
   }, [answerWith, deckRevisionId]);
-  const sideboard = useConnectedSideboard({
-    matchId: target?.matchId ?? null,
-    revisionId: deckRevisionId,
-    deciding: !!deciding,
-    over: standing?.next.kind === "over",
-    answer: answerWith,
-  });
 
   const series = useMemo((): MatchSeries | null => {
     if (!standing) return null;
@@ -1539,7 +1521,7 @@ export function useConnectedMatch(
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),
     connectionState,
-    result,
+    result: target.matchId && !standingQuery.data ? null : result,
     series,
     commandPending,
     commandError,

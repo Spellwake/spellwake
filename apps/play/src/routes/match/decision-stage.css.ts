@@ -5,10 +5,12 @@ const narrow = "(max-width: 660px) and (orientation: portrait)";
 const short = "(max-height: 520px) and (orientation: landscape)";
 const blue = t.status.infoInk;
 const halo = `inset 0 0 22px ${t.status.infoBorder}, 0 0 15px ${t.status.infoBorder}`;
-const text = `500 clamp(${t.type.lg}, 3.15dvh, calc(${t.type.hero} * 1.1))/1.28 ${t.font.face}`;
+const text = `500 clamp(${t.type.lg}, 2.95dvh, calc(${t.type.hero} * 1.1))/1.28 ${t.font.face}`;
 
 export const stage = style({
   position: "fixed",
+  pointerEvents: "auto",
+  textAlign: "left",
   inset: 0,
   width: "100%",
   height: "100dvh",
@@ -18,7 +20,7 @@ export const stage = style({
   padding: 0,
   margin: 0,
   color: t.ink.ivory,
-  background: `linear-gradient(transparent 0%, ${t.glass.recessed} 9%, ${t.glass.panel} 19%, ${t.glass.panel} 100%)`,
+  background: `linear-gradient(${t.glass.panel}, ${t.glass.control} 45%, ${t.glass.panel} 95%)`,
   overflow: "hidden",
   overscrollBehavior: "contain",
   selectors: {
@@ -30,122 +32,127 @@ export const stage = style({
 export const content = style({
   height: "100%",
   boxSizing: "border-box",
-  display: "flex",
-  flexDirection: "column",
+  display: "grid",
+  gridTemplateRows: "minmax(0, 1fr) minmax(0, 57dvh) max(44PX, 7.65dvh)",
   alignItems: "center",
-  justifyContent: "center",
-  gap: "4dvh",
-  padding: "12dvh 4vw 6dvh",
+  justifyItems: "center",
+  gap: "2.5dvh",
+  padding: "10dvh 3vw 9.5dvh",
+  color: t.ink.ivory,
+  font: `500 clamp(${t.type.lg},2.75dvh,${t.type.hero})/1.35 ${t.font.face}`,
   selectors: { '&[aria-hidden="true"]': { visibility: "hidden" } },
   "@media": {
-    [short]: { padding: "12dvh 4vw 3dvh", gap: "2dvh" },
     [narrow]: {
-      padding: "calc(232px + env(safe-area-inset-top)) 3vw 3dvh",
-      gap: "2dvh",
+      padding:
+        "calc(232px + env(safe-area-inset-top)) 3vw max(2dvh,env(safe-area-inset-bottom))",
+      gap: "1.25dvh",
+      gridTemplateRows: "auto minmax(0,1fr) max(44PX, 6dvh)",
+    },
+    [short]: {
+      padding: "3dvh 3vw",
+      gap: "1dvh",
+      gridTemplateRows: "auto minmax(0,1fr) 42PX",
     },
   },
 });
-
 export const heading = style({
   margin: 0,
   textAlign: "center",
-  font: `600 min(calc(${t.type.hero} * 2.5), 7.6dvh, 6vw)/1.1 ${t.font.display}`,
+  font: `600 min(calc(${t.type.hero} * 2.4), 6.7dvh, 6vw)/1.05 ${t.font.display}`,
   color: t.ink.ivory,
-  maxWidth: "75vw",
+  maxWidth: "65vw",
   textWrap: "balance",
+  overflowWrap: "anywhere",
+  selectors: {
+    "&[data-long=true]": {
+      fontSize: `clamp(${t.type.xl},4vw,min(4.8dvh,calc(${t.type.hero} * 1.6)))`,
+    },
+  },
   "@media": {
     [short]: { maxWidth: "56vw" },
-    [narrow]: { fontSize: t.type.hero, maxWidth: "95vw" },
+    [narrow]: { fontSize: t.type.hero, maxWidth: "94vw" },
   },
 });
-
 export const comparison = style({
+  width: "min(94vw, 125dvh, 1260PX)",
+  height: "100%",
   minHeight: 0,
-  width: "min(92vw, 112dvh, 1160PX)",
   display: "grid",
-  gridTemplateColumns: "37% minmax(0, 1fr)",
-  gap: "3.5%",
   alignItems: "center",
+  justifyContent: "center",
+  gridTemplateColumns: "32.5% minmax(0,1fr)",
+  gap: "5%",
   selectors: {
-    '&[data-has-card="false"]': {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      width: "min(92vw, 74dvh, 720PX)",
+    "&[data-has-card=false]": {
+      width: "min(94vw,76dvh,760PX)",
+      gridTemplateColumns: "minmax(0,1fr)",
+    },
+    "&[data-wide=true]": {
+      width: "min(94vw,154dvh,1680PX)",
+      display: "flex",
+      alignItems: "stretch",
+      gap: "2dvh",
     },
   },
   "@media": {
     [short]: {
-      width: "min(92vw, 167dvh)",
-      gridTemplateColumns: "26% minmax(0, 1fr)",
+      width: "min(94vw,175dvh)",
+      gridTemplateColumns: "26% minmax(0,1fr)",
+      selectors: { "&[data-has-card=false]": { width: "min(94vw,110dvh)" } },
     },
     [narrow]: {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      gap: "1.5dvh",
+      gridTemplateColumns: "minmax(0,1fr)",
+      gap: "1dvh",
       selectors: {
-        '&[data-has-card="true"]': { gridTemplateRows: "auto minmax(0, 1fr)" },
-        '&[data-has-card="true"][data-multi="true"]': { flex: 1 },
+        "&[data-has-card=true]": { gridTemplateRows: "auto minmax(0,1fr)" },
+        "&[data-wide=true]": { flexDirection: "column", overflowY: "auto" },
       },
     },
   },
 });
-
 export const card = style({
-  width: "100%",
+  width: "min(100%,40.3dvh)",
   justifySelf: "center",
   filter: "drop-shadow(0 8PX 15PX rgba(0,0,0,.5))",
   pointerEvents: "none",
   userSelect: "none",
   "@media": {
     [narrow]: {
-      width: "min(45vw, 21dvh)",
+      width: "min(43vw,20dvh)",
       selectors: {
-        [`${comparison}[data-many="true"] &`]: { width: "min(41vw, 16dvh)" },
+        [`${comparison}[data-many=true] &`]: { width: "min(39vw,16dvh)" },
       },
     },
-    [short]: { width: "min(100%, 37dvh)" },
-  },
-});
-
-export const right = style({
-  display: "flex",
-  flexDirection: "column",
-  minWidth: 0,
-  minHeight: 0,
-  maxHeight: "min(100%, 57dvh)",
-  selectors: {
-    [`${comparison}[data-multi="true"] &`]: { height: "57dvh" },
-  },
-  "@media": {
-    [narrow]: {
-      maxHeight: "100%",
-      selectors: {
-        [`${comparison}[data-multi="true"][data-has-card="true"] &`]: {
-          height: "100%",
-        },
-      },
-    },
-    [short]: {
-      maxHeight: "72dvh",
-      selectors: {
-        [`${comparison}[data-multi="true"] &`]: { height: "72dvh" },
-      },
-    },
+    [short]: { width: "min(100%,44dvh)" },
   },
 });
 export const scroll = style({
+  minWidth: 0,
+  minHeight: 0,
+  maxHeight: "100%",
+  boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",
-  gap: "clamp(8PX, 2dvh, 22PX)",
-  padding: "1.6dvh",
+  gap: "1.65dvh",
+  padding: "1.5dvh",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
+  overflowWrap: "anywhere",
   selectors: {
-    [`${comparison}[data-multi="true"] &`]: { flex: 1 },
-    [`${comparison}[data-many="true"] &`]: {
-      gap: "1dvh",
+    [`${comparison}[data-many=true] &`]: {
+      gap: "1.1dvh",
       paddingBlock: "1dvh",
     },
   },
+  "@media": { [narrow]: { fontSize: t.type.xl } },
+});
+globalStyle(`${scroll} > *`, { flexShrink: 0, minWidth: 0 });
+export const mana = style({
+  display: "inline-block",
+  width: "1.14em",
+  height: "1.14em",
+  verticalAlign: "-0.15em",
 });
 export const sourceName = style({
   margin: 0,
@@ -162,8 +169,9 @@ export const option = style({
   background: t.glass.control,
   selectors: {
     '&[data-picked="true"]': {
-      background: `linear-gradient(${t.chrome.selected},${t.chrome.selected}),${t.glass.elevated}`,
-      borderColor: t.ink.ivory,
+      background: `linear-gradient(${t.status.infoFill},${t.status.infoFill}),${t.glass.elevated}`,
+      borderColor: blue,
+      boxShadow: halo,
     },
     "&:has(button:enabled:hover), &:has(button:focus-visible)": {
       background: `linear-gradient(${t.status.infoFill},${t.status.infoFill}),${t.glass.elevated}`,
@@ -183,15 +191,14 @@ export const effect = style({
   gap: t.space.sm,
   color: t.ink.primary,
   font: text,
-  padding: "1.8dvh 3.8dvh",
-  minHeight: "max(44PX, 11.9dvh)",
+  padding: "1.6dvh 3dvh",
+  minHeight: "max(44PX, 9dvh)",
   textAlign: "left",
   overflowWrap: "anywhere",
   flex: 1,
   minWidth: 0,
   cursor: "pointer",
   selectors: {
-    [`${comparison}[data-multi="true"] &`]: { minHeight: "max(44PX, 9dvh)" },
     [`${option}[data-repeat="true"] &`]: { paddingRight: t.space.sm },
     [`${comparison}[data-many="true"] &`]: {
       minHeight: "max(44PX, 7dvh)",
@@ -263,62 +270,64 @@ globalStyle(
   { background: t.status.infoFill, outline: `1PX solid ${blue}` },
 );
 globalStyle(`${stepper} svg`, { width: "0.9em", height: "0.9em" });
+
 export const order = style({
   listStyle: "none",
-  display: "grid",
-  gap: t.space.xs,
-  margin: "1dvh 0 0",
-  padding: "0 0 0 0.35em",
-  font: `500 clamp(${t.type.md}, 2.8dvh, ${t.type.hero})/1.4 ${t.font.display}`,
-  overflowWrap: "anywhere",
-  selectors: {
-    [`${comparison}[data-many="true"] &`]: {
-      marginTop: 0,
-      fontSize: `clamp(${t.type.md}, 2dvh, ${t.type.xl})`,
-    },
-  },
-  "@media": { [narrow]: { fontSize: t.type.lg } },
-});
-globalStyle(`${order} li`, {
-  display: "flex",
-  gap: t.space.md,
-  alignItems: "baseline",
-});
-globalStyle(`${order} span`, {
-  flex: "none",
-  borderRadius: t.radius.pill,
-  textAlign: "center",
-  width: "1.45em",
-  lineHeight: "1.45",
-  background: t.ink.ivory,
-  color: t.ink.inverse,
-  fontSize: "0.85em",
-});
-export const actions = style({
+  minHeight: "2.2em",
+  alignItems: "start",
   display: "flex",
   flexWrap: "wrap",
+  gap: t.space.xs,
+  margin: 0,
+  padding: 0,
+  fontSize: t.type.lg,
+  color: t.ink.goldBright,
+});
+globalStyle(`${order} li`, {
+  background: t.glass.control,
+  border: `1PX solid ${t.glass.border}`,
+  borderRadius: t.radius.lg,
+  padding: `${t.space.xs} ${t.space.md}`,
+});
+globalStyle(`${order} span`, { marginRight: t.space.sm });
+export const actions = style({
+  display: "flex",
   justifyContent: "center",
-  gap: t.space.md,
-  paddingInline: "1.6dvh",
-  selectors: {
-    "&:empty": { display: "none" },
-    [`${right} &`]: { marginTop: "2dvh" },
-  },
+  height: "100%",
+  alignItems: "stretch",
+  gap: "3dvh",
 });
 globalStyle(`${actions} > button`, {
-  flex: "1 1 auto",
-  minWidth: "min(29dvh, 25vw)",
-  height: "max(40PX, 5.8dvh)",
-  fontSize: `clamp(${t.type.lg}, 2.8dvh, ${t.type.hero})`,
+  height: "100%",
+  fontSize: `clamp(${t.type.lg},2.96dvh,${t.type.hero})`,
 });
 export const next = style({
   selectors: {
-    "&&:enabled": {
-      borderColor: blue,
-      background: t.glass.elevated,
-      boxShadow: halo,
+    "&&": {
+      width: "min(42vw, max(144PX,28dvh))",
+      background: t.ink.ivory,
+      color: t.ink.inverse,
+      borderRadius: t.radius.pill,
     },
-    "&&:enabled:hover": { background: t.status.infoFill },
+    "&&:enabled:hover": { background: t.ink.ivoryHover },
+    "&&:disabled": {
+      opacity: 1,
+      background: t.ink.muted,
+      color: t.ink.inverse,
+      cursor: "default",
+    },
+  },
+});
+export const cancel = style({
+  selectors: {
+    "&&": {
+      background: "transparent",
+      color: t.ink.ivory,
+      borderColor: "transparent",
+      boxShadow: "none",
+      minWidth: "min(28vw,17dvh)",
+    },
+    "&&:enabled:hover": { background: t.chrome.hover },
   },
 });
 export const peek = style({

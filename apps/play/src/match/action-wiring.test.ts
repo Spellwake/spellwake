@@ -45,7 +45,7 @@ import {
   requiresSourceTap,
 } from "./action-wiring";
 import { combatTokenSlot, layoutTable } from "./table-model";
-import { canFollowPayment, continuePayment, currentObject, paymentOffer, paymentPreviewSources, paymentTaps, plannedColor, sameStackPrefix } from "./automatic-payment";
+import { canFollowPayment, continuePayment, currentObject, paymentOffer, paymentPreviewSources, paymentTaps, plannedColor } from "./automatic-payment";
 
 const VIEWER_SEAT = "11111111-1111-4111-8111-111111111111";
 const OPPONENT_SEAT = "22222222-2222-4222-8222-222222222222";
@@ -184,24 +184,6 @@ describe("authoritative mana steps", () => {
     expect(continuePayment(before, after, action)).toBeNull();
     before.visibleObjects.push(makeObject({ handle: "copy", zone: "z:hand:v" }));
     expect(canFollowPayment(before, action)).toBe(false);
-  });
-  test("Resolve All follows a shrinking stack and stops for growth, changed targets or a timeline change", () => {
-    const next = (id: string) => {
-      const snapshot = makeSnapshot([makeObject({ handle: "stack-card" + id, zone: "z:stack" })]);
-      snapshot.stack = [{ handle: "entry" + id, controllerSeatId: VIEWER_SEAT,
-        sourceObject: "stack-card" + id, label: "Spell", targets: [{ kind: "seat", seatId: OPPONENT_SEAT }],
-        unavailableTargets: "0" }];
-      return snapshot;
-    };
-    const full = next("1");
-    full.stack.push({ ...full.stack[0]!, handle: "counter" });
-    const shrunk = next("2");
-    expect(sameStackPrefix(full, shrunk)).toBe(true);
-    expect(sameStackPrefix(shrunk, full)).toBe(false);
-    expect(sameStackPrefix(full, { ...shrunk, stack: [] })).toBe(false);
-    expect(sameStackPrefix(full, { ...shrunk, basis: { ...shrunk.basis, epoch: "1" } })).toBe(false);
-    shrunk.stack[0]!.targets = [{ kind: "seat", seatId: VIEWER_SEAT }];
-    expect(sameStackPrefix(full, shrunk)).toBe(false);
   });
   test("retains a specific standard ability and its verified payment after a tap", () => {
     const view = (suffix: string) => makeSnapshot([makeObject({

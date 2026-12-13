@@ -21,45 +21,52 @@ export function combatActions({
   onClear: () => void;
   onDeclare: () => void;
   onSkip: (() => void) | null;
-}): { primary: MatchAction; secondary: MatchAction | null } {
+}): {
+  primary: MatchAction;
+  secondary: MatchAction | null;
+  skip?: MatchAction | null;
+} {
   const attacking = kind === "attackers";
   const noun = attacking ? "Attacker" : "Blocker";
-  const plural = attacking ? "Attacks" : "Blocks";
   const cancel = {
-    label: `Cancel ${plural}`,
+    label: attacking ? "Cancel" : "Cancel Blocks",
     disabled: busy,
     onActivate: onClear,
   };
-  if (count) {
-    return {
-      primary: {
-        label: `${count} ${noun}${count === 1 ? "" : "s"}`,
-        disabled: busy || !canDeclare,
-        pending: busy,
-        onActivate: onDeclare,
-      },
-      secondary: cancel,
-    };
+  const declare = {
+    label: count
+      ? `${count} ${noun}${count === 1 ? "" : "s"}`
+      : attacking
+        ? "Attack"
+        : "Block",
+    disabled: busy || !count || !canDeclare,
+    pending: busy,
+    onActivate: onDeclare,
+  };
+  // The round button submits zero attackers for this step, even after a
+  // selection. It must never arm turn-wide yielding or bypass a requirement.
+  if (attacking) {
+    const skip =
+      !choosing && onSkip
+        ? { label: "Skip attacking", disabled: busy, onActivate: onSkip }
+        : null;
+    const primary = choosing
+      ? cancel
+      : !count && onAll
+        ? { label: "All Attack", disabled: busy, onActivate: onAll }
+        : declare;
+    return { primary, secondary: null, skip };
   }
+  if (count) return { primary: declare, secondary: cancel };
   // A click while aiming must never submit an empty declaration.
   if (choosing) return { primary: cancel, secondary: null };
   const skip = onSkip && {
-    label: `No ${plural}`,
+    label: "No Blocks",
     pending: busy,
     onActivate: onSkip,
   };
-  if (attacking && onAll) {
-    return {
-      primary: { label: "All Attack", disabled: busy, onActivate: onAll },
-      secondary: skip,
-    };
-  }
   return {
-    primary: skip ?? {
-      label: attacking ? "Attack" : "Block",
-      disabled: true,
-      onActivate: onDeclare,
-    },
+    primary: skip ?? declare,
     secondary: null,
   };
 }

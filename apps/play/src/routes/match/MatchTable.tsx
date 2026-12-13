@@ -1169,7 +1169,7 @@ export function MatchTable({
   const latestProjected =
     projectedRef.current.size > 0 ? projectedRef.current : projected;
 
-  const hoverSource = !freeLook && !cameraDisabled && !cameraDrag && !holding
+  const hoverSource = !targetingActive && !freeLook && !cameraDisabled && !cameraDrag && !holding
     ? visiblePlacements.find((p) => p.key === hoveredKey && p.zone === "battlefield")
     : undefined;
   const hoverHandle = hoverSource?.key;

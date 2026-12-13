@@ -1,35 +1,48 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { createVar, globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
-import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
+import * as stage from "./decision-stage.css";
+import * as progress from "./match-progress.css";
 
-export const presentation = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 1,
-  display: "grid",
-  alignItems: "center",
-  pointerEvents: "none",
-  color: t.ink.ivory,
-  background: `linear-gradient(180deg, transparent, ${t.glass.panel} 28%, ${t.glass.panel} 73%, transparent)`,
-});
+const portrait = "(max-aspect-ratio: 1/1)";
+const short = "(max-height: 510px)";
+export const presentation = style([
+  stage.stage,
+  {
+    zIndex: 6,
+    pointerEvents: "none",
+    selectors: {
+      '&[data-peeking="false"]': {
+        background: `linear-gradient(${t.glass.panel}, ${t.glass.control}, ${t.glass.panel}), ${t.glass.recessed}`,
+      },
+    },
+  },
+]);
 export const focus = style({
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
+  display: "grid",
+  gridTemplateRows: "1fr max-content 1fr",
+  justifyItems: "center",
   alignItems: "center",
-  padding: "min(12dvh, 108px) 2vw min(5dvh, 44px)",
-  gap: "min(4dvh, 36px)",
+  height: "100%",
+  paddingBlock: "3dvh 8dvh",
+  boxSizing: "border-box",
+  selectors: { '&[aria-hidden="true"]': { visibility: "hidden" } },
   "@media": {
-    "(max-height: 510px)": { gap: "2dvh", paddingBlock: "16dvh 2dvh" },
+    [portrait]: { paddingBlock: "22dvh 5dvh" },
+    [short]: { paddingBlock: "0 2dvh" },
   },
 });
-export const heading = style({
-  textAlign: "center",
-  display: "grid",
-  gap: "6px",
-  justifyItems: "center",
-});
+export const heading = style([
+  stage.heading,
+  {
+    maxWidth: "62vw",
+    fontSize: `min(calc(${t.type.hero} * 2.2),6.4dvh,4.7vw)`,
+    "@media": {
+      [portrait]: { fontSize: t.type.hero, maxWidth: "93vw" },
+      [short]: { maxWidth: "52vw", fontSize: `min(5dvh, ${t.type.hero})` },
+    },
+  },
+]);
 export const title = style({
   margin: 0,
   font: `500 ${t.type.hero}/1.15 ${t.font.display}`,
@@ -38,22 +51,38 @@ export const title = style({
     "(max-width: 700px), (max-height: 510px)": { fontSize: t.type.xl },
   },
 });
+export const tilt = createVar();
+export const sag = createVar();
+export const spread = createVar();
+const width = `min(${spread}, 25dvh)`;
 export const hand = style({
   display: "flex",
   justifyContent: "center",
-  flexWrap: "wrap",
-  gap: "min(0.7vw, 12px)",
   width: "100%",
+  height: "min(24vw,44dvh)",
+  alignItems: "start",
+  "@media": {
+    [portrait]: {
+      width: "min(98vw,64dvh)",
+      height: "auto",
+      flexWrap: "wrap",
+      gap: "1.2dvh 1vw",
+    },
+  },
 });
 export const face = style({
   position: "relative",
+  top: sag,
+  transform: `rotate(${tilt})`,
+  transformStyle: "preserve-3d",
   display: "grid",
   placeItems: "center",
   appearance: "none",
   padding: 0,
   border: 0,
   borderRadius: "5% / 3.57%",
-  width: "min(13%, 29dvh, 340px)",
+  flex: `0 0 ${width}`,
+  marginInline: "max(-0.5vw,-0.9dvh)",
   aspectRatio: "5 / 7",
   boxShadow: t.shadow.panel,
   background: t.glass.elevated,
@@ -63,14 +92,20 @@ export const face = style({
   cursor: "zoom-in",
   userSelect: "none",
   selectors: {
-    "&[data-selectable]": { cursor: "grab", touchAction: "none" },
+    "&[data-selectable]": {
+      cursor: "grab",
+      touchAction: "none",
+      outline: `3px solid ${t.status.infoInk}`,
+    },
     '&[aria-pressed="true"]': {
-      outline: `2px solid ${t.ink.goldBright}`,
-      transform: "translateY(4%)",
+      outline: `4px solid ${t.ink.goldBright}`,
+      boxShadow: `0 0 18px ${t.ink.gold}`,
+      zIndex: 1,
     },
     "&:focus-visible": {
       outline: `3px solid ${t.color.focus}`,
       outlineOffset: "3px",
+      transform: "translateY(-6%) scale(1.14)",
       zIndex: 2,
     },
     "&[data-dragging]": {
@@ -84,14 +119,28 @@ export const face = style({
     "(hover: hover) and (pointer: fine)": {
       selectors: {
         "&:hover:not([data-dragging])": {
-          transform: "translateY(-5%) scale(1.08)",
+          transform: "translateY(-6%) scale(1.14)",
           zIndex: 3,
         },
       },
     },
-    "(max-aspect-ratio: 1/1)": { width: "min(24%, 16dvh)" },
-    "(max-height: 510px)": { width: "min(13%, 23dvh)" },
+    [portrait]: {
+      flexBasis: "23%",
+      marginInline: 0,
+      top: 0,
+      transform: "none",
+    },
   },
+});
+globalStyle(`${presentation} > button`, { pointerEvents: "auto" });
+globalStyle(`${focus} ${progress.actions} > button`, {
+  height: "auto",
+  minHeight: "max(44PX,7dvh)",
+  whiteSpace: "normal",
+});
+globalStyle(`${focus} ${progress.actions}[data-over=true] button`, {
+  outline: `3px solid ${t.status.infoInk}`,
+  outlineOffset: "3px",
 });
 export const image = style({
   display: "block",
@@ -114,20 +163,7 @@ export const number = style({
   fontSize: t.type.lg,
   boxShadow: t.shadow.card,
 });
-export const actions = style({
-  display: "flex",
-  flexWrap: "wrap",
-  maxWidth: "94vw",
-  justifyContent: "center",
-  gap: "10px",
-  padding: "8px",
-  borderRadius: t.radius.pill,
-  alignItems: "center",
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  boxShadow: t.shadow.panel,
-  pointerEvents: "auto",
-});
+
 export const waiting = style({
   color: t.ink.secondary,
   font: `500 ${t.type.sm}/1.3 ${t.font.display}`,
@@ -182,16 +218,38 @@ export const roll = style({
     '&[data-winner="true"]': { color: t.ink.goldBright },
   },
 });
-export const drop = style({
-  padding: "14px 20px",
-  borderRadius: t.radius.pill,
-  border: `1px dashed ${t.chrome.selectedBorder}`,
-  color: t.ink.secondary,
-  fontSize: t.type.md,
-  selectors: {
-    '&[data-over="true"]': {
-      background: t.chrome.selected,
-      color: t.ink.goldBright,
+
+export const rollActions = style([
+  progress.actions,
+  {
+    minHeight: "max(44PX, 7dvh)",
+    alignItems: "center",
+    "@media": {
+      [portrait]: {
+        selectors: {
+          '&[data-pod="true"]': {
+            minHeight: "calc(max(88PX,14dvh) + 1.25dvh)",
+          },
+        },
+      },
     },
   },
+]);
+globalStyle(`${rollActions}[data-pod=true] > button`, {
+  width: "min(21.5vw, 36dvh)",
+  paddingInline: t.space.sm,
+  fontSize: `min(2.5dvh,1.6vw,${t.type.hero})`,
+  "@media": {
+    [portrait]: { width: "44vw", fontSize: t.type.md },
+    [short]: { width: "22vw", fontSize: "1.7vw" },
+  },
+});
+export const choiceName = style({
+  overflow: "hidden",
+  whiteSpace: "normal",
+  lineHeight: 1.12,
+  overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
 });

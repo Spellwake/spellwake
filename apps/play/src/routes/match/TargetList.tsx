@@ -11,13 +11,13 @@ import {
   type TargetDraft,
 } from "../../match/target-list";
 import {
-  Card,
   Stepper,
   range,
   type Domain,
   type Names,
   type Shared,
 } from "./DecisionCard";
+import { DecisionWorkspace } from "./DecisionStage";
 import * as s from "./match.css";
 
 function prompt(least: number, most: number, noun = "target"): string {
@@ -29,7 +29,7 @@ export function TargetList({
   kind,
   labelOf,
   seatNameOf,
-  subject,
+  face,
   pending,
   onChoose,
 }: { domain: Domain<"target-list">; kind: PlayerDecision["kind"] } & Names &
@@ -49,7 +49,16 @@ export function TargetList({
             kind === "entry-players" ? "player" : "target",
           );
   return (
-    <Card label="Choose targets" title={title} subject={subject}>
+    <DecisionWorkspace
+      label="Choose targets"
+      title={title}
+      face={face}
+      enabled={!!reply}
+      pending={pending}
+      onConfirm={() => {
+        if (reply) onChoose(reply);
+      }}
+    >
       {rows.map((row, index) => {
         const selected = chosen[index] ?? [];
         const selectedKeys = new Set(selected.map(playerTargetKey));
@@ -125,17 +134,7 @@ export function TargetList({
           ))}
         </>
       )}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !reply}
-          onClick={() => {
-            if (reply) onChoose(reply);
-          }}
-        >
-          {count > 0 ? `Confirm ${count}` : reply ? "Choose none" : "Confirm"}
-        </ActionButton>
-      </div>
-    </Card>
+      <span aria-live="polite">{count} selected</span>
+    </DecisionWorkspace>
   );
 }

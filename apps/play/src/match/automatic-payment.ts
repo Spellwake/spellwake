@@ -110,53 +110,6 @@ export function canFollowPayment(
   return !!handle && !!currentObject(view, view, handle, true);
 }
 
-/** Resolve All follows only the still-present prefix of the previous stack. */
-export function sameStackPrefix(
-  before: PlayerSnapshot,
-  now: PlayerSnapshot,
-): boolean {
-  if (
-    !sameView(before, now) ||
-    before.basis.epoch !== now.basis.epoch ||
-    !now.stack.length ||
-    now.stack.length > before.stack.length
-  )
-    return false;
-  return now.stack.every((entry, index) => {
-    const seen = before.stack[index]!;
-    if (
-      seen.controllerSeatId !== entry.controllerSeatId ||
-      seen.label !== entry.label ||
-      seen.targets.length !== entry.targets.length ||
-      seen.unavailableTargets !== entry.unavailableTargets ||
-      seen.chosenX !== entry.chosenX ||
-      JSON.stringify(seen.modes) !== JSON.stringify(entry.modes)
-    )
-      return false;
-    if (
-      seen.handle !== entry.handle &&
-      (!seen.sourceObject ||
-        !entry.sourceObject ||
-        currentObject(before, now, seen.sourceObject)?.handle !==
-          entry.sourceObject)
-    )
-      return false;
-    return entry.targets.every((target, i) => {
-      const prior = seen.targets[i]!;
-      if (target.kind === "seat")
-        return prior.kind === "seat" && target.seatId === prior.seatId;
-      if (target.kind === "object")
-        return (
-          prior.kind === "object" &&
-          currentObject(before, now, prior.handle)?.handle === target.handle
-        );
-      if (prior.kind !== "stack") return false;
-      const slot = before.stack.findIndex((row) => row.handle === prior.handle);
-      return slot >= 0 && now.stack[slot]?.handle === target.handle;
-    });
-  });
-}
-
 export function continuePayment(
   before: PlayerSnapshot,
   now: PlayerSnapshot,

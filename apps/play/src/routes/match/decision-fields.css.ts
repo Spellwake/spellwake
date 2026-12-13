@@ -1,0 +1,218 @@
+import { style, globalStyle } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
+const phone = "(max-width:660px) and (orientation:portrait)";
+const line = `1PX solid ${t.glass.border}`;
+const blue = t.status.infoInk;
+const panel = {
+  background: t.glass.panel,
+  border: line,
+  borderRadius: t.radius.xl,
+};
+export const zone = style({
+  ...panel,
+  flex: 1,
+  minWidth: 0,
+  minHeight: 0,
+  padding: "1.5dvh 1vw",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "safe center",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  "@media": { [phone]: { minHeight: "min(210PX,34dvh)" } },
+});
+export const zoneTitle = style({
+  font: `500 clamp(${t.type.lg},3.4dvh,${t.type.hero})/1.25 ${t.font.display}`,
+  color: t.ink.ivory,
+  textAlign: "center",
+  maxWidth: "100%",
+});
+export const cards = style({
+  width: "100%",
+  padding: "min(3dvh,4vw) min(1.4dvh,2vw)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "min(1.8dvh,3vw)",
+  flexWrap: "wrap",
+  boxSizing: "border-box",
+});
+export const controls = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: t.space.sm,
+  justifyContent: "center",
+  alignItems: "center",
+  maxWidth: "100%",
+});
+export const piece = style({
+  ...panel,
+  position: "relative",
+  appearance: "none",
+  boxSizing: "border-box",
+  color: t.ink.ivory,
+  cursor: "pointer",
+  font: `500 clamp(${t.type.lg},2.4dvh,${t.type.xl})/1.24 ${t.font.face}`,
+  minHeight: "44PX",
+  overflowWrap: "anywhere",
+  padding: t.space.md,
+  outline: `2PX solid ${blue}`,
+  boxShadow: t.shadow.card,
+  selectors: {
+    "&[data-print=true]": {
+      borderRadius: "4.6%",
+      width: "min(22dvh,28vw)",
+      border: 0,
+      padding: 0,
+      background: "transparent",
+    },
+    "&[aria-pressed=true]": {
+      outline: `3PX solid ${t.ink.goldBright}`,
+      boxShadow: `0 0 12PX ${t.ink.gold}`,
+    },
+    "&:disabled": { opacity: 0.64, cursor: "default", outline: "none" },
+    "&:focus-visible, &:enabled:hover": {
+      transform: "translateY(-1.1dvh) scale(1.055)",
+      zIndex: 1,
+    },
+    "&:focus-visible": { outlineOffset: "4PX" },
+  },
+  "@media": {
+    [phone]: {
+      selectors: { "&[data-print=true]": { width: "min(12dvh,22vw)" } },
+    },
+    "(prefers-reduced-motion:no-preference)": {
+      transition: "transform 120ms ease-out",
+    },
+  },
+});
+globalStyle(`${cards}:has(> :nth-child(7))`, {
+  "@media": { "(min-width:661px)": { maxWidth: "84dvh" } },
+});
+// Fit two rows of a large hand or three cards in a half-width pile.
+globalStyle(`${cards}:has(> :nth-child(7)) > ${piece}[data-print=true]`, {
+  "@media": { "(min-width:661px)": { width: "min(14.4dvh,12vw)" } },
+});
+globalStyle(
+  `${zone}:is(:has(+ ${zone}), ${zone} + ${zone}) ${cards}:has(> :nth-child(3)) > ${piece}[data-print=true]`,
+  {
+    "@media": { "(min-width:661px)": { width: "min(19dvh,11.5vw)" } },
+  },
+);
+export const badge = style({
+  position: "absolute",
+  left: "-0.6em",
+  top: "-0.6em",
+  minWidth: "1.65em",
+  lineHeight: "1.65",
+  fontSize: t.type.lg,
+  fontWeight: 700,
+  borderRadius: t.radius.pill,
+  color: t.ink.inverse,
+  background: t.ink.ivory,
+});
+export const colors = style({
+  position: "relative",
+  display: "flex",
+  justifyContent: "center",
+  flexWrap: "wrap",
+  alignSelf: "center",
+  alignItems: "center",
+  maxWidth: "100%",
+  background: t.glass.elevated,
+  border: line,
+  borderRadius: t.radius.pill,
+  padding: t.space.sm,
+  gap: t.space.sm,
+  selectors: {
+    "&[data-wheel=true]": {
+      width: "min(46dvh,60vw)",
+      aspectRatio: "1",
+      border: "none",
+      background: "transparent",
+      padding: 0,
+    },
+    "&[data-wheel=true]:not(:last-child)": { width: "min(40dvh,60vw)" },
+    "&[data-wheel=true]::before": {
+      content: "''",
+      position: "absolute",
+      inset: 0,
+      background: t.glass.elevated,
+      border: line,
+      borderRadius: "50%",
+      maskImage: "radial-gradient(circle, transparent 29%, black 30%)",
+    },
+  },
+});
+globalStyle(`${colors} button`, {
+  display: "grid",
+  placeItems: "center",
+  width: "min(12dvh,17vw)",
+  aspectRatio: "1",
+  padding: 0,
+  borderRadius: "50%",
+  border: 0,
+  background: "transparent",
+  cursor: "pointer",
+  color: "inherit",
+  font: "inherit",
+});
+globalStyle(`${colors}[data-wheel=true] button`, {
+  position: "absolute",
+  width: "26%",
+  transform: "translate(-50%,-50%)",
+});
+globalStyle(`${colors} button img`, {
+  width: "74%",
+  height: "auto",
+  borderRadius: "50%",
+});
+globalStyle(`${colors} button[aria-pressed=true] img`, {
+  outline: `3PX solid ${blue}`,
+  outlineOffset: "3PX",
+});
+globalStyle(`${colors} button:enabled:hover img`, {
+  filter: "brightness(1.16)",
+});
+export const quantity = style({
+  ...panel,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  flexWrap: "wrap",
+  gap: t.space.sm,
+  padding: "1.3dvh 1.7dvh",
+  alignSelf: "center",
+  minWidth: "min(100%, 36dvh)",
+  maxWidth: "100%",
+  boxSizing: "border-box",
+  selectors: { "&:has(input)": { width: "100%" } },
+});
+export const symbol = style({ width: "max(30PX,5.5dvh)", height: "auto" });
+export const total = style({
+  display: "flex",
+  alignItems: "center",
+  gap: t.space.md,
+  justifyContent: "center",
+  color: t.ink.goldBright,
+});
+globalStyle(`${total} img`, { width: "1.2em", verticalAlign: "middle" });
+export const adjust = style({
+  display: "flex",
+  alignItems: "center",
+  fontVariantNumeric: "tabular-nums",
+  gap: t.space.sm,
+  maxWidth: "100%",
+  marginInlineStart: "auto",
+});
+globalStyle(`${adjust} >button`, {
+  width: "max(40PX,6dvh)",
+  height: "max(40PX,6dvh)",
+  padding: 0,
+  borderRadius: t.radius.md,
+});
+globalStyle(`${adjust} >span`, { textAlign: "center", minWidth: "1.6em" });
+globalStyle(`${adjust} > :has(input)`, { width: "min(22vw,15dvh)" });
+globalStyle(`${adjust} input`, { textAlign: "center", fontSize: t.type.xl });

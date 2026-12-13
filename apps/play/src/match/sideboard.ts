@@ -17,6 +17,17 @@ type Entry = {
 const keyOf = (entry: { definitionId: string; printingId: string | null }) =>
   `${entry.definitionId}/${entry.printingId ?? ""}`;
 
+/** A retry can reuse a sealed revision only for the same outstanding decision.
+ * A later game in the same match may have the same original deck. */
+export function retrySideboardRevision(
+  saved: { savedForDecisionId?: string; savedRevisionId: string | null } | null,
+  decisionId: string | null,
+) {
+  return decisionId && saved?.savedForDecisionId === decisionId
+    ? saved.savedRevisionId
+    : null;
+}
+
 /**
  * A deck's main deck and sideboard as one list, a row per card, by name.
  * Cards in other sections (the builder's Considering) are not part of a game

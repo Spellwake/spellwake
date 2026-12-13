@@ -12,10 +12,12 @@ import { ownerBearer } from "../../data/account";
 import { formatBotName } from "../../lib/bot-names";
 import { openingDice, type RolledSeat } from "../../match/opening-roll";
 import { useTableLineup } from "../../match/table-lineup";
+import { TableSeatAvatar } from "../events/TableAvatar";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import type { TableRoom } from "./RequiredRoom";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import * as s from "./opening.css";
+import * as progress from "./match-progress.css";
 
 function seatName(seat: TableOpening["seats"][number]) {
   return (
@@ -34,6 +36,7 @@ function OpeningChoice({
   refresh?: (() => void) | undefined;
 }) {
   const { state, services } = useAccount();
+  const lineup = useTableLineup();
   const [pending, setPending] = useState(false);
   const [decided, setDecided] = useState<string | null>(null);
   const chooser = opening.seats.find(
@@ -43,6 +46,14 @@ function OpeningChoice({
     (seat) => seat.seatId === (opening.firstSeatId ?? decided),
   );
   const canChoose = opening.yourChoice && !first && !!refresh;
+  const choices =
+    seats.length === 2
+      ? [...seats].sort(
+          (a, b) =>
+            Number(a.seat.seatId === opening.chooserSeatId) -
+            Number(b.seat.seatId === opening.chooserSeatId),
+        )
+      : seats;
   const choose = async (firstSeatId: string) => {
     if (!canChoose || pending || !services || state.status !== "ready") return;
     setPending(true);
@@ -90,28 +101,54 @@ function OpeningChoice({
             </span>
           ))}
         </div>
-        {canChoose && (
-          <div className={s.actions}>
-            {seats.map(({ seat }) => {
+        <div className={s.rollActions} data-pod={seats.length > 2}>
+          {canChoose &&
+            choices.map(({ seat }) => {
               const self = seat.seatId === opening.chooserSeatId;
+              const index = opening.seats.findIndex(
+                (entry) => entry.seatId === seat.seatId,
+              );
+              const participant =
+                lineup?.seats.length === seats.length
+                  ? lineup.seats[index]
+                  : null;
+              const accountId =
+                self && state.status === "ready"
+                  ? state.session.accountId
+                  : participant?.controllerKind === "human"
+                    ? participant.accountId
+                    : null;
               return (
                 <ActionButton
                   key={seat.seatId}
-                  treatment="form"
-                  emphasis={self ? "primary" : "neutral"}
+                  title={seats.length > 2 ? seatName(seat) : undefined}
+                  className={self ? progress.next : progress.other}
+                  icon={
+                    seats.length > 2 && (seat.aiTier || accountId) ? (
+                      <TableSeatAvatar
+                        accountId={seat.aiTier ? null : (accountId ?? null)}
+                        isBot={!!seat.aiTier}
+                        aiTier={seat.aiTier}
+                        diameter={36}
+                      />
+                    ) : undefined
+                  }
                   disabled={pending}
                   onClick={() => void choose(seat.seatId)}
                 >
-                  {opening.seats.length === 2
-                    ? self
-                      ? "Play first"
-                      : "Draw first"
-                    : seatName(seat)}
+                  {opening.seats.length === 2 ? (
+                    self ? (
+                      "Play first"
+                    ) : (
+                      "Draw first"
+                    )
+                  ) : (
+                    <span className={s.choiceName}>{seatName(seat)}</span>
+                  )}
                 </ActionButton>
               );
             })}
-          </div>
-        )}
+        </div>
       </div>
     </section>
   );

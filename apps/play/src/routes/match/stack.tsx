@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ChevronDown, ChevronUp } from "@spellwake/ui/icons";
 import { controlMotion } from "@spellwake/ui/motion";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import type {
@@ -39,13 +40,9 @@ const PENDING = PENDING_STACK_HANDLE;
 /** The pile's own card size at true 63:88 MTG aspect ratio. */
 const CARD = { width: 178, height: 249 };
 /** Outer dimensions of the right-edge Stack frame (padding + watermark header + card). */
-const SIDE_STACK_FRAME = { width: CARD.width + 24, height: CARD.height + 46 };
-/** How far each older card shows above and to the left of the one in front. */
-const PEEK = { x: 21, y: 20, most: 5 };
-/** CompactSpellStack spreads the older of two offered cards by 50px.
- * Reserve its tilted corner once, even in a deep stack. */
-const peekWidth = (depth: number) =>
-  depth ? Math.max(50, depth * PEEK.x) + 8 : 0;
+const SIDE_STACK_FRAME = { width: CARD.width + 34, height: CARD.height + 64 };
+/** Keep up to five title bars visible above the current spell. */
+const PEEK = { y: 34, most: 5 };
 
 /** Map a known object's printed characteristics to a stack trigger frame accent. */
 function stackFrameAccent(
@@ -136,6 +133,7 @@ interface Place {
   scale: number;
   /** Placed at the left edge, away from the turn panel and the pile. */
   apart?: boolean;
+  compactStack?: { x: number; y: number };
 }
 
 /**
@@ -157,6 +155,7 @@ export function usePilePlace(
   crowded: "beside" | "left" | "left-upper" | "left-lower",
 ): Place | null {
   const [place, setPlace] = useState<Place | null>(null);
+  const stackFrame = card === SIDE_STACK_FRAME;
   useLayoutEffect(() => {
     const measure = () => {
       const stage = host.current?.parentElement?.getBoundingClientRect();
@@ -170,7 +169,7 @@ export function usePilePlace(
       const density =
         parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
       const peeks = Math.min(Math.max(count - 1, 0), PEEK.most);
-      const frameW = card.width + peekWidth(peeks);
+      const frameW = card.width;
       const under = (players?.bottom ?? stage.top) - stage.top;
       const floor = stage.height - clearBottom - 10;
       const fit = (top: number, right: number, most: number): Place => {
@@ -199,7 +198,6 @@ export function usePilePlace(
           const scale = Math.min(density, (column * 0.4) / tall);
           return {
             scale,
-            // Room for the older cards, which show more while offered as targets.
             x: 12,
             y: floor - tall * scale,
             apart: true,
@@ -217,25 +215,25 @@ export function usePilePlace(
           side.top - stage.top > stage.height * 0.45);
       let next: Place;
       if (bottomDockedDesktop && side) {
-        // Keep the stack near mid-table with both HUD edges clear.
-        const ceiling = under + 18;
+        // Anchor the stack under the seats so adding a card doesn't move its header.
+        const ceiling = under + (stackFrame ? 24 : 18);
         const dockTop = Math.max(ceiling + 90, side.top - stage.top - 18);
         const availH = Math.max(80, dockTop - ceiling);
         const tall = card.height + peeks * PEEK.y;
         const scale = Math.max(
           0.3,
           Math.min(
-            density * 1.25,
+            stackFrame ? Math.min(1.15, density * 1.6) : density * 1.25,
             availH / tall,
-            (stage.height * 0.5) / tall,
+            (stage.height * (stackFrame ? 0.58 : 0.5)) / tall,
             (stage.width * 0.37) / frameW,
           ),
         );
-        const rightEdge = side.right - stage.left - 12;
+        const rightEdge = stackFrame ? stage.width - 14 : side.right - stage.left - 12;
         next = {
           scale,
           x: rightEdge - frameW * scale,
-          y: Math.max(
+          y: stackFrame ? ceiling : Math.max(
             ceiling,
             Math.min(dockTop - tall * scale, (stage.height - tall * scale) / 2),
           ),
@@ -244,6 +242,12 @@ export function usePilePlace(
         // A phone: small, along the right edge under the players.
         const most = Math.min(density, (stage.width * 0.34) / frameW);
         next = fit(under + 14, stage.width - 14, most);
+        if (stackFrame && stage.width <= 660) {
+          next.compactStack = {
+            x: stage.width - 8 - Math.min(112, stage.width * 0.31),
+            y: (players?.top ?? stage.top) - stage.top + 4,
+          };
+        }
       } else if (side) {
         const below = fit(
           side.bottom - stage.top + 28 * density,
@@ -265,6 +269,8 @@ export function usePilePlace(
         Math.abs(current.x - next.x) < 0.5 &&
         Math.abs(current.y - next.y) < 0.5 &&
         Math.abs(current.scale - next.scale) < 0.005 &&
+        current.compactStack?.x === next.compactStack?.x &&
+        current.compactStack?.y === next.compactStack?.y &&
         current.apart === next.apart
           ? current
           : next,
@@ -284,7 +290,7 @@ export function usePilePlace(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [host, count, clearBottom, card.width, card.height, crowded]);
+  }, [host, count, clearBottom, card.width, card.height, crowded, stackFrame]);
   return place;
 }
 
@@ -379,11 +385,19 @@ export function MatchStack({
   );
   const peeks = Math.min(Math.max(entries.length - 1, 0), PEEK.most);
   const place = useStackPlace(arrowLayer, entries.length, clearBottom, aside);
+  // Keep the opponent's cards reachable in portrait. Casts and explicit
+  // stack targeting need their faces and selectable anchors immediately.
+  const [expanded, setExpanded] = useState(false);
+  const compact = place?.compactStack && !pending && !targets;
+  const folded = compact && !expanded;
+  useLayoutEffect(() => {
+    if (!entries.length || !compact) setExpanded(false);
+  }, [entries.length, compact]);
   // The listbox uses selection for wheel, arrow and pointer navigation.
   // Browsing cannot commit a target. Only a click, Enter or Space can do so.
   const [browsing, setBrowsing] = useState<string | null>(null);
   useLayoutEffect(() => setBrowsing(null), [targets?.ids]);
-  const reading = targets ? browsing : locked || pending ? null : selectedId;
+  const reading = targets ? browsing : locked || pending || folded ? null : selectedId;
   const active =
     entries.find((entry) => entry.handle === reading) ?? entries.at(-1);
   const targetAnchors = useMemo(() => {
@@ -403,7 +417,7 @@ export function MatchStack({
   const { rects, width, height } = useAnchors(
     arrowLayer,
     targetAnchors,
-    `${String(follow)}:${place?.x}:${place?.y}:${place?.scale}:${reading}`,
+    `${String(follow)}:${place?.x}:${place?.y}:${place?.scale}:${folded}:${reading}`,
   );
 
   const arrows = useMemo(() => {
@@ -483,6 +497,8 @@ export function MatchStack({
     };
   });
 
+  const topItem = items.at(-1);
+  const topName = topItem?.kind === "spell" ? topItem.image.name : topItem?.name;
   const activeTargets =
     active?.targets.flatMap((target) => {
       if (target.kind === "seat") return seatNames.get(target.seatId) ?? [];
@@ -520,8 +536,8 @@ export function MatchStack({
       top.sourceObject &&
       snapshot.stack.length > prior.snapshot.stack.length;
     if (!pending && !accepted) return;
-    const x = place.x + (11 + peekWidth(peeks) + CARD.width / 2) * place.scale;
-    const y = place.y + (32 + peeks * PEEK.y + CARD.height / 2) * place.scale;
+    const x = place.x + (SIDE_STACK_FRAME.width / 2) * place.scale;
+    const y = place.y + (47 + peeks * PEEK.y + CARD.height / 2) * place.scale;
     // Replace the shared stack's generic entrance for a local cast. The new
     // authoritative handle must not replay the entrance from zero opacity.
     if ((pending && !prior.pending) || accepted) {
@@ -643,13 +659,34 @@ export function MatchStack({
                 ? `Stack, targeting ${activeTargets.join(", ")}`
                 : "Stack"
             }
-            style={{ x: place.x, y: place.y, scale: place.scale }}
+            style={folded && place.compactStack
+              ? { ...place.compactStack, scale: 1, zIndex: 5 }
+              : { x: place.x, y: place.y, scale: place.scale }}
             initial={false}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: reduced ? 0 : controlMotion.feedback }}
           >
-            <div className={hud.stackFrame}>
+            <div className={hud.stackFrame} data-folded={folded || undefined}>
+              {compact ? (
+                <div className={hud.stackHeading} style={{ zoom: folded ? 1 : 1 / place.scale }}>
+                  {!folded && (
+                    <button type="button" className={hud.stackInspect} onClick={onInspectStack}
+                      aria-label={`Inspect stack (${entries.length})`}>Stack {entries.length}</button>
+                  )}
+                  <button
+                    key="fold"
+                    type="button"
+                    data-item={folded ? topItem?.id : undefined}
+                    className={hud.stackExpand}
+                    aria-label={folded ? `Expand stack (${entries.length}), ${topName}` : "Collapse stack"}
+                    aria-expanded={!folded}
+                    onClick={() => setExpanded(!expanded)}
+                  >
+                    {folded ? <><span>Stack {entries.length}</span><ChevronDown size={15} /><small>{topName}</small></> : <ChevronUp size={17} />}
+                  </button>
+                </div>
+              ) : (
               <button
                 type="button"
                 className={hud.stackWatermarkBtn}
@@ -663,10 +700,10 @@ export function MatchStack({
               >
                 Stack
               </button>
-              <div
+              )}
+              {!folded && <div
                 style={{
                   paddingTop: peeks * PEEK.y,
-                  paddingLeft: peekWidth(peeks),
                 }}
                 onClickCapture={(event) => {
                   if (!targets || !(event.target instanceof Element)) return;
@@ -690,6 +727,7 @@ export function MatchStack({
               >
                 <CompactSpellStack
                   items={items}
+                  titleStep={PEEK.y}
                   selectedId={reading}
                   offeredIds={targets ? [...targets.ids] : []}
                   onSelect={(id) => {
@@ -698,7 +736,7 @@ export function MatchStack({
                       onSelect(id);
                   }}
                 />
-              </div>
+              </div>}
             </div>
           </motion.div>
         )}

@@ -129,16 +129,33 @@ export const sideDecisions = style({
 });
 
 /** Which source's damage is being assigned (DA-04 to DA-06): a chip each, with what it has assigned. */
+export const damageHeader = style({
+  position: "absolute",
+  top: "calc(env(safe-area-inset-top) + clamp(66PX, 10vh, 92PX))",
+  selectors: {
+    ':root[data-shell="compact"][data-orientation="portrait"] &': {
+      top: "calc(env(safe-area-inset-top) + 144PX)",
+    },
+  },
+  left: "50%",
+  transform: "translateX(-50%)",
+  maxWidth: "min(90vw, 640PX)",
+  width: "max-content",
+  zIndex: 5,
+  pointerEvents: "auto",
+});
 export const damageSources = style({
   display: "flex",
   flexWrap: "wrap",
-  justifyContent: "flex-end",
+  justifyContent: "center",
   gap: "8px",
   width: "100%",
+  maxHeight: "14vh",
+  overflowY: "auto",
 });
 export const damageChip = style({
   appearance: "none",
-  flex: "1 1 0",
+  flex: "1 1 140px",
   minWidth: 0,
   display: "flex",
   alignItems: "center",
@@ -189,6 +206,7 @@ export const damageThumb = style({
   boxShadow: `0 0 0 1px ${glassEdge}`,
 });
 export const damageReadout = style({
+  selectors: { [`${damageSources} + &`]: { display: "none" } },
   display: "flex",
   alignItems: "center",
   gap: "10px",

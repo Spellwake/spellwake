@@ -1,6 +1,7 @@
 /** Public client configuration only. SDK persistence is separate from demo state. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApplicationApi } from "../data/application-api";
+import { matchSideboardClient } from "../data/match-sideboard";
 import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
@@ -9,6 +10,7 @@ import { createSessionFetch } from "./session-recovery";
 export type ApplicationServices = {
   auth: SupabaseClient["auth"];
   api: ApplicationApi;
+  matchSideboard: ReturnType<typeof matchSideboardClient>;
   tableInvites: ReturnType<typeof tableInvitationClient>;
   authOrigin: string;
   persistence: AuthPersistence;
@@ -74,6 +76,7 @@ export function createApplicationServices(
     services: {
       auth: client.auth,
       api,
+      matchSideboard: matchSideboardClient(client),
       tableInvites: tableInvitationClient(client),
       authOrigin: authUrl,
       persistence,
