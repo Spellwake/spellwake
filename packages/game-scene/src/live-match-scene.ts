@@ -1,3 +1,4 @@
+import { isCardBackPrint } from "./card-back-prints";
 import { CardLayers } from "./card-layers";
 import { OpeningRoll, type OpeningDie } from "./opening-roll";
 import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
@@ -86,6 +87,7 @@ import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
   PATREON_SLEEVE_CONFIGS,
   PREMIUM_SLEEVE_CONFIGS,
+  applyCardBackPrint,
   applyCollectorPbr,
   createSeamlessRigidToploaderGroup,
   isPatreonTierSlug,
@@ -1648,6 +1650,8 @@ export function mountLiveMatchScene(
         sleeveWearUniforms,
       ));
       Object.assign(reverse, printedBackDepth);
+    } else if (isCardBackPrint(spec.defaultBackStyle)) {
+      applyCardBackPrint(sleeveBackMat, spec.defaultBackStyle, panelLoader, ownTex);
     } else if (collector) {
       const material = ownMat(new THREE.MeshPhysicalMaterial(printedBackDepth));
       applyCollectorPbr(material, collector, panelLoader, ownTex, collectorLight);

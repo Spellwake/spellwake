@@ -5,6 +5,7 @@
     "type":  "module",
     "exports":  {
                     ".":  "./src/index.ts",
+                    "./card-back-prints":  "./src/card-back-prints.ts",
                     "./graphics":  "./src/graphics.ts",
                     "./room-manifest":  "./src/room-manifest.ts",
                     "./vfx":  "./src/vfx.ts",

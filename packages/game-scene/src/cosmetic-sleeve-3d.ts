@@ -1,3 +1,4 @@
+import { isCardBackPrint, printPaths, type CardBackPrint } from "./card-back-prints";
 import {
   holderMaterial,
   sleeveAssetBase,
@@ -515,10 +516,39 @@ export type Sleeve3DFinishKind =
   | "bare-card";
 
 export type CardBack3DStyle =
+  | CardBackPrint
   | "spellwake-midnight-default"
   | "spellwake-gilded-store"
   | "classic-magic"
   | PatreonTierSlug;
+
+/** The studio and table share a paper finish. Each scene owns its textures. */
+export function applyCardBackPrint(
+  material: THREE.MeshPhysicalMaterial,
+  print: CardBackPrint,
+  loader: THREE.TextureLoader,
+  own: (texture: THREE.Texture) => THREE.Texture,
+): void {
+  const paths = printPaths(print);
+  const load = (path: string) => {
+    const texture = own(loader.load(sleeveAssetBase + path));
+    texture.anisotropy = 8;
+    return texture;
+  };
+  material.color.setHex(0xffffff);
+  material.map = load(paths.color);
+  material.map.colorSpace = THREE.SRGBColorSpace;
+  material.normalMap = load(paths.normal);
+  material.normalScale.set(0.88, 0.88);
+  material.roughnessMap = load(paths.roughness);
+  material.roughness = 1;
+  material.metalness = 0;
+  material.clearcoat = paths.satin ? 0.075 : 0.015;
+  material.clearcoatRoughness = 0.42;
+  material.specularIntensity = 0.38;
+  material.envMapIntensity = 0.4;
+  material.needsUpdate = true;
+}
 
 export type Sleeve3DCameraPreset = "back" | "front" | "top-edge" | "side";
 
@@ -1035,6 +1065,26 @@ export function paintCosmeticSleeve2D(
   if (fk === "bare-card") {
     const backStyle = spec.defaultBackStyle;
     if (!backStyle) throw new Error("Missing card back style for " + spec.id);
+    if (isCardBackPrint(backStyle)) {
+      ctx.restore();
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (cancelled) return;
+        ctx.save();
+        clipCard();
+        ctx.drawImage(img, 0, 0, width, height);
+        ctx.restore();
+        options?.onReady?.();
+      };
+      img.onerror = () => {
+        if (!cancelled) console.error("Unable to load card back", spec.id, img.src);
+      };
+      img.src = sleeveAssetBase + printPaths(backStyle).color;
+      return () => {
+        cancelled = true;
+      };
+    }
     if (backStyle === "spellwake-midnight-default") {
       ctx.drawImage(getCachedProceduralCanvas("midnight"), 0, 0, width, height);
       ctx.restore();
@@ -1500,7 +1550,9 @@ export function mountCosmeticSleeve3D(
       ? spec.defaultBackStyle
       : cardBackStyle;
 
-  if (effectiveBackStyle === "classic-magic") {
+  if (isCardBackPrint(effectiveBackStyle)) {
+    applyCardBackPrint(cardBackMat, effectiveBackStyle, loader, trackTex);
+  } else if (effectiveBackStyle === "classic-magic") {
     const corsMagicUrl = magicBackUrl.includes("?")
       ? `${magicBackUrl}&cors=1`
       : `${magicBackUrl}?cors=1`;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { cardBackPrintAssets, isCardBackPrint, printPaths } from "@spellwake/game-scene/card-back-prints";
 import { MAGIC_CARD_BACK_ID, resolveSleeveFinish } from "./card-backs";
 import {
   CLASSIC_SOLID_SLEEVE_COLORS,
@@ -11,12 +12,12 @@ import {
 } from "./sleeve-catalog";
 
 describe("equipped reverses", () => {
-  test("45 sleeves cover 8 backs except for the transparent holder", () => {
+  test("45 sleeves cover 18 backs except for the transparent holder", () => {
     const specs = [...LOCKED_SLEEVE_AND_BACK_SPECS, ...PATREON_SLEEVE_AND_BACK_SPECS];
     const sleeves = specs.filter((spec) => spec.finishKind !== "bare-card");
     const backs = specs.filter((spec) => spec.finishKind === "bare-card");
     expect(sleeves).toHaveLength(45);
-    expect(backs).toHaveLength(8);
+    expect(backs).toHaveLength(18);
     for (const back of backs) {
       expect(resolveDeckSleeve({ sleeveId: null, backId: back.id })).toBe(back);
       for (const sleeve of sleeves) {
@@ -37,6 +38,34 @@ describe("equipped reverses", () => {
     for (const [, uuid, asset] of rows) {
       expect(resolveSleeve3DSpec(uuid)?.id).toBe(asset);
     }
+  });
+
+  test("printed store backs match their listings and every packaged paper map", async () => {
+    const seed = await Bun.file(new URL(
+      "../../../../services/application/supabase/migrations/20261213130000_printed_card_backs.sql",
+      import.meta.url,
+    )).text();
+    const prints = LOCKED_SLEEVE_AND_BACK_SPECS.filter((spec) => isCardBackPrint(spec.defaultBackStyle));
+    expect(prints).toHaveLength(10);
+    const ids = Object.values(STORE_SLEEVE_AND_BACK_CANONICAL_IDS);
+    expect(new Set(ids).size).toBe(47);
+    const assets = new Set<string>();
+    const tiers: Record<string, string> = { "$1.49": "uncommon", "$1.99": "rare", "$2.49": "mythic" };
+    for (const spec of prints) {
+      const slug = spec.defaultBackStyle;
+      if (!isCardBackPrint(slug)) throw new Error(spec.id);
+      const uuid = STORE_SLEEVE_AND_BACK_CANONICAL_IDS[spec.id];
+      expect(resolveSleeve3DSpec(uuid)).toBe(spec);
+      expect(spec.id).toBe(`store-back-${slug}`);
+      const cents = Math.round(Number(spec.price.slice(1)) * 100);
+      expect(seed.replace(/\s+/g, " ")).toContain(
+        `('${uuid}', 'back', '${spec.id}', 'active', false, '${spec.name}', '${spec.name}', '${spec.notes}', ${cents}, '${tiers[spec.price]}')`,
+      );
+      const paths = printPaths(slug);
+      assets.add(paths.color).add(paths.normal).add(paths.roughness);
+    }
+    expect(assets.size).toBe(16);
+    expect(assets).toEqual(new Set(cardBackPrintAssets));
   });
 
   test("database IDs retain their own finish and invalid choices never borrow another back", () => {
@@ -88,11 +117,11 @@ describe("resolveSleeveFinish", () => {
   });
 });
 
-describe("locked 43-item store catalog + 10 Patreon exclusives", () => {
-  test("contains all 43 store/default items plus 10 Patreon exclusive specs", () => {
+describe("locked 53-item store catalog + 10 Patreon exclusives", () => {
+  test("contains all 53 store/default items plus 10 Patreon exclusive specs", () => {
     expect(CLASSIC_SOLID_SLEEVE_COLORS).toHaveLength(12);
-    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(43);
-    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(43);
+    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(53);
+    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(53);
     expect(PATREON_SLEEVE_AND_BACK_SPECS).toHaveLength(10);
 
     const freeItems = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.filter((i) => i.isOwned);

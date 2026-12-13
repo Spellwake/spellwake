@@ -1,3 +1,4 @@
+import { isCardBackPrint } from "@spellwake/game-scene/card-back-prints";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtom } from "jotai";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -764,7 +765,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
       });
     }
 
-    // Merge approved paid store catalog items (36 sleeves, 1 back, 11 dice sets,
+    // Merge the original paid store catalog (36 sleeves, 1 back, 11 dice sets,
     // 2 featured playmats) when not yet returned by the connected backend DB,
     // deduplicated by both canonical UUID and 3D spec ID.
     const seenIds = new Set(base.map((i) => i.id));
@@ -785,7 +786,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
     );
 
     for (const spec of LOCKED_SLEEVE_AND_BACK_SPECS) {
-      if (spec.price === "Free") continue;
+      // Printed backs require an active catalogue listing before checkout.
+      if (spec.price === "Free" || isCardBackPrint(spec.defaultBackStyle)) continue;
       const canonicalId = STORE_SLEEVE_AND_BACK_CANONICAL_IDS[spec.id] ?? spec.id;
       if (seenIds.has(canonicalId) || seenSleeveIds.has(spec.id)) continue;
       seenIds.add(canonicalId);
