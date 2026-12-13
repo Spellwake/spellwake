@@ -156,43 +156,42 @@ describe("dev-local native asset discovery and binary selection", () => {
     expect(discoverNativeRuntimeAssets(cacheDir)).toBeNull();
   });
 
-  test("selects the newer binary between release and debug profiles", () => {
+  test("prefers optimized release or dev-fast binaries over debug and falls back to debug when alone", () => {
     const appDir = makeTempDir("sw-app-bin-");
     const debugDir = join(appDir, "target", "debug");
-    const releaseDir = join(appDir, "target", "release");
     mkdirSync(debugDir, { recursive: true });
-    mkdirSync(releaseDir, { recursive: true });
 
     const debugBin = join(debugDir, "application_api");
-    const releaseBin = join(releaseDir, "application_api");
     writeFileSync(debugBin, "debug");
-    writeFileSync(releaseBin, "release");
-
-    const older = new Date("2026-01-01T00:00:00Z");
-    const newer = new Date("2026-01-02T00:00:00Z");
-    utimesSync(debugBin, older, older);
-    utimesSync(releaseBin, newer, newer);
-
-    expect(selectApiBinary(appDir, "linux")).toEqual({
-      status: "found",
-      path: releaseBin,
-      profile: "release",
-    });
-
-    const newest = new Date("2026-01-03T00:00:00Z");
-    utimesSync(debugBin, newest, newest);
     expect(selectApiBinary(appDir, "linux")).toEqual({
       status: "found",
       path: debugBin,
       profile: "debug",
     });
 
+    const releaseDir = join(appDir, "target", "release");
+    mkdirSync(releaseDir, { recursive: true });
+    const releaseBin = join(releaseDir, "application_api");
+    writeFileSync(releaseBin, "release");
+
+    const older = new Date("2026-01-01T00:00:00Z");
+    const newer = new Date("2026-01-03T00:00:00Z");
+    utimesSync(releaseBin, older, older);
+    utimesSync(debugBin, newer, newer);
+
+    // Even when debug has a newer timestamp, release is preferred over unoptimized debug.
+    expect(selectApiBinary(appDir, "linux")).toEqual({
+      status: "found",
+      path: releaseBin,
+      profile: "release",
+    });
+
     const devFastDir = join(appDir, "target", "dev-fast");
     mkdirSync(devFastDir, { recursive: true });
     const devFastBin = join(devFastDir, "application_api");
     writeFileSync(devFastBin, "dev-fast");
-    const evenNewer = new Date("2026-01-04T00:00:00Z");
-    utimesSync(devFastBin, evenNewer, evenNewer);
+    const devFastTime = new Date("2026-01-02T00:00:00Z");
+    utimesSync(devFastBin, devFastTime, devFastTime);
     expect(selectApiBinary(appDir, "linux")).toEqual({
       status: "found",
       path: devFastBin,

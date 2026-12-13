@@ -372,7 +372,9 @@ export function resolveCodexCliPath(
 }
 
 /**
- * Choose the newest existing `application_api` binary across release, dev-fast, and debug targets.
+ * Choose the preferred existing `application_api` binary: prefers optimized
+ * `release` or `dev-fast` (whichever is newer) over unoptimized `debug`,
+ * falling back to `debug` only when no optimized binary is built yet.
  */
 export function selectApiBinary(
   applicationDir: string = APPLICATION_DIR,
@@ -380,13 +382,12 @@ export function selectApiBinary(
 ): BinarySelection {
   const exeName =
     platform === "win32" ? "application_api.exe" : "application_api";
-  const candidates: Array<{
-    profile: "release" | "dev-fast" | "debug";
+  const optimized: Array<{
+    profile: "release" | "dev-fast";
     path: string;
   }> = [
     { profile: "release", path: join(applicationDir, "target", "release", exeName) },
     { profile: "dev-fast", path: join(applicationDir, "target", "dev-fast", exeName) },
-    { profile: "debug", path: join(applicationDir, "target", "debug", exeName) },
   ];
 
   let chosen: {
@@ -395,7 +396,7 @@ export function selectApiBinary(
     mtimeMs: number;
   } | null = null;
 
-  for (const candidate of candidates) {
+  for (const candidate of optimized) {
     if (!existsSync(candidate.path)) continue;
     const mtimeMs = statSync(candidate.path).mtimeMs;
     if (!chosen || mtimeMs > chosen.mtimeMs) {
@@ -403,9 +404,15 @@ export function selectApiBinary(
     }
   }
 
-  return chosen
-    ? { status: "found", path: chosen.path, profile: chosen.profile }
-    : { status: "missing" };
+  if (chosen) {
+    return { status: "found", path: chosen.path, profile: chosen.profile };
+  }
+
+  const debugPath = join(applicationDir, "target", "debug", exeName);
+  if (existsSync(debugPath)) {
+    return { status: "found", path: debugPath, profile: "debug" };
+  }
+  return { status: "missing" };
 }
 
 /**
