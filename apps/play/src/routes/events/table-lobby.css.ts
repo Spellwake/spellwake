@@ -551,7 +551,6 @@ export const checkRowSub = style({
 export const hostModalDialog = style({
   selectors: {
     "&&": {
-      maxHeight: "min(820px, calc(100dvh - 48px))",
       backgroundColor: stage.shellBg,
       background: stage.shellBg,
       border: `1px solid ${stage.shellBorder}`,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/icons";
 import { CubeBoxStill } from "@spellwake/deck-box";
@@ -470,7 +470,9 @@ export function HostTableDialog({
   const [hostIsSpectator, setHostIsSpectator] = useState(false);
   const [hostKeepsAll, setHostKeepsAll] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(true);
-  const [entryPrizesOpen, setEntryPrizesOpen] = useState(true);
+  const [entryPrizesOpen, setEntryPrizesOpen] = useState(false);
+  const entrySection = useRef<HTMLElement>(null);
+  const revealEntry = useRef(false);
   const [zoomedCard, setZoomedCard] = useState<{
     card: CardZoomCard;
     origin: CardZoomOrigin;
@@ -1342,7 +1344,12 @@ export function HostTableDialog({
         <TabBar
           label="Table mode"
           value={topMode}
-          onValueChange={setTopMode}
+          onValueChange={(mode) => {
+            revealEntry.current = false;
+            setTopMode(mode);
+            // Limited needs pack or cube selection. Keep configured prizes visible.
+            setEntryPrizesOpen(mode === "limited" || prizeSlots.length > 0 || Number(prizeFee) > 0);
+          }}
           tabs={[
             { value: "constructed", label: "Constructed" },
             { value: "limited", label: "Limited" },
@@ -1492,13 +1499,16 @@ export function HostTableDialog({
         </section>
 
         {/* Container 2: Entry & prizes (both Open Play and Collection Play) */}
-        <section className={s.sectionCard} aria-label="Entry and prizes">
+        <section ref={entrySection} className={s.sectionCard} aria-label="Entry and prizes">
           <button
             type="button"
             className={s.sectionHeaderBtn}
             data-open={entryPrizesOpen ? "true" : "false"}
             aria-expanded={entryPrizesOpen}
-            onClick={() => setEntryPrizesOpen((v) => !v)}
+            onClick={() => {
+              revealEntry.current = !entryPrizesOpen;
+              setEntryPrizesOpen(!entryPrizesOpen);
+            }}
           >
             <span className={s.sectionTitle}>Entry &amp; prizes</span>
             <ChevronDown
@@ -1514,6 +1524,11 @@ export function HostTableDialog({
             {entryPrizesOpen && (
               <motion.div
                 key="entry-prizes-body"
+                onAnimationComplete={() => {
+                  if (!revealEntry.current) return;
+                  revealEntry.current = false;
+                  entrySection.current?.scrollIntoView({ block: "nearest" });
+                }}
                 className={s.collapsibleBody}
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}

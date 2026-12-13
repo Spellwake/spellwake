@@ -27,7 +27,8 @@ import type {
 import type { JoinTableConfirmPayload } from "./JoinTableDialog";
 import { preloadRouteChunk, routeLoaders } from "../route-preload";
 import { matchPath } from "./event-paths";
-import { blocksReadiness, startAfterCountdown } from "./lobby-countdown";
+import { blocksReadiness, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
+import { awaitingStarter, followLaunch, launchRead } from "./lobby-launch";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
 
@@ -115,12 +116,14 @@ export function UnifiedEventLobbyRoute({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
   const launchRef = useRef<AbortController | null>(null);
+  const enteringMatch = useRef<string | null>(null);
   const readiness = useRef<{ next: boolean; controller: AbortController } | null>(null);
   const [readyIntent, setReadyIntent] = useState<boolean | null>(null);
   useEffect(
     () => () => {
       launchRef.current?.abort();
       launchRef.current = null;
+      enteringMatch.current = null;
       readiness.current?.controller.abort();
       readiness.current = null;
       setReadyIntent(null);
@@ -428,12 +431,8 @@ export function UnifiedEventLobbyRoute({
       return res.data;
     },
     refetchInterval: (query) => {
-      const data = query.state.data as { event?: Record<string, unknown> } | null | undefined;
-      const raw = data?.event;
-      const st = typeof raw?.state === "string" ? raw.state : null;
-      if (st === "canceled" || st === "cancelled" || st === "completed") return false;
-      if (st === "running" || Boolean(raw?.countdown_ends_at)) return 750;
-      return 2_500;
+      const data = query.state.data;
+      return lobbyRefreshMs(data?.event, data?.participants ?? [], owner?.accountId);
     },
   });
 
@@ -611,14 +610,39 @@ export function UnifiedEventLobbyRoute({
   const openingSession = useQuery({
     queryKey: ["table-opening", eventId, owner?.accountId],
     enabled: awaitingLaunch,
-    refetchInterval: busyAction === "start" ? false : 750,
+    retry: false,
+    networkMode: "always",
+    // The transaction can commit while the original POST is still in flight.
+    // Keep the chooser and active match observable throughout that request.
+    refetchInterval: 750,
     queryFn: async ({ signal }) => {
       if (!services || !owner) return null;
-      const result = await services.api.readMyActiveSession(await ownerBearer(services, owner), signal);
+      const result = await services.api.readMyActiveSession(
+        await ownerBearer(services, owner),
+        AbortSignal.any([signal, AbortSignal.timeout(4_000)]),
+      );
       if (result.status !== "success") throw new Error("Couldn’t verify the starting player.");
       return result.data;
     },
   });
+  const sessionMatch = openingSession.data?.activeMatch;
+  const sessionMatchId = awaitingLaunch && sessionMatch?.eventId === eventId &&
+    sessionMatch?.state === "active" ? sessionMatch.matchId : null;
+  const reservedGame = awaitingLaunch && sessionMatch?.eventId === eventId &&
+    sessionMatch?.state === "ready" ? sessionMatch.opening : null;
+  const pendingChoice = !reservedGame?.firstSeatId && !!eventId &&
+    awaitingStarter(openingSession.data, eventId);
+  // A host returning to a reserved game can still finish the choice. Once
+  // chosen, allow opening-choice and the lifecycle worker to complete before
+  // surfacing manual recovery for a genuinely interrupted launch.
+  const [stalledGame, setStalledGame] = useState<string | null>(null);
+  const reservedId = reservedGame?.gameId;
+  useEffect(() => {
+    setStalledGame(null);
+    if (!reservedId || busyAction === "start" || pendingChoice) return;
+    const timer = window.setTimeout(() => setStalledGame(reservedId), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [reservedId, busyAction, pendingChoice]);
   const polledHostIsSpectator =
     polledEventRaw?.host_is_spectator === true &&
     Boolean(
@@ -645,6 +669,9 @@ export function UnifiedEventLobbyRoute({
     gameId?: string | null,
     contextId?: string | null,
   ) {
+    // The POST and the session observer can see the same commit in one tick.
+    if (enteringMatch.current === id) return;
+    enteringMatch.current = id;
     void import("../../match/warm-table").then(({ warmTable }) =>
       warmTable(queryClient, seatCount, id)).catch(() => {});
     if (!polledHostIsSpectator && owner && eventDetailQuery.data) {
@@ -670,8 +697,9 @@ export function UnifiedEventLobbyRoute({
       return;
     }
     if (polledEventState === "running" && polledStructure === "single_match") {
-      if (polledActiveMatchId) {
-        void enterTable(polledActiveMatchId);
+      const activeId = polledActiveMatchId ?? sessionMatchId;
+      if (activeId) {
+        void enterTable(activeId);
       }
       // Never bounce single-match tables through the multi-round Tournament Hub;
       // remain on the lobby launching state until activeMatchId resolves.
@@ -705,6 +733,7 @@ export function UnifiedEventLobbyRoute({
     eventId,
     navigate,
     polledActiveMatchId,
+    sessionMatchId,
     polledCardSource,
     polledEventState,
     polledHostIsSpectator,
@@ -877,13 +906,12 @@ export function UnifiedEventLobbyRoute({
       );
     }
 
-    const match = openingSession.data?.activeMatch;
-    const opening = match?.eventId === eventId && match?.state === "ready" ? match.opening : null;
-    if (opening && awaitingLaunch && failedLaunch !== eventId) {
+    const needsResume = parsedTable.isHost && stalledGame === reservedId;
+    if (reservedGame && !needsResume) {
       return (
         <OpeningChoice
-          key={opening.gameId}
-          opening={lobbyOpening(opening, participants)}
+          key={reservedGame.gameId}
+          opening={lobbyOpening(reservedGame, participants)}
           refresh={() => {
             void openingSession.refetch();
             void eventDetailQuery.refetch();
@@ -1014,8 +1042,8 @@ export function UnifiedEventLobbyRoute({
               : null
           }
           ownDecks={ownDecks}
-          busyAction={busyAction ?? (readyIntent !== null ? "ready" : null)}
-          launchFailed={failedLaunch === eventId}
+          busyAction={sessionMatchId ? "start" : busyAction ?? (readyIntent !== null ? "ready" : null)}
+          launchFailed={failedLaunch === eventId && !sessionMatchId && !polledActiveMatchId}
           preferredDeckId={parsedTable.isHost ? location.state?.hostDeckId : null}
           findingDeck={deckLibraryQuery.isPending || (hasNextPage && !isFetchNextPageError)}
           lobbyIssue={issue?.event === parsedTable.id && issue.revision === revision ? issue.text : null}
@@ -1062,66 +1090,44 @@ export function UnifiedEventLobbyRoute({
             setBusyAction("start");
             let opened = false;
             try {
-              const token = await ownerBearer(services, owner);
+              const token = await launchRead(ownerBearer(services, owner), launch.signal);
+              const single = parsedTable.tournamentStructure === "single_match";
               const start = () =>
                 services.api.startEventLobby(
                   token,
                   parsedTable.id,
-                  launch.signal,
+                  // Only live constructed games can reconcile a missing response
+                  // through the game's authenticated opening session.
+                  single && parsedTable.cardSource === "constructed"
+                    ? AbortSignal.any([launch.signal, AbortSignal.timeout(12_000)])
+                    : launch.signal,
                 );
-              let res = await startAfterCountdown(
+              const initial = await startAfterCountdown(
                 parsedTable.countdownEndsAt,
                 start,
                 async () => {
-                  const fresh = await eventDetailQuery.refetch();
+                  const fresh = await launchRead(eventDetailQuery.refetch(), launch.signal);
                   if (fresh.isError) throw fresh.error;
                   const event = fresh.data?.event;
                   return event?.state === "lobby" ? parseTableSummary(event).countdownEndsAt : null;
                 },
                 launch.signal,
               );
-              if (!res) return;
-              // Only the host continues an acknowledged, unfinished launch. A
-              // network error or refusal always requires a deliberate retry.
-              for (
-                let n = 0;
-                n < 16 &&
-                res.status === "success" &&
-                res.data.preparing === true;
-                n++
-              ) {
-                if (n === 0) {
-                  // Refresh event detail immediately so awaitingLaunch flips true
-                  // and <OpeningChoice> renders without waiting for the next poll.
-                  void eventDetailQuery.refetch();
-                }
-                // Poll the public session while bots prepare or a human chooses.
-                // This also covers spectator hosts who have no match seat.
-                const deadline = Date.now() + 125_000;
-                let step = 0;
-                while (!launch.signal.aborted && Date.now() < deadline) {
-                  const waitMs = step === 0 ? 350 : 600;
-                  step += 1;
-                  await new Promise((resolve) => window.setTimeout(resolve, waitMs));
-                  if (launch.signal.aborted) return;
-                  const current = await openingSession.refetch({ cancelRefetch: false });
-                  if (current.isError) throw current.error;
-                  const activeMatch = current.data?.activeMatch;
-                  if (
-                    activeMatch?.eventId === parsedTable.id &&
-                    activeMatch.state === "active"
-                  ) {
-                    await enterTable(activeMatch.matchId);
-                    opened = true;
-                    return;
-                  }
-                  const event = current.data?.activeSyncEvent;
-                  if (event?.eventId !== parsedTable.id || !event.awaitingStarter) break;
-                }
-                if (launch.signal.aborted) return;
-                res = await start();
+              if (!initial) return;
+              if (single && (initial.status === "error" ||
+                  (initial.status === "success" && initial.data.preparing === true))) {
+                void eventDetailQuery.refetch({ cancelRefetch: false });
               }
-              if (launch.signal.aborted) return;
+              const res = single ? await followLaunch(initial, {
+                eventId: parsedTable.id,
+                signal: launch.signal,
+                start,
+                session: async () => {
+                  const current = await openingSession.refetch({ cancelRefetch: false });
+                  return current.isError ? null : current.data ?? null;
+                },
+              }) : initial;
+              if (!res || launch.signal.aborted) return;
               if (res.status === "success") {
                 invalidateTables();
                 const nextState = String(res.data.state ?? "");
@@ -1156,7 +1162,9 @@ export function UnifiedEventLobbyRoute({
                 }
               } else {
                 setFailedLaunch(eventId);
-                showIssue(extractFailMessage(res, "Could not start table."));
+                showIssue(res.status === "error"
+                  ? "Couldn’t confirm the table started. Check your connection."
+                  : extractFailMessage(res, "Could not start table."));
                 invalidateTables();
                 if (showAllowance) void refreshQuota();
               }

@@ -2,6 +2,26 @@ import type { ApiResponse } from "../../data/application-api";
 
 type StartResponse = ApiResponse<Record<string, unknown>>;
 
+/** A ready player needs to see another seat's vote within the first second.
+ * Keep idle, unready and scheduled tables on the ordinary refresh interval. */
+export function lobbyRefreshMs(
+  event: Record<string, unknown> | undefined,
+  seats: readonly Record<string, unknown>[],
+  accountId: string | undefined,
+): number | false {
+  const state = event?.state;
+  if (state === "canceled" || state === "cancelled" || state === "completed") return false;
+  if (state === "running") return 750;
+  if (state === "lobby" && event?.origin === "player" && accountId) {
+    const watching = event.host_is_spectator === true && event.host_account_id === accountId;
+    const ready = seats.some((seat) =>
+      (seat.is_self === true || seat.account_id === accountId) && seat.is_ready === true,
+    );
+    if (watching || ready || event.countdown_ends_at) return 350;
+  }
+  return event?.countdown_ends_at ? 750 : 2_500;
+}
+
 /** Editing another seat or waiting for a roster refresh never locks my vote. */
 export function blocksReadiness(action: string | null): boolean {
   return action === "deck" || action === "start" || action === "cancel" || action === "leave";
