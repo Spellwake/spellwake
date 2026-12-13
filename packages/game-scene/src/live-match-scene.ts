@@ -330,7 +330,7 @@ export type LiveMatchSceneOptions = {
   playmatId?: string | null | undefined;
   /** Optional equipped Playmat Effect (Clean = zero overhead / bypassed). */
   playmatEffect?: PlaymatEffectSelection | undefined;
-  /** Base URL prefix where raster playmat artwork (`playmats/<slug>.jpg`) and 3D props live. */
+  /** Base URL prefix where raster playmat artwork (`playmats/<slug>.webp`) and 3D props live. */
   playmatAssetBaseUrl?: string | undefined;
   /** Optional mana colors for the viewer's unified 3D leather deck box. */
   deckBoxColors?: readonly TabletopDeckBoxColor[] | undefined;

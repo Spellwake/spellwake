@@ -1,4 +1,4 @@
-import { MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
+import { ART_PLAYMAT_MAPS, MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
 import { sleeveAssets } from "./sleeve-assets";
 
 export const portraitSealIds = [
@@ -60,6 +60,7 @@ export const appAssets = [
       (map) => `materials/playmats/${surface}_${map}.png` as const,
     ),
   ),
+  ...Object.values(ART_PLAYMAT_MAPS),
   ...MATERIAL_PLAYMATS.flatMap(({ slug }) => Object.values(playmatMaterialPaths(slug))),
   ...(["W", "U", "B", "R", "G", "C"] as const).map(
     (color) => `mana-symbols/${color}.svg` as const,
