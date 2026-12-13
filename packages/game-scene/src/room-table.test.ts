@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { BatchedMesh, Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { RoomManifestSchema } from "./room-manifest";
 import { batchTableProps, fitRoomTable } from "./room-table";
-import { ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
+import { MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
 
 test.each([2.816, 3])("fit both axes of a %dm table and preserve chair setback and prop scale", (length) => {
   const room = new Group();
@@ -29,6 +29,35 @@ test.each([2.816, 3])("fit both axes of a %dm table and preserve chair setback a
   expect(chair.position.z).toBe(0.637);
   expect(cup.position.x + 0.05).toBeLessThan(size.x / 2);
   expect(cup.scale.toArray()).toEqual([1, 1, 1]);
+});
+
+test.each([-1, 1])("guest cups sit on the lip on chair side %i", (side) => {
+  const room = new Group();
+  const table = new Mesh(new BoxGeometry(2.816, 0.06, 1.214));
+  table.name = "Framed elm";
+  table.rotation.y = -Math.PI / 2;
+  const chair = new Group();
+  chair.name = "DinnerChair1";
+  chair.position.x = side * 0.873;
+  chair.rotation.y = side * Math.PI / 2;
+  const cup = new Mesh(new BoxGeometry(0.12, 0.05, 0.12).translate(0, 0, 0.01));
+  cup.name = "Guest_1";
+  cup.position.set(0.326, 0.37, -0.432);
+  chair.add(cup);
+  room.add(table, chair);
+  const manifest = RoomManifestSchema.parse({
+    glbFile: "table.glb", probeFile: "room.hdr", tableObject: table.name,
+    tableDimensionsMeters: [1.214, 0.37, 2.816], tableCenterThree: [0, 0.37, 0],
+    atlases: {}, meshToAtlas: {}, specularLights: [],
+  });
+  fitRoomTable(room, manifest);
+  const bounds = new Box3().setFromObject(cup);
+  for (const x of [bounds.min.x, bounds.max.x]) {
+    const depth = side * x * manifest.worldScale * ROOM_SCALE;
+    expect(depth).toBeGreaterThan(MAT_DEPTH);
+    expect(depth).toBeLessThan(TABLE_DEPTH / 2);
+  }
+  expect(cup.position.y).toBe(0.37);
 });
 
 test("each static object keeps its own culling bounds inside a shared material batch", () => {
