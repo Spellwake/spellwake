@@ -1754,6 +1754,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 onColorChange: search.filters.setColor,
                 type: search.filters.type,
                 onTypeChange: search.filters.setType,
+                ...(search.filters.setIncludeUniversesBeyond
+                  ? {
+                      includeUniversesBeyond:
+                        search.filters.includeUniversesBeyond ?? true,
+                      onIncludeUniversesBeyondChange:
+                        search.filters.setIncludeUniversesBeyond,
+                    }
+                  : {}),
               }
             : null
         }

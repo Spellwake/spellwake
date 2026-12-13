@@ -11,6 +11,7 @@ import type {
   SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { isCollectibleCatalogueSet } from "../data/catalogue-policy";
+import { isUniversesBeyondSet } from "../data/universes-beyond";
 
 export type Availability = "all" | "available" | "sold-out";
 export const AVAILABILITY_LABELS: Record<Availability, string> = {
@@ -43,10 +44,10 @@ export type SupplySort =
   | "stock-high";
 export const SUPPLY_SORT_LABELS: Record<SupplySort, string> = {
   default: "Featured",
-  "price-low": "Price: Low to High",
-  "price-high": "Price: High to Low",
-  name: "Name: A–Z",
-  "stock-high": "Most Available",
+  "price-low": "Price low–high",
+  "price-high": "Price high–low",
+  name: "Name A–Z",
+  "stock-high": "Most available",
 };
 
 export function categoryOfProductLine(
@@ -228,15 +229,26 @@ export function tileAvailability(
   return unlocked > 0 ? "available" : "sold-out";
 }
 
-/** Search matches set names, set codes and product names; Category and Availability apply as chosen. */
+/** Search matches set names, set codes and product names; Category, Availability, and UB apply as chosen. */
 export function matchTiles(
   tiles: readonly SupplyTile[],
   query: string,
   availability: Availability,
   category: ProductCategory = "all",
+  includeUniversesBeyond = true,
 ): SupplyTile[] {
   const needle = query.trim().toLowerCase();
   return tiles.filter((tile) => {
+    if (
+      !includeUniversesBeyond &&
+      isUniversesBeyondSet({
+        code: tile.setCode,
+        name: tile.setName,
+        product: tile.kind === "product" ? tile.fullName : null,
+      })
+    ) {
+      return false;
+    }
     const text = [
       tile.setName,
       tile.setCode ?? "",

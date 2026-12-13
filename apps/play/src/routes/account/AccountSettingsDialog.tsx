@@ -745,7 +745,7 @@ export function AccountSettingsDialog({
               <div className={s.restrictionBadge}>
                 <span>Trade Restricted</span>
                 <span className={s.restrictionDot} aria-hidden="true" />
-                <span>New Account</span>
+                <span>New account</span>
               </div>
             </div>
           )}

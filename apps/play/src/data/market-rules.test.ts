@@ -116,6 +116,52 @@ describe("matching listings", () => {
       ),
     ).toEqual(["b", "a"]);
   });
+
+  test("toggling Universes Beyond off hides UB cards and UB sealed products while keeping non-UB items", () => {
+    const withUb = [
+      ...market,
+      listing(
+        "ub",
+        card("The One Ring", {
+          setCode: "LTR",
+          setName: "Tales of Middle-earth",
+          colors: [],
+          identity: [],
+          isUniversesBeyond: true,
+        }),
+        4000,
+      ),
+      listing(
+        "ub-pack",
+        {
+          kind: "pack",
+          product: "Final Fantasy Play Booster",
+          setName: "Final Fantasy",
+          setCode: "FIN",
+        },
+        500,
+      ),
+    ];
+    expect(
+      ids(matchListings(withUb, query({ includeUniversesBeyond: false }))),
+    ).toEqual(["d", "a", "b", "c"]);
+    expect(
+      ids(
+        matchListings(
+          withUb,
+          query({ kind: "cards", includeUniversesBeyond: false }),
+        ),
+      ),
+    ).toEqual(["d", "a", "b"]);
+    expect(
+      ids(
+        matchListings(
+          withUb,
+          query({ kind: "play_booster", includeUniversesBeyond: false }),
+        ),
+      ),
+    ).toEqual(["c"]);
+  });
 });
 
 describe("ordering and selection", () => {
@@ -142,11 +188,16 @@ describe("ordering and selection", () => {
     expect(nextSelection([market[0]!], "a")).toBeNull();
   });
 
-  test("the Filters count includes card facets for All products and Cards, not sealed", () => {
-    const filters = query({ sets: ["M11"], colors: ["R"], priceMax: 600 });
-    expect(listingFilterCount(filters)).toBe(3);
-    expect(listingFilterCount({ ...filters, kind: "cards" })).toBe(3);
-    expect(listingFilterCount({ ...filters, kind: "play_booster" })).toBe(2);
+  test("the Filters count includes card facets for All products and Cards, and UB + Set + Price for sealed", () => {
+    const filters = query({
+      sets: ["M11"],
+      colors: ["R"],
+      includeUniversesBeyond: false,
+      priceMax: 600,
+    });
+    expect(listingFilterCount(filters)).toBe(4);
+    expect(listingFilterCount({ ...filters, kind: "cards" })).toBe(4);
+    expect(listingFilterCount({ ...filters, kind: "play_booster" })).toBe(3);
   });
 });
 

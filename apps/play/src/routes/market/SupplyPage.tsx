@@ -2,12 +2,19 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type ReactElement,
 } from "react";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import {
+  parseAsBoolean,
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryStates,
+} from "nuqs";
+import { AnimatePresence } from "motion/react";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   InspectorStage,
@@ -26,12 +33,21 @@ import {
   CoinAmount,
   Dialog,
   EmptyState,
+  FilterChip,
   QuantityStepper,
   SelectMenu,
+  SettingSwitch,
   TextField,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import { Check, CheckToSlot, LoaderCircle } from "@spellwake/ui/icons";
+import {
+  Check,
+  CheckToSlot,
+  LoaderCircle,
+  SlidersHorizontal,
+} from "@spellwake/ui/icons";
+import { FilterPanel } from "../cards/FilterPanel";
+import * as cardsCss from "../cards/cards.css";
 import {
   AVAILABILITY_LABELS,
   BALLOT_LIMIT,
@@ -106,6 +122,7 @@ const queryParsers = {
   q: parseAsString.withDefault(""),
   availability: parseAsStringLiteral(AVAILABILITIES).withDefault("all"),
   category: parseAsStringLiteral(CATEGORIES).withDefault("all"),
+  ub: parseAsBoolean.withDefault(true),
   sort: parseAsStringLiteral(SORTS).withDefault("default"),
   product: parseAsString,
 };
@@ -453,16 +470,19 @@ function SupplyInspector({
  * inspector (desktop) and Vaul bottom drawer (tablet/mobile), matching Market.
  */
 export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
+  const filterId = useId();
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [isVoting, setIsVoting] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(32);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const filtersButton = useRef<HTMLButtonElement>(null);
   const galleryScrollRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(
     galleryScrollRef,
-    `${params.q}|${params.category}|${params.sort}|${params.availability}`,
+    `${params.q}|${params.category}|${params.sort}|${params.availability}|${params.ub}`,
   );
   const bannerRef = useRef<HTMLDivElement>(null);
   const voteButton = useRef<HTMLButtonElement>(null);
@@ -479,15 +499,137 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               deferredSearch,
               params.availability,
               params.category,
+              params.ub,
             ),
             params.sort,
           )
         : [],
-    [readyTiles, deferredSearch, params.availability, params.category, params.sort],
+    [
+      readyTiles,
+      deferredSearch,
+      params.availability,
+      params.category,
+      params.ub,
+      params.sort,
+    ],
   );
   useEffect(() => {
     setVisibleLimit(24);
-  }, [params.q, params.availability, params.category, params.sort]);
+  }, [params.q, params.availability, params.category, params.ub, params.sort]);
+
+  const resetFilters = (): void => {
+    void setParams({
+      availability: null,
+      category: null,
+      ub: null,
+    });
+  };
+  const clearSearchAndFilters = (): void => {
+    void setParams({
+      q: null,
+      availability: null,
+      category: null,
+      ub: null,
+    });
+  };
+
+  const filterCount =
+    (params.category !== "all" ? 1 : 0) +
+    (params.availability !== "all" ? 1 : 0) +
+    (!params.ub ? 1 : 0);
+  const hasSearch = params.q.trim().length > 0;
+  const chips: { key: string; label: string; remove: () => void }[] = [
+    ...(!params.ub
+      ? [
+          {
+            key: "ub",
+            label: "No Universes Beyond",
+            remove: () => void setParams({ ub: null }),
+          },
+        ]
+      : []),
+    ...(params.category !== "all"
+      ? [
+          {
+            key: "category",
+            label: PRODUCT_CATEGORY_LABELS[params.category],
+            remove: () => void setParams({ category: null }),
+          },
+        ]
+      : []),
+    ...(params.availability !== "all"
+      ? [
+          {
+            key: "availability",
+            label: AVAILABILITY_LABELS[params.availability],
+            remove: () => void setParams({ availability: null }),
+          },
+        ]
+      : []),
+  ];
+
+  const filters = ready ? (
+    <>
+      <section className={cardsCss.facet} aria-labelledby={`${filterId}-ub`}>
+        <div className={cardsCss.facetSwitchRow}>
+          <label
+            className={cardsCss.facetSwitchLabel}
+            id={`${filterId}-ub`}
+            htmlFor={`${filterId}-ub-switch`}
+          >
+            Universes Beyond
+          </label>
+          <SettingSwitch
+            id={`${filterId}-ub-switch`}
+            label="Universes Beyond"
+            checked={params.ub}
+            onCheckedChange={(ub) =>
+              void setParams({ ub: ub ? null : false })
+            }
+          />
+        </div>
+      </section>
+      <section className={cardsCss.facet} aria-labelledby={`${filterId}-category`}>
+        <h3 className={cardsCss.facetLabel} id={`${filterId}-category`}>
+          Product type
+        </h3>
+        <div>
+          <ProductTypeSelector
+            value={params.category}
+            onValueChange={(value) =>
+              void setParams({
+                category: value === "all" ? null : value,
+              })
+            }
+          />
+        </div>
+      </section>
+      <section
+        className={cardsCss.facet}
+        aria-labelledby={`${filterId}-availability`}
+      >
+        <h3 className={cardsCss.facetLabel} id={`${filterId}-availability`}>
+          Availability
+        </h3>
+        <div>
+          <SelectMenu
+            label="Availability"
+            value={params.availability}
+            options={AVAILABILITIES.map((value) => ({
+              value,
+              label: AVAILABILITY_LABELS[value],
+            }))}
+            onValueChange={(value) =>
+              void setParams({
+                availability:
+                  value === "all" ? null : (value as Availability),
+              })
+            }
+          />
+        </div>
+      </section>
+    </>
+  ) : null;
 
   const hasMoreTiles = shown.length > visibleLimit;
   useEffect(() => {
@@ -751,18 +893,22 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             treatment="compact-form"
           />
         </div>
+        <button
+          ref={filtersButton}
+          type="button"
+          className={m.capsule}
+          aria-expanded={isFilterOpen}
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={() => setIsFilterOpen((open) => !open)}
+        >
+          <SlidersHorizontal className={m.chevronIcon} aria-hidden="true" />
+          Filters
+          {filterCount > 0 && (
+            <span className={m.capsuleCount}>{filterCount}</span>
+          )}
+        </button>
         <div className={s.filterControls}>
-          <div className={s.productTypeSelect}>
-            <ProductTypeSelector
-              value={params.category}
-              onValueChange={(value) =>
-                void setParams({
-                  category: value === "all" ? null : value,
-                })
-              }
-              disabled={!ready}
-            />
-          </div>
           <div className={s.filterSelect}>
             <SortSelector
               value={params.sort}
@@ -778,29 +924,29 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               disabled={!ready}
             />
           </div>
-          <div className={s.filterSelect}>
-            <SelectMenu
-              label="Availability"
-              variant="toolbar"
-              {...(params.availability === "all"
-                ? { valuePrefix: "Availability: " }
-                : {})}
-              value={params.availability}
-              options={AVAILABILITIES.map((value) => ({
-                value,
-                label: AVAILABILITY_LABELS[value],
-              }))}
-              onValueChange={(value) =>
-                void setParams({
-                  availability:
-                    value === "all" ? null : (value as Availability),
-                })
-              }
-              disabled={!ready}
-            />
-          </div>
         </div>
       </div>
+
+      {chips.length > 0 && (
+        <div className={cardsCss.chips} aria-label="Active filters" role="group">
+          <AnimatePresence initial={false}>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                label={chip.label}
+                onRemove={chip.remove}
+              />
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            className={cardsCss.clearFilters}
+            onClick={resetFilters}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
 
       {isDataLoading ? (
         <SplitStageSkeleton label="Loading supply" variant="supply" />
@@ -898,15 +1044,13 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                   action={
                     <ActionButton
                       treatment="compact-form"
-                      onClick={() =>
-                        void setParams({
-                          q: null,
-                          availability: null,
-                          category: null,
-                        })
-                      }
+                      onClick={clearSearchAndFilters}
                     >
-                      Clear filters
+                      {hasSearch && filterCount > 0
+                        ? "Clear search and filters"
+                        : filterCount > 0
+                          ? "Clear filters"
+                          : "Clear search"}
                     </ActionButton>
                   }
                 />
@@ -922,12 +1066,39 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               selectedProduct.keyArtUrl ?? selectedShowcase.artUrl
             }
             selectionKey={selectedProduct.id}
+            covered={isFilterOpen}
           >
             <SupplyInspector product={selectedProduct} source={ready} />
           </InspectorStage>
         )}
       </div>
       </div>
+      )}
+
+      {isFilterOpen && filters && !isCompact && (
+        <FilterPanel
+          onClose={() => {
+            setIsFilterOpen(false);
+            filtersButton.current?.focus();
+          }}
+          onReset={resetFilters}
+        >
+          {filters}
+        </FilterPanel>
+      )}
+      {isCompact && (
+        <Dialog
+          open={isFilterOpen && !!filters}
+          title="Filters"
+          onClose={() => setIsFilterOpen(false)}
+          actions={
+            <ActionButton treatment="compact-form" onClick={resetFilters}>
+              Reset filters
+            </ActionButton>
+          }
+        >
+          {filters}
+        </Dialog>
       )}
 
       {isCompact && ready && selectedProduct && (

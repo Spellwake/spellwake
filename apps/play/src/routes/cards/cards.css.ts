@@ -135,6 +135,26 @@ export const filtersButton = style({
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 export const chevron = style({ width: "16px", height: "16px", flexShrink: 0 });
+export const filtersCount = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "24px",
+  height: "22px",
+  padding: "0 7px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.glass.recessed,
+  color: t.ink.secondary,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  selectors: {
+    [`${filtersButton}[aria-expanded="true"] &`]: {
+      backgroundColor: t.glass.border,
+      color: t.ink.primary,
+    },
+  },
+});
 
 export const chips = style({
   flexShrink: 0,
@@ -869,12 +889,22 @@ export const facetHead = style({
   justifyContent: "space-between",
   gap: "12px",
 });
+export const facetSwitchRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "14px",
+});
 export const facetLabel = style({
   margin: 0,
   font: `25px/1.1 ${shellTokens.serif}`,
   fontWeight: 400,
   color: shellTokens.ink,
 });
+export const facetSwitchLabel = style([
+  facetLabel,
+  { cursor: "pointer" },
+]);
 // Menus in a facet (Format, Finish) take its width; the colour symbols keep theirs.
 globalStyle(`${facet} > div > button[role="combobox"]`, { width: "100%" });
 export const setList = style({

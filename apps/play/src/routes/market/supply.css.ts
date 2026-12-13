@@ -25,6 +25,7 @@ const focus = {
 export const page = style({
   containerName: "supply",
   containerType: "inline-size",
+  position: "relative",
   flex: 1,
   minHeight: 0,
   display: "flex",

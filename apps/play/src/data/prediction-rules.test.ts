@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { publishPredictionSchema } from "@spellwake/application-contracts";
 import { betFromPositions } from "../market/connected-predictions";
+import { NEUTRAL_QUERY } from "../collection/card-sources";
 import {
   amountProblem,
   betStatus,
   canonicalTarget,
   dateProblem,
   entryOf,
+  filterPredictions,
   matchPredictions,
   publicationTimes,
   questionOf,
@@ -68,6 +70,68 @@ describe("the question", () => {
     expect(matchPredictions([base, sol], "$3.50").map((p) => p.id)).toEqual([
       "p",
     ]);
+  });
+
+  test("filterPredictions applies shared card facets including Universes Beyond and finish", () => {
+    const boltPred: Prediction = {
+      ...base,
+      id: "bolt",
+      card: {
+        ...base.card,
+        rarity: "common",
+        type: "Instant",
+        manaValue: 1,
+        colors: ["R"],
+        identity: ["R"],
+        legality: { modern: "legal" },
+        isUniversesBeyond: false,
+      },
+    };
+    const ringPred: Prediction = {
+      ...base,
+      id: "ring",
+      card: {
+        ...base.card,
+        name: "The One Ring",
+        setCode: "LTR",
+        finish: "Traditional Foil",
+        rarity: "mythic",
+        type: "Legendary Artifact",
+        manaValue: 4,
+        colors: [],
+        identity: [],
+        legality: { commander: "legal" },
+        isUniversesBeyond: true,
+      },
+    };
+    const all = [boltPred, ringPred];
+
+    expect(
+      filterPredictions(all, {
+        ...NEUTRAL_QUERY,
+        includeUniversesBeyond: false,
+      }).map((p) => p.id),
+    ).toEqual(["bolt"]);
+
+    expect(
+      filterPredictions(all, {
+        ...NEUTRAL_QUERY,
+        finish: "traditional",
+        rarities: ["mythic"],
+        types: ["Artifact"],
+        colorless: true,
+      }).map((p) => p.id),
+    ).toEqual(["ring"]);
+
+    expect(
+      filterPredictions(all, {
+        ...NEUTRAL_QUERY,
+        format: "Modern",
+        colors: ["R"],
+        manaMin: 1,
+        manaMax: 2,
+      }).map((p) => p.id),
+    ).toEqual(["bolt"]);
   });
 });
 

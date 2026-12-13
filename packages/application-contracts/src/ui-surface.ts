@@ -17,6 +17,7 @@ export const cardMetadataSchema = z.object({
   externalPrintingRef: z.string(),
   rarity: z.string(),
   finish: z.string(),
+  isUniversesBeyond: z.boolean().nullable().optional(),
   imageUrl: z.string().nullable(),
   setId: identifierSchema,
   setName: z.string(),
