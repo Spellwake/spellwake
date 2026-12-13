@@ -2158,6 +2158,10 @@ fn normalize_effects_v2(
                         ) | v2::ObjectMutation::GainThatAbility,
                         ..
                     } if subject == target_subject
+                        || matches!(
+                            subject,
+                            v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget)
+                        )
                 )
             })
             && modes.iter().all(|mode| {
@@ -9077,6 +9081,7 @@ fn rewrite_player_for_overload(player: v2::PlayerRef, changed: &mut bool) -> v2:
 fn rewrite_subject_for_overload(
     subj: &v2::SubjectRef,
     changed: &mut bool,
+    last_overloaded_filter: &mut Option<Box<v2::ObjectFilter>>,
 ) -> LowerResult<v2::SubjectRef> {
     match subj {
         v2::SubjectRef::TargetObject {
@@ -9088,7 +9093,16 @@ fn rewrite_subject_for_overload(
                 return Err(LoweringError::Unsupported("v2:kw:overload"));
             }
             *changed = true;
+            *last_overloaded_filter = Some(filter.clone());
             Ok(v2::SubjectRef::All(filter.clone()))
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
+            if let Some(filter) = last_overloaded_filter.as_ref() {
+                *changed = true;
+                Ok(v2::SubjectRef::All(filter.clone()))
+            } else {
+                Ok(subj.clone())
+            }
         }
         v2::SubjectRef::TargetPlayer {
             opponent_only,
@@ -9113,7 +9127,7 @@ fn rewrite_subject_for_overload(
         v2::SubjectRef::Compound(parts) => {
             let rewritten = parts
                 .iter()
-                .map(|p| rewrite_subject_for_overload(p, changed))
+                .map(|p| rewrite_subject_for_overload(p, changed, last_overloaded_filter))
                 .collect::<LowerResult<Vec<_>>>()?;
             Ok(v2::SubjectRef::Compound(rewritten))
         }
@@ -9156,36 +9170,45 @@ fn rewrite_effects_for_overload(effects: &[v2::Effect]) -> LowerResult<(Vec<v2::
         ));
     }
     let mut changed = false;
+    let mut last_overloaded_filter: Option<Box<v2::ObjectFilter>> = None;
     let mut out = Vec::with_capacity(effects.len());
     for eff in effects {
-        out.push(rewrite_effect_for_overload(eff, &mut changed)?);
+        out.push(rewrite_effect_for_overload(
+            eff,
+            &mut changed,
+            &mut last_overloaded_filter,
+        )?);
     }
     Ok((out, changed))
 }
 
-fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerResult<v2::Effect> {
+fn rewrite_effect_for_overload(
+    eff: &v2::Effect,
+    changed: &mut bool,
+    last_overloaded_filter: &mut Option<Box<v2::ObjectFilter>>,
+) -> LowerResult<v2::Effect> {
     let mut cloned = eff.clone();
     match &mut cloned {
         v2::Effect::ZoneOp { actor, subject, .. } => {
             *actor = rewrite_player_for_overload(*actor, changed);
-            *subject = rewrite_subject_for_overload(subject, changed)?;
+            *subject = rewrite_subject_for_overload(subject, changed, last_overloaded_filter)?;
         }
         v2::Effect::MutateObject { subject, .. } => {
-            *subject = rewrite_subject_for_overload(subject, changed)?;
+            *subject = rewrite_subject_for_overload(subject, changed, last_overloaded_filter)?;
         }
         v2::Effect::DealDamage { source, target, .. } => {
-            *source = rewrite_subject_for_overload(source, changed)?;
-            *target = rewrite_subject_for_overload(target, changed)?;
+            *source = rewrite_subject_for_overload(source, changed, last_overloaded_filter)?;
+            *target = rewrite_subject_for_overload(target, changed, last_overloaded_filter)?;
         }
         v2::Effect::AdjustLife { player, .. } | v2::Effect::MutatePlayer { player, .. } => {
             *player = rewrite_player_for_overload(*player, changed);
         }
         v2::Effect::PreventDamage { source, target, .. } => {
             if let Some(s) = source {
-                *s = rewrite_subject_for_overload(s, changed)?;
+                *s = rewrite_subject_for_overload(s, changed, last_overloaded_filter)?;
             }
             if let Some(t) = target {
-                *t = rewrite_subject_for_overload(t, changed)?;
+                *t = rewrite_subject_for_overload(t, changed, last_overloaded_filter)?;
             }
         }
         v2::Effect::CreateToken { controller, .. } => {
@@ -9194,7 +9217,7 @@ fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerRes
         v2::Effect::Optional { actor, body } => {
             *actor = rewrite_player_for_overload(*actor, changed);
             for inner in body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
         }
         v2::Effect::BranchCondition {
@@ -9203,17 +9226,17 @@ fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerRes
             ..
         } => {
             for inner in then_body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
             for inner in else_body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
         }
         v2::Effect::ScopedDuration { body, .. }
         | v2::Effect::IfPrevious { body, .. }
         | v2::Effect::BindVariable { body, .. } => {
             for inner in body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
         }
         _ => {}

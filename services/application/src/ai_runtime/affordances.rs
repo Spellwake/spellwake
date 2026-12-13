@@ -456,8 +456,16 @@ fn fallback_choice_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> Opti
         }),
 
         PlayerDomain::Objects {
-            objects, minimum, ..
+            objects,
+            minimum,
+            untap_constraints,
+            ..
         } => {
+            if let Some(uc) = untap_constraints {
+                return Some(PlayerChoice::Objects {
+                    objects: uc.default_keep_tapped.clone(),
+                });
+            }
             let min = rules_count_to_usize(minimum);
             if objects.len() < min {
                 return None;
@@ -1499,6 +1507,7 @@ mod tests {
                     objects: vec![h(1101), h(1102)],
                     minimum: rc("1"),
                     maximum: rc("2"),
+                    untap_constraints: None,
                 },
             ),
             (

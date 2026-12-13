@@ -13112,8 +13112,21 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         StaticContinuousAbility::Battlefield { parts, .. } => {
             !parts.0.is_empty()
                 && parts.0.iter().all(|part| {
-                    part.bucket() >= CharacteristicBucket::Abilities
-                        && !matches!(part, StaticPart::GrantStatic(_))
+                    if part.bucket() < CharacteristicBucket::Abilities {
+                        return false;
+                    }
+                    if let StaticPart::GrantStatic(nested) = part {
+                        return matches!(
+                            nested.as_ref(),
+                            StaticContinuousAbility::Battlefield { parts: inner, .. }
+                                if !inner.0.is_empty()
+                                    && inner.0.iter().all(|ip| {
+                                        ip.bucket() >= CharacteristicBucket::Abilities
+                                            && !matches!(ip, StaticPart::GrantStatic(_))
+                                    })
+                        );
+                    }
+                    true
                 })
         }
         StaticContinuousAbility::CostModifier { .. }
@@ -21730,11 +21743,16 @@ fn lower_subject_rule_into_program_body(
                     subtypes: SubtypeOperation::Keep,
                 }
             } else {
+                let creature_op = if matches!(rule, v2::SubjectStaticRule::IsChosenType) {
+                    SubtypeOperation::Set(StaticSubtypeOperand::SourceEntryCreatureType)
+                } else {
+                    SubtypeOperation::Add(StaticSubtypeOperand::SourceEntryCreatureType)
+                };
                 StaticTypeChange {
                     land_subtypes: SubtypeOperation::Keep,
                     supertypes: TypeOperation::Keep,
                     types: TypeOperation::Keep,
-                    subtypes: SubtypeOperation::Add(StaticSubtypeOperand::SourceEntryCreatureType),
+                    subtypes: creature_op,
                 }
             };
             push_static_ability(

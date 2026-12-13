@@ -2633,49 +2633,12 @@ pub(super) fn parse_player_verb_frame(
                     None
                 };
                 if let Some(stat) = stat_opt {
-                    let stat_val = ValueExpr::ObjectStat {
-                        subject: Box::new(subj.clone()),
-                        stat,
-                    };
-                    let life_val = ValueExpr::PlayerStat {
-                        player: lp,
-                        stat: crate::ast::PlayerStatKind::LifeTotal,
-                    };
-                    let (p_expr, t_expr) = if stat == crate::ast::StatKind::Toughness {
-                        (
-                            ValueExpr::ObjectStat {
-                                subject: Box::new(subj.clone()),
-                                stat: crate::ast::StatKind::Power,
-                            },
-                            life_val,
-                        )
-                    } else {
-                        (
-                            life_val,
-                            ValueExpr::ObjectStat {
-                                subject: Box::new(subj.clone()),
-                                stat: crate::ast::StatKind::Toughness,
-                            },
-                        )
-                    };
                     return Ok((
-                        vec![
-                            Effect::AdjustLife {
-                                player: lp,
-                                amount: stat_val,
-                                op: LifeOp::Set,
-                            },
-                            mutate_obj(
-                                subj,
-                                ObjectMutation::SetDynamicBasePT {
-                                    power: p_expr,
-                                    toughness: t_expr,
-                                    add_types: crate::ast::CardTypeMask::EMPTY,
-                                    keep_existing_types: true,
-                                },
-                                Duration::Permanent,
-                            ),
-                        ],
+                        vec![Effect::ExchangeLifeWithStat {
+                            player: lp,
+                            subject: subj,
+                            stat,
+                        }],
                         (),
                     ));
                 }

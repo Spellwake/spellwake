@@ -887,6 +887,9 @@ pub enum ObjectMutation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlayerActionKind {
     Proliferate,
+    /// CR 701.54a: For each suspended card you own and each permanent you control with
+    /// a time counter on it, add a time counter, remove a time counter, or leave unchanged.
+    TimeTravel,
     Populate,
     Manifest,
     ManifestDread,
@@ -2130,6 +2133,13 @@ pub enum Effect {
     ExchangeLifeTotals {
         player_a: PlayerRef,
         player_b: PlayerRef,
+    },
+    /// CR 701.10a / 119.5 (`Tree of Perdition`, `Tree of Redemption`, `Evra, Halcyon Witness`):
+    /// atomic exchange of `player`'s life total with `subject`'s `stat` (Power or Toughness).
+    ExchangeLifeWithStat {
+        player: PlayerRef,
+        subject: SubjectRef,
+        stat: crate::ast::StatKind,
     },
     /// Unglued (`Gerrymandering`): randomly redistribute the exiled cards back to each player equal to the number of `prior_controlled` they controlled.
     RedistributeExiledCardsRandomlyByPriorController {

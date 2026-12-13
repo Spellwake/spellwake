@@ -1937,6 +1937,7 @@ impl CondAntecedent {
 fn subject_sole_object_antecedent(subject: &v2::SubjectRef) -> CondAntecedent {
     match subject {
         v2::SubjectRef::SelfObject => CondAntecedent::SelfObject,
+        v2::SubjectRef::GrantingSource => CondAntecedent::Ambiguous,
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::EquippedCreature
             | v2::AnaphoraRef::EnchantedCreature
@@ -8830,6 +8831,9 @@ fn lower_trigger_subject_list(
         v2::SubjectRef::SelfObject => Ok((
             vec![ObjectFilter::self_object()],
             TriggerGrouping::EachOccurrence,
+        )),
+        v2::SubjectRef::GrantingSource => Err(LoweringError::Unsupported(
+            "v2:trigger-subject-granting-source",
         )),
         v2::SubjectRef::Anaphora(anaphora) => match anaphora {
             v2::AnaphoraRef::ChosenObject => Ok((

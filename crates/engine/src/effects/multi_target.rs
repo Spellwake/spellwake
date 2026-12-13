@@ -253,6 +253,7 @@ impl EffectWindow {
             ValueExpr::CounterCount {
                 subject:
                     CounterSubjectRef::AbilitySource
+                    | CounterSubjectRef::GrantingSource
                     | CounterSubjectRef::TriggerSource
                     | CounterSubjectRef::TriggerSubject,
                 kind,

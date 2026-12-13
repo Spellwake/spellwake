@@ -1167,6 +1167,59 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         });
     }
 
+    // Lint 37 (Ratchet: CR 603.7c delayed-step state tracks must be instance-scoped):
+    if (dbg.contains("v2:delayed_x:") || dbg.contains("v2:delayed-ctrl:"))
+        && !dbg.contains("ResolvingInstance {")
+    {
+        hits.push(LintHit {
+            bug_tag: "delayed_step_track_not_instance_scoped",
+            summary: "Delayed step trigger uses a v2:delayed_x/v2:delayed-ctrl state track without StateTrackScope::ResolvingInstance (CR 603.7c cross-instance overwrite risk).".to_owned(),
+            ir_clue: "v2:delayed_x / v2:delayed-ctrl without ResolvingInstance".to_owned(),
+        });
+    }
+
+    // Lint 38 (Ratchet: CR 701.54a Time Travel must lower to a 3-pile Partition prompt):
+    if (oracle_clean_lower.contains("time travel.")
+        || oracle_clean_lower.contains("time travel,")
+        || oracle_clean_lower.contains("time travel ")
+        || oracle_clean_lower.ends_with("time travel"))
+        && !oracle_clean_lower.contains("whenever you time travel")
+        && !oracle_clean_lower.contains("if you would time travel")
+        && !dbg.contains("pile_count: 3")
+    {
+        hits.push(LintHit {
+            bug_tag: "time_travel_not_partition_prompt",
+            summary: "Card performs Time Travel (CR 701.54a) without emitting a 3-pile PromptDomain::Partition across battlefield permanents and suspended exiled cards.".to_owned(),
+            ir_clue: "Missing pile_count: 3 Partition for TimeTravel".to_owned(),
+        });
+    }
+
+    // Lint 39 (Ratchet: atomic CR 701.10 life-with-P/T exchange must emit ExchangeWithStat):
+    if (oracle_clean_lower.contains("exchange your life total with")
+        || oracle_clean_lower.contains("exchange target opponent's life total with"))
+        && (oracle_clean_lower.contains("'s toughness") || oracle_clean_lower.contains("'s power"))
+        && !dbg.contains("ExchangeWithStat")
+    {
+        hits.push(LintHit {
+            bug_tag: "exchange_life_with_stat_not_atomic",
+            summary: "Card exchanges a player's life total with a creature's power/toughness without atomic LifeOp::ExchangeWithStat (CR 701.10).".to_owned(),
+            ir_clue: "Missing ExchangeWithStat".to_owned(),
+        });
+    }
+
+    // Lint 40 (Ratchet: "target triggered ability" must set triggered_only: true on SpellFilter):
+    if oracle_clean_lower.contains("target triggered ability")
+        && !oracle_clean_lower.contains("activated or triggered ability")
+        && !oracle_clean_lower.contains("triggered or activated ability")
+        && !dbg.contains("triggered_only: true")
+    {
+        hits.push(LintHit {
+            bug_tag: "triggered_ability_target_missing_triggered_only",
+            summary: "Card targets a triggered ability specifically, but compiled IR lacks triggered_only: true on SpellFilter.".to_owned(),
+            ir_clue: "Missing triggered_only: true".to_owned(),
+        });
+    }
+
     hits
 }
 

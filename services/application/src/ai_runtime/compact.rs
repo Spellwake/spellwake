@@ -1933,6 +1933,27 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                 ("payment", opt_payment.clone()),
             ],
         ),
+        variant(
+            "pay-to-ignore-static",
+            vec![
+                ("source", s()),
+                ("ability", json!({ "type": "integer", "minimum": 0 })),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant("reveal-companion", vec![("card", s())]),
+        variant(
+            "companion-put-into-hand",
+            vec![("card", s()), ("payment", opt_payment.clone())],
+        ),
+        variant(
+            "augment",
+            vec![
+                ("source", s()),
+                ("host", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
         variant("discard-special-action", vec![("source", s())]),
         variant(
             "activate-ability",
@@ -2479,7 +2500,7 @@ mod tests {
     }
 
     #[test]
-    fn compact_schema_covers_all_34_actions_and_all_31_choices() {
+    fn compact_schema_covers_all_38_actions_and_all_31_choices() {
         let all_schema = compact_reply_json_schema();
         let action_variants = all_schema["properties"]["action"]["anyOf"]
             .as_array()
@@ -2519,19 +2540,23 @@ mod tests {
             "play-land-with-entry-color",
             "play-land-with-entry-reveal",
             "discard-special-action",
+            "pay-to-ignore-static",
+            "reveal-companion",
+            "companion-put-into-hand",
+            "augment",
             "pass",
             "choose",
             "concede",
             "cast-batch",
         ];
-        assert_eq!(expected_actions.len(), 34);
+        assert_eq!(expected_actions.len(), 38);
         for k in expected_actions {
             assert!(
                 action_kinds.contains(k),
                 "missing action kind in schema: {k}"
             );
         }
-        assert_eq!(action_kinds.len(), 34);
+        assert_eq!(action_kinds.len(), 38);
 
         let dec_schema = compact_decision_reply_schema();
         let choice_variants = dec_schema["properties"]["action"]["properties"]["response"]["anyOf"]
@@ -2751,6 +2776,7 @@ mod tests {
                     objects: vec![h(611)],
                     minimum: rc("1"),
                     maximum: rc("1"),
+                    untap_constraints: None,
                 },
                 "objects",
             ),

@@ -125,7 +125,7 @@ pub enum ObjectDestination {
     AbsolutelyRemovedFromTheFreakingGameForever,
 }
 impl ObjectDestination {
-    fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
+    pub(crate) fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
         match self {
             Self::LibraryTop | Self::LibraryBottom | Self::LibraryFromTop(_) => {
                 (ObjectZone::Library(owner), None)

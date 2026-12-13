@@ -5163,6 +5163,7 @@ fn lower_counter_count_expr(
     };
     let subj_ref = match subject {
         v2::SubjectRef::SelfObject => CounterSubjectRef::AbilitySource,
+        v2::SubjectRef::GrantingSource => CounterSubjectRef::GrantingSource,
         v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
             CounterSubjectRef::TargetObject
         }

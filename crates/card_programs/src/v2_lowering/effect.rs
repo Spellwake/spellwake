@@ -1747,6 +1747,7 @@ pub(crate) fn lower_effects_into(
     let mut last_energy_paid_slot: Option<BindingId> = None;
     let prev_track_player_action = ctx.track_player_action_count;
     while i < effects.len() {
+        ctx.effect_statement_seq = ctx.effect_statement_seq.wrapping_add(1);
         ctx.track_player_action_count = effects_use_prior_player_action_count(&effects[i + 1..]);
         if i == process_start
             && current_repeat_continue_slot().is_none()
@@ -6475,6 +6476,17 @@ fn lower_step_with_target_dispatch(
                     saved_ctx.restore(ctx);
                     return lower_one_effect(eff, acc, ctx);
                 }
+                if let BodyTarget::MultiTarget(spec) = &acc.target
+                    && let Some(slot) = spec
+                        .slots
+                        .iter()
+                        .rev()
+                        .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
+                {
+                    for ins in &mut sub_acc.instructions {
+                        rewrite_instruction_target_refs(ins, slot.bind_to, false);
+                    }
+                }
                 super::ctx::extend_shifted_instructions(acc, sub_acc.instructions);
                 return Ok(());
             }
@@ -6552,6 +6564,38 @@ fn lower_step_with_target_dispatch(
                         rewrite_related_player_to_first_target_controller(&mut sub_body);
                     }
                     acc.push(Instruction::FixedTargetClause(Box::new(sub_body)));
+                } else if sub_acc
+                    .instructions
+                    .iter()
+                    .any(Instruction::uses_mode_target)
+                    && let Some(Instruction::FixedTargetClause(last_body)) =
+                        acc.instructions.last_mut()
+                {
+                    saved_ctx.restore(ctx);
+                    let mut clause_acc = BodyAcc::new();
+                    clause_acc.target = last_body.target.clone();
+                    clause_acc.target_set = true;
+                    clause_acc.up_to_one = last_body.is_up_to_one_target();
+                    if !clause_acc.up_to_one
+                        && let Some((min, max)) = last_body.permanent_target_bounds()
+                        && let (Ok(min_u16), Ok(max_u16)) = (u16::try_from(min), u16::try_from(max))
+                    {
+                        clause_acc.target_bounds = Some((min_u16, max_u16));
+                    }
+                    clause_acc.instructions = last_body.instructions.clone();
+                    if lower_one_effect(eff, &mut clause_acc, ctx).is_ok()
+                        && let Ok(updated) = clause_acc.into_body()
+                        && !has_disallowed_fixed_clause_bounds(&updated)
+                        && updated
+                            .instructions
+                            .iter()
+                            .any(Instruction::uses_mode_target)
+                    {
+                        **last_body = updated;
+                        return Ok(());
+                    }
+                    saved_ctx.restore(ctx);
+                    splice_untargeted_instructions(acc, sub_acc.instructions);
                 } else {
                     splice_untargeted_instructions(acc, sub_acc.instructions);
                 }
@@ -15376,6 +15420,7 @@ fn lower_one_effect(
         | v2::Effect::SameIsTrueForAbility { .. }
         | v2::Effect::ExchangeControlAndZones { .. }
         | v2::Effect::ExchangeLifeTotals { .. }
+        | v2::Effect::ExchangeLifeWithStat { .. }
         | v2::Effect::RedistributeExiledCardsRandomlyByPriorController { .. }
         | v2::Effect::ExchangeFromHandWithPermanentOrSpell { .. }
         | v2::Effect::RetargetPriorExchangeTargetToSelf { .. }
@@ -30787,15 +30832,15 @@ fn lower_bind_variable_inner(
                 register_value_expr_player_targets(expr, acc, ctx)?;
                 let val = value::lower_value_expr(expr, ctx)?;
                 let slot = ctx.alloc_binding()?;
-                let track_key = StateTrackKeySpec {
-                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                let track_key = StateTrackKeySpec::resolving_instance(
+                    StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
                         ResolvingPlayer::Controller,
                     ))),
-                    name: format!("v2:delayed_x:{}", slot.0),
-                };
+                    format!("v2:delayed_x:{}", slot.0),
+                );
                 acc.push(Instruction::UpdateStateTrack {
                     key: Box::new(track_key.clone()),
-                    op: StateTrackOp::AddInt(Box::new(val)),
+                    op: StateTrackOp::SetInt(Box::new(val)),
                 });
                 let prev_has_obj = ctx.has_object_target;
                 let prev_in_trig = ctx.in_trigger;
@@ -31923,10 +31968,10 @@ fn lower_delayed_trigger(
                 });
                 // 2. Mark the targeted player (or planeswalker's controller) as the payer.
                 acc.push(Instruction::UpdateStateTrack {
-                    key: Box::new(StateTrackKeySpec {
-                        scope: StateTrackScope::Player(Box::new(target_payer_sel.clone())),
-                        name: payer_label.clone(),
-                    }),
+                    key: Box::new(StateTrackKeySpec::resolving_instance(
+                        StateTrackScope::Player(Box::new(target_payer_sel.clone())),
+                        payer_label.clone(),
+                    )),
                     op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
                 });
                 // 3. Mark `dmg_player_label` iff the original target was a player.
@@ -31936,26 +31981,26 @@ fn lower_delayed_trigger(
                     destination: skip_mark_player,
                 });
                 acc.push(Instruction::UpdateStateTrack {
-                    key: Box::new(StateTrackKeySpec {
-                        scope: StateTrackScope::Player(Box::new(target_payer_sel)),
-                        name: dmg_player_label.clone(),
-                    }),
+                    key: Box::new(StateTrackKeySpec::resolving_instance(
+                        StateTrackScope::Player(Box::new(target_payer_sel)),
+                        dmg_player_label.clone(),
+                    )),
                     op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
                 });
 
                 // Build delayed trigger body iterating over EachPlayer for the marked payer.
-                let loop_payer_key = StateTrackKeySpec {
-                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(
+                let loop_payer_key = StateTrackKeySpec::resolving_instance(
+                    StateTrackScope::Player(Box::new(PlayerSelector::Bound(
                         BindingId::LOOP_PLAYER,
                     ))),
-                    name: payer_label,
-                };
-                let loop_dmg_player_key = StateTrackKeySpec {
-                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(
+                    payer_label,
+                );
+                let loop_dmg_player_key = StateTrackKeySpec::resolving_instance(
+                    StateTrackScope::Player(Box::new(PlayerSelector::Bound(
                         BindingId::LOOP_PLAYER,
                     ))),
-                    name: dmg_player_label,
-                };
+                    dmg_player_label,
+                );
                 let pw_query = ObjectQuery::Tagged {
                     key: pw_tag.clone(),
                     value: Some(TagValue::Unit),
@@ -32061,16 +32106,16 @@ fn lower_delayed_trigger(
             {
                 let track_slot = ctx.alloc_binding()?;
                 let key_label = format!("v2:delayed-ctrl:{}", track_slot.0);
-                let set_key = StateTrackKeySpec {
-                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(ctrl_rp))),
-                    name: key_label.clone(),
-                };
-                let loop_key = StateTrackKeySpec {
-                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(
+                let set_key = StateTrackKeySpec::resolving_instance(
+                    StateTrackScope::Player(Box::new(PlayerSelector::Resolving(ctrl_rp))),
+                    key_label.clone(),
+                );
+                let loop_key = StateTrackKeySpec::resolving_instance(
+                    StateTrackScope::Player(Box::new(PlayerSelector::Bound(
                         BindingId::LOOP_PLAYER,
                     ))),
-                    name: key_label,
-                };
+                    key_label,
+                );
                 acc.push(Instruction::UpdateStateTrack {
                     key: Box::new(set_key),
                     op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
@@ -42390,15 +42435,25 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
             rewrite_object_query_target_refs(query, slot, is_player_slot);
         }
         Instruction::UpdateStateTrack { key, op } => {
-            match &mut key.scope {
-                StateTrackScope::Player(p) => {
-                    rewrite_player_selector_target_refs(p, slot, is_player_slot);
+            fn rewrite_scope_target_refs(
+                scope: &mut StateTrackScope,
+                slot: BindingId,
+                is_player_slot: bool,
+            ) {
+                match scope {
+                    StateTrackScope::Player(p) => {
+                        rewrite_player_selector_target_refs(p, slot, is_player_slot);
+                    }
+                    StateTrackScope::Object(q) => {
+                        rewrite_object_query_target_refs(q, slot, is_player_slot);
+                    }
+                    StateTrackScope::ResolvingInstance { inner, .. } => {
+                        rewrite_scope_target_refs(inner, slot, is_player_slot);
+                    }
+                    StateTrackScope::Global => {}
                 }
-                StateTrackScope::Object(q) => {
-                    rewrite_object_query_target_refs(q, slot, is_player_slot);
-                }
-                StateTrackScope::Global => {}
             }
+            rewrite_scope_target_refs(&mut key.scope, slot, is_player_slot);
             match op {
                 StateTrackOp::SetInt(v) | StateTrackOp::AddInt(v) => {
                     rewrite_value_expr_target_refs(v, slot, is_player_slot);

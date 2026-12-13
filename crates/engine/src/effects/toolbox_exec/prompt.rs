@@ -1509,10 +1509,16 @@ impl EffectWindow {
             PromptChoiceReply::Partition(piles) => {
                 chosen_count = piles.iter().map(Vec::len).sum();
                 if let Some(tag_key) = &spec.tag_partition {
+                    let resolved_key = tag_key
+                        .resolve_for_context(
+                            self.entry_source_object(Some(entry)),
+                            Some(entry.id().raw()),
+                        )
+                        .unwrap_or_else(|| tag_key.clone());
                     for (pile_idx, pile) in piles.iter().enumerate() {
                         let val = TagValue::Int(RulesInteger::from_usize(pile_idx));
                         for &id in pile {
-                            self.object_tags.set(id, tag_key.clone(), val.clone());
+                            self.object_tags.set(id, resolved_key.clone(), val.clone());
                         }
                     }
                 }

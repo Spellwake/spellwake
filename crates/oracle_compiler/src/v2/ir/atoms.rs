@@ -1679,6 +1679,9 @@ pub enum AnaphoraRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubjectRef {
     SelfObject,
+    /// CR 201.5 / 201.5b: Outer granting permanent's own name referenced inside a
+    /// quoted granted ability (e.g. Rakdos Riteknife's `"Put a blood counter on ~"`).
+    GrantingSource,
     Anaphora(AnaphoraRef),
     AnyTarget,
     AnyTargetCounted {

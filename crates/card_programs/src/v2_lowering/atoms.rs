@@ -5146,6 +5146,7 @@ pub(crate) fn lower_subject_to_target(
             Ok((target, count))
         }
         v2::SubjectRef::SelfObject
+        | v2::SubjectRef::GrantingSource
         | v2::SubjectRef::Anaphora(_)
         | v2::SubjectRef::Player(_)
         | v2::SubjectRef::BothPairedCreatures
@@ -5315,12 +5316,16 @@ fn lower_target_object_filter(
                 source_filter,
             }));
         }
-        if source_filter.is_none() && !single_target_only && controller == ControllerFilter::You {
+        if !filter.is_triggered_ability
+            && source_filter.is_none()
+            && !single_target_only
+            && controller == ControllerFilter::You
+        {
             return Ok(BodyTarget::controlled_ability(false));
         }
         return Ok(BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
             activated_only: false,
-            triggered_only: false,
+            triggered_only: filter.is_triggered_ability,
             controller,
             source_filter,
             single_target_only,
@@ -5422,19 +5427,22 @@ fn lower_target_object_filter(
                 && f.flags.is_empty()
                 && f.predicates.is_empty()
         };
-        let spell_branch = if is_bare_ability(&branches[0])
+        let (ability_branch, spell_branch) = if is_bare_ability(&branches[0])
             && branches[1].any_spell
             && !branches[1].is_ability
         {
-            Some(&branches[1])
+            (Some(&branches[0]), Some(&branches[1]))
         } else if is_bare_ability(&branches[1]) && branches[0].any_spell && !branches[0].is_ability
         {
-            Some(&branches[0])
+            (Some(&branches[1]), Some(&branches[0]))
         } else {
-            None
+            (None, None)
         };
-        if let Some(sb) = spell_branch {
-            let lowered = lower_spell_filter(sb, ctx)?;
+        if let (Some(ab), Some(sb)) = (ability_branch, spell_branch) {
+            let mut lowered = lower_spell_filter(sb, ctx)?;
+            if ab.is_triggered_ability {
+                lowered.triggered_only = true;
+            }
             return Ok(BodyTarget::single_stack_object(lowered));
         }
     }
@@ -5942,6 +5950,7 @@ pub(crate) fn lower_subject_to_query(
     ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::GrantingSource => Ok(ObjectQuery::GrantingSource),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => {
             if let Some((chosen, _)) = ctx.bindings.last_chosen_pile {
                 Ok(ObjectQuery::Bound(chosen))
@@ -6197,9 +6206,30 @@ pub(crate) fn lower_subject_to_query(
                 subject
             };
             let (target, count) = lower_subject_to_target(effective_subj, ctx)?;
-            if matches!(acc.target, BodyTarget::MultiTarget(_))
+            if !acc.target_set {
+                acc.first_target_effect_seq = Some(ctx.effect_statement_seq);
+            }
+            // CR 115.3: Each distinct occurrence of an identical `"target <filter>"` across
+            // separate top-level effect statements (e.g. Seeds of Strength's three "Target
+            // creature gets +1/+1" paragraphs) is an independent target slot. References within
+            // the same statement or distinct two-target templates (Fight, MustBlock) keep their
+            // dedicated lowerers.
+            let is_distinct_target_statement = acc.target_set
+                && (matches!(acc.target, BodyTarget::MultiTarget(_))
+                    || (ctx.inside_control_flow_depth == 0
+                        && !*another
+                        && acc.target == target
+                        && matches!(count, v2::TargetCount::Exact(1))
+                        && acc
+                            .first_target_effect_seq
+                            .is_some_and(|first| first != ctx.effect_statement_seq)));
+            if is_distinct_target_statement
                 && let Some(kind) = SingleTargetKind::from_body_target(&target)
             {
+                if !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+                    let prev_bind = ctx.alloc_binding()?;
+                    acc.promote_legacy_target_to_multi(prev_bind)?;
+                }
                 let (min, max) = lower_target_count_bounds(count)?;
                 let slot_id = ctx.alloc_binding()?;
                 let mut slot = TargetSlotSpec::new(kind, min, max, slot_id);
@@ -6758,9 +6788,6 @@ pub(crate) fn lower_anaphora_to_query(
                 }
                 return Ok(ObjectQuery::Bound(binding));
             }
-            if has_obj_target {
-                return Ok(ObjectQuery::Targets);
-            }
             if let BodyTarget::MultiTarget(spec) = &acc.target
                 && let Some(slot) = spec
                     .slots
@@ -6769,6 +6796,9 @@ pub(crate) fn lower_anaphora_to_query(
                     .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
             {
                 return Ok(ObjectQuery::Bound(slot.bind_to));
+            }
+            if has_obj_target {
+                return Ok(ObjectQuery::Targets);
             }
             if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 return Ok(ObjectQuery::Tagged {
@@ -7074,7 +7104,7 @@ pub(crate) fn lower_anaphora_to_query(
                     .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
             {
                 Ok(ObjectQuery::Bound(slot.bind_to))
-            } else if has_obj_target {
+            } else if acc.target_set && has_obj_target {
                 Ok(ObjectQuery::Targets)
             } else if let Some(binding) = ctx.last_moved_binding {
                 if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding

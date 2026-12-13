@@ -1083,6 +1083,34 @@ impl NativeScope<'_> {
                 source: self.object(source)?,
                 payment: allocation.as_ref().map(plain_payment).transpose()?,
             },
+            PlayerAction::PayToIgnoreStatic {
+                source,
+                ability,
+                payment: allocation,
+            } => GameCommand::PayToIgnoreStatic {
+                source: self.object(source)?,
+                ability: spellwake_engine::characteristics::StaticAbilityId(*ability),
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::RevealCompanion { card } => GameCommand::RevealCompanion {
+                card: self.object(card)?,
+            },
+            PlayerAction::CompanionPutIntoHand {
+                card,
+                payment: allocation,
+            } => GameCommand::CompanionPutIntoHand {
+                card: self.object(card)?,
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::Augment {
+                source,
+                host,
+                payment: allocation,
+            } => GameCommand::Augment {
+                source: self.object(source)?,
+                host: self.object(host)?,
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
             PlayerAction::CastUntargeted {
                 source,
                 payment: allocation,

@@ -707,7 +707,10 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
     }
     {
         let ocp = ts.checkpoint();
-        if ts.eat_tilde() && ts.eat_word("'s") {
+        if (ts.eat_tilde() && ts.eat_word("'s"))
+            || ts.eat_phrase(&["granting", "source's"])
+            || ts.eat_phrase(&["granting", "source", "'s"])
+        {
             if ts.eat_word("owner") {
                 return Ok(PlayerRef::ItsOwner);
             }

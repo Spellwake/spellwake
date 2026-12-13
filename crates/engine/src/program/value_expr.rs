@@ -251,6 +251,9 @@ pub enum ValueObjectRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CounterSubjectRef {
     AbilitySource,
+    /// CR 201.5 / 201.5b: The permanent (e.g. Aura or Equipment) that granted the
+    /// currently resolving ability to another permanent.
+    GrantingSource,
     TriggerSource,
     DyingSource,
     TargetObject,
@@ -1920,7 +1923,10 @@ impl ValueExpr {
                 ..
             }
             | Self::CounterCount {
-                subject: CounterSubjectRef::AbilitySource | CounterSubjectRef::AttachedHost,
+                subject:
+                    CounterSubjectRef::AbilitySource
+                    | CounterSubjectRef::GrantingSource
+                    | CounterSubjectRef::AttachedHost,
                 ..
             }
             | Self::ObjectMatches {
@@ -2136,6 +2142,7 @@ impl ValueExpr {
             }
             Self::CounterCount { subject, .. } => match subject {
                 CounterSubjectRef::AbilitySource
+                | CounterSubjectRef::GrantingSource
                 | CounterSubjectRef::TriggerSource
                 | CounterSubjectRef::AttachedHost
                 | CounterSubjectRef::ControllerExperience
@@ -2612,6 +2619,7 @@ impl ValueExpr {
             }
             Self::CounterCount { subject, .. } => match subject {
                 CounterSubjectRef::AbilitySource
+                | CounterSubjectRef::GrantingSource
                 | CounterSubjectRef::TriggerSource
                 | CounterSubjectRef::AttachedHost
                 | CounterSubjectRef::TriggerSubject
@@ -3120,8 +3128,9 @@ impl ValueExpr {
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
                 q.validate_vocabulary(vocabulary)
             }
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(p) => p.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -3432,8 +3441,9 @@ impl ValueExpr {
             }
             Self::BoundStat { .. } => false,
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.uses_target(),
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => false,
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
                 crate::toolbox::StateTrackScope::Player(p) => p.uses_target(),
                 crate::toolbox::StateTrackScope::Object(q) => q.uses_target(),
             },
@@ -4054,8 +4064,9 @@ impl ValueExpr {
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
                 q.validate_vocabulary(vocabulary)
             }
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(p) => p.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -4423,7 +4434,7 @@ impl ValueExpr {
                 }
             },
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource => {
+                CounterSubjectRef::AbilitySource | CounterSubjectRef::GrantingSource => {
                     if kind.is_none_or(CounterKind::is_permanent) {
                         Ok(())
                     } else {
@@ -5259,8 +5270,9 @@ impl ValueExpr {
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
                 q.validate_vocabulary(vocabulary)
             }
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(p) => p.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -5397,7 +5409,7 @@ impl ValueExpr {
                 }
             }
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource => {
+                CounterSubjectRef::AbilitySource | CounterSubjectRef::GrantingSource => {
                     if kind.is_none_or(CounterKind::is_permanent) {
                         Ok(())
                     } else {

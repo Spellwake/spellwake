@@ -539,6 +539,7 @@ impl Projection<'_, '_> {
             objects,
             minimum: count(minimum)?,
             maximum: count(maximum)?,
+            untap_constraints: None,
         })
     }
     fn object_order(&mut self, ids: &[ObjectId]) -> Result<PlayerDomain, NativeProjectionError> {
@@ -979,10 +980,76 @@ impl Projection<'_, '_> {
                 DecisionKind::TransformOrder,
                 self.object_order(f.objects())?,
             ),
-            RuleFrame::UntapKeepTapped(f) => (
-                DecisionKind::SelectResolution,
-                self.objects_range(f.objects(), 0, f.objects().len())?,
-            ),
+            RuleFrame::UntapKeepTapped(f) => {
+                let objects = f
+                    .objects()
+                    .iter()
+                    .map(|id| self.visible_object(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let optional_objects = f
+                    .optional_objects()
+                    .iter()
+                    .map(|id| self.visible_object(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let untap_caps = f
+                    .untap_caps()
+                    .iter()
+                    .map(|(cands, max_u)| {
+                        let candidates = cands
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(crate::player_wire::PlayerUntapCap {
+                            candidates,
+                            max_untap: count(*max_u)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+                let untap_type_choices = f
+                    .untap_type_choices()
+                    .iter()
+                    .map(|(gov, groups)| {
+                        let governed = gov
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let type_groups = groups
+                            .iter()
+                            .map(|g| {
+                                g.iter()
+                                    .map(|id| self.visible_object(*id))
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(crate::player_wire::PlayerUntapTypeChoice {
+                            governed,
+                            type_groups,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+                let default_keep_tapped = f
+                    .sample_valid_keep_tapped()
+                    .into_iter()
+                    .map(|id| self.visible_object(id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let min_keep = f.minimum_keep_tapped();
+                (
+                    DecisionKind::SelectResolution,
+                    PlayerDomain::Objects {
+                        prior_choices: vec![],
+                        prior_votes: vec![],
+                        objects,
+                        minimum: count(min_keep)?,
+                        maximum: count(f.objects().len())?,
+                        untap_constraints: Some(crate::player_wire::PlayerUntapConstraints {
+                            optional_objects,
+                            untap_caps,
+                            untap_type_choices,
+                            default_keep_tapped,
+                        }),
+                    },
+                )
+            }
             RuleFrame::LinkedReturnOrder(f) if source.execution().is_looked_graveyard_order(f) => {
                 let mut objects = Vec::new();
                 let mut labels = Vec::new();

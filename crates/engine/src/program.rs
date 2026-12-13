@@ -4039,8 +4039,9 @@ impl Instruction {
             Self::BindEnv { .. } => false,
             Self::SetObjectTag { query, .. } => query.uses_target(),
             Self::UpdateStateTrack { key, op } => {
-                let key_uses = match &key.scope {
-                    crate::toolbox::StateTrackScope::Global => false,
+                let key_uses = match key.scope.unwrap_inner() {
+                    crate::toolbox::StateTrackScope::Global
+                    | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
                     crate::toolbox::StateTrackScope::Player(p) => p.uses_target(),
                     crate::toolbox::StateTrackScope::Object(q) => q.uses_target(),
                 };
@@ -5451,8 +5452,9 @@ fn validate_toolbox_object_query(
             count.required_operand_family(target)?,
         ),
         ObjectQuery::BoundFiltered { filter, .. } => validate_toolbox_filter(filter, target),
-        ObjectQuery::StateTrackObjects { key, .. } => match &key.scope {
-            crate::toolbox::StateTrackScope::Global => Ok(None),
+        ObjectQuery::StateTrackObjects { key, .. } => match key.scope.unwrap_inner() {
+            crate::toolbox::StateTrackScope::Global
+            | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(None),
             crate::toolbox::StateTrackScope::Player(sel) => {
                 validate_toolbox_player_selector(sel, context, target, definitely_exiled_target)
             }
@@ -9901,8 +9903,9 @@ impl ExecutableBody {
                     )?
                 }
                 Instruction::UpdateStateTrack { key, op } => {
-                    match &key.scope {
-                        crate::toolbox::StateTrackScope::Global => {}
+                    match key.scope.unwrap_inner() {
+                        crate::toolbox::StateTrackScope::Global
+                        | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => {}
                         crate::toolbox::StateTrackScope::Player(p) => {
                             p.validate_vocabulary(vocabulary)?;
                         }

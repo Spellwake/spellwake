@@ -1314,13 +1314,42 @@ pub fn probe_legal_surface(
         let native_char = native_characteristics(scope, evaluated.as_ref(), &object.handle);
         let native_prog = native_program(scope, &object.handle);
 
-        // Hand special actions: Foretell, Plot, Suspend
+        // Hand special actions: Foretell, Plot, Suspend, DiscardSpecialAction, Augment
         if zone == PlayerZoneKind::Hand && object.owner_seat_id == snapshot.viewer_seat_id {
             probe_hand_special_actions(
                 scope,
                 snapshot,
                 object,
                 native_prog,
+                &own_battlefield_creatures,
+                &out.mana_sources,
+                &mut out.special_actions,
+            );
+        }
+
+        // Outside-the-game / Command-zone companion special actions (CR 103.2b / 116.2g / 702.139a)
+        if matches!(
+            zone,
+            PlayerZoneKind::OutsideTheGame | PlayerZoneKind::Command
+        ) && object.owner_seat_id == snapshot.viewer_seat_id
+        {
+            probe_companion_special_actions(
+                scope,
+                snapshot,
+                object,
+                native_prog,
+                &out.mana_sources,
+                &mut out.special_actions,
+            );
+        }
+
+        // Battlefield ignorable static abilities (CR 116.2e, e.g. Leonin Arbiter `{2}`)
+        if zone == PlayerZoneKind::Battlefield {
+            probe_pay_to_ignore_static(
+                scope,
+                snapshot,
+                object,
+                native_char,
                 &out.mana_sources,
                 &mut out.special_actions,
             );
@@ -2870,11 +2899,13 @@ fn parse_ability_label_mana_cost(label: &str) -> ParsedManaCost {
     ParsedManaCost::parse(prefix)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn probe_hand_special_actions(
     scope: &NativeScope<'_>,
     snapshot: &PlayerSnapshot,
     object: &PlayerObject,
     native_prog: Option<&Program>,
+    own_battlefield_creatures: &[PlayerHandle],
     mana_sources: &[ManaSourceInfo],
     special_actions: &mut Vec<PlayerAction>,
 ) {
@@ -2955,6 +2986,144 @@ fn probe_hand_special_actions(
         };
         if propose_single(scope, &action).is_ok() {
             special_actions.push(action);
+        }
+    }
+
+    // Unstable Augment from hand onto an own Host creature on the battlefield.
+    if let Some(aug) = native_prog.and_then(|p| p.augment.as_deref()) {
+        let cost = ParsedManaCost::from_native(&aug.cost, &[], 0);
+        if let Some(plan) = solve_mana_plan(&cost, snapshot, mana_sources) {
+            let pay = if plan.payment.spend.is_empty() {
+                None
+            } else {
+                Some(plan.payment.clone())
+            };
+            let candidates: Vec<PlayerAction> = own_battlefield_creatures
+                .iter()
+                .map(|host| PlayerAction::Augment {
+                    source: object.handle.clone(),
+                    host: host.clone(),
+                    payment: pay.clone(),
+                })
+                .collect();
+            if !candidates.is_empty() {
+                for valid_idx in probe_candidates_with_plan(scope, &plan, &candidates) {
+                    special_actions.push(candidates[valid_idx].clone());
+                }
+            }
+        }
+    }
+}
+
+fn probe_companion_special_actions(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    native_prog: Option<&Program>,
+    mana_sources: &[ManaSourceInfo],
+    special_actions: &mut Vec<PlayerAction>,
+) {
+    let has_companion = native_prog.is_some_and(|p| {
+        p.continuous
+            .iter()
+            .chain(&p.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }
+                )
+            })
+    });
+    if !has_companion {
+        return;
+    }
+    let reveal = PlayerAction::RevealCompanion {
+        card: object.handle.clone(),
+    };
+    if propose_single(scope, &reveal).is_ok() {
+        special_actions.push(reveal);
+    }
+    let cost = ParsedManaCost::from_native(&ManaCost::generic(3.into()), &[], 0);
+    if let Some(plan) = solve_mana_plan(&cost, snapshot, mana_sources) {
+        let pay = if plan.payment.spend.is_empty() {
+            None
+        } else {
+            Some(plan.payment.clone())
+        };
+        let candidates = [PlayerAction::CompanionPutIntoHand {
+            card: object.handle.clone(),
+            payment: pay,
+        }];
+        if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+            special_actions.push(candidates[0].clone());
+        }
+    }
+}
+
+fn probe_pay_to_ignore_static(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    native_char: Option<&ObjectCharacteristics>,
+    mana_sources: &[ManaSourceInfo],
+    special_actions: &mut Vec<PlayerAction>,
+) {
+    let Some(ch) = native_char else {
+        return;
+    };
+    for ab in ch
+        .printed_text
+        .continuous
+        .iter()
+        .chain(&ch.printed_text.additional_battlefield_abilities)
+    {
+        let is_active = ch.abilities.continuous == Some(ab.id())
+            || ch
+                .abilities
+                .additional_battlefield_abilities
+                .contains(&ab.id());
+        if !is_active {
+            continue;
+        }
+        let spellwake_engine::characteristics::StaticContinuousAbility::IgnorableStatic {
+            id,
+            cost,
+            ..
+        } = ab
+        else {
+            continue;
+        };
+        match cost.as_ref() {
+            spellwake_engine::activated::ExtraActivationCost::PayMana(mc) => {
+                let parsed = ParsedManaCost::from_native(mc, &[], 0);
+                if let Some(plan) = solve_mana_plan(&parsed, snapshot, mana_sources) {
+                    let pay = if plan.payment.spend.is_empty() {
+                        None
+                    } else {
+                        Some(plan.payment.clone())
+                    };
+                    let candidates = [PlayerAction::PayToIgnoreStatic {
+                        source: object.handle.clone(),
+                        ability: id.0,
+                        payment: pay,
+                    }];
+                    if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+                        special_actions.push(candidates[0].clone());
+                    }
+                }
+            }
+            spellwake_engine::activated::ExtraActivationCost::SacrificePermanent { .. }
+            | spellwake_engine::activated::ExtraActivationCost::ExileObjects { .. } => {
+                let cand = PlayerAction::PayToIgnoreStatic {
+                    source: object.handle.clone(),
+                    ability: id.0,
+                    payment: None,
+                };
+                if propose_single(scope, &cand).is_ok() {
+                    special_actions.push(cand);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -3295,8 +3464,27 @@ fn collect_action_handles<'a>(action: &'a PlayerAction, out: &mut Vec<&'a Player
         }
         | PlayerAction::Foretell { source, payment }
         | PlayerAction::Plot { source, payment }
-        | PlayerAction::Suspend { source, payment } => {
+        | PlayerAction::Suspend { source, payment }
+        | PlayerAction::PayToIgnoreStatic {
+            source, payment, ..
+        } => {
             out.push(source);
+            collect_payment_handles(payment, out);
+        }
+        PlayerAction::RevealCompanion { card } => {
+            out.push(card);
+        }
+        PlayerAction::CompanionPutIntoHand { card, payment } => {
+            out.push(card);
+            collect_payment_handles(payment, out);
+        }
+        PlayerAction::Augment {
+            source,
+            host,
+            payment,
+        } => {
+            out.push(source);
+            out.push(host);
             collect_payment_handles(payment, out);
         }
         PlayerAction::TurnFaceUp {

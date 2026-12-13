@@ -281,6 +281,80 @@ fn try_parse_damage_to_who_player(
 /// Subject-headed verb frames (`<src> deals ...`, `<subj> gets ...`, `<subj> gains ...`,
 /// `<subj> becomes ...`, `<subj> is goaded ...`, `<subj> can't ...`).
 pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
+    let mut effects = parse_subject_verb_frame_inner(ts)?;
+    dedup_cloned_compound_verb_targets(&mut effects);
+    Ok(effects)
+}
+
+/// When a single subject-headed sentence parses ONE `SubjectRef::TargetObject` and clones it
+/// across multiple compound-verb effects (e.g. `"target artifact creature becomes blue and
+/// isn't an artifact"` or `"target creature gets +1/+1 and gains haste"`), rewrite the cloned
+/// subject on effects[1..] to `Anaphora(SameTarget)` so CR 115.3 only counts distinct `"target"`
+/// instances as separate target slots.
+fn dedup_cloned_compound_verb_targets(effects: &mut [Effect]) {
+    if effects.len() < 2 {
+        return;
+    }
+    let first_target = match &effects[0] {
+        Effect::MutateObject { subject, .. }
+            if matches!(subject, SubjectRef::TargetObject { .. }) =>
+        {
+            subject.clone()
+        }
+        Effect::ApplyContinuous { effect, .. } => match effect.as_ref() {
+            StaticAbility::SubjectRule { subject, .. }
+                if matches!(subject, SubjectRef::TargetObject { .. }) =>
+            {
+                subject.clone()
+            }
+            _ => return,
+        },
+        _ => return,
+    };
+    fn rewrite_cloned_targets(effects: &mut [Effect], first_target: &SubjectRef) {
+        for eff in effects {
+            match eff {
+                Effect::MutateObject { subject, .. }
+                | Effect::ZoneOp { subject, .. }
+                | Effect::EntersTappedAndAttacking { subject, .. }
+                    if subject == first_target =>
+                {
+                    *subject = SubjectRef::Anaphora(AnaphoraRef::SameTarget);
+                }
+                Effect::DealDamage { source, .. } if source == first_target => {
+                    *source = SubjectRef::Anaphora(AnaphoraRef::SameTarget);
+                }
+                Effect::ApplyContinuous { effect, .. } => {
+                    if let StaticAbility::SubjectRule { subject, .. } = effect.as_mut()
+                        && subject == first_target
+                    {
+                        *subject = SubjectRef::Anaphora(AnaphoraRef::SameTarget);
+                    }
+                }
+                Effect::BranchCondition {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    rewrite_cloned_targets(then_body, first_target);
+                    rewrite_cloned_targets(else_body, first_target);
+                }
+                Effect::ScopedDuration { body, .. }
+                | Effect::BindVariable { body, .. }
+                | Effect::Optional { body, .. }
+                | Effect::IfPrevious { body, .. }
+                | Effect::ForEach { body, .. }
+                | Effect::ReplacePrevious(body) => {
+                    rewrite_cloned_targets(body, first_target);
+                }
+                _ => {}
+            }
+        }
+    }
+    rewrite_cloned_targets(&mut effects[1..], &first_target);
+}
+
+fn parse_subject_verb_frame_inner(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     // `It becomes night` / `It becomes day`
     {
         let dn_cp = ts.checkpoint();
@@ -613,6 +687,8 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
                 SubjectRef::Anaphora(AnaphoraRef::It)
             } else if (had_and || had_comma) && ts.eat_word("they") {
                 SubjectRef::Anaphora(AnaphoraRef::Them)
+            } else if matches!(subject, SubjectRef::TargetObject { .. }) {
+                SubjectRef::Anaphora(AnaphoraRef::SameTarget)
             } else {
                 subject.clone()
             };

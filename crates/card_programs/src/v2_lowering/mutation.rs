@@ -9790,6 +9790,110 @@ fn lower_player_action(
             ))));
             Ok(())
         }
+        v2::PlayerActionKind::TimeTravel => {
+            // CR 701.54a: For each suspended card the player owns in exile and each permanent
+            // the player controls with a time counter on it, independently choose to put a
+            // time counter on it (pile 0), remove a time counter from it (pile 1), or leave
+            // it unchanged (pile 2).
+            require_instant_duration(duration, "v2:time-travel-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let ctrl_rel = match player {
+                v2::PlayerRef::You => Some(ast::ControllerRelation::You),
+                v2::PlayerRef::TargetPlayer => Some(ast::ControllerRelation::TargetPlayer),
+                v2::PlayerRef::TargetOpponent => Some(ast::ControllerRelation::TargetOpponent),
+                v2::PlayerRef::ActivePlayer => Some(ast::ControllerRelation::ActivePlayer),
+                v2::PlayerRef::DefendingPlayer => Some(ast::ControllerRelation::DefendingPlayer),
+                v2::PlayerRef::ThatPlayer => Some(ast::ControllerRelation::ThatPlayer),
+                _ => return Err(LoweringError::Unsupported("v2:time-travel-player")),
+            };
+            let bf_filter = filter::lower_object_filter(
+                &v2::ObjectFilter {
+                    controller: ctrl_rel,
+                    predicates: vec![v2::FilterPredicate::HasCounterKind(v2::CounterKind::Time)],
+                    ..Default::default()
+                },
+                ctx,
+            )?;
+            let exile_filter = filter::lower_object_filter(
+                &v2::ObjectFilter {
+                    flags: v2::FilterFlags::SUSPENDED,
+                    ..Default::default()
+                },
+                ctx,
+            )?;
+            let candidates = ObjectQuery::Union(vec![
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(bf_filter),
+                    slice: QuerySlice::All,
+                },
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::ExileOwnedBy(Box::new(ps.clone())),
+                    filter: Box::new(exile_filter),
+                    slice: QuerySlice::All,
+                },
+            ]);
+            let slot = ctx.alloc_binding()?;
+            let part_tag = spellwake_engine::toolbox::TagKey::ResolvingInstance(format!(
+                "v2:time-travel:{}",
+                slot.0
+            ));
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Partition {
+                    query: candidates,
+                    pile_count: 3,
+                    min_per_pile: 0,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: Some(part_tag.clone()),
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let add_query = ObjectQuery::Tagged {
+                key: part_tag.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Int(
+                    spellwake_contracts::RulesInteger::from(0),
+                )),
+                zone: None,
+                filter: None,
+            };
+            let remove_query = ObjectQuery::Tagged {
+                key: part_tag.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Int(
+                    spellwake_contracts::RulesInteger::from(1),
+                )),
+                zone: None,
+                filter: None,
+            };
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                add_query,
+                EngineObjectMutation::Counters(CounterOp::Add {
+                    kind: EngineCounterKind::Time,
+                    amount: EngineValueExpr::literal(1),
+                }),
+            ))));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                remove_query,
+                EngineObjectMutation::Counters(CounterOp::Remove {
+                    kind: Some(EngineCounterKind::Time),
+                    amount: EngineValueExpr::literal(1),
+                }),
+            ))));
+            acc.push(Instruction::SetObjectTag {
+                query: Box::new(ObjectQuery::Tagged {
+                    key: part_tag.clone(),
+                    value: None,
+                    zone: None,
+                    filter: None,
+                }),
+                key: part_tag,
+                value: None,
+            });
+            Ok(())
+        }
         v2::PlayerActionKind::Populate => {
             require_instant_duration(duration, "v2:populate-duration")?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
@@ -17132,6 +17236,9 @@ pub(super) fn lower_prevent_damage_source(
         None => Ok((None, false, false, None)),
         Some(v2::SubjectRef::SelfObject) => {
             Ok((Some(EngineObjectFilter::self_object()), false, false, None))
+        }
+        Some(v2::SubjectRef::GrantingSource) => {
+            Ok((None, true, false, Some(ObjectQuery::GrantingSource)))
         }
         Some(v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f)) => {
             effect::register_filter_player_targets(f, acc, ctx)?;

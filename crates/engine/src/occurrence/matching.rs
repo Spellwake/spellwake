@@ -548,6 +548,7 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
             subject:
                 crate::program::CounterSubjectRef::TriggerSubject
                 | crate::program::CounterSubjectRef::AbilitySource
+                | crate::program::CounterSubjectRef::GrantingSource
                 | crate::program::CounterSubjectRef::TriggerSource
                 | crate::program::CounterSubjectRef::AttachedHost,
             ..
@@ -2708,6 +2709,26 @@ fn match_single_trigger_event(
                     {
                         Some(*object)
                     }
+                    RulesOccurrence::TimeCounterRemoved {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if req_kind.is_none_or(|want| want == crate::effects::CounterKind::Time)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
+                    RulesOccurrence::FadeCounterRemoved {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if req_kind.is_none_or(|want| want == crate::effects::CounterKind::Fade)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
                     _ => None,
                 };
                 if let Some(target_id) = removed_last
@@ -2945,6 +2966,58 @@ fn match_single_trigger_event(
                                 object: *recipient,
                                 delta,
                                 kind: Some(crate::effects::CounterKind::Loyalty),
+                            },
+                        });
+                    }
+                    RulesOccurrence::TimeCounterRemoved {
+                        object: recipient,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if !*req_added
+                        && req_kind.is_none_or(|k| k == crate::effects::CounterKind::Time)
+                        && new_cnt < old_cnt
+                        && after
+                            .appearance(*recipient)
+                            .or_else(|| before.appearance(*recipient))
+                            .is_some_and(|app| {
+                                subject
+                                    .matches_appearance_with_names(source, controller, &app, after)
+                                    && actor_matches(app.object.zone(), app.object.controller())
+                            }) =>
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(controller),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta: old_cnt.minus(new_cnt),
+                                kind: Some(crate::effects::CounterKind::Time),
+                            },
+                        });
+                    }
+                    RulesOccurrence::FadeCounterRemoved {
+                        object: recipient,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if !*req_added
+                        && req_kind.is_none_or(|k| k == crate::effects::CounterKind::Fade)
+                        && new_cnt < old_cnt
+                        && after
+                            .appearance(*recipient)
+                            .or_else(|| before.appearance(*recipient))
+                            .is_some_and(|app| {
+                                subject
+                                    .matches_appearance_with_names(source, controller, &app, after)
+                                    && actor_matches(app.object.zone(), app.object.controller())
+                            }) =>
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(controller),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta: old_cnt.minus(new_cnt),
+                                kind: Some(crate::effects::CounterKind::Fade),
                             },
                         });
                     }

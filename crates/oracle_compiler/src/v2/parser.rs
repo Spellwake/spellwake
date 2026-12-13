@@ -492,9 +492,7 @@ impl<'a> TokenStream<'a> {
         &self,
         quoted: &str,
     ) -> Result<crate::v2::ir::CompiledFaceV2, ParseError> {
-        // Distinguish `Exile ~` in an activation cost prefix (referring to the outer granting
-        // card's name, e.g. an Equipment) from `Exile this creature` (normalized to `~` inside
-        // the inner face compilation) without touching effect bodies after `:`.
+        // Preserve `Exile ~` -> `Exile granting source` in activation cost prefix (CR 201.5b).
         let normalized_quoted = quoted.find(':').and_then(|colon_idx| {
             let (cost_part, rest) = quoted.split_at(colon_idx);
             if cost_part.contains("Exile ~") || cost_part.contains("exile ~") {
@@ -506,23 +504,23 @@ impl<'a> TokenStream<'a> {
                 None
             }
         });
+        let primary_text = normalized_quoted.as_deref().unwrap_or(quoted);
         let compiled = crate::v2::card::compile_face_v2(
             crate::FaceInput {
                 name: "~",
                 type_line: "Permanent",
-                oracle_text: normalized_quoted.as_deref().unwrap_or(quoted),
+                oracle_text: primary_text,
             },
             self.vocab,
         );
         if compiled.is_ok() {
-            Ok(compiled)
-        } else {
-            Err(compiled
-                .errors
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| self.err("failed to compile quoted ability text")))
+            return Ok(compiled);
         }
+        Err(compiled
+            .errors
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| self.err("failed to compile quoted ability text")))
     }
 }
 

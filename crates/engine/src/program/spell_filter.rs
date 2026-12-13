@@ -334,6 +334,9 @@ pub struct SpellFilter {
     /// CR 707.12: Matches only physical cards cast as spells ("casts a card"),
     /// excluding cast copies of cards (`StackKind::SpellCopy`).
     pub card_only: bool,
+    /// When `include_abilities` is true on a spell-or-ability target (e.g. "target triggered
+    /// ability or colorless spell"), restrict ability targets to triggered abilities only.
+    pub triggered_only: bool,
 }
 
 impl SpellFilter {
@@ -347,6 +350,7 @@ impl SpellFilter {
             ordinal_this_turn: None,
             special: SpellSpecialFilter::None,
             card_only: false,
+            triggered_only: false,
         }
     }
 

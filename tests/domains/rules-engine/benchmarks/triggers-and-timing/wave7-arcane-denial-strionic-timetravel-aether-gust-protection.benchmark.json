@@ -1,0 +1,525 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/wave7-arcane-denial-strionic-timetravel-aether-gust-protection",
+  "title": "Wave 7 Triggers & Actions: Double Arcane Denial Delayed Tracks, Strionic Resonator Triggered-Only Filter, Protection Detaching White Aura vs Shroud",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "603.7",
+        "summary": "Each resolving spell creates an independent delayed triggered ability instance."
+      },
+      {
+        "rule": "115.1",
+        "summary": "Target triggered ability rejects activated abilities on the stack."
+      },
+      {
+        "rule": "702.16c",
+        "summary": "Protection unattaches Auras of that quality via SBA CR 704.5m, whereas Shroud does not."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+  },
+  "required_capabilities": [
+    "triggers.delayed-instance-isolation",
+    "targeting.triggered-ability-only",
+    "combat.protection-aura-detach"
+  ],
+  "cards": {
+    "denial": {
+      "name": "Arcane Denial",
+      "oracle_id": "ab1cc360-b9de-48d9-9983-4dfe4a7d2a37",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.\nYou draw a card at the beginning of the next turn's upkeep."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "strionic": {
+      "name": "Strionic Resonator",
+      "oracle_id": "cf751552-156f-4f81-ac94-9814dce099f9",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}, {T}: Copy target triggered ability you control. You may choose new targets for the copy. (A triggered ability uses the words \"when,\" \"whenever,\" or \"at.\")"
+    },
+    "transmuter": {
+      "name": "Neurok Transmuter",
+      "oracle_id": "08a64b22-49da-415e-98ce-e1a61d3dfff3",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature \u2014 Human Wizard",
+      "oracle_text": "{U}: Target creature becomes an artifact in addition to its other types until end of turn.\n{U}: Until end of turn, target artifact creature becomes blue and isn't an artifact.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "bear": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "holy_strength": {
+      "name": "Holy Strength",
+      "oracle_id": "9357de36-f8be-4f49-b2c8-9fe9eaf82b07",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment \u2014 Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +1/+2."
+    },
+    "greaves": {
+      "name": "Lightning Greaves",
+      "oracle_id": "ca204b66-8d0c-431a-8d34-282f7c2d17da",
+      "mana_cost": "{2}",
+      "type_line": "Artifact \u2014 Equipment",
+      "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}"
+    },
+    "gods_willing": {
+      "name": "Gods Willing",
+      "oracle_id": "48e603a2-b965-4fbc-ad57-4388bce5ac8b",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature you control gains protection from the color of your choice until end of turn. (It can't be blocked, targeted, dealt damage, enchanted, or equipped by anything of that color.)\nScry 1."
+    }
+  },
+  "cases": [
+    {
+      "id": "double-arcane-denial-both-delayed-upkeep-triggers-draw",
+      "name": "Two Arcane Denials on the same turn resolve two independent delayed upkeep draw triggers",
+      "summary": "CR 603.7: Each Arcane Denial creates an isolated per-instance delayed trigger; clearing the first must not erase the second.",
+      "rules": [
+        "603.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "active_player": "p2",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "s1",
+            "card": "shock",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "s2",
+            "card": "shock",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "d1",
+            "card": "denial",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "d2",
+            "card": "denial",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "s1",
+            "target": "p1",
+            "description": "P2 casts first Shock."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "p2",
+            "description": "P2 passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "d1",
+            "target": "s1",
+            "description": "P1 counters first Shock with Arcane Denial #1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Arcane Denial #1 resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "s2",
+            "target": "p1",
+            "description": "P2 casts second Shock."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "p2",
+            "description": "P2 passes priority."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "d2",
+            "target": "s2",
+            "description": "P1 counters second Shock with Arcane Denial #2."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Arcane Denial #2 resolves."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "p1",
+            "phase": "UPKEEP",
+            "description": "Advance to next turns upkeep and resolve both delayed triggers."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "All delayed Arcane Denial triggers resolve."
+          },
+          "checkpoint": {
+            "id": "p1-drew-2-p2-drew-4",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "p2",
+                "count": 4
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "strionic-resonator-rejects-activated-ability-on-stack",
+      "name": "Strionic Resonator rejects targeting an activated ability on the stack",
+      "summary": "CR 115.1: Target triggered ability you control must reject activated abilities on the stack.",
+      "rules": [
+        "115.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "res",
+            "card": "strionic",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "trans",
+            "card": "transmuter",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "trans",
+            "target": "bear",
+            "ability": "becomes an artifact",
+            "description": "P1 puts Neurok Transmuters activated ability on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "p1",
+            "source": "res",
+            "target": "trans",
+            "description": "P1 attempts to activate Strionic Resonator targeting the activated ability."
+          },
+          "checkpoint": {
+            "id": "strionic-rejects-activated",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "protection-detaches-white-aura",
+      "name": "Protection from White (Gods Willing) detaches Holy Strength to graveyard via SBA 704.5m",
+      "summary": "CR 702.16c: Protection immediately unattaches existing white Auras via CR 704.5m.",
+      "rules": [
+        "702.16c",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "aura",
+            "card": "holy_strength",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear"
+          },
+          {
+            "alias": "willing",
+            "card": "gods_willing",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "willing",
+            "target": "bear",
+            "description": "P1 casts Gods Willing naming white on Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Gods Willing resolves naming white; Holy Strength falls off to graveyard."
+          },
+          "checkpoint": {
+            "id": "holy-strength-detached-to-gy",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "aura",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "shroud-keeps-existing-aura-attached",
+      "name": "Equipping Lightning Greaves (Shroud) keeps already-attached Holy Strength on Grizzly Bears",
+      "summary": "CR 702.18a: Shroud only prevents targeting; it never unattaches Auras that are already attached.",
+      "rules": [
+        "702.18a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "aura",
+            "card": "holy_strength",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear"
+          },
+          {
+            "alias": "greaves",
+            "card": "greaves",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "greaves",
+            "target": "bear",
+            "description": "P1 equips Lightning Greaves onto enchanted Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Equip resolves; Grizzly Bears gains Shroud and keeps Holy Strength."
+          },
+          "checkpoint": {
+            "id": "aura-stays-attached-under-shroud",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "aura",
+                "attached_to": "bear"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "greaves",
+                "attached_to": "bear"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

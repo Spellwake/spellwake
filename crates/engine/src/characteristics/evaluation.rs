@@ -22,6 +22,12 @@ enum InstanceOrigin<'a> {
         source: ObjectId,
         ability: &'a StaticContinuousAbility,
     },
+    /// Granted static ability stored in `granted_static_storage` (indexed so Layer 6 can
+    /// discover and schedule newly granted statics in-loop with exact CR 613.7/613.8 order).
+    GrantedStatic {
+        source: ObjectId,
+        storage_index: usize,
+    },
     /// CR 123.5b: Timestamped Layer 6 ability sticker placed on `object`.
     AbilitySticker {
         object: ObjectId,
@@ -80,6 +86,7 @@ impl Instance<'_> {
                 ),
                 _ => false,
             },
+            InstanceOrigin::GrantedStatic { .. } => false,
             InstanceOrigin::AbilitySticker { .. } => bucket == CharacteristicBucket::Abilities,
             InstanceOrigin::PtSticker { .. } => bucket == CharacteristicBucket::SetPT,
         }
@@ -1589,26 +1596,114 @@ pub(crate) fn evaluate(
                 }
             }
         }
+        // CR 702.151b / CR 613.7d: Schedule attached Reconfigure Equipment not tracked in
+        // `reconfigure_effects` (e.g. attached via Ardenn or initial board state) inside the
+        // Layer 4 timestamp/dependency loop at the Equipment's timestamp so earlier Layer 4
+        // animation effects (like Ensoul Artifact) still order properly.
+        if bucket == CharacteristicBucket::Type {
+            for (&id, obj) in &objects {
+                if obj.zone == ObjectZone::Battlefield
+                    && obj.attached_to.is_some()
+                    && !world.state.reconfigure_effects.contains_key(&id)
+                    && obj.printed_text.activated.iter().any(|ab| {
+                        obj.abilities.activated.contains(&ab.id)
+                            && matches!(
+                                ab.body.instructions.as_slice(),
+                                [crate::program::Instruction::MutateObject(spec)]
+                                    if matches!(
+                                        spec.op,
+                                        crate::toolbox::ObjectMutation::Attach(
+                                            crate::toolbox::AttachOp::ToObject {
+                                                ability: Some(
+                                                    crate::attachment::AttachAbility::Reconfigure
+                                                ),
+                                                ..
+                                            }
+                                        )
+                                    )
+                            )
+                    })
+                {
+                    let ts = world
+                        .state
+                        .object_timestamp(id)
+                        .unwrap_or(CharacteristicTimestamp(0));
+                    let ability = StaticContinuousAbility::Battlefield {
+                        id: StaticAbilityId(u64::MAX - 1),
+                        selector: PermanentSelector {
+                            controller: ControllerSelector::SourceItself,
+                            ..PermanentSelector::default()
+                        },
+                        parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
+                            supertypes: TypeOperation::Keep,
+                            types: TypeOperation::Remove(BTreeSet::from([CardType::Creature])),
+                            subtypes: SubtypeOperation::Keep,
+                            land_subtypes: SubtypeOperation::Keep,
+                        })]),
+                    };
+                    let key = EffectInstanceKey::Static {
+                        source: id,
+                        ability: ability.id(),
+                    };
+                    trace
+                        .bindings
+                        .entry(key)
+                        .or_insert(PassBinding::NotProcessed);
+                    granted_static_storage.push((id, ts, ability));
+                }
+            }
+        }
         let mut remaining: BTreeMap<_, _> = instances
             .iter()
             .filter(|(_, instance)| instance.contains_bucket(bucket))
             .map(|(key, instance)| (*key, *instance))
             .collect();
-        for (source, timestamp, ability) in &granted_static_storage {
-            let key = EffectInstanceKey::Static {
-                source: *source,
-                ability: ability.id(),
+        let mut scheduled_granted_keys: BTreeSet<(ObjectId, StaticAbilityId)> = BTreeSet::new();
+        for (storage_index, (source, timestamp, ability)) in
+            granted_static_storage.iter().enumerate()
+        {
+            let has_bucket = match ability {
+                StaticContinuousAbility::Battlefield { parts, .. } => {
+                    parts.0.iter().any(|part| part.bucket() == bucket)
+                }
+                _ => false,
             };
-            let inst = Instance {
-                key,
-                timestamp: *timestamp,
-                origin: InstanceOrigin::Static {
+            scheduled_granted_keys.insert((*source, ability.id()));
+            if has_bucket {
+                let key = EffectInstanceKey::Static {
                     source: *source,
-                    ability,
+                    ability: ability.id(),
+                };
+                remaining.insert(
+                    key,
+                    Instance {
+                        key,
+                        timestamp: *timestamp,
+                        origin: InstanceOrigin::GrantedStatic {
+                            source: *source,
+                            storage_index,
+                        },
+                    },
+                );
+            }
+        }
+        fn resolve_inst<'a>(
+            inst: Instance<'a>,
+            storage: &'a [(ObjectId, CharacteristicTimestamp, StaticContinuousAbility)],
+        ) -> Instance<'a> {
+            match inst.origin {
+                InstanceOrigin::GrantedStatic {
+                    source,
+                    storage_index,
+                } => Instance {
+                    key: inst.key,
+                    timestamp: inst.timestamp,
+                    origin: InstanceOrigin::Static {
+                        source,
+                        ability: &storage[storage_index].2,
+                    },
                 },
-            };
-            if inst.contains_bucket(bucket) {
-                remaining.insert(key, inst);
+                _ => inst,
             }
         }
         while !remaining.is_empty() {
@@ -1617,7 +1712,7 @@ pub(crate) fn evaluate(
                 .map(|(key, instance)| {
                     generate(
                         world,
-                        *instance,
+                        resolve_inst(*instance, &granted_static_storage),
                         bucket,
                         &objects,
                         &battlefield,
@@ -1653,7 +1748,7 @@ pub(crate) fn evaluate(
                         }
                         match generate(
                             world,
-                            *a,
+                            resolve_inst(*a, &granted_static_storage),
                             bucket,
                             &objects,
                             &battlefield,
@@ -1726,6 +1821,63 @@ pub(crate) fn evaluate(
                     affected: component.affected.clone(),
                     generated: component.generated.clone(),
                 });
+                // CR 613.7b / 613.8: Discover static abilities newly granted in Layer 6 and
+                // schedule them directly into `remaining` so they compete with ability-removing
+                // effects (e.g. Dress Down, Humility) in exact timestamp and dependency order.
+                if bucket == CharacteristicBucket::Abilities {
+                    for &id in component.generated.keys() {
+                        let Some(obj) = objects.get(&id) else {
+                            continue;
+                        };
+                        let host_ts = world
+                            .state
+                            .object_timestamp(id)
+                            .unwrap_or(CharacteristicTimestamp(0));
+                        for ability in &obj.printed_text.additional_battlefield_abilities {
+                            if super::world_eval::is_granted_static_id(ability.id())
+                                && obj
+                                    .abilities
+                                    .additional_battlefield_abilities
+                                    .contains(&ability.id())
+                                && matches!(ability, StaticContinuousAbility::Battlefield { .. })
+                                && scheduled_granted_keys.insert((id, ability.id()))
+                            {
+                                let granter_ts = granted_static_timestamps
+                                    .get(&(id, ability.id()))
+                                    .copied()
+                                    .unwrap_or(CharacteristicTimestamp(0));
+                                let effective_ts = host_ts.max(granter_ts);
+                                let key = EffectInstanceKey::Static {
+                                    source: id,
+                                    ability: ability.id(),
+                                };
+                                trace
+                                    .bindings
+                                    .entry(key)
+                                    .or_insert(PassBinding::NotProcessed);
+                                let storage_index = granted_static_storage.len();
+                                granted_static_storage.push((id, effective_ts, ability.clone()));
+                                if let StaticContinuousAbility::Battlefield { parts, .. } = ability
+                                    && parts.0.iter().any(|part| {
+                                        part.bucket() == CharacteristicBucket::Abilities
+                                    })
+                                {
+                                    remaining.insert(
+                                        key,
+                                        Instance {
+                                            key,
+                                            timestamp: effective_ts,
+                                            origin: InstanceOrigin::GrantedStatic {
+                                                source: id,
+                                                storage_index,
+                                            },
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
             }
             remaining.remove(&selection.chosen);
         }
@@ -1867,94 +2019,6 @@ pub(crate) fn evaluate(
                 obj.is_outlaw = outlaw_types
                     .iter()
                     .any(|ct| obj.current_creature_subtypes.contains(ct));
-            }
-        }
-        if bucket == CharacteristicBucket::Abilities {
-            for &id in &battlefield {
-                let Some(obj) = objects.get(&id) else {
-                    continue;
-                };
-                let host_ts = world
-                    .state
-                    .object_timestamp(id)
-                    .unwrap_or(CharacteristicTimestamp(0));
-                for ability in &obj.printed_text.additional_battlefield_abilities {
-                    if super::world_eval::is_granted_static_id(ability.id())
-                        && obj
-                            .abilities
-                            .additional_battlefield_abilities
-                            .contains(&ability.id())
-                        && matches!(ability, StaticContinuousAbility::Battlefield { .. })
-                    {
-                        // CR 613.7b: a granted static ability's timestamp is the later of the
-                        // host permanent's timestamp and the granting effect's timestamp.
-                        let granter_ts = granted_static_timestamps
-                            .get(&(id, ability.id()))
-                            .copied()
-                            .unwrap_or(CharacteristicTimestamp(0));
-                        let effective_ts = host_ts.max(granter_ts);
-                        let key = EffectInstanceKey::Static {
-                            source: id,
-                            ability: ability.id(),
-                        };
-                        trace
-                            .bindings
-                            .entry(key)
-                            .or_insert(PassBinding::NotProcessed);
-                        granted_static_storage.push((id, effective_ts, ability.clone()));
-                    }
-                }
-            }
-            let mut granted_abilities: Vec<_> = granted_static_storage
-                .iter()
-                .filter_map(|(source, timestamp, ability)| {
-                    let key = EffectInstanceKey::Static {
-                        source: *source,
-                        ability: ability.id(),
-                    };
-                    let inst = Instance {
-                        key,
-                        timestamp: *timestamp,
-                        origin: InstanceOrigin::Static {
-                            source: *source,
-                            ability,
-                        },
-                    };
-                    inst.contains_bucket(CharacteristicBucket::Abilities)
-                        .then_some(inst)
-                })
-                .collect();
-            granted_abilities.sort_by_key(|inst| (inst.timestamp, inst.key));
-            for inst in granted_abilities {
-                let component = generate(
-                    world,
-                    inst,
-                    CharacteristicBucket::Abilities,
-                    &objects,
-                    &battlefield,
-                    &trace.bindings,
-                    world.name_rules,
-                )?;
-                if component.present {
-                    if let Some(binding) = trace.bindings.get_mut(&component.key)
-                        && matches!(binding, PassBinding::NotProcessed)
-                    {
-                        *binding = PassBinding::Processed(component.affected.clone());
-                    }
-                    apply(
-                        &component,
-                        &mut objects,
-                        &world.state.speed,
-                        inst.timestamp,
-                        None,
-                    );
-                    trace.applied.push(AppliedComponent {
-                        key: component.key,
-                        bucket: CharacteristicBucket::Abilities,
-                        affected: component.affected.clone(),
-                        generated: component.generated.clone(),
-                    });
-                }
             }
         }
         if bucket == CharacteristicBucket::SetPT {
@@ -3185,7 +3249,9 @@ pub(super) fn select_affected(
     let creature_counts = selector.sole_controlled_creature.then(|| {
         let mut counts = BTreeMap::new();
         for id in battlefield {
-            let creature = &objects[id];
+            let Some(creature) = objects.get(id) else {
+                continue;
+            };
             if creature.is_creature()
                 && let Some(controller) = creature.controller
             {
@@ -3326,7 +3392,9 @@ pub(super) fn select_affected(
     let matched: BTreeSet<ObjectId> = candidates
         .into_iter()
         .filter(|id| {
-            let object = &objects[id];
+            let Some(object) = objects.get(id) else {
+                return false;
+            };
             any_of_union.as_ref().is_none_or(|set| set.contains(id))
                 && (!selector.matches_source_entry_type
                     || objects
@@ -4741,7 +4809,9 @@ pub(crate) fn selector_matches_permanent_with_state(
 ) -> bool {
     let battlefield = cards
         .iter()
-        .filter(|card| card.zone() == ObjectZone::Battlefield)
+        .filter(|card| {
+            card.zone() == ObjectZone::Battlefield && evaluated.objects.contains_key(&card.id())
+        })
         .map(|card| card.id())
         .collect();
     select_affected(
@@ -4768,7 +4838,9 @@ pub(crate) fn colors_among_permanents(
 ) -> BTreeSet<crate::mana::ManaType> {
     let battlefield = cards
         .iter()
-        .filter(|card| card.zone() == ObjectZone::Battlefield)
+        .filter(|card| {
+            card.zone() == ObjectZone::Battlefield && evaluated.objects.contains_key(&card.id())
+        })
         .map(|card| card.id())
         .collect();
     select_affected(
@@ -4992,6 +5064,9 @@ fn generate(
                 _ => None,
             };
             (affected, operation)
+        }
+        InstanceOrigin::GrantedStatic { .. } => {
+            return Err(CharacteristicInvariantError::NoEligibleComponent);
         }
         InstanceOrigin::AbilitySticker {
             object,
@@ -5854,9 +5929,12 @@ fn generate(
             // CR 613.6: once this effect starts in an earlier layer it keeps
             // applying to that set even if its generating ability is removed.
             // Otherwise a removed ability cannot generate a later-layer effect.
+            const RECONFIGURE_FALLBACK_STATIC_ID: StaticAbilityId = StaticAbilityId(u64::MAX - 1);
+            let is_reconfigure_fallback = ability.id() == RECONFIGURE_FALLBACK_STATIC_ID;
             let started = matches!(bindings.get(&instance.key), Some(PassBinding::Processed(_)));
             let roster = &objects[&source].abilities;
             if !started
+                && !is_reconfigure_fallback
                 && roster.continuous != Some(ability.id())
                 && !roster
                     .additional_battlefield_abilities
@@ -5874,12 +5952,15 @@ fn generate(
             // structure of this printed ability. Re-read its actual layer-3 text
             // in dependency probes and later layers, not the frozen definition.
             let text = &objects[&source].printed_text;
-            let ability = text
-                .continuous
-                .iter()
-                .chain(&text.additional_battlefield_abilities)
-                .find(|current| current.id() == ability.id())
-                .ok_or(CharacteristicInvariantError::InvalidStaticParts(source))?;
+            let ability = if is_reconfigure_fallback {
+                ability
+            } else {
+                text.continuous
+                    .iter()
+                    .chain(&text.additional_battlefield_abilities)
+                    .find(|current| current.id() == ability.id())
+                    .ok_or(CharacteristicInvariantError::InvalidStaticParts(source))?
+            };
             if let StaticContinuousAbility::DynamicCardCopy {
                 source: crate::characteristics::DynamicCardCopySource::LastExiledWithSourceCreature,
                 mode:

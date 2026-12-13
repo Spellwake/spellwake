@@ -6248,19 +6248,34 @@ impl EffectWindow {
                                         .clear_keyword_counter_grant(object, other);
                                 }
                             }
-                            occurrences.push(if other == CounterKind::Loyalty {
-                                crate::occurrence::RulesOccurrence::LoyaltyCountersChanged {
-                                    object,
-                                    before: current_count,
-                                    after,
+                            occurrences.push(match other {
+                                CounterKind::Loyalty => {
+                                    crate::occurrence::RulesOccurrence::LoyaltyCountersChanged {
+                                        object,
+                                        before: current_count,
+                                        after,
+                                    }
                                 }
-                            } else {
-                                crate::occurrence::RulesOccurrence::PermanentCounterChanged {
+                                CounterKind::Time => {
+                                    crate::occurrence::RulesOccurrence::TimeCounterRemoved {
+                                        object,
+                                        before: current_count,
+                                        after,
+                                    }
+                                }
+                                CounterKind::Fade => {
+                                    crate::occurrence::RulesOccurrence::FadeCounterRemoved {
+                                        object,
+                                        before: current_count,
+                                        after,
+                                    }
+                                }
+                                _ => crate::occurrence::RulesOccurrence::PermanentCounterChanged {
                                     object,
                                     kind: other,
                                     before: current_count,
                                     after,
-                                }
+                                },
                             });
                         }
                     }

@@ -275,6 +275,23 @@ fn load_creature_vocabulary(path: &Path) -> Result<Arc<CreatureTypeVocabulary>, 
     Ok(Arc::new(vocabulary_with_extra_subtypes(&base)))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StressBoardPreset {
+    Neutral,
+    LayersAndHate,
+    DoublersAndSuppression,
+}
+
+impl StressBoardPreset {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::LayersAndHate => "stress_layers_hate",
+            Self::DoublersAndSuppression => "stress_doublers_solemnity",
+        }
+    }
+}
+
 struct SandboxPrograms {
     bear: Program,
     myr: Program,
@@ -293,6 +310,15 @@ struct SandboxPrograms {
     divination: Program,
     aura: Program,
     murder: Program,
+    // Hostile stress-board fixtures (Wave 7)
+    humility: Program,
+    blood_moon: Program,
+    rest_in_peace: Program,
+    torpor_orb: Program,
+    grafdiggers_cage: Program,
+    panharmonicon: Program,
+    doubling_season: Program,
+    solemnity: Program,
 }
 
 fn compile_fixture(
@@ -495,6 +521,78 @@ fn build_sandbox_programs(vocab: &CreatureTypeVocabulary) -> Result<SandboxProgr
             None,
             "Destroy target creature.",
         )?,
+        humility: compile_fixture(
+            vocab,
+            "Humility",
+            "Enchantment",
+            Some("{2}{W}{W}"),
+            None,
+            None,
+            "All creatures lose all abilities and have base power and toughness 1/1.",
+        )?,
+        blood_moon: compile_fixture(
+            vocab,
+            "Blood Moon",
+            "Enchantment",
+            Some("{2}{R}"),
+            None,
+            None,
+            "Nonbasic lands are Mountains.",
+        )?,
+        rest_in_peace: compile_fixture(
+            vocab,
+            "Rest in Peace",
+            "Enchantment",
+            Some("{1}{W}"),
+            None,
+            None,
+            "If a card or token would be put into a graveyard from anywhere, exile it instead.",
+        )?,
+        torpor_orb: compile_fixture(
+            vocab,
+            "Torpor Orb",
+            "Artifact",
+            Some("{2}"),
+            None,
+            None,
+            "Creatures entering don't cause abilities to trigger.",
+        )?,
+        grafdiggers_cage: compile_fixture(
+            vocab,
+            "Grafdigger's Cage",
+            "Artifact",
+            Some("{1}"),
+            None,
+            None,
+            "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries.",
+        )?,
+        panharmonicon: compile_fixture(
+            vocab,
+            "Panharmonicon",
+            "Artifact",
+            Some("{4}"),
+            None,
+            None,
+            "If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+        )?,
+        doubling_season: compile_fixture(
+            vocab,
+            "Doubling Season",
+            "Enchantment",
+            Some("{4}{G}"),
+            None,
+            None,
+            "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+        )?,
+        solemnity: compile_fixture(
+            vocab,
+            "Solemnity",
+            "Enchantment",
+            Some("{2}{W}"),
+            None,
+            None,
+            "Players can't get counters.\nCounters can't be put on artifacts, creatures, enchantments, or lands.",
+        )?,
     })
 }
 
@@ -504,6 +602,7 @@ fn build_sandbox_game(
     fixtures: &SandboxPrograms,
     test_program: Program,
     test_dest: ObjectDestination,
+    preset: StressBoardPreset,
 ) -> Result<GameState, String> {
     let mut seeds = vec![
         // Card under test is always CardId(1)
@@ -731,6 +830,61 @@ fn build_sandbox_game(
             program: fixtures.bear.clone(),
         },
     ];
+    match preset {
+        StressBoardPreset::Neutral => {}
+        StressBoardPreset::LayersAndHate => {
+            seeds.push(SeedCard {
+                card: CardId(900),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: fixtures.humility.clone(),
+            });
+            seeds.push(SeedCard {
+                card: CardId(901),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: fixtures.blood_moon.clone(),
+            });
+            seeds.push(SeedCard {
+                card: CardId(902),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: fixtures.rest_in_peace.clone(),
+            });
+            seeds.push(SeedCard {
+                card: CardId(903),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: fixtures.torpor_orb.clone(),
+            });
+            seeds.push(SeedCard {
+                card: CardId(904),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: fixtures.grafdiggers_cage.clone(),
+            });
+        }
+        StressBoardPreset::DoublersAndSuppression => {
+            seeds.push(SeedCard {
+                card: CardId(910),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fixtures.panharmonicon.clone(),
+            });
+            seeds.push(SeedCard {
+                card: CardId(911),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fixtures.doubling_season.clone(),
+            });
+            seeds.push(SeedCard {
+                card: CardId(912),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: fixtures.solemnity.clone(),
+            });
+        }
+    }
     // Alice library (10 diverse cards)
     let lib_cards = [
         &fixtures.bear,
@@ -2296,15 +2450,215 @@ struct LiveAuditSummary {
     failure_clusters: BTreeMap<String, usize>,
 }
 
+struct SemanticProbeSnapshot {
+    alice_life: RulesInteger,
+    alice_library_len: usize,
+    bf_count: usize,
+}
+
+fn capture_probe_snapshot(game: &GameState) -> SemanticProbeSnapshot {
+    let cards = game.execution().window().cards();
+    let alice_life = game
+        .execution()
+        .life_total(ALICE)
+        .cloned()
+        .unwrap_or_else(|| RulesInteger::from(20));
+    let alice_library_len = cards
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Library(ALICE))
+        .count();
+    let bf_count = cards
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield)
+        .count();
+    SemanticProbeSnapshot {
+        alice_life,
+        alice_library_len,
+        bf_count,
+    }
+}
+
+fn check_semantic_probes(
+    card: &InventoryCard,
+    prog: &Program,
+    before: &SemanticProbeSnapshot,
+    after: &GameState,
+) -> Result<(), (String, String)> {
+    if card.faces.len() != 1 {
+        return Ok(());
+    }
+    let ProgramKind::Spell(spell) = &prog.kind else {
+        return Ok(());
+    };
+    if spell.modes.is_some() {
+        return Ok(());
+    }
+    let Some(oracle) = card.faces[0].oracle_text.as_deref() else {
+        return Ok(());
+    };
+    let lower = oracle.to_ascii_lowercase();
+    // Skip conditional/optional/replacement/counter/modal/copy/delayed-only texts to keep probe signal ultra-clean
+    for guard in [
+        "if ",
+        "unless ",
+        "may ",
+        "choose ",
+        "instead",
+        "prevent ",
+        "can't ",
+        "counter target",
+        "at the beginning of",
+        "until ",
+        "when ",
+        "whenever ",
+        "sacrifice ",
+        "discard ",
+        "exile ",
+        "split second",
+        "storm",
+        "cascade",
+        "splice",
+        "entwine",
+        "kicker",
+        "cleave",
+        "overload",
+        "buyback",
+        "convoke",
+        "delve",
+        "proliferate",
+        "flip a coin",
+        "roll a d",
+        "you lose",
+        "pay ",
+        "x ",
+        "target spell",
+    ] {
+        if lower.contains(guard) {
+            return Ok(());
+        }
+    }
+    let after_snap = capture_probe_snapshot(after);
+    // Probe 1: Unconditional "destroy all creatures."
+    if lower.lines().any(|l| l.trim() == "destroy all creatures.")
+        && let Some(bob_bear) = find_card_object(after, CardId(14))
+        && after
+            .execution()
+            .window()
+            .cards()
+            .get(bob_bear)
+            .is_some_and(|o| o.zone() == ObjectZone::Battlefield)
+    {
+        return Err((
+            "semantic_probe:destroy_all_creatures".to_owned(),
+            format!(
+                "Bob's Grizzly Bears survived after resolving '{}'",
+                card.name
+            ),
+        ));
+    }
+    // Probe 2: Unconditional "you gain N life." (standalone line, fixed integer)
+    for line in lower.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("you gain ")
+            && let Some(num_str) = rest.strip_suffix(" life.")
+            && let Ok(n) = num_str.parse::<i64>()
+            && n > 0
+            && after_snap.alice_life < before.alice_life.plus(&RulesInteger::from(n))
+        {
+            return Err((
+                "semantic_probe:gain_life".to_owned(),
+                format!(
+                    "expected Alice life >= {:?} (delta +{n}), got {:?}",
+                    before.alice_life.plus(&RulesInteger::from(n)),
+                    after_snap.alice_life
+                ),
+            ));
+        }
+    }
+    // Probe 3: Unconditional "draw a card." / "draw two cards." / "draw three cards."
+    for line in lower.lines().map(str::trim) {
+        let expected_draws = match line {
+            "draw a card." => Some(1usize),
+            "draw two cards." => Some(2usize),
+            "draw three cards." => Some(3usize),
+            _ => None,
+        };
+        if let Some(n) = expected_draws
+            && before
+                .alice_library_len
+                .saturating_sub(after_snap.alice_library_len)
+                < n
+        {
+            return Err((
+                "semantic_probe:draw_cards".to_owned(),
+                format!(
+                    "expected >= {n} cards drawn from Alice library (before={}, after={})",
+                    before.alice_library_len, after_snap.alice_library_len
+                ),
+            ));
+        }
+    }
+    // Probe 4: Unconditional "create a/two/three ... token(s)."
+    for line in lower.lines().map(str::trim) {
+        if line.starts_with("create ")
+            && line.contains(" token")
+            && !lower.contains("destroy")
+            && !lower.contains("return ")
+            && after_snap.bf_count <= before.bf_count
+        {
+            return Err((
+                "semantic_probe:create_tokens".to_owned(),
+                format!(
+                    "expected battlefield count > {} after token creation, got {}",
+                    before.bf_count, after_snap.bf_count
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct AuditRunModes {
+    stress_boards: bool,
+    semantic_probes: bool,
+}
+
+struct LiveAuditConfig<'a> {
+    snapshot: &'a Path,
+    vocab_path: &'a Path,
+    out_dir: &'a Path,
+    limit: Option<usize>,
+    card_filter: Option<&'a str>,
+    threads: usize,
+    modes: AuditRunModes,
+    sample_every: usize,
+}
+
+struct AuditCardContext<'a> {
+    inventory: &'a spellwake_content::Inventory,
+    vocab: &'a Arc<CreatureTypeVocabulary>,
+    names: &'a Arc<NameRules>,
+    fixtures: &'a SandboxPrograms,
+    modes: AuditRunModes,
+}
+
 fn audit_single_card(
     card: &InventoryCard,
     subcat: &'static str,
-    inventory: &spellwake_content::Inventory,
-    vocab: &Arc<CreatureTypeVocabulary>,
-    names: &Arc<NameRules>,
-    fixtures: &SandboxPrograms,
+    ctx: &AuditCardContext<'_>,
     nonland_names: &mut Option<Arc<spellwake_engine::land::NonlandCardNames>>,
 ) -> (bool, bool, bool, Option<LiveAuditFailure>) {
+    let AuditCardContext {
+        inventory,
+        vocab,
+        names,
+        fixtures,
+        modes,
+    } = ctx;
+    let AuditRunModes {
+        stress_boards,
+        semantic_probes,
+    } = *modes;
     let prog = match compile_card_program_for_audit(card, inventory, vocab, nonland_names) {
         Ok(p) => *p,
         Err(reason) => {
@@ -2327,47 +2681,93 @@ fn audit_single_card(
         && !prog.has_type(CardType::Instant)
         && !prog.has_type(CardType::Sorcery);
 
+    let presets: &[StressBoardPreset] = if stress_boards {
+        &[
+            StressBoardPreset::LayersAndHate,
+            StressBoardPreset::DoublersAndSuppression,
+        ]
+    } else {
+        &[StressBoardPreset::Neutral]
+    };
+
     let res = catch_unwind(AssertUnwindSafe(|| {
         let mut cast_ok = false;
         let mut bf_ok = false;
 
-        // Scenario A: Cast / play from hand
-        if !matches!(
-            subcat,
-            "in_game_only:emblem"
-                | "in_game_only:planechase"
-                | "in_game_only:archenemy"
-                | "in_game_only:token"
-                | "collectible:sticker_sheets"
-        ) {
-            let game = build_sandbox_game(
-                Arc::clone(vocab),
-                Arc::clone(names),
-                fixtures,
-                prog.clone(),
-                ObjectDestination::Hand,
-            )
-            .map_err(|e| ("setup_error".to_owned(), e))?;
-            let (after_cast, did_cast) = try_cast_or_play_from_hand(game, &prog, vocab)?;
-            cast_ok = did_cast;
-            if did_cast && is_permanent {
-                let _ = exercise_battlefield_permanent(after_cast, &prog, vocab)?;
+        for &preset in presets {
+            let mut preset_bf_ok = false;
+            // Scenario A: Cast / play from hand
+            if !matches!(
+                subcat,
+                "in_game_only:emblem"
+                    | "in_game_only:planechase"
+                    | "in_game_only:archenemy"
+                    | "in_game_only:token"
+                    | "collectible:sticker_sheets"
+            ) {
+                let game = build_sandbox_game(
+                    Arc::clone(vocab),
+                    Arc::clone(names),
+                    fixtures,
+                    prog.clone(),
+                    ObjectDestination::Hand,
+                    preset,
+                )
+                .map_err(|e| (format!("setup_error:{}", preset.tag()), e))?;
+                let probe_before = if semantic_probes && preset == StressBoardPreset::Neutral {
+                    Some(capture_probe_snapshot(&game))
+                } else {
+                    None
+                };
+                let (after_cast, did_cast) = try_cast_or_play_from_hand(game, &prog, vocab)
+                    .map_err(|(c, d)| {
+                        if preset == StressBoardPreset::Neutral {
+                            (c, d)
+                        } else {
+                            (format!("{}:{c}", preset.tag()), d)
+                        }
+                    })?;
+                if did_cast {
+                    cast_ok = true;
+                    if let Some(before) = probe_before {
+                        check_semantic_probes(card, &prog, &before, &after_cast)?;
+                    }
+                    if is_permanent {
+                        let _ = exercise_battlefield_permanent(after_cast, &prog, vocab).map_err(
+                            |(c, d)| {
+                                if preset == StressBoardPreset::Neutral {
+                                    (c, d)
+                                } else {
+                                    (format!("{}:{c}", preset.tag()), d)
+                                }
+                            },
+                        )?;
+                        bf_ok = true;
+                        preset_bf_ok = true;
+                    }
+                }
+            }
+
+            // Scenario B: Direct battlefield exercise for permanents that didn't enter in Scenario A
+            if is_permanent && !preset_bf_ok {
+                let game = build_sandbox_game(
+                    Arc::clone(vocab),
+                    Arc::clone(names),
+                    fixtures,
+                    prog.clone(),
+                    ObjectDestination::Battlefield { controller: ALICE },
+                    preset,
+                )
+                .map_err(|e| (format!("setup_error:{}", preset.tag()), e))?;
+                let _ = exercise_battlefield_permanent(game, &prog, vocab).map_err(|(c, d)| {
+                    if preset == StressBoardPreset::Neutral {
+                        (c, d)
+                    } else {
+                        (format!("{}:{c}", preset.tag()), d)
+                    }
+                })?;
                 bf_ok = true;
             }
-        }
-
-        // Scenario B: Direct battlefield exercise for permanents that didn't enter in Scenario A
-        if is_permanent && !bf_ok {
-            let game = build_sandbox_game(
-                Arc::clone(vocab),
-                Arc::clone(names),
-                fixtures,
-                prog.clone(),
-                ObjectDestination::Battlefield { controller: ALICE },
-            )
-            .map_err(|e| ("setup_error".to_owned(), e))?;
-            let _ = exercise_battlefield_permanent(game, &prog, vocab)?;
-            bf_ok = true;
         }
 
         Ok::<(bool, bool), (String, String)>((cast_ok, bf_ok))
@@ -2411,14 +2811,21 @@ fn audit_single_card(
     }
 }
 
-fn run_live_audit(
-    snapshot: &Path,
-    vocab_path: &Path,
-    out_dir: &Path,
-    limit: Option<usize>,
-    card_filter: Option<&str>,
-    threads: usize,
-) -> Result<ExitCode, String> {
+fn run_live_audit(config: &LiveAuditConfig<'_>) -> Result<ExitCode, String> {
+    let LiveAuditConfig {
+        snapshot,
+        vocab_path,
+        out_dir,
+        limit,
+        card_filter,
+        threads,
+        modes,
+        sample_every,
+    } = *config;
+    let AuditRunModes {
+        stress_boards,
+        semantic_probes,
+    } = modes;
     let start = Instant::now();
     let vocabulary = load_creature_vocabulary(vocab_path)?;
     let names = Arc::new(NameRules::literal_names());
@@ -2522,12 +2929,13 @@ fn run_live_audit(
 
     let mut indices: Vec<usize> = (0..inventory.cards.len())
         .filter(|&idx| {
-            card_filter.is_none_or(|needle| {
-                inventory.cards[idx]
-                    .name
-                    .to_ascii_lowercase()
-                    .contains(&needle.to_ascii_lowercase())
-            })
+            idx.is_multiple_of(sample_every.max(1))
+                && card_filter.is_none_or(|needle| {
+                    inventory.cards[idx]
+                        .name
+                        .to_ascii_lowercase()
+                        .contains(&needle.to_ascii_lowercase())
+                })
         })
         .collect();
     if let Some(n) = limit {
@@ -2573,15 +2981,18 @@ fn run_live_audit(
                         let idx = indices_ref[pos];
                         let card = &inv.cards[idx];
                         let subcat = subcats_ref[idx];
-                        let (comp, cast, bf, fail) = audit_single_card(
-                            card,
-                            subcat,
-                            &inv,
-                            &voc,
-                            &nms,
-                            &fix,
-                            &mut nonland_names,
-                        );
+                        let ctx = AuditCardContext {
+                            inventory: &inv,
+                            vocab: &voc,
+                            names: &nms,
+                            fixtures: &fix,
+                            modes: AuditRunModes {
+                                stress_boards,
+                                semantic_probes,
+                            },
+                        };
+                        let (comp, cast, bf, fail) =
+                            audit_single_card(card, subcat, &ctx, &mut nonland_names);
                         if comp {
                             c_ok.fetch_add(1, Ordering::Relaxed);
                         } else {
@@ -2681,6 +3092,9 @@ fn main() -> ExitCode {
     let mut threads: usize = std::thread::available_parallelism()
         .map(|n| n.get().min(8))
         .unwrap_or(4);
+    let mut stress_boards = false;
+    let mut semantic_probes = false;
+    let mut sample_every: usize = 1;
 
     let mut i = 0;
     while i < args.len() {
@@ -2713,6 +3127,22 @@ fn main() -> ExitCode {
                 }
                 i += 2;
             }
+            "--stress-boards" => {
+                stress_boards = true;
+                i += 1;
+            }
+            "--semantic-probes" => {
+                semantic_probes = true;
+                i += 1;
+            }
+            "--sample-every" if i + 1 < args.len() => {
+                if let Ok(n) = args[i + 1].parse::<usize>()
+                    && n >= 1
+                {
+                    sample_every = n;
+                }
+                i += 2;
+            }
             other => {
                 eprintln!("Unknown arg: {other}");
                 return ExitCode::FAILURE;
@@ -2722,7 +3152,7 @@ fn main() -> ExitCode {
 
     let (Some(snap), Some(voc), Some(out)) = (snapshot, vocab, out_dir) else {
         eprintln!(
-            "Usage: spellwake-live-audit --snapshot <cards.jsonl.gz> --vocab <vocab.json> --out-dir <dir> [--limit N] [--card <name>] [--threads N]"
+            "Usage: spellwake-live-audit --snapshot <cards.jsonl.gz> --vocab <vocab.json> --out-dir <dir> [--limit N] [--card <name>] [--threads N] [--stress-boards] [--semantic-probes] [--sample-every N]"
         );
         return ExitCode::FAILURE;
     };
@@ -2731,7 +3161,20 @@ fn main() -> ExitCode {
         .name("spellwake-live-audit".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
-            match run_live_audit(&snap, &voc, &out, limit, card_filter.as_deref(), threads) {
+            let config = LiveAuditConfig {
+                snapshot: &snap,
+                vocab_path: &voc,
+                out_dir: &out,
+                limit,
+                card_filter: card_filter.as_deref(),
+                threads,
+                modes: AuditRunModes {
+                    stress_boards,
+                    semantic_probes,
+                },
+                sample_every,
+            };
+            match run_live_audit(&config) {
                 Ok(code) => code,
                 Err(err) => {
                     eprintln!("Error: {err}");

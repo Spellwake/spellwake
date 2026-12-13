@@ -307,6 +307,28 @@ pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerH
         | PlayerAction::DiscardSpecialAction { source } => {
             out.insert(source);
         }
+        PlayerAction::PayToIgnoreStatic {
+            source, payment, ..
+        } => {
+            out.insert(source);
+            payment_handle(payment.as_ref(), &mut out);
+        }
+        PlayerAction::RevealCompanion { card } => {
+            out.insert(card);
+        }
+        PlayerAction::CompanionPutIntoHand { card, payment } => {
+            out.insert(card);
+            payment_handle(payment.as_ref(), &mut out);
+        }
+        PlayerAction::Augment {
+            source,
+            host,
+            payment,
+        } => {
+            out.insert(source);
+            out.insert(host);
+            payment_handle(payment.as_ref(), &mut out);
+        }
         PlayerAction::PlayLandWithEntryReveal { source, reveal } => {
             out.insert(source);
             if let Some(card) = reveal {

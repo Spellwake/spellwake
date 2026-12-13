@@ -16,6 +16,10 @@ use crate::v2::parser::{PResult, TokenStream, try_parse};
 
 fn try_parse_controller_of_subject(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["granting", "source", "'s", "controller"]) {
+        return Some(SubjectRef::GrantingSource);
+    }
+    ts.restore(cp);
     if ts.eat_tilde() && ts.eat_phrase(&["'s", "controller"]) {
         return Some(SubjectRef::SelfObject);
     }
@@ -2069,6 +2073,9 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             })));
         }
         ts.restore(cp);
+    }
+    if ts.eat_phrase(&["granting", "source"]) {
+        return Ok(SubjectRef::GrantingSource);
     }
     if ts.eat_tilde() {
         let cp = ts.checkpoint();

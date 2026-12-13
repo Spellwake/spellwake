@@ -2716,18 +2716,37 @@ impl EffectWindow {
         spec: &StateTrackKeySpec,
         cursor: Option<&ResolutionCursor>,
     ) -> Result<Vec<StateTrackKey>, EffectError> {
-        match &spec.scope {
-            StateTrackScope::Global => Ok(vec![StateTrackKey::Global(spec.name.clone())]),
+        let (effective_scope, effective_name) = match &spec.scope {
+            StateTrackScope::ResolvingInstance {
+                inner,
+                materialized,
+            } => {
+                let inst_id = (*materialized).or_else(|| {
+                    entry
+                        .or_else(|| self.window.resolving())
+                        .map(|e| e.id().raw())
+                });
+                let scoped_name = match inst_id {
+                    Some(id) => format!("inst:{id}:{}", spec.name),
+                    None => spec.name.clone(),
+                };
+                (inner.unwrap_inner(), scoped_name)
+            }
+            other => (other, spec.name.clone()),
+        };
+        match effective_scope {
+            StateTrackScope::Global => Ok(vec![StateTrackKey::Global(effective_name)]),
             StateTrackScope::Player(sel) => Ok(self
                 .eval_player_selector_at(controller, entry, sel, cursor)?
                 .into_iter()
-                .map(|seat| StateTrackKey::Player(seat, spec.name.clone()))
+                .map(|seat| StateTrackKey::Player(seat, effective_name.clone()))
                 .collect()),
             StateTrackScope::Object(query) => Ok(self
                 .eval_object_query_at(controller, entry, query, cursor)?
                 .into_iter()
-                .map(|id| StateTrackKey::Object(id, spec.name.clone()))
+                .map(|id| StateTrackKey::Object(id, effective_name.clone()))
                 .collect()),
+            StateTrackScope::ResolvingInstance { .. } => unreachable!("unwrapped above"),
         }
     }
 

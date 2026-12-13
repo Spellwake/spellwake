@@ -6084,6 +6084,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
             true
         }
         SubjectRef::SelfObject
+        | SubjectRef::GrantingSource
         | SubjectRef::Anaphora(_)
         | SubjectRef::AnyTarget
         | SubjectRef::AnyTargetCounted { .. }

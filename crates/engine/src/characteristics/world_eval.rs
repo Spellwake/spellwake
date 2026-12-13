@@ -5835,7 +5835,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             _ => 0.into(),
         },
         ValueExpr::CounterCount { subject, kind } => match subject {
-            CounterSubjectRef::AbilitySource | CounterSubjectRef::TriggerSource => match kind {
+            CounterSubjectRef::AbilitySource
+            | CounterSubjectRef::GrantingSource
+            | CounterSubjectRef::TriggerSource => match kind {
                 Some(k) => ctx.state.permanent_counter_count(ctx.source, *k),
                 None => ctx.state.total_permanent_counters(ctx.source),
             },
@@ -8744,8 +8746,27 @@ pub(crate) fn validate_granted_static_ability(
         super::StaticContinuousAbility::Battlefield { parts, .. } => {
             if parts.0.is_empty()
                 || parts.0.iter().any(|part| {
-                    part.bucket() < super::CharacteristicBucket::Abilities
-                        || matches!(part, super::StaticPart::GrantStatic(_))
+                    if part.bucket() < super::CharacteristicBucket::Abilities {
+                        return true;
+                    }
+                    if let super::StaticPart::GrantStatic(nested) = part {
+                        // Allow bounded nested GrantStatic (e.g. Kaldheim Runes enchanting an Equipment),
+                        // disallowing 3+ levels of GrantStatic nesting.
+                        return match nested.as_ref() {
+                            super::StaticContinuousAbility::Battlefield {
+                                parts: inner_parts,
+                                ..
+                            } => {
+                                inner_parts.0.is_empty()
+                                    || inner_parts.0.iter().any(|ip| {
+                                        ip.bucket() < super::CharacteristicBucket::Abilities
+                                            || matches!(ip, super::StaticPart::GrantStatic(_))
+                                    })
+                            }
+                            _ => true,
+                        };
+                    }
+                    false
                 })
             {
                 return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);

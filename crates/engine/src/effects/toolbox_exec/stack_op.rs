@@ -424,6 +424,11 @@ impl EffectWindow {
                             if !*include_abilities {
                                 return false;
                             }
+                            if matches!(s.kind(), StackKind::ActivatedAbility { .. })
+                                && filter.as_deref().is_some_and(|sf| sf.triggered_only)
+                            {
+                                return false;
+                            }
                             match filter.as_deref() {
                                 None => true,
                                 Some(sf) => evaluated.get(source.id()).is_some_and(|view| {
@@ -1217,6 +1222,11 @@ impl EffectWindow {
                         StackKind::ActivatedAbility { source }
                         | StackKind::TriggeredAbility { source } => {
                             if !*include_abilities {
+                                return false;
+                            }
+                            if matches!(s.kind(), StackKind::ActivatedAbility { .. })
+                                && filter.as_deref().is_some_and(|sf| sf.triggered_only)
+                            {
                                 return false;
                             }
                             match filter.as_deref() {

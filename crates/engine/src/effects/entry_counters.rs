@@ -2585,7 +2585,20 @@ impl EffectWindow {
             }
         }
         let multiplier = controlled_counter_multiplier(&previous.evaluated, controller);
-        if let Some(current) = self.current_characteristics(object)?
+        // CR 614.12: Evaluate entering-counter prevention (e.g. Solemnity) against the
+        // pre-entry battlefield plus ONLY this entering permanent, so a Solemnity entering
+        // simultaneously in the same batch does not prevent counters on co-entrants.
+        let current_entering = self.current_characteristics(object)?;
+        let entry_eval = if let Some(ref entering_obj) = current_entering
+            && !previous.evaluated.objects.contains_key(&object)
+        {
+            let mut with_entering = (*previous.evaluated).clone();
+            with_entering.objects.insert(object, entering_obj.clone());
+            std::borrow::Cow::Owned(with_entering)
+        } else {
+            std::borrow::Cow::Borrowed(previous.evaluated.as_ref())
+        };
+        if let Some(current) = current_entering
             && current
                 .current_enchantment_subtypes
                 .contains(&crate::program::EnchantmentSubtype::Saga)
@@ -2635,7 +2648,7 @@ impl EffectWindow {
             && let Some(crate::program::ConditionalCastCost::Impending { counters, .. }) = self
                 .copiable_program(object)
                 .and_then(|p| p.conditional_cost.as_ref())
-            && !self.permanent_counter_prevented(&previous.evaluated, object, CounterKind::Time)
+            && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Time)
         {
             let base_time = RulesInteger::from(i64::from(*counters)).times(&multiplier);
             let final_time = self.apply_static_counter_modifiers(
@@ -3126,7 +3139,7 @@ impl EffectWindow {
                         extra_loyalty = extra_loyalty.plus(amount);
                     }
                     other => {
-                        if !self.permanent_counter_prevented(&previous.evaluated, object, other) {
+                        if !self.permanent_counter_prevented(&entry_eval, object, other) {
                             let added = amount.times(&multiplier);
                             if let Some(map) =
                                 self.characteristics.named_permanent_counters_mut(other)
@@ -3157,7 +3170,7 @@ impl EffectWindow {
                     CounterKind::Charge => charge = charge.plus(&amount),
                     CounterKind::Loyalty => extra_loyalty = extra_loyalty.plus(&amount),
                     other => {
-                        if !self.permanent_counter_prevented(&previous.evaluated, object, other) {
+                        if !self.permanent_counter_prevented(&entry_eval, object, other) {
                             let added = amount.times(&multiplier);
                             if let Some(map) =
                                 self.characteristics.named_permanent_counters_mut(other)
@@ -3187,21 +3200,21 @@ impl EffectWindow {
             }
         }
         if suspect.is_positive()
-            && !self.permanent_counter_prevented(&previous.evaluated, object, CounterKind::Suspect)
+            && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Suspect)
         {
             self.characteristics
                 .suspect_counters
                 .insert(object, suspect.times(&multiplier));
         }
         if charge.is_positive()
-            && !self.permanent_counter_prevented(&previous.evaluated, object, CounterKind::Charge)
+            && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Charge)
         {
             self.characteristics
                 .charge
                 .insert(object, charge.times(&multiplier));
         }
         if extra_loyalty.is_positive()
-            && !self.permanent_counter_prevented(&previous.evaluated, object, CounterKind::Loyalty)
+            && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Loyalty)
         {
             let loyalty = self
                 .characteristics

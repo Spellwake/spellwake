@@ -198,6 +198,10 @@ pub(crate) struct LowerCtx<'a> {
     /// body, preserved across subsequent `"put the rest on the bottom of your library"` moves so
     /// `"If you put fewer than N <filter> onto <zone> this way"` reads the right batch.
     pub last_moved_to_zone: Vec<(spellwake_oracle_compiler::v2::ir::ZoneKind, BindingId)>,
+    /// Monotonic counter incremented for each sequential effect statement in `lower_effects_into`,
+    /// used to distinguish genuine CR 115.3 repeated `"target <filter>"` clauses across separate
+    /// statements (e.g. Seeds of Strength) from multiple references within the same statement.
+    pub effect_statement_seq: u32,
     /// Nesting depth inside structured control flow (`BranchCondition`, etc.) where
     /// `lower_step_with_target_dispatch` must NOT promote `acc` into `FixedTargetClause`.
     pub inside_control_flow_depth: usize,
@@ -546,6 +550,7 @@ impl<'a> LowerCtx<'a> {
             has_only_single_ability: false,
             last_zone_put: None,
             last_moved_to_zone: Vec::new(),
+            effect_statement_seq: 0,
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
             has_entry_chosen_permanent: false,
@@ -921,6 +926,7 @@ impl<'a> LowerCtx<'a> {
 pub(crate) struct BodyAcc {
     pub target: BodyTarget,
     pub target_set: bool,
+    pub first_target_effect_seq: Option<u32>,
     pub target_bounds: Option<(u16, u16)>,
     pub up_to_one: bool,
     pub x_target_count: bool,
@@ -941,6 +947,7 @@ impl BodyAcc {
         Self {
             target: BodyTarget::None,
             target_set: false,
+            first_target_effect_seq: None,
             target_bounds: None,
             up_to_one: false,
             x_target_count: false,
@@ -1444,6 +1451,18 @@ impl BodyAcc {
                     .map(|&i| spec.slots[i].bind_to)
                     .collect();
                 rewrite_instructions_legacy_targets_to_union(&mut self.instructions, &bindings);
+            } else {
+                let all_obj_slots: Vec<usize> = spec
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| !is_player_single_kind(&s.kind))
+                    .map(|(i, _)| i)
+                    .collect();
+                if all_obj_slots.len() == 1 {
+                    let bind_to = spec.slots[all_obj_slots[0]].bind_to;
+                    rewrite_instructions_legacy_object_target(&mut self.instructions, bind_to);
+                }
             }
             let referenced = collect_referenced_slot_bindings(&self.instructions);
             for slot in &mut spec.slots {

@@ -3023,16 +3023,16 @@ fn lower_counter_spell(
                 }
                 let selector = match subject {
                     v2::SubjectRef::TargetObject {
-                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        count: count @ (v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)),
                         filter: obj_filter,
-                        ..
+                        another: false,
                     } => {
                         let spell_filter = filter::lower_spell_filter(obj_filter, ctx)?;
                         let target_kind = BodyTarget::Spell {
                             filter: spell_filter,
                             include_abilities: obj_filter.is_ability,
                         };
-                        acc.register_target(target_kind, v2::TargetCount::Exact(1))?;
+                        acc.register_target(target_kind, *count)?;
                         ctx.has_object_target = true;
                         StackTargetSelector::Targeted
                     }

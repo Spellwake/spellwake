@@ -626,6 +626,33 @@ pub(crate) fn lower_wave5_effect(
             Ok(())
         }
 
+        v2::Effect::ExchangeLifeWithStat {
+            player,
+            subject,
+            stat,
+        } => {
+            let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+            let obj_q = lower_subject_to_query(subject, acc, ctx)?;
+            let eng_stat = match stat {
+                spellwake_oracle_compiler::ast::StatKind::Power => {
+                    spellwake_engine::program::ObjectStatKind::Power
+                }
+                spellwake_oracle_compiler::ast::StatKind::Toughness => {
+                    spellwake_engine::program::ObjectStatKind::Toughness
+                }
+                _ => return Err(LoweringError::Unsupported("v2:exchange-life-with-stat")),
+            };
+            acc.push(Instruction::AdjustLife(Box::new(AdjustLifeSpec {
+                players: ps,
+                op: spellwake_engine::toolbox::LifeOp::ExchangeWithStat {
+                    object: Box::new(obj_q),
+                    stat: eng_stat,
+                },
+                bind_amount: None,
+            })));
+            Ok(())
+        }
+
         v2::Effect::BecomeBlockedBy { attackers, blocker } => {
             let atk_query = lower_subject_to_query(attackers, acc, ctx)?;
             let blk_query = lower_subject_to_query(blocker, acc, ctx)?;

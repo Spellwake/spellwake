@@ -839,14 +839,15 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
             collect_object_query_bindings(query, out);
         }
         Instruction::UpdateStateTrack { key, op } => {
-            match &key.scope {
+            match key.scope.unwrap_inner() {
                 crate::toolbox::StateTrackScope::Player(p) => {
                     collect_player_selector_bindings(p, out);
                 }
                 crate::toolbox::StateTrackScope::Object(q) => {
                     collect_object_query_bindings(q, out);
                 }
-                crate::toolbox::StateTrackScope::Global => {}
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => {}
             }
             match op {
                 crate::toolbox::StateTrackOp::SetInt(v)
@@ -1049,8 +1050,9 @@ fn collect_object_query_bindings(query: &ObjectQuery, out: &mut BTreeSet<Binding
                 collect_object_query_bindings(a, out);
             }
         }
-        ObjectQuery::StateTrackObjects { key, .. } => match &key.scope {
-            crate::toolbox::StateTrackScope::Global => {}
+        ObjectQuery::StateTrackObjects { key, .. } => match key.scope.unwrap_inner() {
+            crate::toolbox::StateTrackScope::Global
+            | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => {}
             crate::toolbox::StateTrackScope::Player(p) => collect_player_selector_bindings(p, out),
             crate::toolbox::StateTrackScope::Object(q) => collect_object_query_bindings(q, out),
         },
@@ -1364,14 +1366,15 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
         ValueExpr::QueryCount(q) | ValueExpr::QueryAggregate { query: q, .. } => {
             collect_object_query_bindings(q, out);
         }
-        ValueExpr::StateTrackInt(key) => match &key.scope {
+        ValueExpr::StateTrackInt(key) => match key.scope.unwrap_inner() {
             crate::toolbox::StateTrackScope::Player(p) => {
                 collect_player_selector_bindings(p, out);
             }
             crate::toolbox::StateTrackScope::Object(q) => {
                 collect_object_query_bindings(q, out);
             }
-            crate::toolbox::StateTrackScope::Global => {}
+            crate::toolbox::StateTrackScope::Global
+            | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => {}
         },
         ValueExpr::LastCountersPlaced { .. } => {}
         ValueExpr::ChoiceHistoryCount {

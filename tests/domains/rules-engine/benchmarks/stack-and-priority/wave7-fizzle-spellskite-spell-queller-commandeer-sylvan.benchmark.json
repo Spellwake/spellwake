@@ -1,0 +1,635 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/wave7-fizzle-spellskite-spell-queller-commandeer-sylvan",
+  "title": "Wave 7 Stack & Targeting: Cryptic Command Fizzle, Seeds of Strength Triple-Target, Spellskite Illegal Redirect, Spell Queller Exiles Supreme Verdict, Gilded Drake Exchange Failure",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.3",
+        "summary": "The same target can be chosen multiple times if the word target appears multiple times."
+      },
+      {
+        "rule": "115.7a",
+        "summary": "Changing a spells target to an illegal target does nothing on resolution."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell are illegal on resolution, the entire spell fails to resolve."
+      },
+      {
+        "rule": "701.12a",
+        "summary": "If either object in an exchange is no longer on the battlefield, the exchange does nothing."
+      },
+      {
+        "rule": "701.13a",
+        "summary": "Exiling a spell from the stack is not countering it."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+  },
+  "required_capabilities": [
+    "stack.fizzle",
+    "stack.target-redirect",
+    "stack.exile-uncounterable",
+    "stack.exchange-control"
+  ],
+  "cards": {
+    "cryptic": {
+      "name": "Cryptic Command",
+      "oracle_id": "a3e51a35-09df-4189-b131-08a21e6a557d",
+      "mana_cost": "{1}{U}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Choose two \u2014\n\u2022 Counter target spell.\n\u2022 Return target permanent to its owner's hand.\n\u2022 Tap all creatures your opponents control.\n\u2022 Draw a card."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "seeds": {
+      "name": "Seeds of Strength",
+      "oracle_id": "dd3d4d96-1e88-49e1-8276-7f62c22ad91a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +1/+1 until end of turn.\nTarget creature gets +1/+1 until end of turn.\nTarget creature gets +1/+1 until end of turn."
+    },
+    "bear": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "spellskite": {
+      "name": "Spellskite",
+      "oracle_id": "e0aa6ce0-ca31-433b-ac6c-32b8675cdb71",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature \u2014 Phyrexian Horror",
+      "oracle_text": "{U/P}: Change a target of target spell or ability to this creature. ({U/P} can be paid with either {U} or 2 life.)",
+      "power": "0",
+      "toughness": "4"
+    },
+    "lava_spike": {
+      "name": "Lava Spike",
+      "oracle_id": "2837888c-bfa8-4955-9334-0605ad409f7e",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery \u2014 Arcane",
+      "oracle_text": "Lava Spike deals 3 damage to target player or planeswalker."
+    },
+    "queller": {
+      "name": "Spell Queller",
+      "oracle_id": "135135f2-1643-40db-91f2-bb7b956d212c",
+      "mana_cost": "{1}{W}{U}",
+      "type_line": "Creature \u2014 Spirit",
+      "oracle_text": "Flash\nFlying\nWhen this creature enters, exile target spell with mana value 4 or less.\nWhen this creature leaves the battlefield, the exiled card's owner may cast that card without paying its mana cost.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "verdict": {
+      "name": "Supreme Verdict",
+      "oracle_id": "0230de18-8d15-4cfa-9d42-7ccddd9f9570",
+      "mana_cost": "{1}{W}{W}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "This spell can't be countered.\nDestroy all creatures."
+    },
+    "drake": {
+      "name": "Gilded Drake",
+      "oracle_id": "7f06c098-6482-4bf3-a9a1-110d6d5b5703",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature \u2014 Drake",
+      "oracle_text": "Flying\nWhen this creature enters, exchange control of this creature and up to one target creature an opponent controls. If you don't or can't make an exchange, sacrifice this creature. This ability still resolves if its target becomes illegal.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    }
+  },
+  "cases": [
+    {
+      "id": "cryptic-command-fizzles-draws-zero-cards",
+      "name": "Cryptic Command (Counter + Draw) fizzles and draws 0 cards when targeted spell leaves stack",
+      "summary": "CR 608.2b: Because Cryptic Commands sole target became illegal, none of its effects (including Draw a card) happen.",
+      "rules": [
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "p2",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cs",
+            "card": "counterspell",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cryptic",
+            "card": "cryptic",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "shock",
+            "target": "p1",
+            "description": "P2 casts Shock targeting P1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "p2",
+            "description": "P2 passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "cryptic",
+            "target": "shock",
+            "description": "P1 casts Cryptic Command choosing mode 1 and mode 4 (Counter target spell + Draw a card) targeting Shock."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "p1",
+            "description": "P1 passes priority."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "cs",
+            "target": "shock",
+            "description": "P2 counters their own Shock."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p2",
+            "description": "Counterspell counters Shock; Cryptic Command fizzles."
+          },
+          "checkpoint": {
+            "id": "cryptic-fizzled-0-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "cryptic",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "seeds-of-strength-targets-same-creature-three-times",
+      "name": "Seeds of Strength targets the same Grizzly Bears 3 times for +3/+3 -> 5/5",
+      "summary": "CR 115.3: Three separate instances of the word target allow targeting the same creature three times.",
+      "rules": [
+        "115.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "seeds",
+            "card": "seeds",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "seeds",
+            "targets": [
+              "bear",
+              "bear",
+              "bear"
+            ],
+            "description": "P1 casts Seeds of Strength targeting Grizzly Bears three times."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Seeds of Strength resolves."
+          },
+          "checkpoint": {
+            "id": "bear-is-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "spellskite-illegal-lava-spike-redirect-noop",
+      "name": "Spellskite legally activates on Lava Spike, but resolution leaves Lava Spike targeting P1",
+      "summary": "CR 115.7a: Spellskite can target any spell on the stack, but cannot become the target of a player-only spell on resolution.",
+      "rules": [
+        "115.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "p2",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "skite",
+            "card": "spellskite",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spike",
+            "card": "lava_spike",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "spike",
+            "target": "p1",
+            "description": "P2 casts Lava Spike targeting P1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "p2",
+            "description": "P2 passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "skite",
+            "target": "spike",
+            "description": "P1 activates Spellskite targeting Lava Spike."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Spellskite ability does nothing; Lava Spike still hits P1 for 3."
+          },
+          "checkpoint": {
+            "id": "p1-takes-3-from-lava-spike",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "spell-queller-exiles-uncounterable-supreme-verdict",
+      "name": "Spell Queller exiles uncounterable Supreme Verdict off the stack",
+      "summary": "CR 701.13a: Spell Queller exiles target spell with MV <= 4 without countering it, bypassing Supreme Verdicts cant be countered.",
+      "rules": [
+        "701.13a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "U": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "verdict",
+            "card": "verdict",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "queller",
+            "card": "queller",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "verdict",
+            "description": "P1 casts Supreme Verdict."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "p1",
+            "description": "P1 passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "queller",
+            "description": "P2 flashes in Spell Queller."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p2",
+            "target": "verdict",
+            "description": "Spell Queller enters and exiles Supreme Verdict."
+          },
+          "checkpoint": {
+            "id": "verdict-exiled-bear-alive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "verdict",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "gilded-drake-exchange-fails-when-bounced",
+      "name": "Bouncing Gilded Drake in response to its ETB causes exchange of control to do nothing",
+      "summary": "CR 701.12a: Because Gilded Drake is no longer on the battlefield when its ETB resolves, no exchange occurs and P2 keeps Grizzly Bears.",
+      "rules": [
+        "701.12a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "drake",
+            "card": "drake",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "drake",
+            "description": "P1 casts Gilded Drake."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "p1",
+            "target": "bear",
+            "description": "Gilded Drake resolves; ETB targets P2s Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "unsummon",
+            "target": "drake",
+            "description": "P1 bounces Gilded Drake in response to its ETB."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Unsummon returns Drake; ETB exchange fails."
+          },
+          "checkpoint": {
+            "id": "p2-keeps-bear",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "drake",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bear",
+                "controller": "p2"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

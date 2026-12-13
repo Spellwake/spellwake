@@ -1511,75 +1511,10 @@ impl EffectWindow {
         if frame.revision != self.revision || frame.chooser != self.window.active_player() {
             return Err(EffectError::WrongDecisionKind);
         }
-        let chosen: BTreeSet<ObjectId> = objects.iter().copied().collect();
-        if chosen.len() != objects.len() || !chosen.iter().all(|id| frame.objects.contains(id)) {
+        if !frame.is_valid_keep_tapped(&objects) {
             return Err(EffectError::IllegalTarget);
         }
-        for (candidates, max_untap) in &frame.untap_caps {
-            let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
-            if untapping > *max_untap {
-                return Err(EffectError::IllegalTarget);
-            }
-        }
-        // CR 502.3 / Winter Orb / Static Orb / Storage Matrix: verify there exists a valid
-        // assignment of one chosen type group per Storage Matrix rule such that:
-        // (1) every untapping governed permanent belongs to the chosen group, and
-        // (2) no non-optional kept-tapped permanent could be untapped without violating either
-        //     a chosen type group or an active untap cap.
-        fn has_valid_type_assignment<'a>(
-            idx: usize,
-            frame: &'a UntapKeepTappedFrame,
-            chosen: &BTreeSet<ObjectId>,
-            picked: &mut Vec<&'a Vec<ObjectId>>,
-        ) -> bool {
-            if idx == frame.untap_type_choices.len() {
-                for &kept in chosen {
-                    if frame.optional_objects.contains(&kept) {
-                        continue;
-                    }
-                    let allowed_by_type_choices =
-                        frame.untap_type_choices.iter().zip(picked.iter()).all(
-                            |((governed, _), group)| {
-                                !governed.contains(&kept) || group.contains(&kept)
-                            },
-                        );
-                    let can_untap = allowed_by_type_choices
-                        && frame.untap_caps.iter().all(|(candidates, max_untap)| {
-                            if !candidates.contains(&kept) {
-                                return true;
-                            }
-                            let untapping =
-                                candidates.iter().filter(|id| !chosen.contains(id)).count();
-                            untapping < *max_untap
-                        });
-                    if can_untap {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            let (governed, groups) = &frame.untap_type_choices[idx];
-            for group in groups {
-                let covers_untapping = governed
-                    .iter()
-                    .filter(|id| !chosen.contains(id))
-                    .all(|id| group.contains(id));
-                if !covers_untapping {
-                    continue;
-                }
-                picked.push(group);
-                if has_valid_type_assignment(idx + 1, frame, chosen, picked) {
-                    return true;
-                }
-                picked.pop();
-            }
-            false
-        }
-        let mut picked = Vec::with_capacity(frame.untap_type_choices.len());
-        if !has_valid_type_assignment(0, frame, &chosen, &mut picked) {
-            return Err(EffectError::IllegalTarget);
-        }
-        self.untap_keep_tapped = Some(chosen);
+        self.untap_keep_tapped = Some(objects.into_iter().collect());
         Ok(())
     }
     fn untap_with_context(

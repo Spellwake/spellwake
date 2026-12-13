@@ -1988,6 +1988,30 @@ pub enum PlayerAction {
     DiscardSpecialAction {
         source: PlayerHandle,
     },
+    /// CR 116.2e: Pay a static ability's ignore cost (e.g. Leonin Arbiter `{2}`) as a special action.
+    PayToIgnoreStatic {
+        source: PlayerHandle,
+        ability: u64,
+        #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+        payment: Option<PlayerPayment>,
+    },
+    /// CR 103.2b / 702.139a: Reveal a companion card from outside the game.
+    RevealCompanion {
+        card: PlayerHandle,
+    },
+    /// CR 116.2g / 702.139a: Pay `{3}` at sorcery speed to put a revealed companion into hand.
+    CompanionPutIntoHand {
+        card: PlayerHandle,
+        #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+        payment: Option<PlayerPayment>,
+    },
+    /// Unstable: Activate Augment from hand onto a Host creature you control.
+    Augment {
+        source: PlayerHandle,
+        host: PlayerHandle,
+        #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+        payment: Option<PlayerPayment>,
+    },
     Pass {},
     Choose {
         decision: PlayerHandle,
@@ -2106,7 +2130,10 @@ impl PlayerAction {
             | Self::Cycle { payment, .. }
             | Self::ActivateUntargetedX { payment, .. }
             | Self::ActivateUntargetedAbility { payment, .. }
-            | Self::Transmute { payment, .. } => payment.as_ref().is_none_or(PlayerPayment::valid),
+            | Self::Transmute { payment, .. }
+            | Self::PayToIgnoreStatic { payment, .. }
+            | Self::CompanionPutIntoHand { payment, .. }
+            | Self::Augment { payment, .. } => payment.as_ref().is_none_or(PlayerPayment::valid),
             Self::TurnFaceUp {
                 payment,
                 selected_objects,

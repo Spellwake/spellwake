@@ -3430,6 +3430,50 @@ impl EffectWindow {
                 _ => Err(EffectError::InconsistentProgram),
             },
             ValueExpr::CounterCount { subject, kind } => match subject {
+                CounterSubjectRef::GrantingSource => {
+                    let granting_id = explicit_entry
+                        .or_else(|| self.window.resolving())
+                        .map(|entry| entry.id())
+                        .and_then(|eid| self.payloads.get(&eid))
+                        .and_then(|payload| match payload {
+                            StackPayload::Instructions(p) => p.activated_ability.as_ref(),
+                            _ => None,
+                        })
+                        .and_then(crate::characteristics::ActivationOriginPath::granting_object)
+                        .or(explicit_source)
+                        .or_else(|| {
+                            self.entry_source_object(
+                                explicit_entry.or_else(|| self.window.resolving()),
+                            )
+                        });
+                    if let Some(id) = granting_id {
+                        if self.window.cards().get(id).is_some() {
+                            return Ok(match kind {
+                                Some(k) => self.counters_of_kind(id, *k),
+                                None => self.characteristics.total_permanent_counters(id),
+                            });
+                        }
+                        if let Some(app) = self.departed_reflexive_sources.get(&id) {
+                            return Ok(match kind {
+                                Some(CounterKind::PlusOne) => app
+                                    .battlefield_counters
+                                    .as_ref()
+                                    .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                                Some(other) => app
+                                    .battlefield_all_counters
+                                    .as_ref()
+                                    .and_then(|map| map.get(other))
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()),
+                                None => app
+                                    .battlefield_total_counters
+                                    .clone()
+                                    .unwrap_or_else(|| 0.into()),
+                            });
+                        }
+                    }
+                    Ok(0.into())
+                }
                 CounterSubjectRef::AbilitySource => {
                     if let Some(source_id) = explicit_source {
                         if self.window.cards().get(source_id).is_some() {

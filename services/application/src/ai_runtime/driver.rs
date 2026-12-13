@@ -1031,6 +1031,10 @@ fn summarize_action(action: &PlayerAction) -> String {
         PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
         PlayerAction::Transmute { .. } => "transmute".to_owned(),
         PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
+        PlayerAction::PayToIgnoreStatic { .. } => "pay-to-ignore-static".to_owned(),
+        PlayerAction::RevealCompanion { .. } => "reveal-companion".to_owned(),
+        PlayerAction::CompanionPutIntoHand { .. } => "companion-put-into-hand".to_owned(),
+        PlayerAction::Augment { .. } => "augment".to_owned(),
         PlayerAction::ActivateAbility { .. }
         | PlayerAction::ActivateUntargetedAbility { .. }
         | PlayerAction::ActivateWithCreatures { .. }

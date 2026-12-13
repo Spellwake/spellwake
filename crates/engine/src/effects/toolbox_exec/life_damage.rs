@@ -352,12 +352,7 @@ impl EffectWindow {
                                 && self.life_gain_prohibitions(current)?.contains(&seat);
                             if !blocked {
                                 let part = if use_power {
-                                    crate::characteristics::ResolvedPart::SetPT(
-                                        crate::characteristics::PowerToughness {
-                                            power: life,
-                                            toughness: tgh,
-                                        },
-                                    )
+                                    crate::characteristics::ResolvedPart::SetPower(life)
                                 } else {
                                     crate::characteristics::ResolvedPart::SetToughness(life)
                                 };

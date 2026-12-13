@@ -223,6 +223,44 @@ pub enum StateTrackScope {
     Global,
     Player(Box<PlayerSelector>),
     Object(Box<ObjectQuery>),
+    /// Isolates the track name to a specific resolution instance (stack entry id or
+    /// inline replacement execution id), matching [`TagKey::ResolvingInstance`] so
+    /// overlapping delayed/reflexive triggers of the same card never overwrite each
+    /// other's state tracks (CR 603.7c).
+    ResolvingInstance {
+        inner: Box<StateTrackScope>,
+        materialized: Option<u64>,
+    },
+}
+
+impl StateTrackScope {
+    /// Return the underlying concrete scope (`Global`, `Player`, or `Object`), unwrapping
+    /// any [`StateTrackScope::ResolvingInstance`] wrapper.
+    #[must_use]
+    pub fn unwrap_inner(&self) -> &Self {
+        match self {
+            Self::ResolvingInstance { inner, .. } => inner.unwrap_inner(),
+            other => other,
+        }
+    }
+
+    /// Materialize symbolic resolution-instance scoping for `instance_id`.
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        match self {
+            Self::Global => {}
+            Self::Player(p) => p.materialize_instance_tags(instance_id),
+            Self::Object(q) => q.materialize_instance_tags(instance_id),
+            Self::ResolvingInstance {
+                inner,
+                materialized,
+            } => {
+                inner.materialize_instance_tags(instance_id);
+                if materialized.is_none() {
+                    *materialized = Some(instance_id);
+                }
+            }
+        }
+    }
 }
 
 /// Program-time specification of a state track key.
@@ -233,12 +271,20 @@ pub struct StateTrackKeySpec {
 }
 
 impl StateTrackKeySpec {
-    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
-        match &mut self.scope {
-            StateTrackScope::Global => {}
-            StateTrackScope::Player(p) => p.materialize_instance_tags(instance_id),
-            StateTrackScope::Object(q) => q.materialize_instance_tags(instance_id),
+    /// Construct a resolution-instance-isolated state track key spec (CR 603.7c).
+    #[must_use]
+    pub fn resolving_instance(scope: StateTrackScope, name: impl Into<String>) -> Self {
+        Self {
+            scope: StateTrackScope::ResolvingInstance {
+                inner: Box::new(scope),
+                materialized: None,
+            },
+            name: name.into(),
         }
+    }
+
+    pub fn materialize_instance_tags(&mut self, instance_id: u64) {
+        self.scope.materialize_instance_tags(instance_id);
     }
 }
 

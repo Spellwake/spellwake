@@ -5141,8 +5141,26 @@ impl BenchmarkSession {
                         let count = usize::from(*min).max(1);
                         PromptChoiceReply::Options(vec![idx; count])
                     }
-                    ResolvedPromptDomain::Number { min, .. } => {
-                        PromptChoiceReply::Number(min.clone())
+                    ResolvedPromptDomain::Number { min, max } => {
+                        let pick_max = hint
+                            .map(|h| h.description.to_ascii_lowercase())
+                            .or_else(|| {
+                                self.last_step_hint
+                                    .as_ref()
+                                    .map(|h| h.description.to_ascii_lowercase())
+                            })
+                            .is_some_and(|d| {
+                                !d.contains("decline")
+                                    && !d.contains("draw 0")
+                                    && (d.contains("delayed")
+                                        || d.contains("up to")
+                                        || d.contains("draw"))
+                            });
+                        if pick_max && max > min {
+                            PromptChoiceReply::Number(max.clone())
+                        } else {
+                            PromptChoiceReply::Number(min.clone())
+                        }
                     }
                     ResolvedPromptDomain::Color { allowed } => {
                         let color_words: &[(ManaType, &str)] = &[
@@ -6631,7 +6649,8 @@ impl BenchmarkSession {
             && !desc_low.contains("escape")
             && (desc_low.contains("alternative cost")
                 || desc_low.contains("granted evoke")
-                || desc_low.contains("without paying its mana cost"))
+                || desc_low.contains("without paying its mana cost")
+                || desc_low.contains("via "))
         {
             let cards = self.game.execution().window().cards();
             let mut found_alt_src = None;
@@ -6751,6 +6770,48 @@ impl BenchmarkSession {
                         CastResource::SacrificeForSpell(obj.id())
                     };
                     cp.objects.push(res);
+                }
+            }
+        }
+
+        // Delve graveyard exile resources (CR 702.66a).
+        if eff_prog.printed_keywords.contains(&KeywordAbility::Delve)
+            && !cp.use_alternative
+            && cp.alternative_cost_source.is_none()
+        {
+            let explicit_delve: Vec<ObjectId> = action
+                .get("delve")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .filter_map(|al| self.object_of(al).ok().map(GameObject::id))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !explicit_delve.is_empty() {
+                for oid in explicit_delve {
+                    cp.objects.push(CastResource::Delve(oid));
+                }
+            } else if desc_low.contains("delv") {
+                let generic_max = match &eff_prog.kind {
+                    ProgramKind::Spell(s) => s.cost.generic.to_usize().unwrap_or(0),
+                    _ => 0,
+                };
+                if generic_max > 0 {
+                    let mut gy_cards: Vec<ObjectId> = self
+                        .game
+                        .execution()
+                        .window()
+                        .cards()
+                        .iter()
+                        .filter(|o| o.zone() == ObjectZone::Graveyard(actor) && o.id() != spell_obj)
+                        .map(GameObject::id)
+                        .collect();
+                    gy_cards.sort();
+                    for oid in gy_cards.into_iter().take(generic_max) {
+                        cp.objects.push(CastResource::Delve(oid));
+                    }
                 }
             }
         }
@@ -7552,7 +7613,10 @@ impl BenchmarkSession {
                 }
             }
         } else if needs_resources {
-            let first_target = if has_perm_bounds {
+            let first_target = if cp.fused {
+                cp.fixed_targets = base_targets.to_vec();
+                None
+            } else if has_perm_bounds {
                 cp.permanent_targets = base_targets.to_vec();
                 None
             } else if is_multi_target {
@@ -9341,10 +9405,43 @@ impl BenchmarkSession {
                     .get(src_id)
                     .ok_or_else(|| format!("'{src}' not evaluated"))?;
                 let mana_abilities = view.mana_abilities();
-                let ability = mana_abilities
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| format!("'{src}' has no mana ability"))?;
+                let Some(ability) = mana_abilities.into_iter().next() else {
+                    // CR 605.1a / 605.3b: Activated abilities that could add mana, have no
+                    // targets, and aren't loyalty abilities (e.g. Chromatic Sphere) are mana
+                    // abilities stored in `printed_text.activated` and resolve immediately.
+                    let act_mana = view
+                        .printed_text
+                        .activated
+                        .iter()
+                        .find(|ab| {
+                            view.abilities.activated.contains(&ab.id) && ab.is_mana_ability(false)
+                        })
+                        .cloned()
+                        .ok_or_else(|| format!("'{src}' has no mana ability"))?;
+                    let pay_opt = if act_mana.mana_cost == ManaCost::free() {
+                        None
+                    } else {
+                        Some(self.build_mana_payment(actor, &act_mana.mana_cost)?)
+                    };
+                    let cmd = GameCommand::ActivateUntargetedAbility {
+                        source: src_id,
+                        ability: act_mana.id,
+                        payment: pay_opt,
+                    };
+                    self.try_advance(actor, cmd)?;
+                    while matches!(
+                        self.game.pending_decision().map(|d| d.frame()),
+                        Some(
+                            RuleFrame::ManaColor(_)
+                                | RuleFrame::ResolutionManaColor(_)
+                                | RuleFrame::PromptChoice(_)
+                        )
+                    ) {
+                        self.handle_pending_decision(Some(&hint))?;
+                    }
+                    self.last_step_hint = Some(hint.clone());
+                    return Ok(());
+                };
                 let mut sac_objs = Vec::new();
                 if let Some(sac_alias) = &hint.sacrifice
                     && let Ok(obj) = self.object_of(sac_alias)
@@ -9879,12 +9976,31 @@ impl BenchmarkSession {
                                 restricted_mana: Vec::new(),
                             }
                         }
-                        _ => GameCommand::ActivateGranted {
-                            source: src_id,
-                            effect: effect_key,
-                            target: granted_target,
-                            payment: pay_opt,
-                        },
+                        _ => {
+                            let sac_objs: Vec<ObjectId> = hint
+                                .sacrifice
+                                .as_deref()
+                                .and_then(|al| self.object_of(al).ok().map(GameObject::id))
+                                .into_iter()
+                                .collect();
+                            if !sac_objs.is_empty() {
+                                GameCommand::ActivateWithCostObjects {
+                                    source: src_id,
+                                    ability: granted_ab.id,
+                                    granting_effect: Some(effect_key),
+                                    target: granted_target,
+                                    objects: sac_objs,
+                                    payment: pay_opt,
+                                }
+                            } else {
+                                GameCommand::ActivateGranted {
+                                    source: src_id,
+                                    effect: effect_key,
+                                    target: granted_target,
+                                    payment: pay_opt,
+                                }
+                            }
+                        }
                     };
                     let res = self.try_advance(actor, cmd);
                     if kind == "attempt-illegal-activation" {
@@ -10182,6 +10298,18 @@ impl BenchmarkSession {
                                 || desc_low.contains("level 3 ability"))
                                 && *idx == 1
                             {
+                                score += 120;
+                            }
+                            let ordinal_match = ((desc_low.contains("first ability")
+                                || ab_hint_low.contains("first ability"))
+                                && *idx == 0)
+                                || ((desc_low.contains("second ability")
+                                    || ab_hint_low.contains("second ability"))
+                                    && *idx == 1)
+                                || ((desc_low.contains("third ability")
+                                    || ab_hint_low.contains("third ability"))
+                                    && *idx == 2);
+                            if ordinal_match {
                                 score += 120;
                             }
                             if ab.source_cost == SourceCost::Tap

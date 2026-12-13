@@ -13141,10 +13141,26 @@ pub(crate) fn lower_spell_filter(
     let mut ordinal_this_turn: Option<NonZeroU32> = None;
     let mut special = SpellSpecialFilter::None;
 
-    // Inspect cast-origin zone constraint.
+    // Inspect cast-origin zone constraint (preserving explicit ZoneOwner on owner-scoped zones).
     if cleaned.zones.len() > 1 {
         let mut mask = 0u8;
+        let mut shared_owner: Option<v2::ZoneOwner> = None;
+        let mut owner_mixed = false;
         for zone in cleaned.zones.drain(..) {
+            match zone.owner {
+                v2::ZoneOwner::Default => {}
+                v2::ZoneOwner::Any => {
+                    if shared_owner.is_some() {
+                        owner_mixed = true;
+                    }
+                    shared_owner = Some(v2::ZoneOwner::Any);
+                }
+                specific => match shared_owner {
+                    None => shared_owner = Some(specific),
+                    Some(prev) if prev == specific => {}
+                    Some(_) => owner_mixed = true,
+                },
+            }
             mask |= match zone.zone {
                 v2::ZoneKind::Hand => SpellCastZoneFilter::ZONE_HAND,
                 v2::ZoneKind::Graveyard => SpellCastZoneFilter::ZONE_GRAVEYARD,
@@ -13168,10 +13184,36 @@ pub(crate) fn lower_spell_filter(
                 }
             };
         }
+        if !owner_mixed && cleaned.owner.is_none() {
+            match shared_owner {
+                Some(v2::ZoneOwner::You) => {
+                    cleaned.owner = Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+                }
+                Some(v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
+                    cleaned.owner =
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent);
+                }
+                _ => {}
+            }
+        }
         if mask != 0 {
             cast_zone = SpellCastZoneFilter::ZoneMask(mask);
         }
     } else if let Some(zone) = cleaned.zones.pop() {
+        if cleaned.owner.is_none()
+            && !matches!(zone.zone, v2::ZoneKind::Stack | v2::ZoneKind::Library)
+        {
+            match zone.owner {
+                v2::ZoneOwner::You => {
+                    cleaned.owner = Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+                }
+                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                    cleaned.owner =
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent);
+                }
+                _ => {}
+            }
+        }
         cast_zone = match zone.zone {
             v2::ZoneKind::Stack => SpellCastZoneFilter::Any,
             v2::ZoneKind::Library => match zone.owner {
@@ -13486,6 +13528,7 @@ pub(crate) fn lower_spell_filter(
         ordinal_this_turn,
         special,
         card_only: filter.any_card && !filter.any_spell,
+        triggered_only: filter.is_triggered_ability,
     })
 }
 

@@ -765,11 +765,175 @@ impl UntapKeepTappedFrame {
     pub fn objects(&self) -> &[ObjectId] {
         &self.objects
     }
+    pub fn optional_objects(&self) -> &BTreeSet<ObjectId> {
+        &self.optional_objects
+    }
     pub fn untap_caps(&self) -> &[(Vec<ObjectId>, usize)] {
         &self.untap_caps
     }
     pub fn untap_type_choices(&self) -> &[(Vec<ObjectId>, Vec<Vec<ObjectId>>)] {
         &self.untap_type_choices
+    }
+
+    /// Verify whether keeping exactly `objects` tapped satisfies CR 502.3 voluntary
+    /// keep-tapped choices, all active untap caps (Winter Orb, Static Orb, Hokori), and
+    /// all active type-group choices (Storage Matrix).
+    #[must_use]
+    pub fn is_valid_keep_tapped(&self, objects: &[ObjectId]) -> bool {
+        let chosen: BTreeSet<ObjectId> = objects.iter().copied().collect();
+        if chosen.len() != objects.len() || !chosen.iter().all(|id| self.objects.contains(id)) {
+            return false;
+        }
+        for (candidates, max_untap) in &self.untap_caps {
+            let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
+            if untapping > *max_untap {
+                return false;
+            }
+        }
+        fn has_valid_type_assignment<'a>(
+            idx: usize,
+            frame: &'a UntapKeepTappedFrame,
+            chosen: &BTreeSet<ObjectId>,
+            picked: &mut Vec<&'a Vec<ObjectId>>,
+        ) -> bool {
+            if idx == frame.untap_type_choices.len() {
+                for &kept in chosen {
+                    if frame.optional_objects.contains(&kept) {
+                        continue;
+                    }
+                    let allowed_by_type_choices =
+                        frame.untap_type_choices.iter().zip(picked.iter()).all(
+                            |((governed, _), group)| {
+                                !governed.contains(&kept) || group.contains(&kept)
+                            },
+                        );
+                    let can_untap = allowed_by_type_choices
+                        && frame.untap_caps.iter().all(|(candidates, max_untap)| {
+                            if !candidates.contains(&kept) {
+                                return true;
+                            }
+                            let untapping =
+                                candidates.iter().filter(|id| !chosen.contains(id)).count();
+                            untapping < *max_untap
+                        });
+                    if can_untap {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            let (governed, groups) = &frame.untap_type_choices[idx];
+            for group in groups {
+                let covers_untapping = governed
+                    .iter()
+                    .filter(|id| !chosen.contains(id))
+                    .all(|id| group.contains(id));
+                if !covers_untapping {
+                    continue;
+                }
+                picked.push(group);
+                if has_valid_type_assignment(idx + 1, frame, chosen, picked) {
+                    return true;
+                }
+                picked.pop();
+            }
+            false
+        }
+        let mut picked = Vec::with_capacity(self.untap_type_choices.len());
+        has_valid_type_assignment(0, self, &chosen, &mut picked)
+    }
+
+    /// Deterministically compute a valid keep-tapped selection maximizing untapped permanents
+    /// under all active untap caps and Storage Matrix type-group constraints.
+    #[must_use]
+    pub fn sample_valid_keep_tapped(&self) -> Vec<ObjectId> {
+        // Deduplicate identical Storage Matrix `(governed, groups)` constraints so multiple
+        // copies on the battlefield never cause exponential search blowup.
+        let mut unique_choices: Vec<&(Vec<ObjectId>, Vec<Vec<ObjectId>>)> = Vec::new();
+        for choice in &self.untap_type_choices {
+            if !unique_choices.contains(&choice) {
+                unique_choices.push(choice);
+            }
+        }
+        let min_keep = self.minimum_keep_tapped();
+
+        fn build_for_picked(
+            frame: &UntapKeepTappedFrame,
+            unique_choices: &[&(Vec<ObjectId>, Vec<Vec<ObjectId>>)],
+            picked: &[&Vec<ObjectId>],
+        ) -> Option<Vec<ObjectId>> {
+            let mut untap_counts = vec![0usize; frame.untap_caps.len()];
+            let mut kept = Vec::new();
+            for &id in &frame.objects {
+                let allowed_by_type = unique_choices
+                    .iter()
+                    .zip(picked.iter())
+                    .all(|((governed, _), group)| !governed.contains(&id) || group.contains(&id));
+                let allowed_by_caps = frame
+                    .untap_caps
+                    .iter()
+                    .enumerate()
+                    .all(|(i, (cands, max_u))| !cands.contains(&id) || untap_counts[i] < *max_u);
+                if allowed_by_type && allowed_by_caps {
+                    for (i, (cands, _)) in frame.untap_caps.iter().enumerate() {
+                        if cands.contains(&id) {
+                            untap_counts[i] += 1;
+                        }
+                    }
+                } else {
+                    kept.push(id);
+                }
+            }
+            frame.is_valid_keep_tapped(&kept).then_some(kept)
+        }
+        fn search<'a>(
+            idx: usize,
+            frame: &'a UntapKeepTappedFrame,
+            unique_choices: &[&'a (Vec<ObjectId>, Vec<Vec<ObjectId>>)],
+            min_keep: usize,
+            picked: &mut Vec<&'a Vec<ObjectId>>,
+            best: &mut Option<Vec<ObjectId>>,
+        ) {
+            if best.as_ref().is_some_and(|b| b.len() <= min_keep) {
+                return;
+            }
+            if idx == unique_choices.len() {
+                if let Some(cand) = build_for_picked(frame, unique_choices, picked)
+                    && best.as_ref().is_none_or(|b| cand.len() < b.len())
+                {
+                    *best = Some(cand);
+                }
+                return;
+            }
+            for group in &unique_choices[idx].1 {
+                picked.push(group);
+                search(idx + 1, frame, unique_choices, min_keep, picked, best);
+                picked.pop();
+            }
+        }
+        let mut picked = Vec::with_capacity(unique_choices.len());
+        let mut best = None;
+        search(0, self, &unique_choices, min_keep, &mut picked, &mut best);
+        best.unwrap_or_else(|| self.objects.clone())
+    }
+
+    /// Lower bound on how many objects must be kept tapped under active untap caps and
+    /// Storage Matrix type-group choices.
+    #[must_use]
+    pub fn minimum_keep_tapped(&self) -> usize {
+        let mut min_keep = 0usize;
+        for (cands, max_u) in &self.untap_caps {
+            min_keep = min_keep.max(cands.len().saturating_sub(*max_u));
+        }
+        for (governed, groups) in &self.untap_type_choices {
+            let best_cover = groups
+                .iter()
+                .map(|g| governed.iter().filter(|id| g.contains(id)).count())
+                .max()
+                .unwrap_or(0);
+            min_keep = min_keep.max(governed.len().saturating_sub(best_cover));
+        }
+        min_keep
     }
 }
 
@@ -21704,11 +21868,11 @@ impl EffectWindow {
                     .find(|entry| entry.id() == id)
                     .is_some_and(|entry| {
                         if include_abilities
-                            && matches!(
-                                entry.kind(),
-                                StackKind::ActivatedAbility { .. }
-                                    | StackKind::TriggeredAbility { .. }
-                            )
+                            && match entry.kind() {
+                                StackKind::TriggeredAbility { .. } => true,
+                                StackKind::ActivatedAbility { .. } => !filter.triggered_only,
+                                _ => false,
+                            }
                         {
                             let target_ok = match filter.target_shape {
                                 crate::program::SpellTargetShape::Any => true,

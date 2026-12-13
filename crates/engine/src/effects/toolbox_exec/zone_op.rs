@@ -156,17 +156,23 @@ impl EffectWindow {
         &mut self,
         to_move: &[(ObjectId, ObjectDestination)],
     ) -> Result<Vec<crate::object_identity::ObjectMovement>, EffectError> {
-        // CR 111.8 / CR 707.10a: a token that has left the battlefield (or a spell copy that has
-        // left the stack) cannot move to another zone and remains in its current zone instead.
+        // CR 111.8 / CR 707.10a / CR 101.2 / CR 614.6:
+        // - A token/spell-copy that has left the battlefield/stack cannot move again.
+        // - A move prevented by a prohibition or zone replacement that leaves the object in its
+        //   current zone (e.g. Grafdigger's Cage keeping a creature card in graveyard/library) is
+        //   a clean no-op rather than an ObjectIdentityError::SameZone fault.
         let filtered: Vec<(ObjectId, ObjectDestination)> = to_move
             .iter()
             .copied()
-            .filter(|(id, _)| {
-                !self
-                    .window
-                    .cards()
-                    .get(*id)
-                    .is_some_and(|obj| self.window.cards().is_departed_token_or_copy(obj))
+            .filter(|(id, dest)| {
+                self.window.cards().get(*id).is_some_and(|obj| {
+                    if self.window.cards().is_departed_token_or_copy(obj) {
+                        return false;
+                    }
+                    let (target_zone, _) = dest.placement(obj.owner());
+                    target_zone != obj.zone()
+                        || matches!(target_zone, ObjectZone::Exile | ObjectZone::Command)
+                })
             })
             .collect();
         if filtered.is_empty() {
@@ -1376,6 +1382,16 @@ impl EffectWindow {
                         }
                         replacement_batch = Some(batch);
                     }
+                    // CR 101.2 / CR 614.6: If a zone-entry prohibition (e.g. Grafdigger's Cage)
+                    // kept an object in its current zone, drop it before prompting EntryChoice
+                    // or calling move_zone_op_batch.
+                    to_move.retain(|&(obj_id, dest)| {
+                        self.window.cards().get(obj_id).is_some_and(|obj| {
+                            let (target_zone, _) = dest.placement(obj.owner());
+                            target_zone != obj.zone()
+                                || matches!(target_zone, ObjectZone::Exile | ObjectZone::Command)
+                        })
+                    });
                 }
                 self.apply_exile_if_leaves_replacement(&mut to_move);
                 if !to_move.is_empty() {
@@ -2741,6 +2757,16 @@ impl EffectWindow {
                         }
                         replacement_batch = Some(batch);
                     }
+                    // CR 101.2 / CR 614.6: If a zone-entry prohibition (e.g. Grafdigger's Cage)
+                    // kept an object in its current zone, drop it before prompting EntryChoice
+                    // or calling move_zone_op_batch.
+                    to_move.retain(|&(obj_id, dest)| {
+                        self.window.cards().get(obj_id).is_some_and(|obj| {
+                            let (target_zone, _) = dest.placement(obj.owner());
+                            target_zone != obj.zone()
+                                || matches!(target_zone, ObjectZone::Exile | ObjectZone::Command)
+                        })
+                    });
 
                     for &(obj_id, dest) in &to_move {
                         if let ObjectDestination::Battlefield { controller: seat } = dest
