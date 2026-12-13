@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { drainUploads, preparePrograms } from "./first-table-frame";
 import {
   SLEEVE_HEIGHT,
   SLEEVE_WIDTH,
@@ -9,11 +10,11 @@ import {
  * shares this still across concealed slots. It never receives a card face,
  * card identifier, or a copy of the table framebuffer.
  */
-export function renderLibraryBack(
+export function libraryBackStage(
   renderer: THREE.WebGLRenderer,
   table: THREE.Scene,
   back: THREE.Group,
-): string | undefined {
+) {
   const width = 384;
   const height = Math.round((width * SLEEVE_HEIGHT) / SLEEVE_WIDTH);
   const canvas = document.createElement("canvas");
@@ -51,18 +52,29 @@ export function renderLibraryBack(
   const target = new THREE.WebGLRenderTarget(width, height, {
     colorSpace: THREE.SRGBColorSpace,
   });
-  const previous = renderer.getRenderTarget();
-  const clipping = renderer.localClippingEnabled;
-  const clearColor = renderer.getClearColor(new THREE.Color());
-  const clearAlpha = renderer.getClearAlpha();
-  try {
-    renderer.localClippingEnabled = false;
-    renderer.setClearColor(0, 0);
-    renderer.setRenderTarget(target);
-    renderer.render(stage, camera);
+  // Compile with the same output color space as the final draw. Always give
+  // the renderer back to the table before yielding to another frame.
+  function withTarget(draw: () => void) {
+    const previous = renderer.getRenderTarget();
+    const clipping = renderer.localClippingEnabled;
+    const clearColor = renderer.getClearColor(new THREE.Color());
+    const clearAlpha = renderer.getClearAlpha();
+    try {
+      renderer.localClippingEnabled = false;
+      renderer.setClearColor(0, 0);
+      renderer.setRenderTarget(target);
+      draw();
+    } finally {
+      renderer.setRenderTarget(previous);
+      renderer.setClearColor(clearColor, clearAlpha);
+      renderer.localClippingEnabled = clipping;
+    }
+  }
+  const capture = () => {
+    withTarget(() => renderer.render(stage, camera));
     const pixels = new Uint8Array(width * height * 4);
     renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
-    const image = ctx.createImageData(width, height);
+    const image = new ImageData(width, height);
     const stride = width * 4;
     for (let y = 0; y < height; y++) {
       const row = (height - 1 - y) * stride;
@@ -70,10 +82,15 @@ export function renderLibraryBack(
     }
     ctx.putImageData(image, 0, 0);
     return canvas.toDataURL();
-  } finally {
-    renderer.setRenderTarget(previous);
-    renderer.setClearColor(clearColor, clearAlpha);
-    renderer.localClippingEnabled = clipping;
-    target.dispose();
-  }
+  };
+  return {
+    capture,
+    async prepare(signal: AbortSignal) {
+      const gl = renderer.getContext();
+      withTarget(() => renderer.compile(stage, camera));
+      if ("fenceSync" in gl) await drainUploads(gl, signal);
+      await preparePrograms(renderer, signal, gl);
+    },
+    dispose: () => target.dispose(),
+  };
 }

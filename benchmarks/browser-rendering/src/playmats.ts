@@ -1451,7 +1451,7 @@ export function paintPlaymatCanvas(
   w: number,
   h: number,
   spec: PlaymatSpec,
-  options: PlaymatRenderOptions = {},
+  options: PlaymatRenderOptions & { decodeBeforePaint?: boolean } = {},
 ): () => void {
   const finish = () => {
     if (spec.group !== "art") drawPlaymatEdge(ctx, w, h, spec.edge);
@@ -1480,6 +1480,23 @@ export function paintPlaymatCanvas(
   if (!url) {
     fail();
     return () => undefined;
+  }
+  if (baked && options.decodeBeforePaint) {
+    // Image.decode() alone still causes a second synchronous decode when
+    // Chromium copies a full-resolution WebP into the canvas backing store.
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetch(url, { signal }).then((response) => {
+      if (!response.ok) throw new Error(`Unable to load ${url}`);
+      return response.blob();
+    }).then((blob) => createImageBitmap(blob)).then((bitmap) => {
+      if (!signal.aborted) ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      if (!signal.aborted) finish();
+    }, () => {
+      if (!signal.aborted) fail();
+    });
+    return () => controller.abort();
   }
   const cancel = loadPlaymatImage(url, (img) => {
     // Match baked UV coordinates across the entire normal/roughness/metallic set.
@@ -1890,7 +1907,14 @@ function paintBrandMetallicMask(
  */
 export function createPlaymatThreeTexture(
   spec: PlaymatSpec,
-  options: PlaymatRenderOptions = {},
+  options: PlaymatRenderOptions & {
+    /** A live table may share the immutable normal/ORM pair across seats. */
+    acquireDataMap?: (url: string) => {
+      texture: THREE.Texture;
+      ready: Promise<void>;
+      release(): void;
+    };
+  } = {},
   target: "table" | "studio" | "tile" = "table",
 ): PlaymatTextures {
   const baked = spec.group === "material" || spec.group === "art";
@@ -1937,15 +1961,20 @@ export function createPlaymatThreeTexture(
     if (options.onError) options.onError(error);
     else console.error(error);
   };
-  const maps = baked
-    ? { normal: new THREE.Texture(), orm: new THREE.Texture() }
-    : null;
-  if (maps) {
+  let maps: PlaymatTextures["maps"];
+  if (baked) {
     const paths = spec.group === "art" ? ART_PLAYMAT_MAPS : playmatMaterialPaths(spec.slug);
-    for (const key of ["normal", "orm"] as const) {
-      const map = maps[key];
+    const dataMap = (key: "normal" | "orm") => {
       const url = assetRoot(options.assetBaseUrl) + paths[key];
+      if (target === "table" && options.acquireDataMap) {
+        const shared = options.acquireDataMap(url);
+        cleanups.push(shared.release);
+        void shared.ready.then(ready, fail);
+        return shared.texture;
+      }
+      const map = new THREE.Texture();
       map.anisotropy = 8;
+      texture.addEventListener("dispose", () => map.dispose());
       const cleanup = loadPlaymatImage(url, (image) => {
         if (target === "tile") {
           const tile = document.createElement("canvas");
@@ -1962,17 +1991,16 @@ export function createPlaymatThreeTexture(
         ready();
       }, () => fail(new Error(`Unable to load ${url}`)), false);
       if (cleanup) cleanups.push(cleanup);
-    }
-    texture.addEventListener("dispose", () => {
-      cancel();
-      maps.normal.dispose();
-      maps.orm.dispose();
-    });
+      return map;
+    };
+    maps = { normal: dataMap("normal"), orm: dataMap("orm") };
+    texture.addEventListener("dispose", cancel);
   }
 
   const { effect, ...paintOptions } = options;
   cleanups.push(paintPlaymatCanvas(ctx, width, height, spec, {
     ...paintOptions,
+    decodeBeforePaint: target === "table" && !!options.acquireDataMap,
     onError: fail,
     onReady: () => {
       if (metallicCanvas && metallicTexture) {

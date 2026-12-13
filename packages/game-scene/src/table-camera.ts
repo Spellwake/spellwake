@@ -202,6 +202,8 @@ export type Glide = {
   start: number;
   duration: number;
   rise: number;
+  /** Ease apparent scale through larger lens-to-table distance changes. */
+  logarithmicDistance?: boolean;
 };
 
 export function planGlide(
@@ -235,7 +237,9 @@ export function sampleGlide(glide: Glide, now: number): TablePose {
   return {
     x: lerp(from.x, to.x),
     z: lerp(from.z, to.z),
-    distance: lerp(from.distance, to.distance) + rise * arc,
+    distance: (glide.logarithmicDistance
+      ? from.distance * (to.distance / from.distance) ** k
+      : lerp(from.distance, to.distance)) + rise * arc,
     pitch: Math.max(
       0.03,
       lerp(from.pitch, to.pitch) - arc * Math.min(0.25, rise * 0.029),

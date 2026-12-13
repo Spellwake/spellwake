@@ -880,9 +880,14 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
   useEffect(() => {
     if (!prepared || arrived || !loaded) return;
     if (motion && !preferences.spikeFastMode && hasOpeningHand && !deal) {
-      setDeal({ back: prepared.scene.libraryBack(snapshot.viewerSeatId) });
+      let cancelled = false;
+      void prepared.scene.openingBack(snapshot.viewerSeatId).then((back) => {
+        if (!cancelled) setDeal({ back });
+      });
+      return () => { cancelled = true; };
     }
     onBoardReady?.(true);
+    return undefined;
   }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, deal, snapshot.viewerSeatId]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)

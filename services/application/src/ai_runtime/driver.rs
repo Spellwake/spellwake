@@ -494,18 +494,21 @@ impl AiRuntimeService {
         // Cheap cached checkpoint check before projecting full controller views:
         // on a human player's turn (or another bot's turn), skip projecting views
         // and writing Storage artifacts for idle bot seats.
-        let target_seat = match self.runtime.acting_seat(&repository, game_id) {
-            Ok(crate::native_game::NativeActingSeat::Terminal) => return DriverStep::Finished,
-            Ok(crate::native_game::NativeActingSeat::Blocked) => {
+        let (target_seat, mut observed) = match self
+            .runtime
+            .acting_seat_for_step(&repository, game_id)
+        {
+            Ok((crate::native_game::NativeActingSeat::Terminal, _)) => return DriverStep::Finished,
+            Ok((crate::native_game::NativeActingSeat::Blocked, _)) => {
                 return DriverStep::WaitingForOther;
             }
-            Ok(crate::native_game::NativeActingSeat::Seat(seat_id)) => {
+            Ok((crate::native_game::NativeActingSeat::Seat(seat_id), source)) => {
                 if !seats.iter().any(|s| s.seat_id == seat_id) {
                     return DriverStep::WaitingForOther;
                 }
-                Some(seat_id)
+                (Some(seat_id), source)
             }
-            Ok(crate::native_game::NativeActingSeat::Unavailable) | Err(_) => None,
+            Ok((crate::native_game::NativeActingSeat::Unavailable, _)) | Err(_) => (None, None),
         };
 
         let views = seats
@@ -518,11 +521,12 @@ impl AiRuntimeService {
                     &seat.epoch,
                     &seat.secret_ref,
                 )?;
-                let view = match self.runtime.controller_view_with_actions(
+                let view = match self.runtime.controller_view_for_step(
                     &repository,
                     self.registry.secrets(),
                     &proof,
                     &view_req,
+                    observed.take(),
                 ) {
                     Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
                     Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),

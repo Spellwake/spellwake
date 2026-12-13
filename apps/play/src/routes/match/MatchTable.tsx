@@ -810,6 +810,20 @@ export function MatchTable({
     x >= 0 && x < stage.width && y >= 0 && y < playBoundary &&
     drag.startY - clientY > 18 &&
     !!isPlayable?.(drag.object);
+  // The opening dialog hides the viewer's fan. Prepare those known scans in
+  // the scene cache now so the first frame after Keep can bind them directly.
+  useEffect(() => {
+    if (!presentingHand || !mountedScene) return;
+    for (const placement of layout.placements) {
+      if (placement.zone !== "hand" || placement.seatId !== snapshot.viewerSeatId ||
+          placement.kind === "back" || placement.kind === "library") continue;
+      const object = visibleObject(placement);
+      if (object?.identity.kind !== "known") continue;
+      const url = faceOf(object);
+      if (url) mountedScene.prepareFace(url);
+    }
+  }, [presentingHand, mountedScene, layout.placements, snapshot.viewerSeatId, faceOf]);
+
   const visiblePlacements = useMemo(
     () =>
       hiddenHandHandle || presentingHand

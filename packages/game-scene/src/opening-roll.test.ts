@@ -67,11 +67,13 @@ test("preparation holds until play, tied leaders roll again and notify once afte
   roll.afterDraw();
   expect(calls).toBe(0);
   roll.update(7800, false, false);
+  expect(roll.settled).toBe(false);
   expect(a!.position.y).toBeGreaterThan(2);
   expect(c!.position.y).toBeGreaterThan(2);
   expect(b!.position.equals(pose)).toBe(true);
   expectFace(b!, 6);
   expect(roll.update(9000, false, false)).toBe(false);
+  expect(roll.settled).toBe(true);
   expect(calls).toBe(0);
   expectFace(a!, 9);
   expectFace(c!, 20);
@@ -104,7 +106,7 @@ test("mats enter from beyond the camera edges while dice stay at their landing p
     const bottom = tablePoint(pose, stage, 24, stage.width / 2, stage.height).z;
     expect(roll.matZ(-6.25, 12.1, 0) + 6.05).toBeLessThan(top);
     expect(roll.matZ(6.25, 12.1, 0) - 6.05).toBeGreaterThan(bottom);
-    expect(roll.matZ(-6.25, 12.1, 0.5)).toBeCloseTo(-6.25);
+    expect(roll.matZ(-6.25, 12.1, 0.6)).toBeCloseTo(-6.25);
     expect(roll.matZ(6.25, 12.1, 1)).toBeCloseTo(6.25);
   }
   roll.update(0, true, false);
@@ -125,6 +127,10 @@ test("the complete throw fits the frame in duel, multiplayer and portrait views"
     for (const [width, height, fov] of [[1440, 900, 24], [390, 844, 24], [1024, 768, 58]] as const) {
       const roll = new OpeningRoll(Array.from({ length: count }, () => ({ diceId: "cream", faces: [3] })));
       const pose = roll.frame(width, height, fov);
+      const far = tablePoint(pose, { width, height }, fov, width / 2, 0).z;
+      const near = tablePoint(pose, { width, height }, fov, width / 2, height).z;
+      expect(near - far).toBeGreaterThan(12);
+      expect(Math.max(Math.abs(near), Math.abs(far))).toBeLessThan(41.8 / 2);
       const camera = new THREE.PerspectiveCamera(fov, width / height, 1.5, 1024);
       camera.position.set(0, pose.distance * Math.cos(pose.pitch), pose.z + pose.distance * Math.sin(pose.pitch));
       camera.lookAt(0, 0, pose.z);

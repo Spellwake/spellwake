@@ -69,7 +69,17 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- First paint for direct links, before the router and account shell load.
+           React replaces these children on its first commit. -->
+      <div
+        role="status"
+        aria-label="Loading Spellwake"
+        style="position: fixed; inset: 0; display: grid; place-items: center; background: #070d14"
+      >
+        <img src="/logo.svg" width="68" height="68" alt="" fetchpriority="high" />
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

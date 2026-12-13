@@ -3,6 +3,18 @@ import type { PlayerSnapshot } from "@spellwake/application-contracts";
 type View = Pick<PlayerSnapshot, "viewerSeatId" | "basis">;
 type Basis = View["basis"];
 
+/** A keep can leave the viewer waiting before turn one exists. A missing
+ * stream update here needs the same read-back as a missed priority change. */
+export function waitingOnTable(
+  snapshot: Pick<PlayerSnapshot, "viewerSeatId" | "decisions" | "turn">,
+): boolean {
+  const { viewerSeatId, decisions, turn } = snapshot;
+  if (decisions.length) {
+    return !decisions.some((d) => d.respondingSeatIds.includes(viewerSeatId));
+  }
+  return !turn?.prioritySeatIds.includes(viewerSeatId);
+}
+
 export function sameView(a: View, b: View): boolean {
   return a.viewerSeatId === b.viewerSeatId &&
     a.basis.gameId === b.basis.gameId &&

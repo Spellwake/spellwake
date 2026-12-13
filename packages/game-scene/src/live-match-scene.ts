@@ -1,6 +1,7 @@
 import { isCardBackPrint } from "./card-back-prints";
 import { CardLayers } from "./card-layers";
 import { OpeningRoll, type OpeningDie } from "./opening-roll";
+import { playmatDataMaps } from "./playmat-data-maps";
 import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
 import { handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
@@ -21,7 +22,7 @@ import {
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { advanceFlame, cardLight, createLightGeometry, usesFlame } from "./playable-rim";
-import { renderLibraryBack } from "./library-back";
+import { libraryBackStage } from "./library-back";
 import {
   CARD_HEIGHT,
   CARD_THICKNESS_SCALE,
@@ -387,6 +388,8 @@ export type LiveMatchSceneHandle = {
   ): SceneResult<SceneScreenshotResult>;
   getCardWorldPosition(key: string): { x: number; z: number } | null;
   libraryBack(seatId: string): string | undefined;
+  openingBack(seatId: string): Promise<string | undefined>;
+  prepareFace(url: string): void;
   dispose(): void;
   readonly disposed: boolean;
 };
@@ -960,6 +963,7 @@ export function mountLiveMatchScene(
   const textureLoader = new THREE.TextureLoader();
   textureLoader.setCrossOrigin("anonymous");
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const acquireDataMap = playmatDataMaps(renderer, maxAnisotropy);
 
   let dirty = true;
   // Server snapshots, art and cosmetic models can arrive after room load.
@@ -1784,6 +1788,10 @@ export function mountLiveMatchScene(
       bind(cached);
       return;
     }
+    void loadFaceTexture(url).then(bind);
+  }
+
+  function loadFaceTexture(url: string) {
     let promise = urlPending.get(url);
     if (!promise) {
       promise = textureLoader
@@ -1808,7 +1816,7 @@ export function mountLiveMatchScene(
         .finally(() => urlPending.delete(url));
       urlPending.set(url, promise);
     }
-    void promise.then(bind);
+    return promise;
   }
 
   function disposeActor(actor: CardActor) {
@@ -2399,14 +2407,24 @@ export function mountLiveMatchScene(
           metallicTexture: rawMetallicTex,
           cancel: cancelArt,
         } = createPlaymatThreeTexture(resolvedSpec, {
+          acquireDataMap,
           assetBaseUrl: activePlaymatAssetBaseUrl ?? "/",
           effect:
             effectivePlaymatEffect && effectivePlaymatEffect.id !== "clean"
               ? effectivePlaymatEffect
               : undefined,
           onReady: () => {
-            group.visible = true;
-            finishPlaymatLoad(true);
+            // The compositor can finish inline, before the textures are
+            // assigned. Upload the print while the result is still held.
+            queueMicrotask(() => {
+              if (settled || lifetime.disposed) return;
+              if (openingRoll) {
+                renderer.initTexture(rawTex);
+                if (rawMetallicTex) renderer.initTexture(rawMetallicTex);
+              }
+              group.visible = true;
+              finishPlaymatLoad(true);
+            });
           },
           onError: (error) => {
             console.error(error);
@@ -2921,10 +2939,18 @@ export function mountLiveMatchScene(
       materialsChanged = false;
       renderer.compile(scene, camera);
       const warmBoard = reveal?.phase === "prepare" ? reveal : null;
-      if (warmBoard || hasPendingPrograms(renderer)) {
+      const behindDice = openingRoll?.settled;
+      if (warmBoard || behindDice || hasPendingPrograms(renderer)) {
         linkingMaterials = true;
         const gl = renderer.getContext();
         const warm = async () => {
+          // The hidden board may link now. Wait for queued uploads without
+          // blocking the browser on a draw or a synchronous uniform lookup.
+          // The reveal pass reflects these programs before the glide starts.
+          if (behindDice) {
+            if ("fenceSync" in gl) await drainUploads(gl, roomSignal);
+            return;
+          }
           if (warmBoard) {
             await prepareSurfaces(renderer, scene, [], roomSignal);
             if ("fenceSync" in gl) await drainUploads(gl, roomSignal);
@@ -2944,7 +2970,7 @@ export function mountLiveMatchScene(
     // first visible frame starts after all initial gameplay materials link.
     if (reveal && reveal.phase !== "moving") {
       reveal.phase = "moving";
-      if (glide) glide = { ...glide, start: now, duration: fastMode ? 300 : 620 };
+      if (glide) glide = { ...glide, start: now, duration: fastMode ? 300 : 620, logarithmicDistance: true };
     }
 
     const frameCpuStart = performance.now();
@@ -3349,7 +3375,7 @@ export function mountLiveMatchScene(
     }
   }
 
-  function libraryBack(seatId: string): string | undefined {
+  function reverseFor(seatId: string) {
     const actor = actors.get(seatId + ":library");
     if (!actor || lifetime.disposed) return;
     const deck = deckSurfaces.get(actor.surfaceId);
@@ -3363,11 +3389,37 @@ export function mountLiveMatchScene(
         back.add(part.clone(false));
       }
     }
+    return libraryBackStage(renderer, scene, back);
+  }
+
+  async function openingBack(seatId: string) {
+    const signal = roomLoadAbort?.signal;
+    if (!signal || signal.aborted) return;
+    let stage: ReturnType<typeof reverseFor>;
     try {
-      return renderLibraryBack(renderer, scene, back);
+      stage = reverseFor(seatId);
+      if (!stage) return;
+      await stage.prepare(signal);
+      return signal.aborted || lifetime.disposed ? undefined : stage.capture();
+    } catch {
+      // A failed still must not prevent the player from answering a mulligan.
+      if (!signal.aborted && !lifetime.disposed) console.warn("library_back_render_failed");
+      return undefined;
+    } finally {
+      stage?.dispose();
+    }
+  }
+
+  function libraryBack(seatId: string): string | undefined {
+    let stage: ReturnType<typeof reverseFor>;
+    try {
+      stage = reverseFor(seatId);
+      return stage?.capture();
     } catch {
       console.warn("library_back_render_failed");
       return undefined;
+    } finally {
+      stage?.dispose();
     }
   }
 
@@ -3606,6 +3658,10 @@ export function mountLiveMatchScene(
     captureScreenshot,
     getCardWorldPosition,
     libraryBack,
+    openingBack,
+    prepareFace(url) {
+      if (!lifetime.disposed && !urlTextures.has(url)) void loadFaceTexture(url);
+    },
     dispose(): void {
       lifetime.dispose();
     },

@@ -118,8 +118,10 @@ export class OpeningRoll {
     const count = this.dice.length;
     const columns = count > 2 && aspect < count * 0.23 ? Math.ceil(count / 2) : count;
     const rows = Math.ceil(count / columns);
-    const span = Math.max(rows === 1 ? 8.4 : 10.5, (columns * 2.9 + 0.9) / aspect);
-    const separation = Math.min(3.5, (span * aspect - 0.9) / columns);
+    // Show the surrounding walnut and keep the first perspective close
+    // enough to the gameplay view for a single, smooth pullback.
+    const span = Math.max(rows === 1 ? 12.2 : 14.4, (columns * 3.4 + 1.2) / aspect);
+    const separation = Math.min(4.1, (span * aspect - 1.2) / columns);
     const pitch = THREE.MathUtils.degToRad(20);
     const z = span * 0.055;
     const focal = 1 / Math.tan(THREE.MathUtils.degToRad(fov / 2));
@@ -149,6 +151,10 @@ export class OpeningRoll {
     this.farEdge = tablePoint(pose, stage, fov, width / 2, 0).z;
     this.nearEdge = tablePoint(pose, stage, fov, width / 2, height).z;
     return pose;
+  }
+
+  get settled() {
+    return this.landed;
   }
 
   play(onSettled: () => void) {
@@ -206,7 +212,7 @@ export class OpeningRoll {
     const from = center < 0
       ? Math.min(center, this.farEdge - reach)
       : Math.max(center, this.nearEdge + reach);
-    return THREE.MathUtils.lerp(from, center, THREE.MathUtils.smoothstep(progress, 0, 0.48));
+    return THREE.MathUtils.lerp(from, center, THREE.MathUtils.smoothstep(progress, 0, 0.58));
   }
 
   recede(progress: number) {

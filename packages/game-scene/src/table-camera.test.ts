@@ -216,6 +216,14 @@ describe("fixed-compass tabletop camera", () => {
     const map = frame(6, null);
     expect(dragTable(map, mats(6), desktop, fov, drag)).toBe(map);
   });
+  test("opening pullback covers equal scale ratios on either side of halfway", () => {
+    const home = frame(4, "0");
+    const dice = { ...home, distance: home.distance / 4, overview: true };
+    const trip = { ...planGlide(dice, home, 0, false), logarithmicDistance: true };
+    const mid = sampleGlide(trip, trip.duration / 2);
+    expect(mid.distance / dice.distance).toBeCloseTo(home.distance / mid.distance);
+    expect(sampleGlide(trip, trip.duration)).toBe(home);
+  });
   test("travel rises between seats, peeks shorten the flight and interruption preserves its pose", () => {
     const home = frame(6, "0"),
       far = frame(6, "5");

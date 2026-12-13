@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { coversBasis, sameView, staleSnapshot } from "./snapshot-progress";
+import { coversBasis, sameView, staleSnapshot, waitingOnTable } from "./snapshot-progress";
+import { previewScene } from "./preview-table";
+
+test("a missed opening or priority update is recoverable only while waiting", () => {
+  const frame = previewScene("ask-modes");
+  expect(waitingOnTable({ ...frame, turn: null, decisions: [] })).toBe(true);
+  expect(waitingOnTable({ ...frame, turn: null })).toBe(false);
+  expect(waitingOnTable({ ...frame, turn: null, viewerSeatId: "another" })).toBe(true);
+  expect(waitingOnTable({ ...frame, decisions: [] })).toBe(false);
+  expect(waitingOnTable(previewScene("stack-waiting"))).toBe(true);
+});
 
 const view = (revision: string, epoch = "0") => ({
   viewerSeatId: "player",

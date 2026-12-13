@@ -67,7 +67,7 @@ import type {
   MatchSeries,
   MatchSource,
 } from "./match-sources";
-import { coversBasis, sameView, staleSnapshot } from "./snapshot-progress";
+import { coversBasis, sameView, staleSnapshot, waitingOnTable } from "./snapshot-progress";
 
 type ActiveGameTarget = {
   matchId: string | null;
@@ -586,8 +586,7 @@ export function useConnectedMatch(
   // and the next event. Recover from the authoritative player view without
   // retrying the command, advancing a cursor or polling an actionable board.
   const waitingForUpdate = snapshot && !sending && !finished &&
-    (commandPending || (snapshot.turn && !snapshot.decisions.length &&
-      !snapshot.turn.prioritySeatIds.includes(snapshot.viewerSeatId)));
+    (commandPending || waitingOnTable(snapshot));
   const waitingRevision = waitingForUpdate ? snapshot?.basis.revision : null;
   const waitingEpoch = waitingForUpdate ? snapshot?.basis.epoch : null;
   useEffect(() => {
