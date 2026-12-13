@@ -335,7 +335,8 @@ fn reply_with_optional_view(
         context_id: ack.basis.context_id,
     };
     let outcome = runtime.with_human_view(repository, actor, &query, |_, _, issued| {
-        Ok((issued.into_snapshot(), auth.resolve(token)))
+        let snapshot = native_view_routes::participant_snapshot(issued.into_snapshot());
+        Ok((snapshot, auth.resolve(token)))
     });
     if let Ok(NativeReadOutcome::Ready((snapshot, fresh))) = outcome
         && native_delivery_routes::verified_actor(actor, fresh).is_ok()

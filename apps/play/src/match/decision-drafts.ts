@@ -133,19 +133,26 @@ export type ModesDraft = readonly {
 }[];
 type OfferedMode = Domain<"trigger-modes">["modes"][number];
 /** How many targets a mode takes: none, exactly one, or a range. */
-const modeRange = (mode: OfferedMode): [number, number] =>
+export const modeRange = (mode: OfferedMode): [number, number] =>
   mode.multiple ?? (mode.targetRequired ? [1, 1] : [0, 0]);
-const usedTargets = (draft: ModesDraft, except: number): PlayerTarget[] =>
-  draft.flatMap((entry) => (entry.mode === except ? [] : entry.targets));
 
-/** A mode added or taken away, never past the most the trigger allows. */
+/** Undo one occurrence without disturbing targets on earlier picks. */
+export function removedMode(draft: ModesDraft, index: number): ModesDraft {
+  const last = draft.findLastIndex((entry) => entry.mode === index);
+  return draft.filter((_, position) => position !== last);
+}
+
+/** A repeatable mode adds a fresh occurrence. A single-use mode toggles. */
 export function toggledMode(
   domain: Domain<"trigger-modes">,
   draft: ModesDraft,
   index: number,
 ): ModesDraft {
-  if (draft.some((entry) => entry.mode === index))
-    return draft.filter((entry) => entry.mode !== index);
+  if (
+    !(domain.allowRepeat && domain.maximum > 1) &&
+    draft.some((entry) => entry.mode === index)
+  )
+    return removedMode(draft, index);
   if (
     !domain.modes.some((mode) => mode.index === index) ||
     draft.length >= domain.maximum
@@ -153,18 +160,24 @@ export function toggledMode(
     return draft;
   return [...draft, { mode: index, targets: [] }];
 }
-/** Whether a target may still be given to a mode: offered, and not used by another where targets must differ. */
+/** Distinct targets apply across all occurrences, including repeats of one mode. */
 export function modeTargetOpen(
   domain: Domain<"trigger-modes">,
   draft: ModesDraft,
   index: number,
   target: PlayerTarget,
+  position = draft.findIndex((entry) => entry.mode === index),
 ): boolean {
   const mode = domain.modes.find((offered) => offered.index === index);
+  const entry = draft[position];
+  if (!mode || entry?.mode !== index || !has(mode.targets, target))
+    return false;
+  if (has(entry.targets, target)) return true;
+  const [, most] = modeRange(mode);
   return (
-    !!mode &&
-    has(mode.targets, target) &&
-    !(domain.distinctTargets && has(usedTargets(draft, index), target))
+    (most === 1 || entry.targets.length < most) &&
+    (!domain.distinctTargets ||
+      !draft.some((other) => has(other.targets, target)))
   );
 }
 /** A chosen mode's target set or cleared. A single-target mode swaps its target. */
@@ -173,12 +186,14 @@ export function toggledModeTarget(
   draft: ModesDraft,
   index: number,
   target: PlayerTarget,
+  position = draft.findIndex((entry) => entry.mode === index),
 ): ModesDraft {
   const mode = domain.modes.find((offered) => offered.index === index);
-  if (!mode || !modeTargetOpen(domain, draft, index, target)) return draft;
+  if (!mode || !modeTargetOpen(domain, draft, index, target, position))
+    return draft;
   const [, most] = modeRange(mode);
-  return draft.map((entry) => {
-    if (entry.mode !== index) return entry;
+  return draft.map((entry, at) => {
+    if (at !== position) return entry;
     if (has(entry.targets, target))
       return {
         ...entry,
@@ -187,23 +202,32 @@ export function toggledModeTarget(
         ),
       };
     if (most === 1) return { ...entry, targets: [target] };
-    return entry.targets.length < most
-      ? { ...entry, targets: [...entry.targets, target] }
-      : entry;
+    return { ...entry, targets: [...entry.targets, target] };
   });
 }
 export function modesReady(
   domain: Domain<"trigger-modes">,
   draft: ModesDraft,
 ): boolean {
+  const used = new Set<string>();
   return (
     draft.length >= domain.minimum &&
     draft.length <= domain.maximum &&
+    (domain.allowRepeat ||
+      new Set(draft.map((entry) => entry.mode)).size === draft.length) &&
     draft.every((entry) => {
       const mode = domain.modes.find((offered) => offered.index === entry.mode);
       if (!mode) return false;
       const [least, most] = modeRange(mode);
-      return entry.targets.length >= least && entry.targets.length <= most;
+      if (entry.targets.length < least || entry.targets.length > most)
+        return false;
+      if (!domain.distinctTargets) used.clear();
+      for (const target of entry.targets) {
+        const key = playerTargetKey(target);
+        if (used.has(key) || !has(mode.targets, target)) return false;
+        used.add(key);
+      }
+      return true;
     })
   );
 }
@@ -809,19 +833,22 @@ export type LibrarySearchDraft = {
 };
 
 export function librarySearchMax(domain: Domain<"library-search">): number {
-  if (domain.mode === "divide-pile") return 5;
-  if (domain.mode === "hand-batch" || domain.mode === "exile-batch") {
-    return domain.maximum ?? 3;
+  // The supplied limit may narrow the wire format's cap. A look, for
+  // example, can inspect several cards but accepts at most one choice.
+  switch (domain.mode) {
+    case "hand-batch":
+    case "exile-batch":
+      return domain.maximum ?? 3;
+    case "divide-pile":
+      return Math.min(5, domain.maximum ?? 5);
+    case "battlefield-then-hand":
+    case "battlefield-timestamp-order":
+      return Math.min(2, domain.maximum ?? 2);
+    case "hand-graveyard":
+      return Math.min(2, domain.eligible.length);
+    default:
+      return Math.min(1, domain.maximum ?? 1);
   }
-  if (
-    domain.mode &&
-    domain.mode !== "single" &&
-    domain.mode !== "look-top" &&
-    domain.mode !== "explore"
-  ) {
-    return 2;
-  }
-  return 1;
 }
 
 export function initialLibrarySearchDraft(
@@ -851,10 +878,6 @@ export function librarySearchToggle(
   handle: string,
 ): LibrarySearchDraft {
   if (!domain.eligible.some((opt) => opt.handle === handle)) return draft;
-  if (domain.mode === "battlefield-or-hand") {
-    const selected = draft.selected[0] === handle ? [] : [handle];
-    return { ...draft, selected };
-  }
   const max = librarySearchMax(domain);
   if (draft.selected.includes(handle)) {
     return {
@@ -863,7 +886,7 @@ export function librarySearchToggle(
     };
   }
   if (draft.selected.length >= max) {
-    if (max === 1) return { ...draft, selected: [handle] };
+    if (max === 1 && domain.mode !== "divide-pile") return { ...draft, selected: [handle] };
     return draft;
   }
   return { ...draft, selected: [...draft.selected, handle] };
@@ -910,13 +933,12 @@ export function librarySearchReady(
       new Set(chosen).size === chosen.length
     );
   }
-  if (domain.mode === "battlefield-or-hand") {
-    const chosen = draft.selected[0] ?? null;
-    return chosen !== null || !domain.required;
-  }
   const max = librarySearchMax(domain);
   if (draft.selected.length > max) return false;
   if (domain.required && draft.selected.length === 0) return false;
+  if (new Set(draft.selected).size !== draft.selected.length ||
+      draft.selected.some((handle) => !domain.eligible.some((option) => option.handle === handle))) return false;
+  if (domain.mode === "battlefield-or-hand") return true;
   const entering = librarySearchEntering(domain, draft);
   for (const offer of domain.entryColorOffers ?? []) {
     if (entering.includes(offer.object)) {
@@ -981,6 +1003,43 @@ export function librarySearchReply(
     };
   }
   return { kind: "objects", objects: [...draft.selected] };
+}
+
+export type LibraryTopDraft = { top: string[]; other: string[] };
+
+export function initialLibraryTopDraft(domain: Domain<"library-top">): LibraryTopDraft {
+  return { top: domain.inspected.map(({ handle }) => handle), other: [] };
+}
+
+/** Keep each ordered pile intact when another card changes destinations. */
+export function moveLibraryTopCard(
+  draft: LibraryTopDraft,
+  pile: keyof LibraryTopDraft,
+  index: number,
+  move: "earlier" | "later" | "transfer",
+): LibraryTopDraft {
+  const source = draft[pile];
+  const handle = source[index];
+  if (handle === undefined) return draft;
+  if (move !== "transfer") {
+    return { ...draft, [pile]: moved(source, index, index + (move === "earlier" ? -1 : 1)) };
+  }
+  const destination = pile === "top" ? "other" : "top";
+  return {
+    ...draft,
+    [pile]: source.filter((_, i) => i !== index),
+    [destination]: [...draft[destination], handle],
+  };
+}
+
+/** Scry uses draw order in both piles. Surveil chooses graveyard members only. */
+export function libraryTopReply(
+  draft: LibraryTopDraft,
+  surveil: boolean,
+): Reply<"scry"> | Reply<"surveil"> {
+  return surveil
+    ? { kind: "surveil", top: draft.top, graveyard: draft.other }
+    : { kind: "scry", top: draft.top, bottom: draft.other };
 }
 
 /* -------------------------------------------------------------------------- */

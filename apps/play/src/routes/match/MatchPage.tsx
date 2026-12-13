@@ -82,10 +82,12 @@ import {
 } from "../../match/table-panels";
 import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
+import { DecisionOptions } from "./DecisionOptions";
+import { DecisionStage } from "./DecisionStage";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
-import { PermanentActions, colorChoices, useAbilityTarget } from "./PermanentActions";
+import { PermanentActions, colorChoices, fixedColors, useAbilityTarget } from "./PermanentActions";
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
@@ -149,21 +151,12 @@ function targetLabel(
   return `Stack ${target.handle}`;
 }
 
-const optionTitles: Partial<Record<PlayerDecision["kind"], string>> = {
-  "planeswalker-type": "Choose a planeswalker type",
-  "attack-direction": "Choose an attack direction",
-  "zone-replacement": "Choose a destination",
-  "copy-targets": "Choose targets for the copy",
-  "damage-order": "Choose damage order",
-  "damage-source": "Choose a damage source",
-  "mana-color": "Choose a mana color",
-  "creature-type": "Choose a creature type",
-  modes: "Choose a mode",
-  "card-name": "Choose a card name",
-};
-
 function DecisionPanel({
   decision,
+  subjectFace,
+  faceOf,
+  search,
+  onMark,
   objects,
   seatNames,
   pool,
@@ -171,6 +164,10 @@ function DecisionPanel({
   onChoose,
 }: {
   decision: PlayerDecision;
+  subjectFace: string | undefined;
+  faceOf: (obj: PlayerObject) => string | undefined;
+  search: ReadyMatch["searchChoices"];
+  onMark: (handle: string | null) => void;
   objects: ReadonlyMap<string, PlayerObject>;
   seatNames: ReadonlyMap<string, string>;
   /** The answering player's unspent mana, for a cost paid from it. */
@@ -200,6 +197,11 @@ function DecisionPanel({
     return (
       <DecisionAnswer
         decision={decision}
+        faceOf={(handle) => {
+          const object = objects.get(handle);
+          return object?.identity.kind === "known"
+            ? { name: objectName(object), src: faceOf(object) } : null;
+        }}
         pool={pool}
         nameOf={(handle) => {
           const object = objects.get(handle);
@@ -213,24 +215,18 @@ function DecisionPanel({
     );
 
   if (d.kind === "options") {
-    return (
-      <div className={s.decisionCard} role="region" aria-label="Decision">
-        {optionTitles[decision.kind] && (
-          <p className={s.decisionTitle}>{optionTitles[decision.kind]}</p>
-        )}
-        <div className={s.decisionRow}>
-          {d.options.map((opt) => (
-            <ActionButton
-              key={opt.handle}
-              disabled={pending}
-              onClick={() => onChoose({ kind: "option", option: opt.handle })}
-            >
-              {opt.label}
-            </ActionButton>
-          ))}
-        </div>
-      </div>
-    );
+    if (decision.kind === "modes" && !d.query) {
+      return (
+        <DecisionStage
+          title="Choose one"
+          face={decision.subjectLabel ? { name: decision.subjectLabel, src: subjectFace } : null}
+          choices={d.options.map(({ handle, label }) => ({ id: handle, label }))}
+          pending={pending}
+          onChoose={(option) => onChoose({ kind: "option", option })}
+        />
+      );
+    }
+    return <DecisionOptions decision={decision} domain={d} search={search} pending={pending} onChoose={onChoose} />;
   }
 
   if (d.kind === "targets") {
@@ -275,8 +271,17 @@ function DecisionPanel({
     return (
       <div className={s.decisionCard} role="region" aria-label="Choose cards">
         <p className={s.decisionTitle}>
-          {instructions[decision.kind] ?? `Choose ${countLabel}`}
+          {d.priorVotes ? "Cast your vote" : instructions[decision.kind] ?? `Choose ${countLabel}`}
+          {decision.subjectLabel && ` · ${decision.subjectLabel}`}
         </p>
+        {[...(d.priorVotes ?? []), ...(d.priorChoices ?? [])].map(({ seatId, object }, index) => {
+          const obj = objects.get(object);
+          return (
+            <span key={index} className={s.decisionLabel} style={{ flex: "none" }}>
+              {seatNames.get(seatId) ?? "Player"} {index < (d.priorVotes?.length ?? 0) ? "voted for" : "chose"} {obj ? objectName(obj) : "a card"}
+            </span>
+          );
+        })}
         <div className={s.decisionRow}>
           {d.objects.map((handle) => {
             const obj = objects.get(handle);
@@ -465,24 +470,41 @@ function DecisionPanel({
           Choose which legendary permanent to keep
         </p>
         <div className={s.decisionRow}>
-          {first.objects.map((handle) => {
+          {first.objects.map((handle, index) => {
             const obj = objects.get(handle);
+            const selected = selectedHandles[0] === handle;
+            const details = [
+              obj?.tapped ? "Tapped" : "Untapped",
+              ...(obj?.counters.map(c => `${c.count} ${c.name}`) ?? []),
+              obj && obj.damageMarked !== "0" && `${obj.damageMarked} damage`,
+            ].filter(Boolean).join(" · ");
             return (
               <ActionButton
                 key={handle}
                 disabled={pending}
-                onClick={() =>
-                  onChoose({
-                    kind: "legend",
-                    conflict: first.conflict,
-                    keep: handle,
-                  })
-                }
+                aria-pressed={selected}
+                onFocus={() => onMark(handle)}
+                onBlur={() => onMark(selectedHandles[0] ?? null)}
+                onMouseEnter={() => onMark(handle)}
+                onMouseLeave={() => onMark(selectedHandles[0] ?? null)}
+                onClick={() => {
+                  setSelectedHandles([handle]);
+                  onMark(handle);
+                }}
               >
-                Keep {obj ? objectName(obj) : handle}
+                {index + 1}. {obj ? objectName(obj) : "Permanent"} · {details}
               </ActionButton>
             );
           })}
+          <ActionButton
+            emphasis="primary"
+            disabled={pending || !selectedHandles[0]}
+            onClick={() => selectedHandles[0] && onChoose({
+              kind: "legend", conflict: first.conflict, keep: selectedHandles[0],
+            })}
+          >
+            Keep selected
+          </ActionButton>
         </div>
       </div>
     );
@@ -627,7 +649,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
       : { kind: "seat", seatId: snapshot.viewerSeatId });
 
   const [inspection, setInspection] = useState<{handle: string; rect?: DOMRect | undefined} | null>(null);
-  const [activation, setActivation] = useState<{ handle: string; rect: DOMRect; revision: string } | null>(null);
+  const [activation, setActivation] = useState<{ handle: string; rect: DOMRect; revision: string; focusedAbility?: string } | null>(null);
   const [manaStart, setManaOrigin] = useState<{ handle: string; rect: DOMRect; view: typeof snapshot } | null>(null);
   const manaOrigin = useMemo(() => {
     if (!manaStart) return null;
@@ -853,6 +875,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
     : snapshot.decisions.find((d) =>
         d.respondingSeatIds.includes(snapshot.viewerSeatId),
       );
+  const [decisionMark, setDecisionMark] = useState<{ id: string; handle: string } | null>(null);
+  const marked = decisionMark && decisionMark.id === activeDecision?.decision ? decisionMark.handle : null;
   const resolvingStack = !!resolveQueue && !activeDecision && !commandError &&
     !priorityShortcuts.fullControl && !priorityShortcuts.holdFullControlOnce &&
     sameStackPrefix(resolveQueue, snapshot);
@@ -1075,7 +1099,9 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
             ab.activation.targets.every((target) => target.kind !== "object" ||
               snapshot.zones.some((zone) => zone.zoneType === "battlefield" &&
                 zone.visibility !== "hidden" && zone.objects.includes(target.handle)))) {
-          abilityTarget.start(obj, ab);
+          abilityTarget.start(obj, ab, activation
+            ? () => setActivation({ ...activation, focusedAbility: ab.handle })
+            : undefined);
           return;
         }
         setActionSheet({
@@ -1857,8 +1883,12 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
               )}
               {activeDecision && !manaChoices && !openingHand && !declaring && !casting.dividing && (
                 <DecisionPanel
+                  subjectFace={activeDecision.subjectLabel ? source.faceByName?.get(activeDecision.subjectLabel) : undefined}
                   key={activeDecision.decision}
                   decision={activeDecision}
+                  faceOf={artFor}
+                  search={source.searchChoices}
+                  onMark={(handle) => setDecisionMark(handle ? { id: activeDecision.decision, handle } : null)}
                   objects={objectByHandle}
                   seatNames={seatNames}
                   pool={(viewerPlayer?.manaPool ?? []).map((mana) => ({
@@ -1920,7 +1950,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                   )
                 }
                 primary={
-                  watching
+                  watching || (activationSource && !fixedColors(activationOptions)) || casting.modeChoice
                     ? null
                     : releaseHeld
                       ? { label: "Cancel", onActivate: releaseHeld }
@@ -1981,7 +2011,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
           seatPets={source.seatPets}
           seatAppearances={source.seatAppearances}
           faceOf={artFor}
-          marks={activationSource ? new Map([activationSource.handle,
+          marks={marked ? new Map([[marked, "gold" as const]]) : activationSource ? new Map([activationSource.handle,
             ...(activationOptions.length === 1 ? activationOptions[0]?.activation?.paySources ?? [] : [])
           ].map((handle) => [handle, "gold" as const])) : declaring?.marks ?? reading.marks}
           castOffers={source.castOffers}
@@ -2071,6 +2101,9 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
             pending={source.commandPending}
             actions={{
               kind: "activate", abilities: activationOptions,
+              object: activationSource,
+              face: artFor(activationSource),
+              focusedAbility: activation.focusedAbility,
               cancel: () => setActivation(null),
               choose: (ability) => {
                 if (ability.kind === "mana" && activation) setManaOrigin({ ...activation, view: snapshot });

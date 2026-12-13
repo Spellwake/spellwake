@@ -14,6 +14,8 @@ import {
   type AppearanceSelection,
   type CustomCardRevisionView,
   type PlayerCommand,
+  type PlayerChoiceQuery,
+  validPlayerChoicePage,
   type PlayerCursor,
   type PlayerSnapshot,
   type RoomGameHandoff,
@@ -1138,6 +1140,19 @@ export function useConnectedMatch(
     }));
   }, [snapshot, autoTap]);
 
+  const searchChoices = useCallback(
+    async (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => {
+      if (!owner || !services || !target || !snapshot ||
+        target.gameId !== request.basis.gameId || target.contextId !== request.basis.contextId) return null;
+      const result = await services.api.gameChoices(
+        await ownerBearer(services, owner), request, text, signal,
+      );
+      return result.status === "success" && validPlayerChoicePage(result.data, request, snapshot.viewerSeatId)
+        ? result.data : null;
+    },
+    [owner, services, target, snapshot],
+  );
+
   const developerCards = useCallback(
     async (query: string, random: boolean, signal?: AbortSignal) => {
       if (!import.meta.env.DEV || !owner || !services || !target) return null;
@@ -1530,6 +1545,7 @@ export function useConnectedMatch(
     commandError,
     dismissCommandError: () => setCommandError(null),
     sendAction,
+    searchChoices,
     ...(import.meta.env.DEV ? { developerCards } : {}),
     lastServerSyncAtMs,
     // Play/draw belongs to the reserved game before a playable context exists.

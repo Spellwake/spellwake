@@ -1513,11 +1513,8 @@ impl PlayerChoice {
                 additional,
                 ..
             } => valid_cast_payment(target, payment, resources, additional),
-            Self::TriggerModes { modes } => {
-                list(modes)
-                    && unique(modes.iter().map(|mode| mode.mode))
-                    && modes.iter().all(PlayerCastMode::valid)
-            }
+            // The offered domain decides if an index can occur more than once.
+            Self::TriggerModes { modes } => list(modes) && modes.iter().all(PlayerCastMode::valid),
             Self::TargetList {
                 targets,
                 slot_targets,

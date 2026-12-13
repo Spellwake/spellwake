@@ -2650,6 +2650,7 @@ mod tests {
             (
                 DecisionKind::Modes,
                 PlayerDomain::TriggerModes {
+                    source: None,
                     minimum: 0,
                     maximum: 0,
                     distinct_targets: false,

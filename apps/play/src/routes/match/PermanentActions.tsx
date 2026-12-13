@@ -7,11 +7,13 @@ import type {
 import {
   abilityActionLabel,
   buildActivateTargetedAbilityAction,
+  requiresSourceTap,
 } from "../../match/action-wiring";
 import type { ReadyMatch } from "../../match/match-sources";
 import type { CombatUi, CardMark } from "./combat";
 import { manaSymbols } from "../../match/seat-counters";
 import { useAnchors } from "./anchors";
+import { DecisionStage, type StageChoice } from "./DecisionStage";
 import * as s from "./permanent-actions.css";
 
 type Ability = PlayerObject["abilities"][number];
@@ -22,6 +24,7 @@ export function useAbilityTarget(source: ReadyMatch, blocked: boolean) {
     source: string;
     ability: string;
     revision: string;
+    back: (() => void) | undefined;
   } | null>(null);
   const { snapshot, commandPending } = source;
   const ability =
@@ -77,18 +80,27 @@ export function useAbilityTarget(source: ReadyMatch, blocked: boolean) {
       onSeat: (seat) =>
         choose(targets.find((t) => t.kind === "seat" && t.seatId === seat)),
       primary: { label: "Cancel", onActivate: cancel },
-      secondary: null,
+      secondary: draft.back
+        ? {
+            label: "Back",
+            onActivate: () => {
+              cancel();
+              draft.back?.();
+            },
+          }
+        : null,
       status: "Choose a target",
     };
   }
   return {
     ui,
     cancel,
-    start: (object: PlayerObject, action: Ability) =>
+    start: (object: PlayerObject, action: Ability, back?: () => void) =>
       setDraft({
         source: object.handle,
         ability: action.handle,
         revision: snapshot.throughEventSequence,
+        back,
       }),
     stack: stack.size
       ? {
@@ -100,7 +112,7 @@ export function useAbilityTarget(source: ReadyMatch, blocked: boolean) {
   };
 }
 
-function fixedColors(abilities: readonly Ability[]): Choice[] | null {
+export function fixedColors(abilities: readonly Ability[]): Choice[] | null {
   const options = abilities.flatMap((ab) =>
     ab.kind === "mana" && ab.manaColor
       ? [{ handle: ab.handle, ...manaSymbols[ab.manaColor] }]
@@ -134,6 +146,9 @@ export function colorChoices(
 type Actions =
   | {
       kind: "activate";
+      object: PlayerObject;
+      face: string | undefined;
+      focusedAbility?: string | undefined;
       abilities: readonly Ability[];
       choose: (ability: Ability) => void;
       cancel: () => void;
@@ -154,27 +169,138 @@ function wedge(index: number, count: number) {
   return `polygon(${points.join(",")})`;
 }
 
-/** Keep the choice attached to the permanent as the camera settles. */
-export function PermanentActions({
-  source,
-  origin,
-  actions,
-  pending,
-  follow,
-}: {
+/** A generic handle can use printed text only when its line is unambiguous.
+ * Never bind the Nth projected ability to the Nth line on the card. */
+function printedAbility(object: PlayerObject, ability: Ability) {
+  if (
+    object.identity.kind !== "known" ||
+    object.abilities.filter((entry) => entry.kind === ability.kind).length !== 1
+  )
+    return;
+  const lines = object.identity.characteristics.rulesText
+    .split("\n")
+    .filter((line) => {
+      if (!/^[^:"“]+: .+/.test(line)) return false;
+      if (ability.kind === "mana") return /: Add\b/i.test(line);
+      if (/: Add\b/i.test(line)) return false;
+      return ability.kind === "activated"
+        ? /\btarget\b/i.test(line)
+        : ability.kind === "activated-untargeted" && !/\btarget\b/i.test(line);
+    });
+  return lines.length === 1 ? lines[0] : undefined;
+}
+
+function abilityText(object: PlayerObject, ability: Ability) {
+  const generic = /^(?:Mana|Activated) ability$/.test(ability.label);
+  const text = (generic && printedAbility(object, ability)) || ability.label;
+  const colon = text.indexOf(":");
+  const cost =
+    ability.activation?.cost.trim() ||
+    (colon > 0
+      ? text.slice(0, colon)
+      : requiresSourceTap(object, ability)
+        ? "{T}"
+        : "");
+  const effect = colon > 0 ? text.slice(colon + 1).trim() : text;
+  const output = ability.manaColor
+    ? manaSymbols[ability.manaColor]
+    : Object.values(manaSymbols).find(
+        (entry) => effect === `Add {${entry.symbol}}.`,
+      );
+  const label =
+    output &&
+    (effect === "Mana ability" || effect === `Add {${output.symbol}}.`)
+      ? `Add one ${output.label.toLowerCase()}.`
+      : abilityActionLabel({ ...ability, label: effect });
+  return { cost, label: label === "Activate" ? "Activate ability" : label };
+}
+
+function abilityCost(cost: string) {
+  return cost.split(/(\{[WUBRGC]\})/).map((part, index) => {
+    const mana = Object.values(manaSymbols).find(
+      (entry) => part === `{${entry.symbol}}`,
+    );
+    return mana ? (
+      <img
+        key={index}
+        className={s.mana}
+        alt={mana.label}
+        src={`/mana-symbols/${mana.symbol}.svg`}
+      />
+    ) : (
+      part
+        .replaceAll("{T}", "Tap")
+        .replaceAll("{Q}", "Untap")
+        .replace(/\{(\d+|X)\}/g, "$1")
+    );
+  });
+}
+
+type PermanentActionsProps = {
   source: string | null;
   origin: DOMRect | null;
   actions: Actions;
   pending: boolean;
   follow: string;
-}): ReactElement {
+};
+
+export function PermanentActions(props: PermanentActionsProps): ReactElement {
+  const { actions, pending } = props;
+  if (actions.kind === "color")
+    return <ManaWheel {...props} options={actions.options} />;
+  const options = fixedColors(actions.abilities);
+  if (options) return <ManaWheel {...props} options={options} />;
+
+  const object = actions.object;
+  const labels = actions.abilities.map((ability) =>
+    abilityText(object, ability),
+  );
+  const choices: StageChoice[] = actions.abilities.map((ability, index) => {
+    const { cost, label } = labels[index]!;
+    const duplicate = labels.some(
+      (other, i) => i !== index && other.cost === cost && other.label === label,
+    );
+    return {
+      id: ability.handle,
+      label: duplicate ? `${label} ${index + 1}` : label,
+      cost: cost ? abilityCost(cost) : undefined,
+    };
+  });
+  return (
+    <DecisionStage
+      title="Choose an ability"
+      face={
+        object.identity.kind === "known"
+          ? { name: object.identity.characteristics.name, src: actions.face }
+          : null
+      }
+      choices={choices}
+      focusId={actions.focusedAbility ?? null}
+      pending={pending}
+      onChoose={(id) => {
+        const ability = actions.abilities.find(
+          (option) => option.handle === id,
+        );
+        if (ability && !pending) actions.choose(ability);
+      }}
+      onCancel={actions.cancel}
+    />
+  );
+}
+
+/** Keep the color wheel attached to the permanent as the camera settles. */
+function ManaWheel({
+  source,
+  origin,
+  actions,
+  pending,
+  follow,
+  options,
+}: PermanentActionsProps & { options: readonly Choice[] }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const name = "card:" + source;
   const { rects } = useAnchors(root, source ? [name] : [], follow);
   const rect = rects.get(name) ?? origin;
-  const options =
-    actions.kind === "color" ? actions.options : fixedColors(actions.abilities);
-  const wheel = !!options;
   useEffect(() => {
     if (actions.kind !== "activate") return;
     const escape = (event: KeyboardEvent) => {
@@ -184,9 +310,7 @@ export function PermanentActions({
     return () => window.removeEventListener("keydown", escape);
   }, [actions]);
   const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-  const y = rect
-    ? rect.top + (wheel ? rect.height / 2 : -8)
-    : window.innerHeight / 2;
+  const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
   useEffect(() => {
     const el = root.current;
     const previous = document.activeElement;
@@ -195,7 +319,7 @@ export function PermanentActions({
       if (previous instanceof HTMLElement && previous.isConnected)
         previous.focus({ preventScroll: true });
     };
-  }, [source, wheel]);
+  }, [source]);
   return (
     <div
       ref={root}
@@ -228,84 +352,47 @@ export function PermanentActions({
         ]?.focus();
       }}
     >
-      {options ? (
-        <div
-          className={s.wheel}
-          role="group"
-          aria-label="Choose a mana color"
-          style={{
-            left: `clamp(63px, ${x}px, 100% - 63px)`,
-            top: `clamp(72px, ${y}px, 100% - 72px)`,
-          }}
-        >
-          {options.map((option, index) => {
-            const n = options.length;
-            const a = ((index + 0.5) * 2 * Math.PI) / n;
-            const radius = n === 1 ? 0 : 34;
-            return (
-              <button
-                type="button"
-                key={option.handle}
-                disabled={pending}
-                aria-label={option.label}
-                className={s.color}
-                data-symbol={option.symbol}
-                style={{ clipPath: wedge(index, n) }}
-                onClick={() =>
-                  actions.kind === "color"
-                    ? actions.choose(option.handle)
-                    : actions.choose(actions.abilities[index]!)
-                }
-              >
-                <img
-                  alt=""
-                  src={`/mana-symbols/${option.symbol}.svg`}
-                  style={{
-                    left: `${50 - radius * Math.sin(a)}%`,
-                    top: `${50 - radius * Math.cos(a)}%`,
-                  }}
-                />
-              </button>
-            );
-          })}
-          {options.length > 1 && <span aria-hidden="true" className={s.hub} />}
-        </div>
-      ) : (
-        actions.kind === "activate" && (
-          <div
-            className={s.choices}
-            role="group"
-            aria-label="Activate ability"
-            style={{
-              left: `clamp(100px, ${x}px, 100% - 100px)`,
-              top: `clamp(${Math.min(5, actions.abilities.length) * 44 + 65}px, ${y}px, 100% - 64px)`,
-            }}
-          >
-            {actions.abilities.map((ability, index) => {
-              const label = ability.manaColor
-                ? manaSymbols[ability.manaColor].label
-                : abilityActionLabel(ability);
-              const duplicate = actions.abilities.some(
-                (other) =>
-                  other.handle !== ability.handle &&
-                  abilityActionLabel(other) === label,
-              );
-              return (
-                <button
-                  type="button"
-                  key={ability.handle}
-                  className={s.ability}
-                  disabled={pending}
-                  onClick={() => actions.choose(ability)}
-                >
-                  {label === "Activate" ? "Activate Ability" : label}
-                  {duplicate && ` ${index + 1}`}
-                </button>
-              );
-            })}
-          </div>
-        )
-      )}
+      <div
+        className={s.wheel}
+        role="group"
+        aria-label="Choose a mana color"
+        style={{
+          left: `clamp(63px, ${x}px, 100% - 63px)`,
+          top: `clamp(72px, ${y}px, 100% - 72px)`,
+        }}
+      >
+        {options.map((option, index) => {
+          const n = options.length;
+          const a = ((index + 0.5) * 2 * Math.PI) / n;
+          const radius = n === 1 ? 0 : 34;
+          return (
+            <button
+              type="button"
+              key={option.handle}
+              disabled={pending}
+              aria-label={option.label}
+              className={s.color}
+              data-symbol={option.symbol}
+              style={{ clipPath: wedge(index, n) }}
+              onClick={() =>
+                actions.kind === "color"
+                  ? actions.choose(option.handle)
+                  : actions.choose(actions.abilities[index]!)
+              }
+            >
+              <img
+                alt=""
+                src={`/mana-symbols/${option.symbol}.svg`}
+                style={{
+                  left: `${50 - radius * Math.sin(a)}%`,
+                  top: `${50 - radius * Math.cos(a)}%`,
+                }}
+              />
+            </button>
+          );
+        })}
+        {options.length > 1 && <span aria-hidden="true" className={s.hub} />}
+      </div>
     </div>
   );
 }

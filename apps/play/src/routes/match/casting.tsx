@@ -9,13 +9,8 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { controlMotion } from "@spellwake/ui/motion";
-import {
-  ActionButton,
-  ManaCost,
-  OriginalCardFace,
-  PrintedModePicker,
-  type PrintedMode,
-} from "@spellwake/ui";
+import { ManaCost, OriginalCardFace } from "@spellwake/ui";
+import { DecisionStage, type StageChoice } from "./DecisionStage";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import {
   adjustShare,
@@ -69,7 +64,6 @@ import {
 } from "../../match/stack-layout";
 import { usePilePlace, useStackPlace } from "./stack";
 import { currentObject, paymentPreviewSources } from "../../match/automatic-payment";
-import * as sheet from "./action-sheet.css";
 import * as s from "./match-table.css";
 
 export interface Casting {
@@ -109,7 +103,7 @@ export interface Casting {
       }
     | { kind: "payment"; cost: string }
     | null;
-  /** A modal spell waiting for its modes, chosen on its own face. */
+  /** A modal spell waiting for its modes. */
   modeChoice: ModeChoiceView | null;
   /** A divided spell's amounts, one beside each chosen target. */
   pills: readonly DamagePill[];
@@ -124,34 +118,15 @@ export interface CastFace {
   rulesText?: string | undefined;
   printed?: PrintedModes | null | undefined;
 }
-/** The original face of a card and optional printed mode bounding regions. */
-export interface ModalFace {
-  name: string;
-  src?: string | undefined;
-  printed?: PrintedModes | null | undefined;
-}
-export interface FallbackModeOption {
-  id: string;
-  label: string;
-  region?: PrintedModeRegion | undefined;
-  unavailableReason?: string | undefined;
-}
 export interface ModeChoiceView {
-  face: ModalFace;
-  modes: readonly FallbackModeOption[];
-  /** True when printed bounding regions cover every mode for on-card picking. */
-  hasPrintedRegions: boolean;
-  /** How many modes the spell asks for. */
+  face: CastFace | null;
+  modes: readonly StageChoice[];
   count: number;
-  /** The modes marked so far, for a spell that asks for several. */
   selected: readonly string[];
-  /** Press a mode: it is chosen, or marked and unmarked. */
+  focusId: string | undefined;
   onChoose: (mode: string) => void;
-  /** Go on once enough are marked. Null for a spell that asks for one. */
   next: { enabled: boolean; onActivate: () => void } | null;
   onCancel: () => void;
-  /** Hide the choice to look at the table; the draft is kept. */
-  onPeek: () => void;
 }
 export interface CastSourceView {
   source: string;
@@ -206,7 +181,7 @@ function regionOf(
 
 /**
  * Casting from hand, on the table itself: offered cards are rimmed, a modal
- * spell's modes are chosen on its face, each thing it targets is chosen in
+ * spell's modes are chosen beside its face, each thing it targets is chosen in
  * printed order with Back to the one before, a divided amount is shared out
  * beside its targets, and a cost the game pauses for shows Pay with Auto Pay.
  * The last choice sends the cast; a refusal puts the draft back exactly as it
@@ -225,12 +200,9 @@ export function useCasting(
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
-  // Keep all server/local cast offers, including modal spells even when
-  // printed mode bounding regions are unavailable (ModeChoice falls back cleanly).
   const offers = free ? (castOffers ?? []) : [];
   const offered = offers.map((entry) => entry.source).join("|");
-  // Looking at the table while a mode is still to be chosen.
-  const [peeking, setPeeking] = useState(false);
+  const lastMode = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState<CastDraft | null>(null);
   // While a cast is with the game: what to put back if it is refused.
   const [sent, setSent] = useState<{
@@ -257,9 +229,6 @@ export function useCasting(
     if (kept !== draft) setDraft(kept);
     // `offered` and the offers' own contents stand for the list.
   }, [castOffers, offered, draft, sent]);
-  useEffect(() => {
-    if (draft?.stage !== "mode") setPeeking(false);
-  }, [draft?.stage]);
 
   // The game asks how a divided spell is shared once it is cast: the shares
   // already chosen answer it, so the player is not asked twice.
@@ -368,17 +337,15 @@ export function useCasting(
 
   const cancelDraft = useCallback(() => {
     if (sendingRef.current) return;
-    setPeeking(false);
     setDraft(null);
     setOwed(null);
   }, []);
 
-  // Universal Escape-to-cancel across EVERY cast mechanic and stage (mode choice,
-  // single-target, multi-target, divided damage, payment pause).
+  // The mode dialog handles Escape itself, including returning from a peek.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.code !== "Escape") return;
-      if (!draftRef.current || sendingRef.current || escapeBlockedRef.current) {
+      if (!draftRef.current || draftRef.current.stage === "mode" || sendingRef.current || escapeBlockedRef.current) {
         return;
       }
       event.preventDefault();
@@ -393,22 +360,6 @@ export function useCasting(
   const face = draft ? castFace(draft.source) : null;
   const steps = draft && offer ? castSteps(offer, draft.modes) : [];
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
-  if (choosingMode && peeking) {
-    // The table is in view; nothing on it can be played until the choice is made.
-    ui = {
-      marks: new Map<string, CardMark>([[draft.source, "gold"]]),
-      seatMarks: new Map<string, SeatMark>(),
-      lines: [],
-      onCard: () => false,
-      onSeat: () => false,
-      primary: {
-        label: "Return to choice",
-        onActivate: () => setPeeking(false),
-      },
-      secondary: { label: "Cancel", onActivate: cancelDraft },
-      status: null,
-    };
-  }
   // Only highlight additional unselected targets and show the live cursor arrow
   // while divided damage still has points left to assign.
   const needsMoreShares = Boolean(
@@ -512,7 +463,6 @@ export function useCasting(
               }
           : {
               primary: cancel,
-              // The first target has none before it: Cancel is the way out.
               secondary: canGoBack(draft)
                 ? {
                     label: "Back",
@@ -607,8 +557,11 @@ export function useCasting(
       () => (draft || sent ? NONE : new Set(offered ? offered.split("|") : [])),
       [offered, draft, sent],
     ),
-    begin: (handle) =>
-      !draft && !sent && apply(beginCast(offers, handle), null),
+    begin: (handle) => {
+      if (draft || sent) return false;
+      lastMode.current = undefined;
+      return apply(beginCast(offers, handle), null);
+    },
     cancel: cancelDraft,
     targetSeats: useMemo(
       () =>
@@ -668,231 +621,56 @@ export function useCasting(
                     : (step?.ask ?? "Choose a target"),
               },
     modeChoice:
-      choosingMode && !peeking && draft && offer?.modes
-        ? (() => {
-            const printed = face?.src ? (face.printed ?? null) : null;
-            const hasPrintedRegions = Boolean(
-              face?.src &&
-              printed &&
-              printed.regions.length >= offer.modes.length,
-            );
-            return {
-              face: {
-                name: face?.name ?? "Modal spell",
-                src: face?.src,
-                printed,
-              },
-              hasPrintedRegions,
-              modes: offer.modes.map((mode, index) => ({
-                id: String(mode.mode),
-                label: mode.label,
-                ...(hasPrintedRegions && printed?.regions[index]
-                  ? { region: printed.regions[index] }
-                  : {}),
-                ...(mode.unavailableReason
-                  ? { unavailableReason: mode.unavailableReason }
-                  : {}),
-              })),
-              count: modeCount(offer),
-              selected: draft.modes.map(String),
-              onChoose: (mode) =>
-                apply(chooseCastMode(offers, draft, Number(mode)), draft),
-              next:
-                modeCount(offer) > 1
-                  ? {
-                      enabled: canConfirmModes(offers, draft),
-                      onActivate: () =>
-                        apply(confirmCastModes(offers, draft), draft),
-                    }
-                  : null,
-              onCancel: cancelDraft,
-              onPeek: () => setPeeking(true),
-            };
-          })()
+      choosingMode && draft && offer?.modes
+        ? {
+            face,
+            modes: offer.modes.map(({ mode, label, unavailableReason }) => ({
+              id: String(mode),
+              label,
+              unavailableReason,
+              disabled: modeCount(offer) > 1 &&
+                draft.modes.length >= modeCount(offer) && !draft.modes.includes(mode),
+            })),
+            count: modeCount(offer),
+            selected: draft.modes.map(String),
+            focusId: lastMode.current,
+            onChoose: (mode) => {
+              lastMode.current = mode;
+              apply(chooseCastMode(offers, draft, Number(mode)), draft);
+            },
+            next: modeCount(offer) > 1
+              ? {
+                  enabled: canConfirmModes(offers, draft),
+                  onActivate: () => apply(confirmCastModes(offers, draft), draft),
+                }
+              : null,
+            onCancel: cancelDraft,
+          }
         : null,
     pills,
     dividing: owed !== null,
   };
 }
 
-/** How the picker's faces are laid out: their width in design pixels, and how many to a row. */
-function useFaceLayout(
-  count: number,
-  gap: number,
-): { width: number; columns: number } {
-  const [layout, setLayout] = useState({ width: 316, columns: count });
-  useLayoutEffect(() => {
-    const measure = () => {
-      const density =
-        parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-      // The heading above and the actions beneath are drawn in real pixels,
-      // and smaller on a short screen, so the room left is measured the same
-      // way and turned into design pixels at the end.
-      const chrome = window.innerHeight < 480 ? 150 : 262;
-      const fit = (columns: number) => {
-        const rows = Math.ceil(count / columns);
-        const byHeight =
-          (window.innerHeight - chrome - (rows - 1) * (gap + 26)) / rows / 1.4;
-        const byWidth =
-          (window.innerWidth - 40 - gap * (columns - 1)) / columns;
-        // Two rows may scroll rather than draw faces too small to press.
-        const least = rows > 1 ? 124 : 0;
-        return Math.min(316 * density, byWidth, Math.max(byHeight, least));
-      };
-      // Four faces stand in one row where they fit, and in two rows on a
-      // narrow screen, whichever draws them larger.
-      const columns =
-        count > 2 && fit(Math.ceil(count / 2)) > fit(count)
-          ? Math.ceil(count / 2)
-          : count;
-      const width = Math.round(Math.max(80, fit(columns) / density));
-      setLayout((current) =>
-        current.width === width && current.columns === columns
-          ? current
-          : { width, columns },
-      );
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [count, gap]);
-  return layout;
-}
-
 const COUNT_WORDS = ["none", "one", "two", "three", "four", "five"];
 
-/**
- * Choosing a modal spell's modes, as approved (MC-01, MC-02, MM-01 to
- * MM-05): the complete original card once for each mode, with that mode's
- * own paragraph outlined. A spell that asks for one goes straight on to its
- * targets. A spell that asks for several marks each in gold, unmarks one
- * pressed again, and goes on with Next once exactly enough are marked.
- * View Battlefield hides the choice without ending it; Cancel ends the cast.
- */
 export function ModeChoice({
   choice,
 }: {
   choice: ModeChoiceView | null;
-}): ReactElement {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const gap = 30;
-  const layout = useFaceLayout(choice?.modes.length ?? 2, gap);
-  const open = choice !== null;
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (open && !node.open) node.showModal();
-    if (!open && node.open) node.close();
-  }, [open]);
-  const heading = `Choose ${COUNT_WORDS[choice?.count ?? 1] ?? choice?.count}`;
+}): ReactElement | null {
+  if (!choice) return null;
   return (
-    <dialog
-      ref={dialog}
-      className={s.modeDialog}
-      aria-label={heading}
-      onClick={(event) => {
-        if (event.target === dialog.current) choice?.onCancel();
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        choice?.onCancel();
-      }}
-    >
-      {choice && (
-        <div
-          className={s.modeScreen}
-          data-mode-count={choice.count}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) choice.onCancel();
-          }}
-        >
-          <h1 className={s.modeHeading}>{heading}</h1>
-          <div className={s.modeFaces}>
-            {choice.hasPrintedRegions &&
-            choice.face.src &&
-            choice.face.printed ? (
-              <PrintedModePicker
-                image={{
-                  src: choice.face.src,
-                  name: choice.face.name,
-                  width: choice.face.printed.width,
-                  height: choice.face.printed.height,
-                }}
-                modes={choice.modes as readonly PrintedMode[]}
-                faceWidth={layout.width}
-                columns={layout.columns}
-                gap={gap}
-                choice={
-                  choice.next
-                    ? {
-                        kind: "multiple",
-                        count: choice.count,
-                        selected: choice.selected,
-                        // The picker reports the whole set; one mode differs.
-                        onChange: (ids) => {
-                          const changed =
-                            ids.find((id) => !choice.selected.includes(id)) ??
-                            choice.selected.find((id) => !ids.includes(id));
-                          if (changed !== undefined) choice.onChoose(changed);
-                        },
-                      }
-                    : { kind: "one", onChoose: choice.onChoose }
-                }
-              />
-            ) : (
-              <div
-                className={sheet.fallbackModeCard}
-                role="group"
-                aria-label={heading}
-              >
-                <p className={sheet.fallbackModeCardTitle}>
-                  {choice.face.name}
-                </p>
-                <div className={sheet.optionList}>
-                  {choice.modes.map((mode) => {
-                    const isSelected = choice.selected.includes(mode.id);
-                    const disabled =
-                      Boolean(mode.unavailableReason) ||
-                      (!isSelected &&
-                        choice.next !== null &&
-                        choice.selected.length >= choice.count);
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        className={sheet.optionButton}
-                        data-selected={isSelected ? "true" : undefined}
-                        disabled={disabled}
-                        onClick={() => choice.onChoose(mode.id)}
-                      >
-                        <span>{mode.label}</span>
-                        {mode.unavailableReason && (
-                          <span className={sheet.fallbackModeReason}>
-                            {mode.unavailableReason}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-          <div className={s.modeFooter}>
-            {choice.next?.enabled ? (
-              <ActionButton
-                className={s.modeNext}
-                onClick={choice.next.onActivate}
-              >
-                Confirm
-              </ActionButton>
-            ) : (
-              <ActionButton onClick={choice.onCancel}>Cancel</ActionButton>
-            )}
-          </div>
-        </div>
-      )}
-    </dialog>
+    <DecisionStage
+      title={`Choose ${COUNT_WORDS[choice.count] ?? choice.count}`}
+      face={choice.face}
+      choices={choice.modes}
+      selected={choice.selected}
+      focusId={choice.focusId}
+      onChoose={choice.onChoose}
+      onCancel={choice.onCancel}
+      next={choice.next}
+    />
   );
 }
 

@@ -198,6 +198,8 @@ import {
   dmAttachmentMessageSchema,
   openingChoiceResponseSchema,
   playerViewSchema,
+  playerChoicePageSchema,
+  type PlayerChoiceQuery,
   playerCommandResponseSchema,
   type PlayerCommandResponse,
   developerCardsSchema,
@@ -1211,8 +1213,8 @@ export class ApplicationApi {
       result.data.body === "invalid" &&
       parsed.data.settings.facePrintingId !== undefined
     ) {
-      const { facePrintingId: _ignored, ...legacySettings } =
-        parsed.data.settings;
+      const legacySettings = { ...parsed.data.settings };
+      delete legacySettings.facePrintingId;
       const legacyBody = {
         ...parsed.data,
         settings: legacySettings,
@@ -2068,6 +2070,21 @@ export class ApplicationApi {
     return result.status === "success"
       ? { status: "success", data: result.data.snapshot }
       : result;
+  }
+
+  gameChoices(
+    bearer: string,
+    request: PlayerChoiceQuery,
+    text: string,
+    signal: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/games/${encodeURIComponent(request.basis.gameId)}/choices`,
+      bearer,
+      playerChoicePageSchema,
+      { request, text },
+      signal,
+    );
   }
 
   async spectatorGameView(
@@ -4246,11 +4263,9 @@ export class ApplicationApi {
       result.data.body === "invalid" &&
       (input.facePrintingId !== undefined || input.appearance !== undefined)
     ) {
-      const {
-        facePrintingId: _ignoredFacePrinting,
-        appearance: _ignoredAppearance,
-        ...legacyInput
-      } = input;
+      const legacyInput = { ...input };
+      delete legacyInput.facePrintingId;
+      delete legacyInput.appearance;
       return this.request(
         `/v1/cubes/${encodeURIComponent(cubeId)}/revisions`,
         bearer,

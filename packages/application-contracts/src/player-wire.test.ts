@@ -722,6 +722,35 @@ test("prompt distribute, battlefield-or-hand search, trigger-modes allowRepeat, 
     },
   });
   expect(validPlayerDecision(triggerModesOffer, basis, viewer!, roster)).toBe(true);
+  const repeatCommand = playerCommandSchema.parse({
+    requestId: viewer,
+    basis,
+    action: {
+      kind: "choose",
+      decision: triggerModesOffer.decision,
+      response: {
+        kind: "trigger-modes",
+        modes: [{ mode: 0, target: null }, { mode: 0, target: null }],
+      },
+    },
+  });
+  const offer = (allowRepeat: boolean, indices: number[]) =>
+    playerDecisionSchema.safeParse({
+      ...triggerModesOffer,
+      domain: {
+        ...triggerModesOffer.domain,
+        allowRepeat,
+        modes: indices.map((index) => ({ index, targetRequired: false, targets: [] })),
+      },
+    });
+  const repeated = offer(true, [0]);
+  const unique = offer(false, [0, 1]);
+  expect(repeated.success && validPlayerChoice(repeated.data, repeatCommand, viewer!, roster)).toBe(true);
+  expect(unique.success).toBe(true);
+  expect(unique.success && validPlayerChoice(unique.data, repeatCommand, viewer!, roster)).toBe(false);
+  expect(offer(false, [0]).success).toBe(false);
+  expect(offer(true, []).success).toBe(false);
+  expect(offer(true, [0, 0]).success).toBe(false);
 
   const madnessOffer = playerDecisionSchema.parse({
     basis,

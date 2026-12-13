@@ -820,6 +820,10 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/games/{game}/view", post(native_view_routes::read))
         .route(
+            "/v1/games/{game}/choices",
+            post(native_view_routes::choices),
+        )
+        .route(
             "/v1/games/{game}/spectator-view",
             post(native_view_routes::read_spectator),
         )

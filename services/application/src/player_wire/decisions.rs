@@ -2,6 +2,8 @@
 //! only a qualified adapter can establish that they came from actual native state.
 use super::*;
 use crate::source_protocol::parse_utc_microsecond;
+#[cfg(test)]
+mod trigger_modes_tests;
 /// One issued option, with display text kept separate from its opaque meaning.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -273,6 +275,9 @@ fn search_reveals_permitted(
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerImpulseMode {
+    /// Exact printed text when this mode can be linked to a visible trigger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multiple: Option<[usize; 2]>,
     pub index: u8,
@@ -357,6 +362,8 @@ pub enum PlayerDomain {
         available: Vec<PlayerCounterQuantity>,
     },
     TriggerModes {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<PlayerHandle>,
         minimum: u8,
         maximum: u8,
         distinct_targets: bool,
@@ -651,15 +658,19 @@ impl PlayerDomain {
             Self::TriggerModes {
                 minimum,
                 maximum,
+                allow_repeat,
                 modes,
                 ..
             } => {
                 minimum <= maximum
-                    && usize::from(*maximum) <= modes.len()
+                    && (usize::from(*maximum) <= modes.len()
+                        || (*allow_repeat && !modes.is_empty()))
                     && list(modes)
                     && unique(modes.iter().map(|mode| mode.index))
                     && modes.iter().all(|mode| {
-                        targets(&mode.targets)
+                        mode.label.as_ref().is_none_or(|label| {
+                            !label.trim().is_empty() && display_text(label, 1024)
+                        }) && targets(&mode.targets)
                             && match mode.multiple {
                                 Some([minimum, maximum]) => {
                                     mode.target_required
@@ -1111,6 +1122,7 @@ impl PlayerDomain {
                     distinct_targets,
                     allow_repeat,
                     modes,
+                    ..
                 },
                 PlayerChoice::TriggerModes { modes: chosen },
             ) => {
@@ -1907,8 +1919,11 @@ impl PlayerDecision {
                     && self.domain_references_in(adventure, objects, stack, roster)
             }
             PlayerDomain::CounterRemoval { permanent, .. } => objects.contains(permanent),
-            PlayerDomain::TriggerModes { modes, .. } => {
-                modes.iter().all(|mode| mode.targets.iter().all(check))
+            PlayerDomain::TriggerModes { source, modes, .. } => {
+                source
+                    .as_ref()
+                    .is_none_or(|handle| objects.contains(handle))
+                    && modes.iter().all(|mode| mode.targets.iter().all(check))
             }
             PlayerDomain::ImpulseCast {
                 spell,

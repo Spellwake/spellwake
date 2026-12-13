@@ -1,6 +1,8 @@
 import type {
   DeveloperCard,
   PlayerCommand,
+  PlayerChoicePage,
+  PlayerChoiceQuery,
   TableOpening,
   AppearanceSelection,
   PlayerSnapshot,
@@ -142,6 +144,7 @@ export type MatchSource =
       commandError: string | null;
       dismissCommandError: () => void;
       sendAction: (action: MatchActionCommand, onAccepted?: () => void) => Promise<void>;
+      searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
       developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {

@@ -6,7 +6,7 @@ import {
   TOUCH_TARGET,
 } from "../../components/shell/glass.css";
 
-/* Action Sheet & Modal Fallback Picker — 100% tokenized Obsidian Glass & Gold */
+/* Action sheet */
 
 export const sheetBackdrop = style({
   position: "fixed",
@@ -302,32 +302,4 @@ export const inspectPrimaryActionButton = style({
       outlineOffset: t.ring.offset,
     },
   },
-});
-
-/* Fallback modal spell picker when printedModesByName is unavailable */
-
-export const fallbackModeCard = style({
-  width: "min(440px, 90vw)",
-  display: "flex",
-  flexDirection: "column",
-  gap: t.space.md,
-  padding: t.space.lg,
-  borderRadius: t.size.radius,
-  border: `${t.preference.thin} solid ${glassEdge}`,
-  ...navigationGlass,
-  color: t.ink.primary,
-});
-
-export const fallbackModeCardTitle = style({
-  margin: 0,
-  fontFamily: t.font.display,
-  fontSize: t.type.lg,
-  fontWeight: 600,
-  color: t.ink.goldBright,
-  textAlign: "center",
-});
-
-export const fallbackModeReason = style({
-  fontSize: t.type.xs,
-  color: t.ink.muted,
 });

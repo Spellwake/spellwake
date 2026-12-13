@@ -253,7 +253,9 @@ fn prepare(
                 // All expensive native/View/cursor IO precedes this coherent current observation.
                 let appearance = presentation(&repository, &actor, access, &roster, &free(config))?;
                 let frame = PlayerStreamFrame::Snapshot {
-                    snapshot: Box::new(issued.into_snapshot()),
+                    snapshot: Box::new(native_view_routes::participant_snapshot(
+                        issued.into_snapshot(),
+                    )),
                     cursor: public,
                     presentation: appearance,
                 };

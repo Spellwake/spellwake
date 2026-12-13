@@ -1338,18 +1338,21 @@ mod tests {
                 "trigger-modes-distinct",
                 DecisionKind::Modes,
                 PlayerDomain::TriggerModes {
+                    source: None,
                     minimum: 2,
                     maximum: 2,
                     distinct_targets: true,
                     allow_repeat: false,
                     modes: vec![
                         PlayerImpulseMode {
+                            label: None,
                             multiple: None,
                             index: 0,
                             target_required: true,
                             targets: vec![t_obj1.clone(), t_obj2.clone()],
                         },
                         PlayerImpulseMode {
+                            label: None,
                             multiple: None,
                             index: 1,
                             target_required: true,
@@ -1797,18 +1800,21 @@ mod tests {
                 "trigger-modes-multiple-backtrack",
                 DecisionKind::Modes,
                 PlayerDomain::TriggerModes {
+                    source: None,
                     minimum: 2,
                     maximum: 2,
                     distinct_targets: true,
                     allow_repeat: false,
                     modes: vec![
                         PlayerImpulseMode {
+                            label: None,
                             multiple: Some([1, 2]),
                             index: 0,
                             target_required: true,
                             targets: vec![t_obj1.clone(), t_obj2.clone()],
                         },
                         PlayerImpulseMode {
+                            label: None,
                             multiple: None,
                             index: 1,
                             target_required: true,

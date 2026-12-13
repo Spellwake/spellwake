@@ -1,5 +1,6 @@
 //! Actual frame-to-description mapping. Private native values never become wire IDs.
 use super::*;
+mod trigger_text;
 use spellwake_engine::{
     checks::CheckDecision,
     combat::CombatDecision,
@@ -56,6 +57,7 @@ impl Projection<'_, '_> {
                                     .iter()
                                     .map(|mode| {
                                         Ok(PlayerImpulseMode {
+                                            label: None,
                                             multiple: mode.multiple.map(|(min, max)| [min, max]),
                                             index: mode.index,
                                             target_required: mode.targets.is_some(),
@@ -1624,6 +1626,16 @@ impl Projection<'_, '_> {
                 )
             }
             RuleFrame::TriggerTarget(frame) if frame.modal().is_some() => {
+                let labels = self.trigger_text(frame.instance())?;
+                let visible_source = source
+                    .execution()
+                    .waiting_triggers()
+                    .find(|item| item.id == frame.instance())
+                    .filter(|item| item.source.object.face_down().is_none())
+                    .map(|item| item.source.object.id())
+                    .filter(|id| self.visible.contains(id))
+                    .map(|id| self.visible_object(id))
+                    .transpose()?;
                 let modal = frame
                     .modal()
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
@@ -1632,6 +1644,7 @@ impl Projection<'_, '_> {
                     .iter()
                     .map(|mode| {
                         Ok(crate::player_wire::PlayerImpulseMode {
+                            label: labels.get(usize::from(mode.index)).cloned(),
                             index: mode.index,
                             target_required: mode.target_required,
                             multiple: mode.multiple.map(|(minimum, maximum)| [minimum, maximum]),
@@ -1646,6 +1659,7 @@ impl Projection<'_, '_> {
                 (
                     DecisionKind::Modes,
                     PlayerDomain::TriggerModes {
+                        source: visible_source,
                         minimum: modal.minimum,
                         maximum: modal.maximum,
                         distinct_targets: modal.distinct_targets,

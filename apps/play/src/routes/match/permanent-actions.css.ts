@@ -1,6 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
+import { glassEdge } from "../../components/shell/glass.css";
 
 export const layer = style({
   position: "absolute",
@@ -8,33 +8,12 @@ export const layer = style({
   zIndex: 1,
   pointerEvents: "auto",
 });
-export const choices = style({
-  position: "absolute",
-  transform: "translate(-50%, -100%)",
-  display: "grid",
-  gap: "4px",
-  maxHeight: "min(48vh, 225px)",
-  overflowY: "auto",
-  maxWidth: "min(195PX, 85vw)",
-  padding: "3px",
-});
-export const ability = style({
-  ...navigationGlass,
-  border: `1px solid ${t.ink.gold}`,
-  minHeight: "36PX",
-  padding: "6PX 16PX",
-  borderRadius: t.radius.pill,
-  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
-  color: t.ink.ivory,
-  cursor: "pointer",
-  boxShadow: t.shadow.card,
-  selectors: {
-    "&:hover": { background: t.glass.elevated, color: t.ink.goldBright },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "1px",
-    },
-  },
+export const mana = style({
+  display: "inline-block",
+  width: "1em",
+  height: "1em",
+  marginInline: "0.08em",
+  verticalAlign: "-0.12em",
 });
 export const wheel = style({
   position: "absolute",
