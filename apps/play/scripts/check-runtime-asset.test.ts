@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ALL_PLAYMATS, resolvePlaymatPbrProfile } from "spellwake-renderer-benchmark/playmats";
 import runtimeHashes from "../runtime-hashes.json";
 import { appAssets } from "./app-assets";
 import { runtimeAssets } from "./runtime-assets";
@@ -13,4 +14,25 @@ test("missing and mismatched artwork stop preparation", () => {
   const path = "cosmetics/pets/morrow/model.bin";
   expect(() => checkRuntimeAsset(import.meta.path + ".missing", path)).toThrow("missing");
   expect(() => checkRuntimeAsset(import.meta.path, path)).toThrow("Stale runtime asset");
+});
+
+test("every playmat ships its complete surface maps with no unused finishes", () => {
+  const expected = new Set<string>();
+  for (const mat of ALL_PLAYMATS) {
+    if (mat.group === "material") {
+      for (const channel of ["color", "normal", "orm"]) {
+        expected.add(`materials/playmats/${mat.slug}/${channel}.webp`);
+      }
+    } else {
+      const { surface, edge } = resolvePlaymatPbrProfile(mat);
+      for (const family of [surface, edge]) {
+        if (!family) continue;
+        for (const channel of ["normal", "roughness", "ao"]) {
+          expected.add(`materials/playmats/${family}_${channel}.png`);
+        }
+      }
+    }
+  }
+  const files = appAssets.filter((path) => path.startsWith("materials/playmats/"));
+  expect<string[]>(files.sort()).toEqual([...expected].sort());
 });

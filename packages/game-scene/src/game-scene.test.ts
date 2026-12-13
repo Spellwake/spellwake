@@ -27,6 +27,7 @@ import {
   resolveDice3DSpec,
   resolveGraphicsProfile,
   RoomCatalogSchema,
+  type RoomManifest,
   RoomManifestSchema,
   SceneVfxManager,
   stageToHandLocal,
@@ -129,7 +130,11 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
       atlases: {},
       meshToAtlas: {},
     };
-    const skylight = { center: [-1, 1, -1], size: [0.8, 1], intensity: 0.12 };
+    const skylight = {
+      center: [-1, 1, -1],
+      size: [0.8, 1],
+      intensity: 0.12,
+    } satisfies NonNullable<RoomManifest["hero"]>["skylight"];
     const parse = (size: number[], intensity = skylight.intensity) =>
       RoomManifestSchema.safeParse({
         ...room,

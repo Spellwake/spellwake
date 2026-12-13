@@ -1,3 +1,4 @@
+import { MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
 import { sleeveAssets } from "./sleeve-assets";
 
 export const portraitSealIds = [
@@ -50,11 +51,7 @@ export const siteBrandAssets = [
 ] as const;
 
 /** Application UI artwork packaged under `app/` in the pinned runtime asset snapshot. */
-const playmatMaterials = [
-  "pm_neoprene_jersey", "pm_casino_felt", "pm_marble_slab",
-  "pm_basalt_stone", "pm_pebble_leather", "pm_woven_linen", "pm_vellum_washi",
-  "pm_edge_merrowed", "pm_edge_saddle",
-] as const;
+const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merrowed"] as const;
 
 export const appAssets = [
   ...sleeveAssets,
@@ -63,9 +60,7 @@ export const appAssets = [
       (map) => `materials/playmats/${surface}_${map}.png` as const,
     ),
   ),
-  ...(["albedo", "normal", "metallic", "roughness", "ao"] as const).map(
-    (map) => `materials/playmats/obsidian_and_gold_marble_${map}.png` as const,
-  ),
+  ...MATERIAL_PLAYMATS.flatMap(({ slug }) => Object.values(playmatMaterialPaths(slug))),
   ...(["W", "U", "B", "R", "G", "C"] as const).map(
     (color) => `mana-symbols/${color}.svg` as const,
   ),

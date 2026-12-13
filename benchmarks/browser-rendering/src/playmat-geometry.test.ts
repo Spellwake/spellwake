@@ -32,6 +32,10 @@ for (const kind of finishes) {
             normal.add(new THREE.Vector3().fromBufferAttribute(norm, v));
             return new THREE.Vector3().fromBufferAttribute(pos, v);
           });
+          // The fan across the flat print must not interpolate a beveled edge normal.
+          if (part === face && indices.getX(i) === pos.count - 1) {
+            expect(normal.z).toBeCloseTo(3, 6);
+          }
           const [a, b, c] = points;
           expect(
             new THREE.Triangle(a!, b!, c!)

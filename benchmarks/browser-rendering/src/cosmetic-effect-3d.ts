@@ -17,7 +17,14 @@ import {
 import { playmatEffectSpec, type PlaymatEffectId } from "./playmat-effects";
 import { createPlaymatBackingMaterial, createPlaymatGeometry } from "./playmat-geometry";
 import { createNeopreneRubberNormalMap } from "./surface-detail";
-import { paintPlaymatCanvas, resolvePlaymat, resolvePlaymatPbrProfile, type PlaymatSpec } from "./playmats";
+import {
+  bakedPlaymatMaterial,
+  createPlaymatThreeTexture,
+  resolvePlaymat,
+  resolvePlaymatPbrProfile,
+  type PlaymatSpec,
+  type PlaymatTextures,
+} from "./playmats";
 import {
   cardWearTierSpec,
   createCardWearProfile,
@@ -309,8 +316,27 @@ function buildWearMeshes(
   }
 }
 
-function playmatPreviewMaterial(spec: PlaymatSpec, map: THREE.CanvasTexture) {
+function previewTextures(
+  spec: Extract<CosmeticEffect3DSpec, { mode: "playmat" }>,
+  playmat: PlaymatSpec,
+  target: "tile" | "studio",
+  onReady: () => void,
+  onError: (error: Error) => void,
+) {
+  return createPlaymatThreeTexture(playmat, {
+    assetBaseUrl: spec.assetBaseUrl,
+    effect: spec.effectId ? {
+      id: spec.effectId,
+      seed: spec.effectSeed ?? playmatEffectSpec(spec.effectId).defaultSeed,
+    } : undefined,
+    onReady,
+    onError,
+  }, target);
+}
+
+function playmatPreviewMaterial(spec: PlaymatSpec, { texture: map, maps }: PlaymatTextures) {
   const profile = resolvePlaymatPbrProfile(spec);
+  if (maps) return new THREE.MeshPhysicalMaterial({ map, ...bakedPlaymatMaterial(spec, profile, maps) });
   return new THREE.MeshPhysicalMaterial({
     map,
     roughness: 0.86 - profile.clearcoat * 0.54,
@@ -540,42 +566,19 @@ export function mountCosmeticEffect3D(
       return { dispose: () => displayCanvas.remove() };
     }
     pivot.visible = false;
-    const canvas = document.createElement("canvas");
-    canvas.width = 1024;
-    canvas.height = 640;
-    const ctx = canvas.getContext("2d");
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = maxAnisotropy;
-
-    if (ctx) {
-      const cancelPaint = paintPlaymatCanvas(ctx, 1024, 640, playmatSpec, {
-        assetBaseUrl: spec.assetBaseUrl,
-        ...(spec.effectId
-          ? {
-              effect: {
-                id: spec.effectId,
-                seed: spec.effectSeed ?? playmatEffectSpec(spec.effectId).defaultSeed,
-              },
-            }
-          : {}),
-        onReady: () => {
-          pivot.visible = true;
-          texture.needsUpdate = true;
-          wakeStage();
-        },
-      });
-      texture.needsUpdate = true;
-      if (cancelPaint) disposers.push(cancelPaint);
-    }
-
-    const topMat = playmatPreviewMaterial(playmatSpec, texture);
+    const pack = previewTextures(spec, playmatSpec, "studio", () => {
+      pivot.visible = true;
+      wakeStage();
+    }, (error) => console.error(error));
+    pack.texture.anisotropy = maxAnisotropy;
+    const topMat = playmatPreviewMaterial(playmatSpec, pack);
     const playmat = buildPlaymatMesh(playmatSpec, topMat);
     pivot.add(playmat.group);
 
     disposers.push(() => {
+      pack.cancel();
       playmat.dispose();
-      texture.dispose();
+      pack.texture.dispose();
       topMat.dispose();
     });
   }
@@ -882,20 +885,14 @@ export async function renderCosmeticPlaymatTile3D(
   signal?: AbortSignal,
 ): Promise<string | null> {
   if (signal?.aborted) return null;
+  let pack: PlaymatTextures | undefined;
   try {
     if (!sharedWebGLStudio.getRenderer()) return null;
     const playmatSpec = resolvePlaymat(spec.playmatId);
     if (!playmatSpec) return null;
 
-    const canvas = document.createElement("canvas");
-    canvas.width = width > 512 ? 1024 : 512;
-    canvas.height = canvas.width * 5 / 8;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-
     const loadedOk = await new Promise<boolean>((resolve) => {
       let settled = false;
-      let cancelPaint: (() => void) | undefined;
       const finish = (ok: boolean): void => {
         if (settled) return;
         settled = true;
@@ -904,7 +901,6 @@ export async function renderCosmeticPlaymatTile3D(
         resolve(ok);
       };
       const onAbort = (): void => {
-        cancelPaint?.();
         finish(false);
       };
       if (signal) {
@@ -915,25 +911,19 @@ export async function renderCosmeticPlaymatTile3D(
         signal.addEventListener("abort", onAbort, { once: true });
       }
       const timer = window.setTimeout(() => {
-        cancelPaint?.();
         finish(false);
       }, 10000);
-      cancelPaint = paintPlaymatCanvas(ctx, canvas.width, canvas.height, playmatSpec, {
-        assetBaseUrl: spec.assetBaseUrl,
-        ...(spec.effectId
-          ? {
-              effect: {
-                id: spec.effectId,
-                seed: spec.effectSeed ?? playmatEffectSpec(spec.effectId).defaultSeed,
-              },
-            }
-          : {}),
-        onReady: () => finish(true),
-        onError: () => finish(false),
-      });
+      pack = previewTextures(
+        spec,
+        playmatSpec,
+        width > 512 ? "studio" : "tile",
+        () => finish(true),
+        () => finish(false),
+      );
     });
 
-    if (!loadedOk || signal?.aborted) return null;
+    if (!loadedOk || !pack || signal?.aborted) return null;
+    const loaded = pack;
 
     return await new Promise<string | null>((resolve) => {
       let settled = false;
@@ -962,7 +952,6 @@ export async function renderCosmeticPlaymatTile3D(
           return;
         }
         let playmat: ReturnType<typeof buildPlaymatMesh> | null = null;
-        let texture: THREE.CanvasTexture | null = null;
         let topMat: THREE.MeshPhysicalMaterial | null = null;
         try {
           const vp = sharedWebGLStudio.prepareViewport(width, height);
@@ -971,10 +960,7 @@ export async function renderCosmeticPlaymatTile3D(
             return;
           }
           const { renderer, pixelW, pixelH, srcY } = vp;
-          texture = new THREE.CanvasTexture(canvas);
-          texture.colorSpace = THREE.SRGBColorSpace;
-          texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
-          texture.needsUpdate = true;
+          loaded.texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
 
           renderer.toneMappingExposure = 1.16;
 
@@ -998,7 +984,7 @@ export async function renderCosmeticPlaymatTile3D(
           rimLight.position.set(0.4, 3.4, -5.0);
           scene.add(rimLight);
 
-          topMat = playmatPreviewMaterial(playmatSpec, texture);
+          topMat = playmatPreviewMaterial(playmatSpec, loaded);
           playmat = buildPlaymatMesh(playmatSpec, topMat);
           const pivot = new THREE.Group();
           pivot.rotation.set(0.62, -0.18, 0);
@@ -1017,12 +1003,14 @@ export async function renderCosmeticPlaymatTile3D(
           finish(null);
         } finally {
           playmat?.dispose();
-          texture?.dispose();
           topMat?.dispose();
         }
       });
     });
   } catch {
     return null;
+  } finally {
+    pack?.cancel();
+    pack?.texture.dispose();
   }
 }

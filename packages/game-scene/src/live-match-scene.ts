@@ -39,6 +39,7 @@ import {
 } from "spellwake-renderer-benchmark/playmat-geometry";
 import { createSceneLifecycle } from "spellwake-renderer-benchmark/scene-lifecycle";
 import {
+  bakedPlaymatMaterial,
   createPlaymatThreeTexture,
   resolvePlaymat,
   resolvePlaymatPbrProfile,
@@ -2379,6 +2380,7 @@ export function mountLiveMatchScene(
         };
         const {
           texture: rawTex,
+          maps: bakedMaps,
           metallicTexture: rawMetallicTex,
           cancel: cancelArt,
         } = createPlaymatThreeTexture(resolvedSpec, {
@@ -2414,44 +2416,21 @@ export function mountLiveMatchScene(
           ? (activePlaymatAssetBaseUrl ?? "/")
           : `${activePlaymatAssetBaseUrl}/`;
 
-        const isHeroMarble = pbrProfile.heroSlug === "obsidian_and_gold_marble";
         const mat = ownMat(
           new THREE.MeshPhysicalMaterial({
             map: tex,
-            normalScale: new THREE.Vector2(
-              pbrProfile.normalScale,
-              pbrProfile.normalScale,
-            ),
-            roughness: 1.0,
-            metalness: isHeroMarble || metallicTex ? 1.0 : 0.0,
-            ...(isHeroMarble
-              ? {
-                  normalMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_normal.png`,
-                    false,
-                  ),
-                  metalnessMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_metallic.png`,
-                    false,
-                  ),
-                  roughnessMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_roughness.png`,
-                    false,
-                  ),
-                  aoMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_ao.png`,
-                    false,
-                  ),
-                }
-              : metallicTex
-                ? { metalnessMap: metallicTex }
-                : {}),
-            aoMapIntensity: pbrProfile.aoMapIntensity,
-            clearcoat: pbrProfile.clearcoat,
-            clearcoatRoughness: pbrProfile.clearcoatRoughness,
-            sheen: pbrProfile.sheen,
-            sheenRoughness: 0.45,
-            sheenColor: new THREE.Color(pbrProfile.sheenColor),
+            ...(bakedMaps ? bakedPlaymatMaterial(resolvedSpec, pbrProfile, bakedMaps) : {
+              normalScale: new THREE.Vector2(pbrProfile.normalScale, pbrProfile.normalScale),
+              roughness: 1,
+              metalness: metallicTex ? 1 : 0,
+              metalnessMap: metallicTex ?? null,
+              aoMapIntensity: pbrProfile.aoMapIntensity,
+              clearcoat: pbrProfile.clearcoat,
+              clearcoatRoughness: pbrProfile.clearcoatRoughness,
+              sheen: pbrProfile.sheen,
+              sheenRoughness: 0.45,
+              sheenColor: new THREE.Color(pbrProfile.sheenColor),
+            }),
           }),
         );
         if (pbrProfile.hasFoilGlint) {
@@ -2462,7 +2441,7 @@ export function mountLiveMatchScene(
             resolvedSpec.slug,
           );
         }
-        if (!isHeroMarble) {
+        if (!bakedMaps) {
           void resolvePlaymatPbrMaps(
             pbrProfile.surface,
             pbrProfile.edge,
