@@ -19,6 +19,7 @@ export function seatPets(
   >();
   let dead = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
+  let wakeIntervalMs = 0;
 
   function place(spec: PetSpec) {
     const shared = resources.get(spec);
@@ -120,6 +121,11 @@ export function seatPets(
     for (const pet of pets.values()) {
       if (pet.pick === nearest.object) {
         pet.flare(performance.now() / 1000);
+        if (wake !== undefined) {
+          clearTimeout(wake);
+          wake = undefined;
+          wakeIntervalMs = 0;
+        }
         dirty();
         break;
       }
@@ -129,19 +135,32 @@ export function seatPets(
   canvas.addEventListener("pointerup", up);
   function update(now: number, reduced: boolean) {
     let active = false;
+    let flaring = false;
     let offset = 0;
     for (const pet of pets.values()) {
       // A near-overhead camera must still see the pet silhouette.
       pet.root.quaternion.copy(camera.quaternion);
       pet.root.rotateX(0.24);
       active = pet.tick(now, reduced, offset) || active;
+      if (pet.isFlaring(now)) flaring = true;
       offset += 1.73;
     }
-    if (active && wake === undefined) {
-      wake = setTimeout(() => {
+    if (active) {
+      // Run full 30 Hz during click flares for crisp reaction feel, and a calm
+      // 12 Hz cadence during passive idle breathing so idle tables stay light.
+      const intervalMs = flaring ? 1000 / 30 : 1000 / 12;
+      if (wake !== undefined && intervalMs < wakeIntervalMs) {
+        clearTimeout(wake);
         wake = undefined;
-        if (!dead && pets.size) dirty();
-      }, 1000 / 30);
+      }
+      if (wake === undefined) {
+        wakeIntervalMs = intervalMs;
+        wake = setTimeout(() => {
+          wake = undefined;
+          wakeIntervalMs = 0;
+          if (!dead && pets.size) dirty();
+        }, intervalMs);
+      }
     }
   }
   function dispose() {

@@ -34,6 +34,8 @@ export const modalShell = style({
       border: `1px solid ${stage.shellBorder}`,
       backgroundColor: stage.shellBg,
       background: stage.shellBg,
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
       boxShadow: stage.shellShadow,
     },
     '&&[data-presentation="drawer"]': {

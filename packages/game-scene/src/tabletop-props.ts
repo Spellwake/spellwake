@@ -172,6 +172,7 @@ export class TabletopPropsRig {
       d6HalfSize: 0.34,
       coinRadius: 0.46,
       includeLights: false,
+      fastTabletop: true,
     });
     this.diceAssembly = assembly;
     const entries: ReadonlyArray<readonly [TabletopDieSides, THREE.Group | undefined]> = [

@@ -869,19 +869,35 @@ export const nextMilestoneRight = style({
  * Skeletons
  * -------------------------------------------------------------------------- */
 const shimmer = keyframes({
-  "0%": { backgroundPosition: "100% 0" },
-  "100%": { backgroundPosition: "-100% 0" },
+  "0%": { transform: "translateX(-100%)" },
+  "100%": { transform: "translateX(100%)" },
 });
 
 export const skeleton = style({
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
   display: "block",
   height: "14px",
   borderRadius: "7px",
-  background:
-    "linear-gradient(90deg,#ffffff0d 30%,#ffffff1f 50%,#ffffff0d 70%)",
-  backgroundSize: "200% 100%",
+  background: "#ffffff0d",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background:
+        "linear-gradient(90deg, transparent 20%, #ffffff1f 50%, transparent 80%)",
+      transform: "translateX(-100%)",
+      pointerEvents: "none",
+    },
+  },
   "@media": {
-    [standardMotion]: { animation: `${shimmer} 1.6s linear infinite` },
+    [standardMotion]: {
+      selectors: {
+        "&::after": { animation: `${shimmer} 1.6s linear infinite` },
+      },
+    },
   },
 });
 

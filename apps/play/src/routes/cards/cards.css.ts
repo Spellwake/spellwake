@@ -243,8 +243,10 @@ export const tileFace = style({
   border: "2px solid transparent",
   transform:
     "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
-  willChange: "transform",
   selectors: {
+    [`${tile}:hover &`]: {
+      willChange: "transform",
+    },
     [`${tile}[aria-pressed="true"] &`]: {
       borderColor: selectedEdge,
       boxShadow: "0 0 28px #f2deb02e",
@@ -252,6 +254,7 @@ export const tileFace = style({
     [`${tile}:focus-visible &`]: {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "3px",
+      willChange: "transform",
     },
   },
   "@media": {

@@ -34,6 +34,10 @@ const artReveal = keyframes({
   from: { opacity: 0, filter: "blur(10px)" },
   to: { opacity: 1, filter: ART_BLUR },
 });
+const bakedArtReveal = keyframes({
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+});
 /**
  * Gentle Ken Burns drift: stays zoomed in slightly (>= 1.06) so the edges
  * never pull into view while the painting slowly wanders and breathes.
@@ -60,6 +64,7 @@ export const art = style({
   userSelect: "none",
   willChange: "transform",
   selectors: {
+    "&[data-baked-blur=true]": { filter: "none" },
     "&[data-ready=true]": { opacity: 1 },
     [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
   },
@@ -70,6 +75,9 @@ export const art = style({
       selectors: {
         "&[data-ready=true]": {
           animation: `${artReveal} 0.55s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
+        },
+        "&[data-ready=true][data-baked-blur=true]": {
+          animation: `${bakedArtReveal} 0.55s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
         },
         [`${root}[data-paused="true"] &`]: { animationPlayState: "paused" },
       },
@@ -91,6 +99,9 @@ export const previousArt = style({
   transform: "scale(1.06)",
   opacity: 1,
   userSelect: "none",
+  selectors: {
+    "&[data-baked-blur=true]": { filter: "none" },
+  },
   "@media": {
     "(forced-colors: active)": { display: "none" },
   },

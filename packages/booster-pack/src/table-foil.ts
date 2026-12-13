@@ -17,7 +17,7 @@ const basis = /* glsl */ `
  * Disposing cancels an in-flight bind and releases only this card's lease.
  */
 export function attachTableFoil(
-  material: THREE.MeshPhysicalMaterial,
+  material: THREE.MeshStandardMaterial,
   texture: THREE.Texture,
   print: TablePrint,
   redraw: () => void,

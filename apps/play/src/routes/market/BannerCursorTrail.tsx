@@ -18,6 +18,27 @@ type Spark = {
 
 const TRAIL_LIFETIME_MS = 280;
 const MAX_SPARKS = 26;
+const SPARK_SPRITE_PX = 32;
+
+let cachedSparkSprite: HTMLCanvasElement | null = null;
+function getSparkSprite(): HTMLCanvasElement | null {
+  if (cachedSparkSprite) return cachedSparkSprite;
+  if (typeof document === "undefined") return null;
+  const sprite = document.createElement("canvas");
+  sprite.width = SPARK_SPRITE_PX;
+  sprite.height = SPARK_SPRITE_PX;
+  const sctx = sprite.getContext("2d");
+  if (!sctx) return null;
+  const half = SPARK_SPRITE_PX / 2;
+  const grad = sctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, "rgba(255, 244, 212, 1)");
+  grad.addColorStop(0.45, "rgba(232, 192, 114, 0.55)");
+  grad.addColorStop(1, "rgba(232, 192, 114, 0)");
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, SPARK_SPRITE_PX, SPARK_SPRITE_PX);
+  cachedSparkSprite = sprite;
+  return sprite;
+}
 
 /**
  * Restrained golden trailing light and drifting motes scoped strictly to the
@@ -125,13 +146,11 @@ export function BannerCursorTrail({
         trail.shift();
       }
 
-      // Draw tapered golden light ribbon.
+      // Draw tapered golden light ribbon with a wide low-alpha halo pass instead of shadowBlur.
       if (trail.length >= 2) {
         ctx.save();
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.shadowColor = "rgba(232, 192, 114, 0.72)";
-        ctx.shadowBlur = 10;
         for (let i = 1; i < trail.length; i += 1) {
           const prev = trail[i - 1]!;
           const curr = trail[i]!;
@@ -139,45 +158,43 @@ export function BannerCursorTrail({
           const t = Math.max(0, 1 - age);
           const alpha = t * t * 0.55;
           if (alpha <= 0.01) continue;
-          ctx.strokeStyle = `rgba(246, 222, 164, ${alpha.toFixed(3)})`;
-          ctx.lineWidth = Math.max(0.6, t * 3.2);
+          const coreWidth = Math.max(0.6, t * 3.2);
           ctx.beginPath();
           ctx.moveTo(prev.x, prev.y);
           ctx.lineTo(curr.x, curr.y);
+          ctx.strokeStyle = `rgba(232, 192, 114, ${(alpha * 0.28).toFixed(3)})`;
+          ctx.lineWidth = coreWidth * 3.4;
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(246, 222, 164, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = coreWidth;
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Draw & update drifting golden motes.
-      for (let i = sparks.length - 1; i >= 0; i -= 1) {
-        const spark = sparks[i]!;
-        const age = (now - spark.born) / spark.life;
-        if (age >= 1) {
-          sparks.splice(i, 1);
-          continue;
+      // Draw & update drifting golden motes using one pre-baked radial sprite.
+      const sparkSprite = getSparkSprite();
+      if (sparkSprite) {
+        ctx.save();
+        for (let i = sparks.length - 1; i >= 0; i -= 1) {
+          const spark = sparks[i]!;
+          const age = (now - spark.born) / spark.life;
+          if (age >= 1) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          const dt = 0.016;
+          spark.x += spark.vx * dt;
+          spark.y += spark.vy * dt;
+          const fade = Math.sin(age * Math.PI);
+          const alpha = fade * 0.78;
+          const r = spark.size * (0.7 + 0.3 * (1 - age)) * 3.2;
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sparkSprite, spark.x - r, spark.y - r, r * 2, r * 2);
         }
-        const dt = 0.016;
-        spark.x += spark.vx * dt;
-        spark.y += spark.vy * dt;
-        const fade = Math.sin(age * Math.PI);
-        const alpha = fade * 0.78;
-        const r = spark.size * (0.7 + 0.3 * (1 - age));
-        const glow = ctx.createRadialGradient(
-          spark.x,
-          spark.y,
-          0,
-          spark.x,
-          spark.y,
-          r * 3.2,
-        );
-        glow.addColorStop(0, `rgba(255, 244, 212, ${alpha.toFixed(3)})`);
-        glow.addColorStop(0.45, `rgba(232, 192, 114, ${(alpha * 0.55).toFixed(3)})`);
-        glow.addColorStop(1, "rgba(232, 192, 114, 0)");
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(spark.x, spark.y, r * 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.restore();
+      } else {
+        sparks.length = 0;
       }
 
       if (hovering || auraAlpha > 0 || trail.length > 0 || sparks.length > 0) {

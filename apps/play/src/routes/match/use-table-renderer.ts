@@ -61,7 +61,9 @@ export function useTableRenderer(
             playmatAssetBaseUrl: import.meta.env.BASE_URL,
             sealGlbBaseUrl: sealGlbBaseUrl(),
             buildSealGems: (sealId) =>
-              buildSealGemOverlays(sealId as PortraitSealId),
+              buildSealGemOverlays(sealId as PortraitSealId, {
+                fastTabletop: true,
+              }),
             onProject: (rects) => listeners.onProject?.(rects),
             onPlaymatsReady: () => listeners.onPlaymatsReady?.(),
             onLoadProgress: (progress) => listeners.onLoadProgress?.(progress),

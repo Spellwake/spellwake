@@ -89,23 +89,22 @@ function PackCardSlot({
   onInspect: (rect: DOMRect) => void;
 }): ReactElement {
   const liRef = useRef<HTMLLIElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce || staged);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number; active: boolean }>({
-    rx: 0,
-    ry: 0,
-    active: false,
-  });
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (reduce) return;
+    const node = tiltRef.current;
+    if (!node) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    setTilt({ rx: -ny * 10, ry: nx * 12, active: true });
+    node.style.transform = `perspective(900px) rotateX(${(-ny * 10).toFixed(2)}deg) rotateY(${(nx * 12).toFixed(2)}deg) scale(1.045)`;
   };
 
   const handlePointerLeave = (): void => {
-    if (tilt.active) setTilt({ rx: 0, ry: 0, active: false });
+    const node = tiltRef.current;
+    if (node) node.style.transform = "";
   };
 
   const finishText = visibleFinishLabel(card.finish);
@@ -130,16 +129,10 @@ function PackCardSlot({
       }}
     >
       <div
+        ref={tiltRef}
         className={s.slotTilt}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
-        style={
-          tilt.active
-            ? {
-                transform: `perspective(900px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale(1.045)`,
-              }
-            : undefined
-        }
       >
         <motion.button
           type="button"
@@ -193,6 +186,7 @@ function PackCardSlot({
               borderColor={card.borderColor}
               squareCorners={card.squareCorners}
               interactiveFoil={isUp && foil}
+              foilIdleMotion="hover-only"
               loading="eager"
             />
           </span>
@@ -237,23 +231,22 @@ function SealedGrantSlot({
   onInspect: (rect: DOMRect) => void;
 }): ReactElement {
   const liRef = useRef<HTMLLIElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number; active: boolean }>({
-    rx: 0,
-    ry: 0,
-    active: false,
-  });
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (reduce) return;
+    const node = tiltRef.current;
+    if (!node) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    setTilt({ rx: -ny * 10, ry: nx * 12, active: true });
+    node.style.transform = `perspective(900px) rotateX(${(-ny * 10).toFixed(2)}deg) rotateY(${(nx * 12).toFixed(2)}deg) scale(1.045)`;
   };
 
   const handlePointerLeave = (): void => {
-    if (tilt.active) setTilt({ rx: 0, ry: 0, active: false });
+    const node = tiltRef.current;
+    if (node) node.style.transform = "";
   };
 
   return (
@@ -273,16 +266,10 @@ function SealedGrantSlot({
       }}
     >
       <div
+        ref={tiltRef}
         className={s.slotTilt}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
-        style={
-          tilt.active
-            ? {
-                transform: `perspective(900px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale(1.045)`,
-              }
-            : undefined
-        }
       >
         <button
           type="button"

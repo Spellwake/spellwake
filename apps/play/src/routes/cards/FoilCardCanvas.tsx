@@ -29,6 +29,7 @@ export function FoilCardCanvas({
   borderColor,
   squareCorners,
   pointerTarget,
+  idleMotion,
   onReady,
 }: {
   url: string;
@@ -40,6 +41,8 @@ export function FoilCardCanvas({
   squareCorners?: boolean;
   /** Optional enclosing tile container whose pointer movement drives live foil tilt. */
   pointerTarget?: HTMLElement | null;
+  /** `"hover-only"` sleeps at 0 FPS once settled in multi-card grids; `"shimmer"` keeps idle sweep. */
+  idleMotion?: "shimmer" | "hover-only";
   onReady?: () => void;
 }): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -79,6 +82,7 @@ export function FoilCardCanvas({
               ...(serialNumber ? { serialNumber } : {}),
               ...(borderColor ? { borderColor } : {}),
               ...(squareCorners ? { squareCorners } : {}),
+              ...(idleMotion ? { idleMotion } : {}),
               canvasClassName: s.foilCanvas,
               onReady: () => {
                 if (!cancelled) {
@@ -102,7 +106,7 @@ export function FoilCardCanvas({
       handleRef.current = null;
       setReady(false);
     };
-  }, [serialNumber, borderColor, squareCorners]);
+  }, [serialNumber, borderColor, squareCorners, idleMotion]);
 
   useEffect(() => {
     handleRef.current?.setUrl(url);

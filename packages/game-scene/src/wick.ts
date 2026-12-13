@@ -261,12 +261,16 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
     foot.material.emissiveIntensity = heat;
     return !reduced || age < FLARE_SECONDS;
   }
+  function isFlaring(now: number) {
+    return flashed >= 0 && now - flashed < FLARE_SECONDS;
+  }
   tick(0, true);
   return {
     root,
     pick,
     tick,
     flare,
+    isFlaring,
     dispose() {
       root.removeFromParent();
       for (const obj of [foot, fire, pick, sparks]) {

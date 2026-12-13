@@ -29,6 +29,10 @@ export const modalShell = style({
   background: "#191d27",
   borderColor: "rgba(255, 255, 255, 0.11)",
   selectors: {
+    "&&": {
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+    },
     '&&:not([data-presentation="drawer"])': {
       width: "min(1060px, 92vw)",
       minWidth: "min(760px, 92vw)",
@@ -102,12 +106,11 @@ export const showcaseChamber = style({
 export const showcaseGlow = style({
   position: "absolute",
   zIndex: 1,
-  width: "220px",
-  height: "280px",
-  borderRadius: "28px",
+  width: "296px",
+  height: "356px",
+  borderRadius: "50%",
   background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.16) 0%, rgba(168, 86, 62, 0.07) 48%, transparent 74%)",
-  filter: "blur(26px)",
+    "radial-gradient(ellipse at center, rgba(215, 183, 124, 0.14) 0%, rgba(168, 86, 62, 0.06) 42%, rgba(168, 86, 62, 0.015) 66%, transparent 82%)",
   pointerEvents: "none",
 });
 export const stageTiltInner = style({
@@ -118,7 +121,9 @@ export const stageTiltInner = style({
   transform:
     "perspective(840px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
+  selectors: {
+    "&:hover": { willChange: "transform" },
+  },
 });
 export const catalogPane = style({
   position: "relative",

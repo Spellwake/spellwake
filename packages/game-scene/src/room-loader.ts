@@ -390,6 +390,26 @@ export async function loadBakedRoom(
       return { status: "fail", reason: "Room model contains no meshes" };
     }
 
+    // Track each material's highest Y in room space so we only inject fragment
+    // `discard` cutaway on upper geometry, preserving hardware Early-Z on lower meshes.
+    const [, roomCy] = manifest.tableCenterThree;
+    const roomWorldScale = manifest.worldScale;
+    model.updateMatrixWorld(true);
+    const matMaxRoomY = new Map<THREE.Material, number>();
+    const meshBounds = new THREE.Box3();
+    for (const obj of allMeshes) {
+      meshBounds.setFromObject(obj);
+      if (meshBounds.isEmpty()) continue;
+      const maxY = (meshBounds.max.y - roomCy) * roomWorldScale;
+      const objMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of objMats) {
+        const prev = matMaxRoomY.get(mat);
+        if (prev === undefined || maxY > prev) {
+          matMaxRoomY.set(mat, maxY);
+        }
+      }
+    }
+
     for (let meshIdx = 0; meshIdx < allMeshes.length; meshIdx += 1) {
       if (meshIdx > 0 && meshIdx % 14 === 0) {
         options.onProgress?.(0.78 + (meshIdx / allMeshes.length) * 0.1);
@@ -462,7 +482,8 @@ export async function loadBakedRoom(
           m.opacity = 1.0;
           m.alphaTest = 0.0;
           m.alphaMap = null;
-          m.side = THREE.DoubleSide;
+          // Preserve GLTFLoader's default FrontSide backface culling on solid meshes
+          // while honoring explicit glTF doubleSided: true for thin room props.
         }
 
         // Restore full physical dielectric specular response on Hero Trio materials.
@@ -522,25 +543,36 @@ export async function loadBakedRoom(
         if (!isEmissive && !isGlass && !isHeroChair && lmTex) {
           const useTableDetail = isHeroTable && tableDetail !== null;
           const useFloorPom = isFloor && floorDetail !== null;
+          const maxRoomY = matMaxRoomY.get(m);
+          const needsOverheadCut =
+            !isFloor &&
+            !isHeroTable &&
+            (maxRoomY === undefined ||
+              (maxRoomY > 0 && maxRoomY * 2.0 >= manifest.overheadCutawayY));
 
           m.onBeforeCompile = (shader) => {
             shader.uniforms.uBakedMode = bakedUniform;
-            shader.uniforms.uOverheadCut = overheadCutUniform;
-            shader.uniforms.uOverheadCutY = { value: manifest.overheadCutawayY };
-            shader.vertexShader =
-              `varying float vCutWorldY;\n` +
-              shader.vertexShader.replace(
-                "#include <worldpos_vertex>",
-                `#include <worldpos_vertex>
-                vCutWorldY = (modelMatrix * vec4(transformed, 1.0)).y;`,
-              );
-            shader.fragmentShader =
-              `uniform float uBakedMode;\nuniform float uOverheadCut;\nuniform float uOverheadCutY;\nvarying float vCutWorldY;\n` +
-              shader.fragmentShader.replace(
-                "#include <clipping_planes_fragment>",
-                `#include <clipping_planes_fragment>
-                if (uOverheadCut > 0.5 && vCutWorldY > uOverheadCutY) discard;`,
-              );
+            if (needsOverheadCut) {
+              shader.uniforms.uOverheadCut = overheadCutUniform;
+              shader.uniforms.uOverheadCutY = { value: manifest.overheadCutawayY };
+              shader.vertexShader =
+                `varying float vCutWorldY;\n` +
+                shader.vertexShader.replace(
+                  "#include <worldpos_vertex>",
+                  `#include <worldpos_vertex>
+                  vCutWorldY = (modelMatrix * vec4(transformed, 1.0)).y;`,
+                );
+              shader.fragmentShader =
+                `uniform float uBakedMode;\nuniform float uOverheadCut;\nuniform float uOverheadCutY;\nvarying float vCutWorldY;\n` +
+                shader.fragmentShader.replace(
+                  "#include <clipping_planes_fragment>",
+                  `#include <clipping_planes_fragment>
+                  if (uOverheadCut > 0.5 && vCutWorldY > uOverheadCutY) discard;`,
+                );
+            } else {
+              shader.fragmentShader =
+                `uniform float uBakedMode;\n` + shader.fragmentShader;
+            }
 
             if (useTableDetail && tableDetail) {
               shader.uniforms.uHeroDetailOn = heroDetailUniform;
@@ -628,13 +660,13 @@ export async function loadBakedRoom(
                       float effScale = uPomScale * smoothstep(0.06, 0.38, ndotv);
                       if (effScale > 0.0001) {
                         vec3 viewTS = normalize( vec3( dot(V, T), dot(V, B), max(0.32, ndotv) ) );
-                        const float numLayers = 16.0;
+                        const float numLayers = 6.0;
                         float layerDepth = 1.0 / numLayers;
                         float curLayerDepth = 0.0;
                         vec2 deltaUv = (viewTS.xy / viewTS.z) * effScale / numLayers;
                         vec2 curUv = vMapUv;
                         float curHeight = 1.0 - texture2D( uHeightMap, curUv ).r;
-                        for (int i = 0; i < 16; i++) {
+                        for (int i = 0; i < 6; i++) {
                           if (curLayerDepth >= curHeight) break;
                           curUv -= deltaUv;
                           curHeight = 1.0 - texture2D( uHeightMap, curUv ).r;
@@ -685,12 +717,13 @@ export async function loadBakedRoom(
               );
           };
 
+          const cutTag = needsOverheadCut ? ":cut" : "";
           m.customProgramCacheKey = () =>
-            useFloorPom
-              ? "spellwake-baked-floor-pom-v7"
+            (useFloorPom
+              ? "spellwake-baked-floor-pom-v8"
               : useTableDetail
-                ? "spellwake-baked-hero-table-v7"
-                : "spellwake-baked-hybrid-v5";
+                ? "spellwake-baked-hero-table-v8"
+                : "spellwake-baked-hybrid-v6") + cutTag;
         }
 
         if (skylight) addSkylightReflection(m, skylight, heroDetailUniform);

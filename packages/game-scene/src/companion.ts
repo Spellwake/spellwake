@@ -56,6 +56,7 @@ export function companion(spec: Settings): Pick<PetSpec, "load" | "subject"> {
     return {
       rig,
       flare,
+      isFlaring: (time: number) => start >= 0 && time - start < rig.duration,
       age: (time: number) => time - start,
       dispose() {
         rig.dispose?.();
@@ -145,6 +146,7 @@ export function companion(spec: Settings): Pick<PetSpec, "load" | "subject"> {
             root,
             pick,
             flare: state.flare,
+            isFlaring: state.isFlaring,
             tick(time, reduced, offset) {
               const age = state.age(time);
               rig.draw(reduced ? 0 : time + offset, age);

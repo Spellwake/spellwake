@@ -100,6 +100,7 @@ export function CardFace({
   squareCorners = false,
   contentWarning = false,
   interactiveFoil = false,
+  foilIdleMotion,
   reportStatus = false,
   pending = false,
   onStateChange,
@@ -125,6 +126,8 @@ export function CardFace({
   contentWarning?: boolean | undefined;
   /** Mounts the real interactive 3D WebGL2 foil shader (used in CardInspector & Live Opener). */
   interactiveFoil?: boolean;
+  /** Controls passive idle animation when `interactiveFoil` is enabled. */
+  foilIdleMotion?: "shimmer" | "hover-only";
   /** Suppresses the small corner finish tag when the host renders its own stage badge. */
   hideFinishTag?: boolean;
   /** Says "Loading artwork…" over the frame while the face loads, as the inspector does. */
@@ -451,6 +454,7 @@ export function CardFace({
             {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
             {...(borderColor ? { borderColor } : {})}
             {...(squareCorners ? { squareCorners } : {})}
+            {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
             {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
             onReady={() => setStageReady(true)}
           />

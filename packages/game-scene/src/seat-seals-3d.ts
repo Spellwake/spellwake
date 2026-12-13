@@ -335,6 +335,7 @@ export class SeatSeals3DRig {
         });
         const targetRing = new THREE.Mesh(this.targetGeo, targetMat);
         targetRing.rotation.x = -Math.PI / 2;
+        targetRing.visible = false;
         root.add(sealHolder);
         this.group.add(root);
         this.group.add(targetRing);
@@ -450,15 +451,18 @@ export class SeatSeals3DRig {
         entry.gemAttachment.update(t);
       }
       if (entry.targeted) {
+        entry.targetRing.visible = true;
         entry.targetMat.color.setHex(0xffb463);
         entry.targetMat.opacity = 0.86;
       } else if (entry.targetable) {
+        entry.targetRing.visible = true;
         entry.targetMat.color.setHex(0x5ec7c4);
         entry.targetMat.opacity = reducedMotion
           ? 0.72
           : 0.64 + Math.sin(t * 4.2) * 0.16;
         animating = !reducedMotion;
       } else {
+        entry.targetRing.visible = false;
         entry.targetMat.opacity = 0;
       }
     }

@@ -16,6 +16,7 @@ export interface SeatPet {
   readonly pick: import("three").Mesh;
   readonly tick: (time: number, reduced: boolean, offset: number) => boolean;
   readonly flare: (time: number) => void;
+  readonly isFlaring: (time: number) => boolean;
   readonly dispose: () => void;
 }
 
@@ -33,6 +34,7 @@ const pets: PetSpec[] = [
             ...wick,
             tick: (time, reduced, offset) =>
               wick.tick(time, reduced, 0, 0, offset),
+            isFlaring: wick.isFlaring,
           };
         },
         dispose: () => volume.dispose(),

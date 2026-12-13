@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { CardLayers } from "./card-layers";
+import { ALL_COSMETIC_DICE_3D_SPECS, buildDice3DAssembly } from "./cosmetic-dice-3d";
+import { specialtyMaterial } from "./specialty-sleeve";
 import { tableShadowUpdates } from "./table-shadows";
+import { SceneVfxManager } from "./vfx";
 
 test("shadow depth follows visible casters and stack edits while ignoring hand motion", () => {
   const scene = new THREE.Scene();
@@ -157,4 +160,55 @@ test("tableShadowUpdates skips excluded subtrees such as camera/hand groups", ()
   boardCaster.position.x += 2;
   scene.updateMatrixWorld();
   expect(update()).toBe(true);
+});
+
+test("fastTabletop glass dice avoid Three.js full-scene transmission pass", () => {
+  const glassSpec = ALL_COSMETIC_DICE_3D_SPECS.find((s) => (s.material?.transmission ?? 0) > 0)!;
+  expect(glassSpec).toBeDefined();
+  const tabletopAssembly = buildDice3DAssembly(glassSpec, {
+    includeD6: false,
+    includeCoin: false,
+    includeLights: false,
+    fastTabletop: true,
+  });
+  let diePhysicalCount = 0;
+  tabletopAssembly.d20.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshPhysicalMaterial) {
+      diePhysicalCount += 1;
+      expect(obj.material.transmission).toBe(0);
+    }
+  });
+  expect(diePhysicalCount).toBeGreaterThan(0);
+  tabletopAssembly.dispose();
+});
+
+test("specialty sleeve vertex shader supports WebGL instancing", () => {
+  const dummy = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  const mat = specialtyMaterial(0, dummy, dummy);
+  expect(mat.vertexShader).toContain("#ifdef USE_INSTANCING");
+  expect(mat.vertexShader).toContain("instanceMatrix");
+  mat.dispose();
+  dummy.dispose();
+});
+
+test("SceneVfxManager pools rings, arcs, and spark bursts across repeated triggers", () => {
+  const vfx = new SceneVfxManager();
+  expect(vfx.trigger({ kind: "spell-cast", from: { x: 0, z: 0 }, to: { x: 3, z: 2 }, impactTier: "heavy" })).toBe(true);
+  expect(vfx.hasActive).toBe(true);
+  const firstChildren = [...vfx.group.children];
+  expect(firstChildren.length).toBeGreaterThan(0);
+  vfx.step(2.0);
+  expect(vfx.hasActive).toBe(false);
+  expect(vfx.group.children.length).toBe(0);
+
+  expect(vfx.trigger({ kind: "spell-cast", from: { x: -1, z: 1 }, to: { x: 2, z: -2 }, impactTier: "heavy" })).toBe(true);
+  const secondChildren = [...vfx.group.children];
+  const reused = secondChildren.filter((c) => firstChildren.includes(c));
+  expect(reused.length).toBeGreaterThan(0);
+  for (const child of secondChildren) {
+    if (child instanceof THREE.Line || child instanceof THREE.Points) {
+      expect(child.frustumCulled).toBe(false);
+    }
+  }
+  vfx.dispose();
 });

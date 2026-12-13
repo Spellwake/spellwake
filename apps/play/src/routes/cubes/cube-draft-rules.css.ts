@@ -11,6 +11,10 @@ export const modalShell = style({
   background: "#191d27",
   borderColor: "rgba(255, 255, 255, 0.11)",
   selectors: {
+    "&&": {
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+    },
     '&&:not([data-presentation="drawer"])': {
       width: "min(1060px, 92vw)",
       minWidth: "min(760px, 92vw)",

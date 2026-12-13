@@ -715,7 +715,7 @@ type CardActor = {
   backingLayer: THREE.Mesh | null;
   frontFilmLayer: THREE.Mesh | null;
   faceMesh: THREE.Mesh;
-  faceMaterial: THREE.MeshPhysicalMaterial;
+  faceMaterial: THREE.MeshStandardMaterial;
   rimMesh: THREE.Mesh;
   sourceGlow: THREE.Mesh;
   raised: boolean;
@@ -862,7 +862,11 @@ export function mountLiveMatchScene(
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 2.5;
   const cardLayers = new CardLayers(new Set([handGroup]));
-  const updateShadow = tableShadowUpdates(scene, new Set([camera]));
+  // Static room geometry and transient additive VFX never cast board shadows.
+  const updateShadow = tableShadowUpdates(
+    scene,
+    new Set<THREE.Object3D>([camera, roomContainer, vfx.group]),
+  );
   let boardShadowCheckNeeded = true;
   let handOnlySync = false;
   let forceProject = true;
@@ -1852,6 +1856,7 @@ export function mountLiveMatchScene(
       cardWear,
       backing,
       hasCardWear,
+      hasSleeveWear,
     } = surface;
     const group = new THREE.Group();
     const layers: THREE.Mesh[] = [];
@@ -1901,11 +1906,6 @@ export function mountLiveMatchScene(
     const backingLayer = backing ? new THREE.Mesh(bareBackGeo, backing) : null;
     if (backingLayer) layers.push(backingLayer);
 
-    // The pressed sleeve shader reads modelViewMatrix directly and cannot be instanced.
-    if (sleeveBackMat instanceof THREE.ShaderMaterial) {
-      layers.splice(layers.indexOf(backLayer), 1);
-      group.add(backLayer);
-    }
     if (surface.isToploader) {
       holderTemplate ??= createSeamlessRigidToploaderGroup(ownGeo, ownMat);
       const holder = holderTemplate.clone();
@@ -1913,26 +1913,42 @@ export function mountLiveMatchScene(
       group.add(holder);
     }
 
-    const faceMaterial = ownMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xd8d0be,
-        roughness: hasCardWear ? 0.48 : 0.78,
-        metalness: 0,
-        specularIntensity: hasCardWear ? 0.24 : 0.1,
-        clearcoat: hasCardWear ? 0.1 : 0.02,
-        clearcoatRoughness: hasCardWear ? 0.34 : 0.6,
-        envMapIntensity: hasCardWear ? 0.3 : 0.12,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
+    // Use MeshStandardMaterial for clean Near Mint faces (matching the subtle clear
+    // sleeve sheen in roughness/envMap) and upgrade to MeshPhysicalMaterial when
+    // card wear is active.
+    const needsSleeveFilm = !bare && (hasSleeveWear || surface.isToploader);
+    const faceMaterial: THREE.MeshStandardMaterial = ownMat(
+      hasCardWear
+        ? new THREE.MeshPhysicalMaterial({
+            color: 0xd8d0be,
+            roughness: 0.48,
+            metalness: 0,
+            specularIntensity: 0.24,
+            clearcoat: 0.1,
+            clearcoatRoughness: 0.34,
+            envMapIntensity: 0.3,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          })
+        : new THREE.MeshStandardMaterial({
+            color: 0xd8d0be,
+            roughness: !bare && !needsSleeveFilm ? 0.66 : 0.78,
+            metalness: 0,
+            envMapIntensity: !bare && !needsSleeveFilm ? 0.2 : 0.12,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
     );
-    if (cardWear) applyWear(faceMaterial, cardWear, false);
+    if (cardWear && faceMaterial instanceof THREE.MeshPhysicalMaterial) {
+      applyWear(faceMaterial, cardWear, false);
+    }
     const faceMesh = new THREE.Mesh(folded?.front ?? faceGeo, faceMaterial);
     if (!folded) faceMesh.position.z = 0.0096 * CARD_THICKNESS_SCALE;
     group.add(faceMesh);
 
-    if (!bare) {
+    if (needsSleeveFilm) {
       const frontFilmMesh = new THREE.Mesh(
         activeWornSleeve ? activeWornSleeve.frontFilm : sleeveGeos.frontFilm,
         sleeveFrontMat,
@@ -2502,7 +2518,7 @@ export function mountLiveMatchScene(
         baseMesh.receiveShadow = true;
         const topMesh = new THREE.Mesh(face, mat);
         topMesh.rotation.x = -Math.PI / 2;
-        topMesh.castShadow = true;
+        topMesh.castShadow = false;
         topMesh.receiveShadow = true;
         group.add(baseMesh, topMesh);
         const releaseFinish = attachPlaymatFinish(finish, group, baseMesh, topMesh);

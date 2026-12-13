@@ -809,6 +809,11 @@ export function mountFoilCardStage(
     squareCorners?: boolean;
     serialNumber?: string | null;
     canvasClassName?: string;
+    /**
+     * `"shimmer"` (default) keeps a gentle idle breathing sweep on hero foils;
+     * `"hover-only"` sleeps at 0 FPS once settled and wakes on hover/tilt.
+     */
+    idleMotion?: "shimmer" | "hover-only";
     onReady?: () => void;
   },
 ): FoilCardHandle | null {
@@ -878,6 +883,7 @@ export function mountFoilCardStage(
   let settling = false;
   let lastRenderMs = start;
   const IDLE_FOIL_FRAME_INTERVAL_MS = 30;
+  const passiveShimmer = (options.idleMotion ?? "shimmer") === "shimmer";
 
   const renderFrame = (now: number): void => {
     if (disposed || !baked || !compiled || !finishReady) return;
@@ -885,8 +891,9 @@ export function mountFoilCardStage(
     lastRenderMs = now;
     const t = (now - start) * 0.001;
     const isNonfoil = !maps;
-    const idleX = reducedMotion || isNonfoil ? 0 : Math.sin(t * 0.85) * 0.14;
-    const idleY = reducedMotion || isNonfoil ? 0 : Math.cos(t * 0.65) * 0.22;
+    const allowIdleOscillation = !reducedMotion && !isNonfoil && passiveShimmer;
+    const idleX = allowIdleOscillation ? Math.sin(t * 0.85) * 0.14 : 0;
+    const idleY = allowIdleOscillation ? Math.cos(t * 0.65) * 0.22 : 0;
     const desiredX = hovering ? targetX : idleX;
     const desiredY = hovering ? targetY : idleY;
 
@@ -896,7 +903,8 @@ export function mountFoilCardStage(
     curY += (desiredY - curY) * damp;
 
     if (
-      isNonfoil &&
+      !allowIdleOscillation &&
+      !hovering &&
       Math.abs(desiredX - curX) < 0.0015 &&
       Math.abs(desiredY - curY) < 0.0015
     ) {
@@ -909,10 +917,9 @@ export function mountFoilCardStage(
     mesh.rotation.y = curY * 0.28;
     uniforms.uTiltX.value = curX;
     uniforms.uTiltY.value = curY;
-    const sweep =
-      reducedMotion || isNonfoil
-        ? curY * 1.2 + 0.2
-        : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
+    const sweep = allowIdleOscillation
+      ? curY * 1.2 + Math.sin(t * 0.7) * 0.35
+      : curY * 1.2 + 0.2;
     uniforms.uLight1.value.set(
       Math.sin(sweep * 1.1) * 2.2 + 0.8,
       2.1 + curX * 1.2,
@@ -943,7 +950,7 @@ export function mountFoilCardStage(
       finishReady &&
       hasNotifiedReady &&
       !reducedMotion &&
-      (maps !== null || settling),
+      ((passiveShimmer && maps !== null) || hovering || settling),
     render: (_renderer, now) => {
       if (maps && !hovering && now - lastRenderMs < IDLE_FOIL_FRAME_INTERVAL_MS)
         return;

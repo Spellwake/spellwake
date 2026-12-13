@@ -738,10 +738,16 @@ export interface DisposableGemAttachment {
 
 /**
  * Build five-layer jeweler-grade refractive & sparkling gemstones for any normalized portrait seal GLB.
+ * Pass `fastTabletop: true` on the live match tabletop so tiny seat gems use opaque Fresnel/clearcoat
+ * reflections instead of triggering Three.js's full-scene transmission second render pass.
  */
-export function buildSealGemOverlays(sealId: string): DisposableGemAttachment | null {
+export function buildSealGemOverlays(
+  sealId: string,
+  options?: { fastTabletop?: boolean },
+): DisposableGemAttachment | null {
   const specs = SEAL_GEM_SOCKETS[sealId];
   if (!specs || specs.length === 0) return null;
+  const fastTabletop = options?.fastTabletop === true;
 
   const root = new THREE.Group();
   root.name = "SealRefractiveGemOverlays";
@@ -767,67 +773,89 @@ export function buildSealGemOverlays(sealId: string): DisposableGemAttachment | 
     const isSmooth = spec.cut === "teardrop";
     const phase = idx * 2.1 + spec.y * 5.3;
 
-    const foilGeo = createJewelerCutGeometry(spec, 0.90, 0.45);
-    const foilMat = new THREE.MeshStandardMaterial({
-      color: spec.foilColor,
-      emissive: spec.attenuationColor,
-      emissiveIntensity: 0.36,
-      metalness: 0.84,
-      roughness: 0.24,
-      flatShading: !isSmooth,
-      envMapIntensity: 0.95,
-    });
-    geometries.push(foilGeo);
-    materials.push(foilMat);
-    const foilMesh = new THREE.Mesh(foilGeo, foilMat);
-    foilMesh.position.z = -0.004;
-    gemGroup.add(foilMesh);
+    if (!fastTabletop) {
+      const foilGeo = createJewelerCutGeometry(spec, 0.90, 0.45);
+      const foilMat = new THREE.MeshStandardMaterial({
+        color: spec.foilColor,
+        emissive: spec.attenuationColor,
+        emissiveIntensity: 0.36,
+        metalness: 0.84,
+        roughness: 0.24,
+        flatShading: !isSmooth,
+        envMapIntensity: 0.95,
+      });
+      geometries.push(foilGeo);
+      materials.push(foilMat);
+      const foilMesh = new THREE.Mesh(foilGeo, foilMat);
+      foilMesh.position.z = -0.004;
+      gemGroup.add(foilMesh);
 
-    const fireGeo = createJewelerCutGeometry(spec, 0.72, 0.52);
-    applyPavilionFireGradient(fireGeo, spec);
-    const fireMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      emissive: spec.fireColor,
-      emissiveIntensity: spec.fireIntensity * 0.72,
-      metalness: 0.14,
-      roughness: isSmooth ? 0.22 : 0.18,
-      flatShading: !isSmooth,
-      envMapIntensity: 0.65,
-    });
-    geometries.push(fireGeo);
-    materials.push(fireMat);
-    const fireMesh = new THREE.Mesh(fireGeo, fireMat);
-    fireMesh.position.z = -spec.pavilionH * 0.14;
-    if (spec.cut === "hex-round") {
-      fireMesh.rotation.z = Math.PI / 6;
+      const fireGeo = createJewelerCutGeometry(spec, 0.72, 0.52);
+      applyPavilionFireGradient(fireGeo, spec);
+      const fireMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        emissive: spec.fireColor,
+        emissiveIntensity: spec.fireIntensity * 0.72,
+        metalness: 0.14,
+        roughness: isSmooth ? 0.22 : 0.18,
+        flatShading: !isSmooth,
+        envMapIntensity: 0.65,
+      });
+      geometries.push(fireGeo);
+      materials.push(fireMat);
+      const fireMesh = new THREE.Mesh(fireGeo, fireMat);
+      fireMesh.position.z = -spec.pavilionH * 0.14;
+      if (spec.cut === "hex-round") {
+        fireMesh.rotation.z = Math.PI / 6;
+      }
+      gemGroup.add(fireMesh);
     }
-    gemGroup.add(fireMesh);
 
     const specTint = new THREE.Color(spec.bodyColor).lerp(new THREE.Color(0xffffff), 0.62);
     const shellGeo = createJewelerCutGeometry(spec, 1.0, 1.0);
-    const shellMat = new THREE.MeshPhysicalMaterial({
-      color: spec.bodyColor,
-      emissive: spec.attenuationColor,
-      emissiveIntensity: isSmooth ? 0.14 : 0.18,
-      metalness: 0.0,
-      roughness: spec.roughness,
-      flatShading: !isSmooth,
-      transmission: spec.transmission,
-      ior: spec.ior,
-      thickness: Math.max(0.28, (spec.crownH + spec.pavilionH) * 6.5),
-      attenuationColor: new THREE.Color(spec.attenuationColor),
-      attenuationDistance: 0.07,
-      dispersion: spec.dispersion,
-      clearcoat: isSmooth ? 0.90 : 0.72,
-      clearcoatRoughness: isSmooth ? 0.04 : 0.012,
-      specularIntensity: 0.95,
-      specularColor: specTint,
-      reflectivity: 0.90,
-      iridescence: spec.iridescence,
-      iridescenceIOR: 1.54,
-      envMapIntensity: 1.12,
-    });
+    const shellMat = new THREE.MeshPhysicalMaterial(
+      fastTabletop
+        ? {
+            color: spec.bodyColor,
+            emissive: spec.attenuationColor,
+            emissiveIntensity: isSmooth ? 0.24 : 0.30,
+            metalness: 0.12,
+            roughness: Math.max(0.03, spec.roughness),
+            flatShading: !isSmooth,
+            ior: spec.ior,
+            clearcoat: isSmooth ? 0.96 : 0.88,
+            clearcoatRoughness: isSmooth ? 0.03 : 0.012,
+            specularIntensity: 1.0,
+            specularColor: specTint,
+            reflectivity: 0.96,
+            iridescence: Math.max(spec.iridescence, 0.28),
+            iridescenceIOR: 1.54,
+            envMapIntensity: 1.48,
+          }
+        : {
+            color: spec.bodyColor,
+            emissive: spec.attenuationColor,
+            emissiveIntensity: isSmooth ? 0.14 : 0.18,
+            metalness: 0.0,
+            roughness: spec.roughness,
+            flatShading: !isSmooth,
+            transmission: spec.transmission,
+            ior: spec.ior,
+            thickness: Math.max(0.28, (spec.crownH + spec.pavilionH) * 6.5),
+            attenuationColor: new THREE.Color(spec.attenuationColor),
+            attenuationDistance: 0.07,
+            dispersion: spec.dispersion,
+            clearcoat: isSmooth ? 0.90 : 0.72,
+            clearcoatRoughness: isSmooth ? 0.04 : 0.012,
+            specularIntensity: 0.95,
+            specularColor: specTint,
+            reflectivity: 0.90,
+            iridescence: spec.iridescence,
+            iridescenceIOR: 1.54,
+            envMapIntensity: 1.12,
+          },
+    );
     geometries.push(shellGeo);
     materials.push(shellMat);
     const shellMesh = new THREE.Mesh(shellGeo, shellMat);

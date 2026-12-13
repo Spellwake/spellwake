@@ -196,8 +196,10 @@ export const wrapperSlot = style({
   transform:
     "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
-  selectors: { [phone]: { height: "200px" } },
+  selectors: {
+    [phone]: { height: "200px" },
+    "&:hover": { willChange: "transform" },
+  },
 });
 export const setName = style({
   margin: "14px 0 0",
@@ -580,10 +582,10 @@ export const slotTilt = style({
   width: "100%",
   transformStyle: "preserve-3d",
   transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
   selectors: {
     "&:hover": {
       zIndex: 4,
+      willChange: "transform",
     },
   },
 });

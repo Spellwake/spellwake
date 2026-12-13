@@ -55,7 +55,24 @@ async function prepareArtwork(
       canvas.height = bitmap.height;
       const context = canvas.getContext("2d", { alpha: false });
       if (!context) return null;
-      context.drawImage(bitmap, 0, 0);
+      // Bake the soft 4px focus blur once on decode instead of running a live CSS
+      // filter pass every frame while the backdrop slowly drifts underneath glass.
+      const bleed = 12;
+      context.filter = "blur(4px)";
+      const hasBakedBlur = context.filter === "blur(4px)";
+      if (hasBakedBlur) {
+        context.drawImage(
+          bitmap,
+          -bleed,
+          -bleed,
+          bitmap.width + bleed * 2,
+          bitmap.height + bleed * 2,
+        );
+        context.filter = "none";
+        canvas.dataset.bakedBlur = "true";
+      } else {
+        context.drawImage(bitmap, 0, 0);
+      }
       return canvas;
     } finally {
       bitmap.close();
@@ -148,6 +165,7 @@ function BackdropSurface({
         className={className}
         style={style}
         data-ready={isReady}
+        data-baked-blur={layer.canvas.dataset.bakedBlur === "true" || undefined}
       />
     );
   }

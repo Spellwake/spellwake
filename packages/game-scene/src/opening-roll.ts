@@ -88,6 +88,7 @@ export class OpeningRoll {
         includeD6: false,
         includeCoin: false,
         includeLights: false,
+        fastTabletop: true,
       });
       const contact = new THREE.Mesh(this.patch, new THREE.MeshBasicMaterial({
         map: this.contactMap,

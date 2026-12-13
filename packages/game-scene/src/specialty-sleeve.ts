@@ -28,9 +28,20 @@ varying vec2 st;
 varying vec3 eye,nrm,ax,ay;
 void main(){
  st=uv;
- vec4 p=modelViewMatrix*vec4(position,1.);
- eye=-p.xyz;nrm=normalize(normalMatrix*normal);
- ax=normalMatrix*vec3(1.,0.,0.);ay=normalMatrix*vec3(0.,1.,0.);
+ vec4 mvPos=vec4(position,1.);
+ vec3 locN=normal;
+ vec3 locAx=vec3(1.,0.,0.);
+ vec3 locAy=vec3(0.,1.,0.);
+ #ifdef USE_INSTANCING
+  mvPos=instanceMatrix*mvPos;
+  mat3 instM=mat3(instanceMatrix);
+  locN=instM*locN;
+  locAx=instM*locAx;
+  locAy=instM*locAy;
+ #endif
+ vec4 p=modelViewMatrix*mvPos;
+ eye=-p.xyz;nrm=normalize(normalMatrix*locN);
+ ax=normalMatrix*locAx;ay=normalMatrix*locAy;
  gl_Position=projectionMatrix*p;
 }`;
 const shaderF = `
