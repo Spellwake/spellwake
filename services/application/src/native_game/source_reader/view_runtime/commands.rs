@@ -34,6 +34,123 @@ impl NativeGameRuntime {
         let authority = NativePlayerAuthority::Human(actor, access);
         self.command_after_original(repository, authority, owner, original)
     }
+
+    /// Atomically pre-validate a human mana-and-cast batch (0..=32 mana activations
+    /// followed by one cast or activation) against the current owned checkpoint before
+    /// committing each validated step. If any step in the batch is illegal, zero mana
+    /// activations are committed.
+    /// # Errors
+    /// Returns safe source/runtime failures. Rule/batch rejections return `ApiResponse::Fail`.
+    pub(crate) fn human_cast_batch_checked(
+        &self,
+        repository: &NativeSourceRepository,
+        actor: &RequestActor,
+        owner: &NativeHostOwner,
+        access: &NativeHumanAccess,
+        originals: &[PlayerCommand],
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        let Some(first) = originals.first() else {
+            return Ok(refusal("batch", "invalid mana-and-cast batch"));
+        };
+        if originals.len() > crate::native_game::legal_surface::MAX_CAST_BATCH_TAPS + 1 {
+            return Ok(refusal("batch", "invalid mana-and-cast batch"));
+        }
+        #[cfg(debug_assertions)]
+        if originals.iter().any(|cmd| {
+            matches!(
+                cmd.action,
+                crate::player_wire::PlayerAction::Developer { .. }
+            )
+        }) {
+            return Ok(refusal("action", "not permitted"));
+        }
+        let Some(recovered) = repository.recover_owned_history_cached(
+            first.basis.game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            owner,
+            &self.checkpoints,
+        )?
+        else {
+            return Ok(refusal("game", "unavailable"));
+        };
+        if !access.matches_source(&recovered) {
+            return Ok(refusal("basis", "stale"));
+        }
+        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
+        let display = NativeImmutableDisplay::new(&self.programs, provenance)
+            .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
+        let metadata = NativeProjectionMetadata {
+            through_event_sequence: recovered.source().last_event_sequence().clone(),
+            deadline_at: None,
+            disclosure: NativeDisclosure::LiveParticipant,
+        };
+        let issued = repository.issue_human_view_cached(
+            &self.store,
+            access,
+            &recovered,
+            &metadata,
+            &display,
+            Some((&self.views, self.programs.identity().hex())),
+        )?;
+        // Atomic pre-validation: if any mana tap or the final cast fails, commit nothing.
+        if let Err(error) = issued.view().scope().prepare_cast_batch(originals) {
+            let detail = match &error {
+                crate::native_game::NativeCastBatchError::InvalidShape => {
+                    "invalid mana-and-cast batch".to_owned()
+                }
+                crate::native_game::NativeCastBatchError::Boundary { step } => {
+                    format!("batch step {step} crosses a required player boundary")
+                }
+                crate::native_game::NativeCastBatchError::Bridge { step, .. } => {
+                    format!("batch step {step} was rejected by game rules")
+                }
+                crate::native_game::NativeCastBatchError::Codec { step, .. } => {
+                    format!("batch step {step} could not be recorded")
+                }
+                crate::native_game::NativeCastBatchError::ReplayMismatch { step } => {
+                    format!("batch step {step} failed reconstruction")
+                }
+            };
+            return Ok(refusal("batch", &detail));
+        }
+
+        // All steps validated cleanly on the exact current state; commit them sequentially
+        // with freshly updated bases while holding the verified checkpoint cache warm.
+        let mut basis = first.basis.clone();
+        let mut last_ack: Option<ApiResponse<PlayerCommandAck>> = None;
+        for (idx, step_cmd) in originals.iter().enumerate() {
+            let mut command = step_cmd.clone();
+            command.basis = basis.clone();
+            let resp = if idx == 0 {
+                self.command_current_checked(repository, actor, owner, access, &command)?
+            } else {
+                let step_access = match repository.human_access(
+                    actor,
+                    command.basis.game_id,
+                    command.basis.context_id,
+                )? {
+                    NativeHumanAccessOutcome::Granted(granted) => granted,
+                    NativeHumanAccessOutcome::Unauthorized => {
+                        return Ok(refusal("session", "unauthorized"));
+                    }
+                    NativeHumanAccessOutcome::Unavailable => {
+                        return Ok(refusal("game", "unavailable"));
+                    }
+                };
+                self.command_current_checked(repository, actor, owner, &step_access, &command)?
+            };
+            match &resp {
+                ApiResponse::Success { data } => {
+                    basis = data.basis.clone();
+                    last_ack = Some(resp);
+                }
+                ApiResponse::Fail { .. } | ApiResponse::Error { .. } => return Ok(resp),
+            }
+        }
+        Ok(last_ack.unwrap_or_else(|| refusal("batch", "invalid mana-and-cast batch")))
+    }
     pub(super) fn command_after_original(
         &self,
         repository: &NativeSourceRepository,

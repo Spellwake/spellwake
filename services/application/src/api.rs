@@ -798,6 +798,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(native_command_routes::execute),
         )
         .route(
+            "/v1/games/{game}/cast-batch",
+            post(native_command_routes::execute_batch),
+        )
+        .route(
             "/v1/matches/{match}/decisions",
             get(history_routes::decisions),
         )

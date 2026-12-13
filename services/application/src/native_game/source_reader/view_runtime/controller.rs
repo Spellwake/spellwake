@@ -377,13 +377,14 @@ impl NativeGameRuntime {
             deadline_at: None,
             disclosure: NativeDisclosure::LiveParticipant,
         };
-        let issued = repository.issue_controller_view(
+        let issued = repository.issue_controller_view_cached(
             &self.store,
             &access,
             proof,
             &recovered,
             &metadata,
             &display,
+            Some((&self.views, self.programs.identity().hex())),
         )?;
         // Atomic pre-validation: if any mana tap or the final cast fails, commit nothing.
         if let Err(error) = issued.view().scope().prepare_cast_batch(originals) {

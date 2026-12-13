@@ -11,6 +11,7 @@ import {
   type AppearanceSelection,
   type CustomCardRevisionView,
   type PlayerBasis,
+  type PlayerCommand,
   type PlayerCursor,
   type PlayerSnapshot,
   type RoomGameHandoff,
@@ -1089,9 +1090,46 @@ export function useConnectedMatch(
         let current = snapshot;
         let finalAction: MatchActionCommand = action;
 
-        // When casting a server-offered spell with payment: null, execute the
-        // server-authored mana-source taps first (never rolling back accepted taps),
-        // then submit the cast with the exact server-computed payment.
+        const settleAccepted = async (
+          accepted: PlayerBasis,
+          inlineSnapshot: PlayerSnapshot | undefined,
+        ) => {
+          onAccepted?.();
+          if (inlineSnapshot) {
+            applySnapshot(inlineSnapshot);
+            return;
+          }
+          // When the live SSE stream is active, give it a brief grace window to
+          // deliver the accepted revision before issuing a duplicate POST /view.
+          let covered = basisCovers(latestBasisRef.current, accepted);
+          if (!covered && connectionStateRef.current === "live") {
+            covered = await new Promise<boolean>((resolve) => {
+              const finish = (hit: boolean) => {
+                window.clearTimeout(timer);
+                resolve(hit);
+              };
+              const timer = window.setTimeout(() => {
+                if (pendingStreamWaitRef.current?.resolve === finish) {
+                  pendingStreamWaitRef.current = null;
+                }
+                resolve(false);
+              }, 220);
+              pendingStreamWaitRef.current = { basis: accepted, resolve: finish };
+            });
+          }
+          if (!covered && !basisCovers(latestBasisRef.current, accepted)) {
+            const fresh = await services.api.gameView(
+              bearer,
+              target.gameId,
+              target.contextId,
+            );
+            if (fresh.status === "success") applySnapshot(fresh.data);
+          }
+        };
+
+        // When casting a server-offered spell with payment: null, prefer the
+        // single-roundtrip atomic /cast-batch endpoint (zero mana tapped on reject),
+        // falling back seamlessly to sequential taps on older servers or exotic casts.
         if (
           (action.kind === "cast-untargeted" ||
             action.kind === "cast-targeted" ||
@@ -1102,7 +1140,86 @@ export function useConnectedMatch(
             (entry) => entry.source === action.source,
           );
           if (offer) {
-            for (const paySource of offer.paySources ?? []) {
+            const paySources = offer.paySources ?? [];
+            const canUseCastBatch =
+              (action.kind === "cast-untargeted" ||
+                action.kind === "cast-targeted") &&
+              paySources.length > 0 &&
+              Boolean(offer.payment);
+            if (canUseCastBatch) {
+              const tapCommands: PlayerCommand[] = [];
+              let allAbilitiesFound = true;
+              for (const paySource of paySources) {
+                const permanent = current.visibleObjects.find(
+                  (obj) => obj.handle === paySource,
+                );
+                const manaAbility = permanent?.abilities.find(
+                  (ab) => ab.kind === "mana",
+                );
+                if (!permanent || !manaAbility) {
+                  allAbilitiesFound = false;
+                  break;
+                }
+                tapCommands.push({
+                  requestId: crypto.randomUUID(),
+                  basis: current.basis,
+                  action: {
+                    kind: "activate-mana",
+                    source: paySource,
+                    ability: manaAbility.handle,
+                  },
+                });
+              }
+              if (allAbilitiesFound) {
+                const batchCastAction: MatchActionCommand = offer.payment
+                  ? { ...action, payment: offer.payment }
+                  : action;
+                const batchCommands: PlayerCommand[] = [
+                  ...tapCommands,
+                  {
+                    requestId: crypto.randomUUID(),
+                    basis: current.basis,
+                    action: batchCastAction,
+                  },
+                ];
+                const batchRes = await services.api.gameCastBatch(
+                  bearer,
+                  target.gameId,
+                  batchCommands,
+                );
+                if (batchRes.status === "success") {
+                  await settleAccepted(
+                    batchRes.data.basis,
+                    batchRes.data.snapshot,
+                  );
+                  return;
+                }
+                if (batchRes.status === "fail") {
+                  setCommandError(
+                    friendlyFailMessage(
+                      batchRes.data,
+                      "Couldn’t cast that spell right now.",
+                    ),
+                  );
+                  const fresh = await services.api.gameView(
+                    bearer,
+                    target.gameId,
+                    target.contextId,
+                  );
+                  if (fresh.status === "success") applySnapshot(fresh.data);
+                  return;
+                }
+                if (batchRes.status === "error") {
+                  setCommandError(
+                    "Couldn’t connect. Check your connection and try again.",
+                  );
+                  return;
+                }
+                // batchRes.status === "unsupported": fall through to sequential path.
+              }
+            }
+
+            for (const paySource of paySources) {
               const permanent = current.visibleObjects.find(
                 (obj) => obj.handle === paySource,
               );
@@ -1123,14 +1240,19 @@ export function useConnectedMatch(
                   },
                 },
               );
-              const refreshed = await services.api.gameView(
-                bearer,
-                target.gameId,
-                target.contextId,
-              );
-              if (refreshed.status === "success") {
-                current = refreshed.data;
-                applySnapshot(refreshed.data);
+              if (tapRes.status === "success" && tapRes.data.snapshot) {
+                current = tapRes.data.snapshot;
+                applySnapshot(tapRes.data.snapshot);
+              } else {
+                const refreshed = await services.api.gameView(
+                  bearer,
+                  target.gameId,
+                  target.contextId,
+                );
+                if (refreshed.status === "success") {
+                  current = refreshed.data;
+                  applySnapshot(refreshed.data);
+                }
               }
               if (tapRes.status === "fail") {
                 setCommandError(
@@ -1171,34 +1293,7 @@ export function useConnectedMatch(
         } else if (res.status === "error") {
           setCommandError("Couldn’t connect. Check your connection and try again.");
         } else {
-          onAccepted?.();
-          // When the live SSE stream is active, give it a brief grace window to
-          // deliver the accepted revision before issuing a duplicate POST /view.
-          const accepted = res.data.basis;
-          let covered = basisCovers(latestBasisRef.current, accepted);
-          if (!covered && connectionStateRef.current === "live") {
-            covered = await new Promise<boolean>((resolve) => {
-              const finish = (hit: boolean) => {
-                window.clearTimeout(timer);
-                resolve(hit);
-              };
-              const timer = window.setTimeout(() => {
-                if (pendingStreamWaitRef.current?.resolve === finish) {
-                  pendingStreamWaitRef.current = null;
-                }
-                resolve(false);
-              }, 220);
-              pendingStreamWaitRef.current = { basis: accepted, resolve: finish };
-            });
-          }
-          if (!covered && !basisCovers(latestBasisRef.current, accepted)) {
-            const fresh = await services.api.gameView(
-              bearer,
-              target.gameId,
-              target.contextId,
-            );
-            if (fresh.status === "success") applySnapshot(fresh.data);
-          }
+          await settleAccepted(res.data.basis, res.data.snapshot);
         }
       } catch {
         setCommandError("Couldn’t send action.");

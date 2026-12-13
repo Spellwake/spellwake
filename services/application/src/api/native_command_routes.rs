@@ -1,9 +1,49 @@
 //! Original human intent only; trusted native resources and SQL own preparation.
 use super::*;
 use crate::{
-    native_game::{NativeHumanAccessOutcome, NativeSourceRepository},
-    player_wire::{MAX_PLAYER_WIRE_BYTES, PlayerCommand, PlayerCommandAck},
+    native_game::{
+        NativeGameRuntime, NativeHumanAccessOutcome, NativeReadOutcome, NativeSourceRepository,
+        legal_surface::MAX_CAST_BATCH_TAPS,
+    },
+    player_wire::{
+        MAX_PLAYER_WIRE_BYTES, PlayerBasis, PlayerCommand, PlayerCommandAck, PlayerSnapshot,
+        PlayerViewRequest,
+    },
 };
+use std::collections::BTreeSet;
+
+/// Opt-in `Accept` media type instructing command endpoints to attach the
+/// viewer's post-command `PlayerSnapshot` alongside the accepted `PlayerCommandAck`.
+/// Callers sending standard `Accept: application/json` receive exact `PlayerCommandAck`.
+const COMMAND_VIEW_MEDIA_TYPE: &str = "application/vnd.spellwake.command-view+json";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlayerCastBatchRequest {
+    commands: Vec<PlayerCommand>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlayerCommandWithView {
+    request_id: Uuid,
+    actor_seat_id: Uuid,
+    basis: PlayerBasis,
+    snapshot: Box<PlayerSnapshot>,
+}
+
+fn wants_command_view(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| {
+            value
+                .split(',')
+                .map(|item| item.split(';').next().unwrap_or("").trim())
+                .any(|media| media.eq_ignore_ascii_case(COMMAND_VIEW_MEDIA_TYPE))
+        })
+}
 
 pub(super) async fn execute(
     State(state): State<ApiState>,
@@ -17,6 +57,7 @@ pub(super) async fn execute(
         Ok(token) => token,
         Err(error) => return actor_error(error),
     };
+    let wants_view = wants_command_view(request.headers());
     let game = match identifier(path) {
         Ok(game) => game,
         Err(reason) => return fail(StatusCode::BAD_REQUEST, "game", reason),
@@ -46,7 +87,11 @@ pub(super) async fn execute(
             {
                 return fail(StatusCode::FORBIDDEN, "action", "not permitted");
             }
-            let actor = match config.actor().and_then(|client| client.resolve(&token)) {
+            let auth = match config.actor() {
+                Ok(auth) => auth,
+                Err(error) => return actor_error(error),
+            };
+            let actor = match auth.resolve(&token) {
                 Ok(actor) => actor,
                 Err(error) => return actor_error(error),
             };
@@ -61,7 +106,17 @@ pub(super) async fn execute(
             };
             let repository = NativeSourceRepository::new(backend.clone());
             match repository.human_original(&actor, &original) {
-                Ok(Some(response)) => return reply(response),
+                Ok(Some(response)) => {
+                    return reply_with_optional_view(
+                        response,
+                        wants_view,
+                        config.native_views.as_deref(),
+                        &repository,
+                        &auth,
+                        &actor,
+                        &token,
+                    );
+                }
                 Ok(None) => {}
                 Err(_) => return unavailable(),
             }
@@ -103,12 +158,210 @@ pub(super) async fn execute(
                 }
             }
             match runtime.command_current_checked(&repository, &actor, owner, &access, &original) {
-                Ok(response) => reply(response),
+                Ok(response) => reply_with_optional_view(
+                    response,
+                    wants_view,
+                    Some(runtime.as_ref()),
+                    &repository,
+                    &auth,
+                    &actor,
+                    &token,
+                ),
                 Err(_) => unavailable(),
             }
         })
         .await
 }
+
+/// `POST /v1/games/{game}/cast-batch`: atomically pre-validate 0..=32 own mana
+/// activations followed by one cast/activation, committing in a single client roundtrip.
+pub(super) async fn execute_batch(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(token) => token,
+        Err(error) => return actor_error(error),
+    };
+    let wants_view = wants_command_view(request.headers());
+    let game = match identifier(path) {
+        Ok(game) => game,
+        Err(reason) => return fail(StatusCode::BAD_REQUEST, "game", reason),
+    };
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let batch: PlayerCastBatchRequest = match to_bytes(request.into_body(), MAX_PLAYER_WIRE_BYTES)
+        .await
+        .ok()
+        .and_then(|bytes| parse_object(&bytes).ok())
+    {
+        Some(batch) => batch,
+        None => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+    if !valid_cast_batch_request(&batch.commands, game) {
+        return fail(StatusCode::BAD_REQUEST, "request", "invalid");
+    }
+    let commands = batch.commands;
+    state
+        .blocking(move |config| {
+            let auth = match config.actor() {
+                Ok(auth) => auth,
+                Err(error) => return actor_error(error),
+            };
+            let actor = match auth.resolve(&token) {
+                Ok(actor) => actor,
+                Err(error) => return actor_error(error),
+            };
+            if actor.account().is_none() {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            let backend = match BackendConfig::new(&config.base, &config.secret_key).and_then(|c| {
+                BackendClient::new(c, "spellwake-native-cast-batch", Duration::from_secs(60))
+            }) {
+                Ok(backend) => backend,
+                Err(_) => return unavailable(),
+            };
+            let repository = NativeSourceRepository::new(backend);
+            let first = &commands[0];
+            let last = &commands[commands.len() - 1];
+            match repository.human_original(&actor, last) {
+                Ok(Some(response)) => {
+                    return reply_with_optional_view(
+                        response,
+                        wants_view,
+                        config.native_views.as_deref(),
+                        &repository,
+                        &auth,
+                        &actor,
+                        &token,
+                    );
+                }
+                Ok(None) => {}
+                Err(_) => return unavailable(),
+            }
+            let access = match repository.human_access(
+                &actor,
+                first.basis.game_id,
+                first.basis.context_id,
+            ) {
+                Ok(NativeHumanAccessOutcome::Granted(access)) => access,
+                Ok(NativeHumanAccessOutcome::Unauthorized) => {
+                    return fail(StatusCode::UNAUTHORIZED, "session", "unauthorized");
+                }
+                Ok(NativeHumanAccessOutcome::Unavailable) => {
+                    return fail(StatusCode::NOT_FOUND, "game", "unavailable");
+                }
+                Err(_) => return unavailable(),
+            };
+            let current = access.basis();
+            if first.basis.epoch != current.epoch || first.basis.revision > current.revision {
+                return fail(StatusCode::CONFLICT, "basis", "invalid");
+            }
+            if first.basis != current || !access.active() {
+                return fail(StatusCode::CONFLICT, "basis", "stale");
+            }
+            let (Some(runtime), Some(owner)) = (&config.native_views, &config.native_host_owner)
+            else {
+                return unavailable();
+            };
+            match runtime.human_cast_batch_checked(&repository, &actor, owner, &access, &commands) {
+                Ok(response) => reply_with_optional_view(
+                    response,
+                    wants_view,
+                    Some(runtime.as_ref()),
+                    &repository,
+                    &auth,
+                    &actor,
+                    &token,
+                ),
+                Err(_) => unavailable(),
+            }
+        })
+        .await
+}
+
+fn valid_cast_batch_request(commands: &[PlayerCommand], game: Uuid) -> bool {
+    let Some(first) = commands.first() else {
+        return false;
+    };
+    if commands.len() > MAX_CAST_BATCH_TAPS + 1 {
+        return false;
+    }
+    let mut requests = BTreeSet::new();
+    for cmd in commands {
+        if cmd.basis.game_id != game
+            || cmd.basis != first.basis
+            || cmd.validate().is_err()
+            || !requests.insert(cmd.request_id)
+        {
+            return false;
+        }
+        #[cfg(debug_assertions)]
+        if matches!(
+            cmd.action,
+            crate::player_wire::PlayerAction::Developer { .. }
+        ) {
+            return false;
+        }
+    }
+    true
+}
+
+fn reply_with_optional_view(
+    response: ApiResponse<PlayerCommandAck>,
+    wants_view: bool,
+    runtime: Option<&NativeGameRuntime>,
+    repository: &NativeSourceRepository,
+    auth: &crate::actor::ActorClient,
+    actor: &RequestActor,
+    token: &str,
+) -> Response {
+    if !wants_view {
+        return reply(response);
+    }
+    let ApiResponse::Success { data: ack } = response else {
+        return reply(response);
+    };
+    let Some(runtime) = runtime else {
+        return reply(ApiResponse::Success { data: ack });
+    };
+    let query = PlayerViewRequest {
+        game_id: ack.basis.game_id,
+        context_id: ack.basis.context_id,
+    };
+    let outcome = runtime.with_human_view(repository, actor, &query, |_, _, issued| {
+        Ok((issued.into_snapshot(), auth.resolve(token)))
+    });
+    if let Ok(NativeReadOutcome::Ready((snapshot, fresh))) = outcome
+        && native_delivery_routes::verified_actor(actor, fresh).is_ok()
+    {
+        let payload = ApiResponse::Success {
+            data: PlayerCommandWithView {
+                request_id: ack.request_id,
+                actor_seat_id: ack.actor_seat_id,
+                basis: ack.basis.clone(),
+                snapshot: Box::new(snapshot),
+            },
+        };
+        if let Ok(body) = serde_json::to_vec(&payload)
+            && body.len() <= MAX_PLAYER_WIRE_BYTES
+        {
+            return (
+                StatusCode::ACCEPTED,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response();
+        }
+    }
+    reply(ApiResponse::Success { data: ack })
+}
+
 fn reply(response: ApiResponse<PlayerCommandAck>) -> Response {
     match response {
         ApiResponse::Success { data } => {
@@ -129,5 +382,69 @@ fn reply(response: ApiResponse<PlayerCommandAck>) -> Response {
             (code, Json(ApiResponse::<PlayerCommandAck>::Fail { data })).into_response()
         }
         ApiResponse::Error { .. } => unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player_wire::{NativeRevision, PlayerAction};
+
+    #[test]
+    fn command_view_opt_in_matches_exact_vendor_media_type() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert!(!wants_command_view(&headers));
+
+        headers.insert(header::ACCEPT, "application/json".parse().unwrap());
+        assert!(!wants_command_view(&headers));
+
+        headers.insert(
+            header::ACCEPT,
+            "application/vnd.spellwake.command-view+json; q=1.0, application/json"
+                .parse()
+                .unwrap(),
+        );
+        assert!(wants_command_view(&headers));
+    }
+
+    #[test]
+    fn cast_batch_validation_enforces_same_basis_distinct_requests_and_bound() {
+        let game = Uuid::from_u128(1);
+        let basis = PlayerBasis {
+            game_id: game,
+            context_id: Uuid::from_u128(2),
+            epoch: NativeRevision::from(1_u64),
+            revision: NativeRevision::from(4_u64),
+        };
+        let cmd = |req: u128, basis: PlayerBasis| PlayerCommand {
+            request_id: Uuid::from_u128(req),
+            basis,
+            action: PlayerAction::Pass {},
+        };
+
+        assert!(!valid_cast_batch_request(&[], game));
+        assert!(valid_cast_batch_request(&[cmd(10, basis.clone())], game));
+        // Duplicate request IDs are rejected.
+        assert!(!valid_cast_batch_request(
+            &[cmd(10, basis.clone()), cmd(10, basis.clone())],
+            game
+        ));
+        // Mismatched basis revisions are rejected.
+        let mut other_basis = basis.clone();
+        other_basis.revision = NativeRevision::from(5_u64);
+        assert!(!valid_cast_batch_request(
+            &[cmd(10, basis.clone()), cmd(11, other_basis)],
+            game
+        ));
+        // Wrong path game ID is rejected.
+        assert!(!valid_cast_batch_request(
+            &[cmd(10, basis.clone())],
+            Uuid::from_u128(99)
+        ));
+        // Over-bound batches (> MAX_CAST_BATCH_TAPS + 1) are rejected.
+        let oversized: Vec<_> = (1..=(MAX_CAST_BATCH_TAPS + 2))
+            .map(|i| cmd(100 + i as u128, basis.clone()))
+            .collect();
+        assert!(!valid_cast_batch_request(&oversized, game));
     }
 }

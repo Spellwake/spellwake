@@ -215,18 +215,6 @@ impl NativeSourceRepository {
     }
     /// Issue only the live player perspective of an exact source-bound AI seat.
     /// Caller owns fresh local/canonical authority checks around composition.
-    pub(super) fn issue_controller_view<'a>(
-        &self,
-        store: &NativeArtifactStore,
-        access: &NativeControllerAccess,
-        proof: &crate::controller_possession::PossessedController,
-        recovered: &'a RecoveredNativeGame,
-        metadata: &NativeProjectionMetadata,
-        display: &dyn NativeDisplaySource,
-    ) -> Result<IssuedNativePlayerView<'a>, NativeSourceError> {
-        self.issue_controller_view_cached(store, access, proof, recovered, metadata, display, None)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn issue_controller_view_cached<'a>(
         &self,

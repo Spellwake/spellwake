@@ -94,7 +94,7 @@ export type ApiEnvironmentResult = {
 };
 
 export type BinarySelection =
-  | { status: "found"; path: string; profile: "release" | "debug" }
+  | { status: "found"; path: string; profile: "release" | "dev-fast" | "debug" }
   | { status: "missing" };
 
 export type ServiceHealth = {
@@ -372,7 +372,7 @@ export function resolveCodexCliPath(
 }
 
 /**
- * Choose the newest existing `application_api` binary between release and debug targets.
+ * Choose the newest existing `application_api` binary across release, dev-fast, and debug targets.
  */
 export function selectApiBinary(
   applicationDir: string = APPLICATION_DIR,
@@ -380,25 +380,32 @@ export function selectApiBinary(
 ): BinarySelection {
   const exeName =
     platform === "win32" ? "application_api.exe" : "application_api";
-  const releasePath = join(applicationDir, "target", "release", exeName);
-  const debugPath = join(applicationDir, "target", "debug", exeName);
-  const hasRelease = existsSync(releasePath);
-  const hasDebug = existsSync(debugPath);
+  const candidates: Array<{
+    profile: "release" | "dev-fast" | "debug";
+    path: string;
+  }> = [
+    { profile: "release", path: join(applicationDir, "target", "release", exeName) },
+    { profile: "dev-fast", path: join(applicationDir, "target", "dev-fast", exeName) },
+    { profile: "debug", path: join(applicationDir, "target", "debug", exeName) },
+  ];
 
-  if (hasRelease && hasDebug) {
-    const releaseMtime = statSync(releasePath).mtimeMs;
-    const debugMtime = statSync(debugPath).mtimeMs;
-    return releaseMtime >= debugMtime
-      ? { status: "found", path: releasePath, profile: "release" }
-      : { status: "found", path: debugPath, profile: "debug" };
+  let chosen: {
+    profile: "release" | "dev-fast" | "debug";
+    path: string;
+    mtimeMs: number;
+  } | null = null;
+
+  for (const candidate of candidates) {
+    if (!existsSync(candidate.path)) continue;
+    const mtimeMs = statSync(candidate.path).mtimeMs;
+    if (!chosen || mtimeMs > chosen.mtimeMs) {
+      chosen = { ...candidate, mtimeMs };
+    }
   }
-  if (hasRelease) {
-    return { status: "found", path: releasePath, profile: "release" };
-  }
-  if (hasDebug) {
-    return { status: "found", path: debugPath, profile: "debug" };
-  }
-  return { status: "missing" };
+
+  return chosen
+    ? { status: "found", path: chosen.path, profile: chosen.profile }
+    : { status: "missing" };
 }
 
 /**
@@ -886,12 +893,14 @@ async function waitForHealth(params: {
 }
 
 function buildApiBinary(): Promise<number> {
-  console.log("[api] Building application_api with cargo...");
+  console.log("[api] Building application_api with cargo (dev-fast profile)...");
   const proc = Bun.spawn(
     [
       "cargo",
       "build",
       "--locked",
+      "--profile",
+      "dev-fast",
       "--manifest-path",
       join(APPLICATION_DIR, "Cargo.toml"),
       "--bin",

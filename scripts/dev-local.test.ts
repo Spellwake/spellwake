@@ -186,6 +186,18 @@ describe("dev-local native asset discovery and binary selection", () => {
       path: debugBin,
       profile: "debug",
     });
+
+    const devFastDir = join(appDir, "target", "dev-fast");
+    mkdirSync(devFastDir, { recursive: true });
+    const devFastBin = join(devFastDir, "application_api");
+    writeFileSync(devFastBin, "dev-fast");
+    const evenNewer = new Date("2026-01-04T00:00:00Z");
+    utimesSync(devFastBin, evenNewer, evenNewer);
+    expect(selectApiBinary(appDir, "linux")).toEqual({
+      status: "found",
+      path: devFastBin,
+      profile: "dev-fast",
+    });
   });
 });
 

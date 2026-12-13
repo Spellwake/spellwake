@@ -198,7 +198,8 @@ import {
   dmAttachmentMessageSchema,
   openingChoiceResponseSchema,
   playerViewSchema,
-  playerCommandAckSchema,
+  playerCommandResponseSchema,
+  type PlayerCommandResponse,
   developerCardsSchema,
   playerStreamFrameSchema,
   playerReconnectRequestSchema,
@@ -334,6 +335,7 @@ export class ApplicationApi {
     signal?: AbortSignal,
     methodOverride?: "GET" | "POST" | "PATCH" | "DELETE",
     timeoutMs = 15000,
+    extraHeaders?: Record<string, string>,
   ): Promise<ApiResponse<T>> {
     if (
       bearer !== null &&
@@ -349,6 +351,7 @@ export class ApplicationApi {
           ...(input === undefined
             ? {}
             : { "Content-Type": "application/json" }),
+          ...(extraHeaders ?? {}),
         },
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
         signal: signal
@@ -2110,10 +2113,73 @@ export class ApplicationApi {
     return this.request(
       `/v1/games/${encodeURIComponent(gameId)}/commands`,
       bearer,
-      playerCommandAckSchema,
+      playerCommandResponseSchema,
       command,
       signal,
+      undefined,
+      15000,
+      {
+        Accept:
+          "application/vnd.spellwake.command-view+json, application/json",
+      },
     );
+  }
+
+  async gameCastBatch(
+    bearer: string,
+    gameId: string,
+    commands: readonly PlayerCommand[],
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<PlayerCommandResponse> | { status: "unsupported" }> {
+    if (bearer.length < 1 || bearer.length > 16384 || /\s/.test(bearer)) {
+      return { status: "fail", data: { session: "unauthorized" } };
+    }
+    try {
+      const response = await this.transport(
+        `${this.origin}/v1/games/${encodeURIComponent(gameId)}/cast-batch`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${bearer}`,
+            "Content-Type": "application/json",
+            Accept:
+              "application/vnd.spellwake.command-view+json, application/json",
+          },
+          body: JSON.stringify({ commands }),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(20000)])
+            : AbortSignal.timeout(20000),
+          credentials: "omit",
+          redirect: "error",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        },
+      );
+      let raw: unknown;
+      try {
+        raw = await boundedJson(response);
+      } catch {
+        // Older API servers without /cast-batch respond with an empty 404/405 body.
+        if (response.status === 404 || response.status === 405) {
+          return { status: "unsupported" };
+        }
+        return unavailable;
+      }
+      const parsed = apiResponseSchema(playerCommandResponseSchema).safeParse(raw);
+      if (!parsed.success) {
+        if (response.status === 404 || response.status === 405) {
+          return { status: "unsupported" };
+        }
+        return unavailable;
+      }
+      if (parsed.data.status === "success" && !response.ok) return unavailable;
+      return parsed.data;
+    } catch {
+      if (!signal?.aborted) {
+        console.warn("application_api code=cast_batch_unavailable");
+      }
+      return unavailable;
+    }
   }
 
   async gameStream(
