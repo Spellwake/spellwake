@@ -1,3 +1,4 @@
+import { loadSleeveFilm, applySleeveFilm } from "../benchmarks/browser-rendering/src/sleeve-film";
 import * as THREE from "../packages/rank-emblem/node_modules/three";
 import { OrbitControls } from "../packages/rank-emblem/node_modules/three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "../packages/rank-emblem/node_modules/three/examples/jsm/environments/RoomEnvironment.js";
@@ -160,10 +161,12 @@ function bootstrap() {
   genTimeEl.textContent = `${genMs.toFixed(2)} ms`;
 
 
+  const loader = new THREE.TextureLoader();
+  const film = loadSleeveFilm("matte", (url) => loader.load(url));
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   for (const t of [
-    microDetail.matteSleeveNormal,
-    microDetail.matteSleeveRoughness,
+    film.normal,
+    film.surface,
     microDetail.deckStackEdgeNormal,
     microDetail.neopreneRubberNormal,
   ]) {
@@ -367,9 +370,12 @@ function bootstrap() {
   function applyMicroDetail(mats: SideMaterials, enabled: boolean) {
     mats.playmatBase.normalMap = enabled ? microDetail.neopreneRubberNormal : null;
     mats.playmatTop.sheen = 0.0;
-    mats.sleeveBack.normalMap = enabled ? microDetail.matteSleeveNormal : null;
-    mats.sleeveBack.roughnessMap = enabled ? microDetail.matteSleeveRoughness : null;
-    mats.sleeveStock.normalMap = enabled ? microDetail.matteSleeveNormal : null;
+    if (enabled) applySleeveFilm(mats.sleeveBack, film);
+    else {
+      mats.sleeveBack.normalMap = null;
+      mats.sleeveBack.roughnessMap = mats.sleeveBack.aoMap = null;
+    }
+    mats.sleeveStock.normalMap = enabled ? film.normal : null;
     mats.deckEdge.normalMap = enabled ? microDetail.deckStackEdgeNormal : null;
 
     mats.playmatBase.needsUpdate = true;

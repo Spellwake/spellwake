@@ -1,3 +1,4 @@
+import { loadSleeveFilm, type SleeveFilm, type SleeveFilmKind } from "spellwake-renderer-benchmark/sleeve-film";
 import { isCardBackPrint } from "./card-back-prints";
 import { CardLayers } from "./card-layers";
 import { OpeningRoll, type OpeningDie } from "./opening-roll";
@@ -96,6 +97,8 @@ import {
   applyCollectorPbr,
   createSeamlessRigidToploaderGroup,
   isPatreonTierSlug,
+  applyOpaqueSleeve,
+  sleeveFilmKind,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
@@ -896,11 +899,7 @@ export function mountLiveMatchScene(
   shadowCatcher.visible = false;
   scene.add(shadowCatcher);
 
-  // Procedural micro-detail PBR normal/roughness set (< 3 ms, zero network assets) for
-  // tactile Near Mint matte sleeves, stacked deck ridges and beveled neoprene bases.
   const microDetail = createTabletopMicroDetailSet();
-  ownTex(microDetail.matteSleeveNormal);
-  ownTex(microDetail.matteSleeveRoughness);
   ownTex(microDetail.deckStackEdgeNormal);
   ownTex(microDetail.neopreneRubberNormal);
 
@@ -1330,6 +1329,16 @@ export function mountLiveMatchScene(
     (url) => console.error("Unable to load sleeve texture", url),
   ));
 
+  // Each match owns one texture pair per equipped finish, across all seats and wear seeds.
+  const films = new Map<SleeveFilmKind, SleeveFilm>();
+  function filmFor(kind: SleeveFilmKind) {
+    const cached = films.get(kind);
+    if (cached) return cached;
+    const film = loadSleeveFilm(kind, (url) => ownTex(panelLoader.load(url)));
+    films.set(kind, film);
+    return film;
+  }
+
   const wearMaps = new Map<WearStock, THREE.Texture>();
   function wearMap(stock: WearStock) {
     const cached = wearMaps.get(stock);
@@ -1440,14 +1449,15 @@ export function mountLiveMatchScene(
         roughness: 0.92,
       }),
     );
-    const useMatteSleeveGrain = finish === "matte";
+    const kind = sleeveFilmKind(holder);
+    const isMatte = kind ? kind === "matte" : finish === "matte";
     const sleeveTintHex = resolveSleeveTintHex(holder);
     const sleeveStockMat = ownMat(
       new THREE.MeshStandardMaterial({
         color: sleeveTintHex,
-        roughness: useMatteSleeveGrain ? 0.68 : 0.42,
-        normalMap: useMatteSleeveGrain ? microDetail.matteSleeveNormal : null,
-        normalScale: new THREE.Vector2(0.14, 0.14),
+        roughness: isMatte ? 0.68 : 0.36,
+        normalMap: kind ? filmFor(kind).normal : null,
+        normalScale: new THREE.Vector2().setScalar(isMatte ? 0.14 : 0.05),
       }),
     );
     const sleeveSeamColor = new THREE.Color(sleeveTintHex).multiplyScalar(1.1);
@@ -1460,7 +1470,7 @@ export function mountLiveMatchScene(
     const sleeveSeamMat = ownMat(
       new THREE.MeshPhysicalMaterial({
         color: sleeveSeamColor,
-        roughness: 0.52,
+        roughness: isMatte ? 0.54 : 0.22,
         specularIntensity: 0.35,
         side: THREE.DoubleSide,
       }),
@@ -1493,7 +1503,6 @@ export function mountLiveMatchScene(
       }),
     );
 
-    const applyMatteBackGrain = !sleeveWear && useMatteSleeveGrain;
     // The printed back is only 0.0003 units above the opaque sleeve stock.
     // Separate the surfaces by depth-buffer steps even at full-table distance.
     const printedBackDepth = {
@@ -1505,44 +1514,11 @@ export function mountLiveMatchScene(
       new THREE.MeshPhysicalMaterial({
         ...printedBackDepth,
         color: 0x192538,
-        roughness: sleeveWear
-          ? 0.58
-          : useMatteSleeveGrain
-            ? 0.64
-            : 0.34,
-        normalMap: applyMatteBackGrain ? microDetail.matteSleeveNormal : null,
-        normalScale: new THREE.Vector2(0.09, 0.09),
-        roughnessMap: applyMatteBackGrain
-          ? microDetail.matteSleeveRoughness
-          : null,
-        clearcoat: useMatteSleeveGrain ? 0.12 : 0.28,
-        clearcoatRoughness: useMatteSleeveGrain ? 0.45 : 0.18,
         specularIntensity: 0.3,
-        envMapIntensity: 0.28,
       }),
     );
-    const isMatte = finish === "matte";
-    const tintHex = sleeveTintHex;
     const fk = spec?.finishKind;
-
-    if (!bare) deckLayerMat.color.setHex(tintHex);
-    sleeveStockMat.color.setHex(tintHex);
-    sleeveStockMat.roughness = isMatte ? 0.68 : 0.36;
-    sleeveStockMat.normalMap = isMatte ? microDetail.matteSleeveNormal : null;
-    sleeveStockMat.needsUpdate = true;
-
-    const nextSeamColor = new THREE.Color(tintHex).multiplyScalar(1.1);
-    if (hasSleeveWear) {
-      nextSeamColor.lerp(
-        new THREE.Color(0x4a525c),
-        sleeveSpec.grimeHaze * 0.25,
-      );
-    }
-    sleeveSeamMat.color.copy(nextSeamColor);
-    sleeveSeamMat.roughness = isMatte ? 0.54 : 0.22;
-    sleeveSeamMat.needsUpdate = true;
-
-    const allowMatteBack = !sleeveWear && isMatte;
+    if (!bare) deckLayerMat.color.setHex(sleeveTintHex);
     const premiumCfg =
       fk === "premium-pbr" && spec?.premiumSlug
         ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
@@ -1576,12 +1552,6 @@ export function mountLiveMatchScene(
           ? 0.16
           : 0.64;
     sleeveBackMat.metalness = isMetallic ? 0.45 : isHolo ? 0.35 : 0.02;
-    sleeveBackMat.normalMap = allowMatteBack
-      ? microDetail.matteSleeveNormal
-      : null;
-    sleeveBackMat.roughnessMap = allowMatteBack
-      ? microDetail.matteSleeveRoughness
-      : null;
     sleeveBackMat.clearcoat = isToploader
       ? 1.0
       : isGloss || isHolo
@@ -1620,12 +1590,16 @@ export function mountLiveMatchScene(
       wear: WearSurface | null,
     ) {
       let reverse: THREE.Material = sleeveBackMat;
+      const filmKind = sleeveFilmKind(spec);
       const pressed = specialtyFinish(spec?.premiumSlug);
       const collector = spec?.defaultBackStyle === "spellwake-gilded-store"
         ? "spellwake_gilded_flagship"
         : spec?.premiumSlug;
       if (!spec) {
         sleeveBackMat.visible = false;
+      } else if (filmKind) {
+        sleeveBackMat.iridescence = 0;
+        applyOpaqueSleeve(sleeveBackMat, spec, filmFor(filmKind), ownTex, collectorLight);
       } else if (pressed) {
         const load = (url: string) => {
           const texture = ownTex(panelLoader.load(url));

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import {
   createDeckStackEdgeNormalMap,
-  createMatteSleeveMicroMaps,
   createNeopreneRubberNormalMap,
   createTabletopMicroDetailSet,
 } from "./micro-detail-maps";
@@ -30,22 +29,6 @@ function assertValidTangentNormalMap(tex: THREE.DataTexture): void {
 }
 
 describe("tabletop micro-detail PBR maps", () => {
-  test("matte sleeve maps are deterministic and valid tangent-space normals", () => {
-    const a = createMatteSleeveMicroMaps();
-    const b = createMatteSleeveMicroMaps();
-    assertValidTangentNormalMap(a.normalMap);
-    expect(Buffer.from(a.normalMap.image.data as Uint8Array)).toEqual(
-      Buffer.from(b.normalMap.image.data as Uint8Array),
-    );
-    expect(Buffer.from(a.roughnessMap.image.data as Uint8Array)).toEqual(
-      Buffer.from(b.roughnessMap.image.data as Uint8Array),
-    );
-    a.normalMap.dispose();
-    a.roughnessMap.dispose();
-    b.normalMap.dispose();
-    b.roughnessMap.dispose();
-  });
-
   test("deck stack edge and neoprene rubber normal maps carry valid relief", () => {
     const deck = createDeckStackEdgeNormalMap();
     const rubber = createNeopreneRubberNormalMap();
@@ -59,7 +42,6 @@ describe("tabletop micro-detail PBR maps", () => {
 
   test("createTabletopMicroDetailSet builds and disposes cleanly", () => {
     const set = createTabletopMicroDetailSet();
-    assertValidTangentNormalMap(set.matteSleeveNormal);
     assertValidTangentNormalMap(set.deckStackEdgeNormal);
     assertValidTangentNormalMap(set.neopreneRubberNormal);
     expect(() => set.dispose()).not.toThrow();

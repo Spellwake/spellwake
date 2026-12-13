@@ -1,3 +1,4 @@
+import { applySleeveFilm, studioSleeveFilm, type SleeveFilm, type SleeveFilmKind } from "./sleeve-film";
 /**
  * Interactive Three.js 3D studio preview renderer for Cosmetics:
  * - Card wear effects (real PBR wear masks, normals, and 3D crease/warp)
@@ -56,6 +57,7 @@ export type CosmeticEffect3DSpec =
       readonly magicBackUrl: string;
       readonly sleeveColorHex?: number | undefined;
       readonly sleeveBackUrl?: string | undefined;
+      readonly sleeveFilm?: SleeveFilmKind | null | undefined;
       readonly sleeveFinish?: "matte" | "smooth" | undefined;
     }
   | {
@@ -89,6 +91,7 @@ function studioMap(image: HTMLImageElement): THREE.Texture {
 }
 
 type WearImages = {
+  film: SleeveFilm | null;
   wear: THREE.Texture | null;
   face: HTMLImageElement;
   back: HTMLImageElement;
@@ -98,6 +101,9 @@ type WearImages = {
 async function loadWearImages(spec: WearSpec): Promise<WearImages | null> {
   const sleeveUrl =
     spec.mode === "sleeve_wear" ? spec.sleeveBackUrl : undefined;
+  const shared = spec.mode === "sleeve_wear" && spec.sleeveFilm
+    ? studioSleeveFilm(spec.sleeveFilm)
+    : null;
   const [face, back, sleeve, atlas] = await Promise.all([
     loadCachedImage(spec.cardFaceUrl),
     loadCachedImage(spec.magicBackUrl),
@@ -107,10 +113,11 @@ async function loadWearImages(spec: WearSpec): Promise<WearImages | null> {
       : loadCachedImage(
           wearMapUrl(spec.mode === "card_wear" ? "paper" : "film"),
         ),
+    shared?.ready,
   ]);
   if (!face || !back || (sleeveUrl && !sleeve)) return null;
   if (spec.tier !== "nm" && !atlas) return null;
-  return { face, back, sleeve, wear: atlas ? studioMap(atlas) : null };
+  return { film: shared?.film ?? null, face, back, sleeve, wear: atlas ? studioMap(atlas) : null };
 }
 
 // A torn sleeve must expose the selected card back in both the tile and the orbit view.
@@ -247,6 +254,7 @@ function buildWearMeshes(
       envMapIntensity: isMatteSleeve ? 0.35 : 1.05,
       side: THREE.DoubleSide,
     });
+    if (images.film) applySleeveFilm(backSleeveMat, images.film);
     const seamMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(sleeveColor),
       roughness: isMatteSleeve ? 0.65 : 0.24,
@@ -434,7 +442,7 @@ export function mountCosmeticEffect3D(
       }
       buildWearMeshes(spec, images, pivot, maxAnisotropy, disposers);
       wakeStage();
-    });
+    }).catch((error) => console.error("Could not load wear preview", error));
   } else {
     const playmatSpec = resolvePlaymat(spec.playmatId);
     if (!playmatSpec) {

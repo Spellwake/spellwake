@@ -42,7 +42,6 @@ export {
 
 export {
   createDeckStackEdgeNormalMap,
-  createMatteSleeveMicroMaps,
   createNeopreneRubberNormalMap,
   createTabletopMicroDetailSet,
   type TabletopMicroDetailSet,
@@ -122,6 +121,7 @@ export {
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
+  sleeveFilmKind,
   type CardBack3DStyle,
   type CosmeticSleeve3DHandle,
   type CosmeticSleeve3DSpec,

@@ -37,6 +37,7 @@ import {
   type PetSpec,
   createCosmeticDiceTileSubject,
   renderCosmeticSleeveTile3D,
+  sleeveFilmKind,
   resolveDice3DSpec,
 } from "@spellwake/game-scene";
 import { Model3D } from "@spellwake/stage-3d";
@@ -184,10 +185,13 @@ function WearLookCanvas({
         : CHARCOAL_SLEEVE_COLOR_HEX);
   const visible = size === "preview" || nearViewport;
   const magicBackUrl = usePaintedSleeveDataUrl(activeBack, visible, 512);
+  const sleeveFilm = sleeveFilmKind(activeSleeve);
   const sleeveFinish = resolveSleeveFinish(activeSleeve?.id);
   const sleeveBackUrl = usePaintedSleeveDataUrl(
     reverse,
     target === "sleeve" && visible,
+    sleeveFilm ? 768 : 256,
+    Boolean(sleeveFilm),
   );
   const cardFaceUrl = previewCtx.cardFaceUrl || DEFAULT_PREVIEW_CARD_FACE_URL;
   const width = 200;
@@ -240,6 +244,7 @@ function WearLookCanvas({
             cardFaceUrl,
             magicBackUrl,
             sleeveColorHex,
+            sleeveFilm,
             sleeveFinish,
             ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
           } as const);
@@ -269,6 +274,7 @@ function WearLookCanvas({
     cardFaceUrl,
     magicBackUrl,
     sleeveColorHex,
+    sleeveFilm,
     sleeveFinish,
     sleeveBackUrl,
   ]);
@@ -293,6 +299,7 @@ function WearLookCanvas({
                 cardFaceUrl,
                 magicBackUrl,
                 sleeveColorHex,
+                sleeveFilm,
                 sleeveFinish,
                 ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
               }

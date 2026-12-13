@@ -7,6 +7,10 @@
  * Run: bun run scripts/preview-tabletop-pbr.ts
  */
 
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { sleeveFilmPaths } from "../benchmarks/browser-rendering/src/sleeve-film";
+
 const PORT = Number(process.env.PORT || 4195);
 
 const buildResult = await Bun.build({
@@ -231,6 +235,12 @@ const server = Bun.serve({
   port: PORT,
   fetch(req) {
     const url = new URL(req.url);
+    for (const path of sleeveFilmPaths("matte")) {
+      if (url.pathname === "/" + path) {
+        const cache = process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR || join(homedir(), ".cache/sw-app-runtime");
+        return new Response(Bun.file(join(cache, path)));
+      }
+    }
     if (url.pathname === "/app.js") {
       return new Response(bundleJs, {
         headers: {
