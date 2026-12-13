@@ -6,6 +6,7 @@ import { playmatDataMaps } from "./playmat-data-maps";
 import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
 import { handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
+import { ROOM_SCALE } from "./room-table";
 import { seatPets } from "./seat-pets";
 import { dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
 /**
@@ -837,10 +838,7 @@ export function mountLiveMatchScene(
 
   const roomContainer = new THREE.Group();
   roomContainer.name = "spellwake-room-container";
-  // The baked walnut surface is 29.75 units deep. Two 12.1-unit mats,
-  // the gap, and both rear rows need 40.6 units plus edge clearance.
-  // Scale around the tabletop origin uniformly so neither mats nor chairs distort.
-  roomContainer.scale.setScalar(41.8 / 29.75);
+  roomContainer.scale.setScalar(ROOM_SCALE);
   roomContainer.updateMatrixWorld(true);
   scene.add(roomContainer);
 

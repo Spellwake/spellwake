@@ -284,36 +284,13 @@ function boardRows(board: SeatBoard) {
   };
 }
 
-/** Reserve rotation room for early lands. The narrow library gap is overflow only. */
-function landCentres(
-  widths: number[],
-  left: number,
-  right: number,
-  gap: number,
-) {
-  const clearance = 2.1;
-  const room = right - clearance;
-  // A tapped sleeve is wider than the pocket between the deck and seal.
-  // Filling that first made a single land jump across the seal on every tap.
+/** Fill from the library toward the right. Keep early taps in their own slots. */
+function landCentres(widths: number[], left: number, room: number, gap: number) {
   const slots = widths.map((width) => Math.max(width, SLEEVE_HEIGHT));
-  const reserved = slots.reduce((sum, w) => sum + w, 0) +
-    gap * Math.max(0, slots.length - 1);
-  if (reserved <= room) {
-    return rowCentres(slots, clearance + reserved / 2, room, gap);
-  }
-  const nearLibrary = widths.findIndex((width, index) =>
-    index >= 2 && width <= -clearance - left,
-  );
-  const others = widths.filter((_, i) => i !== nearLibrary);
-  const used = Math.min(
-    room,
-    others.reduce((sum, w) => sum + w, 0) +
-      gap * Math.max(0, others.length - 1),
-  );
-  const centres = rowCentres(others, clearance + used / 2, room, gap);
-  if (nearLibrary !== -1)
-    centres.splice(nearLibrary, 0, (left - clearance) / 2);
-  return centres;
+  const span = (sizes: number[]) =>
+    sizes.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, sizes.length - 1);
+  const sizes = span(slots) <= room ? slots : widths;
+  return rowCentres(sizes, left + Math.min(room, span(sizes)) / 2, room, gap);
 }
 
 /** Place the entire board in seat-local coordinates. Only the offsets mirror on the far side. */
@@ -323,6 +300,7 @@ function placeBoard(
   far: boolean,
   placed: Placement[],
   fighting: boolean,
+  hasPet: boolean,
 ): void {
   const unit = mat.height / MAT_HEIGHT;
   const sign = far ? -1 : 1;
@@ -358,9 +336,7 @@ function placeBoard(
   ): void {
     const room = right - left;
     const lands = cards === rows.lands;
-    // The portrait occupies the back seam. Leave the middle of the land
-    // row open, even when a tapped land is wider than a normal slot.
-    const groups = groupRow(cards, rows.attached, lands ? room - 4 : room, fighting);
+    const groups = groupRow(cards, rows.attached, room, fighting);
     const spreads = groups.map((group) =>
       Math.min(
         group.attached ? 0.62 : 0.315,
@@ -381,7 +357,7 @@ function placeBoard(
       Math.min(preferred, right - span / 2),
     );
     const centres = lands
-      ? landCentres(widths, left, right, gap)
+      ? landCentres(widths, left, room, gap)
       : rowCentres(widths, centre, room, gap);
     groups.forEach((group, i) => {
       const end = group.cards.length - 1;
@@ -407,7 +383,8 @@ function placeBoard(
     });
   }
 
-  row(rows.front, -ROW_OFFSET, -11.25, 11.25, 0, 0.39);
+  // Only the front row shares a corner with the seat’s pet.
+  row(rows.front, -ROW_OFFSET, -11.25, hasPet ? 7.5 : 11.25, 0, 0.39);
   row(rows.others, 0, -7.94, 11.25, 0, 0.31);
   row(rows.lands, ROW_OFFSET, -5.03, 11.25, 2.75, 0.18);
 }
@@ -491,7 +468,6 @@ function placeOpponentHand(
   mat: TablePlaymatRect,
   far: boolean,
   placed: Placement[],
-  hasPet: boolean,
 ): void {
   const extras = sideCards(board, () => true);
   // Bound count-only zones by the maximum size of a player projection.
@@ -503,11 +479,8 @@ function placeOpponentHand(
   // Hold the true hand on the portrait axis. Shortcuts can use the
   // remaining space out to the side edge of this seat.
   const extent = (mat.width / world / 2 - 0.22) / width - 0.69;
-  // seatLanes reserves the outer end of the row for the companion. Leave
-  // space for the rotated last card as well as the companion's silhouette.
-  const handEnd = hasPet ? 6.5 / width - 0.69 : extent;
-  const fan = fanShape(count, extras.length, false, extent + handEnd);
-  const centre = Math.min(handEnd - fan.right, Math.max(0, fan.left - extent));
+  const fan = fanShape(count, extras.length, false, extent * 2);
+  const centre = Math.min(extent - fan.right, Math.max(0, fan.left - extent));
   for (let i = 0; i < count + extras.length; i++) {
     const slot = i - count;
     const extra = extras[slot];
@@ -521,7 +494,7 @@ function placeOpponentHand(
       seatId: board.seatId,
       object,
       x: mat.x + sign * (centre + pose.x) * width * world,
-      y: mat.y + sign * (mat.height / 2 + world * (3.38 + width * pose.drop)),
+      y: mat.y + sign * (mat.height / 2 + world * (3.96 + width * pose.drop)),
       width: width * world,
       rotate: pose.angle,
       zone: extra?.zone ?? "hand",
@@ -810,12 +783,10 @@ export function layoutTable(
       });
     }
   }
-  // The walnut surface fits six mats and the rear hand rows. Preserve the
-  // physical dimensions at every aspect ratio. The camera alone fits the HUD.
+  // Opposing mats share the same seam at every seat count and camera angle.
   const matHeight = (12.1 * stage.height) / 32;
   const unit = matHeight / MAT_HEIGHT;
   const matWidth = matHeight * PLAYMAT_ASPECT;
-  const gapY = (seats.length === 2 ? 0.5 : 2.66) * unit;
   const placements: Placement[] = [];
   const playmats: TablePlaymatRect[] = [];
   const isOverview = view.kind === "overview";
@@ -823,7 +794,7 @@ export function layoutTable(
   for (const slot of slots) {
     const { seatId, top, colOffset } = slot;
     const x = stage.width / 2 + colOffset * (matWidth + unit * 1.36);
-    const y = stage.height / 2 + ((top ? -1 : 1) * (matHeight + gapY)) / 2;
+    const y = stage.height / 2 + (top ? -matHeight : matHeight) / 2;
     const mat = {
       seatId,
       x,
@@ -835,8 +806,8 @@ export function layoutTable(
     };
     playmats.push(mat);
     const board = boards.get(seatId)!;
-    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat");
-    if (!mat.isViewer) placeOpponentHand(board, mat, top, placements, !!seatPets?.get(seatId));
+    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId));
+    if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
   }
 
   const viewer = boards.get(snapshot.viewerSeatId);

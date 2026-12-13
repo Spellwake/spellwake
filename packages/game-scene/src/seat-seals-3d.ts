@@ -35,14 +35,14 @@ export interface SeatPlaymatWorldPose {
   readonly isViewer: boolean;
 }
 
-/** The seal straddles the middle of the rear seam. Keep pets in the outer lane. */
+/** Seal on the rear lip, companion just inside the player’s upper right corner. */
 export function seatLanes(mat: SeatPlaymatWorldPose) {
   const direction = mat.cz < 0 ? -1 : 1;
   return {
     sealX: mat.cx,
-    z: mat.cz + direction * mat.mh * 0.49,
+    z: mat.cz + direction * mat.mh * 0.58,
     petX: mat.cx + direction * mat.mw * 0.412,
-    petZ: mat.cz + direction * mat.mh * 0.65,
+    petZ: mat.cz - direction * mat.mh * 0.285,
   };
 }
 

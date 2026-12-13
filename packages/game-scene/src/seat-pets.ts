@@ -34,8 +34,6 @@ export function seatPets(
       }
       const scale = T.MathUtils.clamp(mat.mh * 0.071, 0.5, 1.05);
       pet.root.scale.setScalar(scale);
-      // Mirror the seal's lane across the physical hand. Neither end of
-      // the battlefield is available for a pet once lands and piles fill it.
       const { petX, petZ: z } = seatLanes(mat);
       pet.root.position.set(petX, 0.06 + 0.38 * scale, z);
     }

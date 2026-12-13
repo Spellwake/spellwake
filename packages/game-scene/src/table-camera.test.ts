@@ -17,7 +17,7 @@ function mats(count: number) {
     seatId: String(index),
     isViewer: index === 0,
     cx: (Math.floor(index / 2) - (count / 2 - 1) * 0.5) * 21.92,
-    cz: (index % 2 ? -1 : 1) * (count === 2 ? 6.265 : 7.2),
+    cz: (index % 2 ? -1 : 1) * 6.05,
     mw: 20.74,
     mh: 12.1,
   }));
@@ -71,7 +71,7 @@ describe("fixed-compass tabletop camera", () => {
       expect(opening.distance).toBeGreaterThan(frame(count, "0").distance);
       const project = projection(opening);
       for (const mat of seats) {
-        const extent = mat.mh / 2 + (mat.isViewer ? 0.91 : 6.86);
+        const extent = mat.mh / 2 + (mat.isViewer ? 2.12 : 7.44);
         for (const side of [-1, 1]) {
           const x = mat.cx + (side * mat.mw) / 2;
           const z = mat.cz + Math.sign(mat.cz) * extent;
@@ -117,8 +117,8 @@ describe("fixed-compass tabletop camera", () => {
     const home = frame(2, "0"),
       visit = frame(2, "1"),
       overview = frame(2, null);
-    expect((home.pitch * 180) / Math.PI).toBeCloseTo(44);
-    expect((visit.pitch * 180) / Math.PI).toBeCloseTo(26);
+    expect((home.pitch * 180) / Math.PI).toBeCloseTo(50);
+    expect((visit.pitch * 180) / Math.PI).toBeCloseTo(35);
     expect((overview.pitch * 180) / Math.PI).toBeCloseTo(4);
     // Measure the actual size of the opponent’s mat on screen. Pitch and
     // target offsets change the apparent scale independently of distance.
@@ -161,12 +161,12 @@ describe("fixed-compass tabletop camera", () => {
             // The local fan is in screen space. Its seat needs room for
             // the seal. Remote fans extend beyond the back of each mat.
             const reach = mat.isViewer
-              ? 0.91
+              ? 2.12
               : n === 2 && id === "0"
                 ? 2.92
                 : id === null || mat.cz > 0
-                  ? 6.86
-                  : 5.7;
+                  ? 7.44
+                  : 6.28;
             ends.push(Math.sign(mat.cz) * (mat.mh / 2 + reach));
             for (const dx of [-mat.mw / 2, mat.mw / 2])
               for (const dz of ends)
@@ -188,16 +188,18 @@ describe("fixed-compass tabletop camera", () => {
       }
     }
   });
-  test("every seal straddles the center of its back edge and pets clear the fan", () => {
+  test("seals clear the land row and each pet occupies its own top-right corner", () => {
     for (const mat of mats(6)) {
       const { sealX, petX, z, petZ } = seatLanes(mat);
       expect(sealX).toBe(mat.cx);
       expect(Math.sign(z)).toBe(Math.sign(mat.cz));
       const edge = mat.cz + (Math.sign(mat.cz) * mat.mh) / 2;
-      expect(Math.abs(edge - z)).toBeLessThan(0.25);
-      expect(Math.abs(petX - mat.cx) - 1.62).toBeGreaterThan(6.5);
+      const sign = Math.sign(mat.cz);
+      expect((z - edge) * sign).toBeGreaterThan(0.9);
+      expect((petX - mat.cx) * sign).toBeGreaterThan(mat.mw * 0.4);
       expect(Math.abs(petX - mat.cx) + 1.62).toBeLessThan(mat.mw / 2);
-      expect(Math.abs(petZ)).toBeGreaterThan(Math.abs(edge));
+      expect((mat.cz - petZ) * sign).toBeGreaterThan(mat.mh * 0.28);
+      expect(Math.abs(petZ)).toBeGreaterThan(1.62);
     }
   });
   test("a diagonal pull keeps the grabbed point aligned and resists the outer edge", () => {

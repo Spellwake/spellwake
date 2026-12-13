@@ -228,11 +228,11 @@ describe("fixed mat geometry", () => {
       expect((near!.height * 32) / viewport.height).toBeCloseTo(12.1);
       expect(
         ((near!.y - far!.y - near!.height) * 14) / near!.height,
-      ).toBeCloseTo(0.5);
+      ).toBeCloseTo(0);
     }
   });
 
-  test("the first two lands rotate in place instead of jumping across the portrait", () => {
+  test("early lands rotate in place in one continuous row", () => {
     const positions = (count: number, mask: number) => {
       const cards = Array.from({ length: count }, (_, index) => ({
         ...viewer.lands[0]!,
@@ -249,6 +249,14 @@ describe("fixed mat geometry", () => {
     expect(positions(1, 1)).toEqual(positions(1, 0));
     const upright = positions(2, 0);
     expect(upright[0]).toEqual(positions(1, 0)[0]);
+    const row = positions(4, 0).map(([x]) => x!);
+    const step = row[1]! - row[0]!;
+    expect(step).toBeGreaterThan(0);
+    expect(row[2]! - row[1]!).toBeCloseTo(step);
+    expect(row[3]! - row[2]!).toBeCloseTo(step);
+    const mat = layoutTable(snapshot, view, stage).playmats[0]!;
+    expect(row[0]!).toBeLessThan(mat.x);
+    expect(row[3]!).toBeGreaterThan(mat.x);
     for (const mask of [1, 2, 3]) expect(positions(2, mask)).toEqual(upright);
   });
 
@@ -278,9 +286,18 @@ describe("fixed mat geometry", () => {
       const half = (p.width * (p.rotate === 90 ? CARD_RATIO : 1)) / 2;
       expect(p.x - half).toBeGreaterThan(library.x + library.width / 2);
       expect(p.x + half).toBeLessThan(mat.x + mat.width / 2);
-      expect(Math.abs(p.x - mat.x) - half).toBeGreaterThanOrEqual(
-        mat.height * 0.145,
-      );
+    }
+    expect(lands.some((p) => Math.abs(p.x - mat.x) < p.width / 2)).toBeTrue();
+  });
+
+  test("a full creature row leaves only the pet’s corner free", () => {
+    const cards = Array.from({ length: 12 }, (_, i) => ({
+      ...viewer.front[0]!, handle: "creature-" + i, tapped: i % 2 === 0,
+    }));
+    const layout = layoutTable(battlefield(cards), view, stage, 0, undefined, undefined, new Map([[seat, "pet"]]));
+    const mat = layout.playmats[0]!;
+    for (const p of layout.placements.filter(p => p.zone === "battlefield" && p.seatId === seat)) {
+      expect(p.x + p.width * (p.rotate ? CARD_RATIO : 1) / 2).toBeLessThan(mat.x + mat.width * 0.32);
     }
   });
 
@@ -595,11 +612,7 @@ describe("viewer fan", () => {
     expect(new Set(placements.map((p) => p.key)).size).toBe(placements.length);
     const withPet = layoutTable(mixed, view, stage, 0, undefined, undefined, new Map([[far, "pet"]]));
     const besidePet = withPet.placements.filter(p => p.seatId === far && p.opponentFan);
-    expect(besidePet.map(p => p.key)).toEqual(fan.map(p => p.key));
-    for (const card of besidePet) {
-      expect(mat.x - card.x + card.width * 0.69).toBeLessThanOrEqual(6.5 * mat.height / 12.1 + 1e-6);
-      expect(card.x - mat.x + card.width * 0.69).toBeLessThan(mat.width / 2);
-    }
+    expect(besidePet).toEqual(fan);
   });
 
   test("the entire strip fits narrow, wide and short screens, including rotated edges", () => {

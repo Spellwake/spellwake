@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { batchTableProps, fitRoomTable } from "./room-table";
 import { addSkylightReflection } from "./table-skylight";
 import type { GraphicsProfile, RenderLightingMode } from "./graphics";
 import {
@@ -130,7 +131,8 @@ export async function loadBakedRoom(
     if (glbRoot) {
       glbRoot.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh)) return;
-        obj.geometry.dispose();
+        if (obj instanceof THREE.BatchedMesh) obj.dispose();
+        else obj.geometry.dispose();
         const mats = Array.isArray(obj.material)
           ? obj.material
           : [obj.material];
@@ -355,6 +357,8 @@ export async function loadBakedRoom(
       disposePartial();
       return { status: "fail", reason: "Room texture load failed" };
     }
+
+    fitRoomTable(model, manifest);
 
     // Build normalized lookup for mesh -> lightmap atlas
     const normAtlasLookup = new Map<string, number>();
@@ -740,6 +744,8 @@ export async function loadBakedRoom(
       }
     }
 
+    batchTableProps(model);
+
     // 5. Align room so native table center rests cleanly at (0, 0, 0)
     const [cx, cy, cz] = manifest.tableCenterThree;
     const worldScale = manifest.worldScale;
@@ -848,11 +854,11 @@ export async function loadBakedRoom(
     const edgeProps = model.children.flatMap((node) => {
       const travel = node.userData.spellwakeTableEdge;
       return typeof travel === "number" && Number.isFinite(travel) && travel !== 0
-        ? [{ node, travel, origin: node.position.z }]
+        ? [{ node, travel, origin: node.position.z, limit: node.userData.spellwakeEdgeLimit }]
         : [];
     });
     const alignEdgeProps = (): void => {
-      for (const { node, travel, origin } of edgeProps) {
+      for (const { node, travel, origin, limit } of edgeProps) {
         const direction = Math.sign(travel);
         let extent = 0;
         for (const chair of diningChairs) {
@@ -860,6 +866,8 @@ export async function loadBakedRoom(
           const offset = (chair.position.z - chairCenterLocalZ) * direction;
           extent = Math.max(extent, offset);
         }
+        // Outermost settings leave the table as additional seats fill it.
+        if (typeof limit === "number") node.visible = extent <= limit;
         node.position.z = origin + direction * Math.min(extent, Math.abs(travel));
       }
     };
