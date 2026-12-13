@@ -1,5 +1,7 @@
+import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTableLineup } from "./table-lineup";
+import { canFollowPayment, continuePayment, paymentOffer, paymentTaps, plannedColor } from "./automatic-payment";
 import { formatBotName, isGenericBotName } from "../lib/bot-names";
 import type { ActiveSessionResponse } from "@spellwake/application-contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +12,6 @@ import {
   matchDetailSchema,
   type AppearanceSelection,
   type CustomCardRevisionView,
-  type PlayerBasis,
   type PlayerCommand,
   type PlayerCursor,
   type PlayerSnapshot,
@@ -51,7 +52,6 @@ import {
   type GameRow,
 } from "./game-result";
 import { useConnectedSideboard } from "./connected-sideboard";
-import { useMatchPrints } from "./use-match-prints";
 import {
   gameRows,
   ownDecisions,
@@ -66,6 +66,7 @@ import type {
   MatchSeries,
   MatchSource,
 } from "./match-sources";
+import { coversBasis, sameView, staleSnapshot } from "./snapshot-progress";
 
 type ActiveGameTarget = {
   matchId: string | null;
@@ -150,6 +151,9 @@ export function useConnectedMatch(
       explicitMatchId,
     ],
     enabled: !!owner && !!services && !directTarget && !isUuid(params.roomId),
+    // A failed read is not an empty list. Retain the last good target on
+    // refetch and give a cold reconnect two retries before offering Retry.
+    retry: 2,
     refetchInterval: ({ state }) =>
       state.data && "reserved" in state.data ? 1600 : false,
     queryFn: async ({ signal }): Promise<MatchLookup> => {
@@ -158,7 +162,7 @@ export function useConnectedMatch(
       let matchId = explicitMatchId;
       if (!matchId) {
         const listRes = await services.api.matches(bearer, null, 20, signal);
-        if (listRes.status !== "success") return null;
+        if (listRes.status !== "success") throw new Error("Could not load matches.");
         const items = Array.isArray(listRes.data["items"])
           ? (listRes.data["items"] as Array<Record<string, unknown>>)
           : [];
@@ -177,7 +181,7 @@ export function useConnectedMatch(
         10,
         signal,
       );
-      if (gamesRes.status !== "success") return null;
+      if (gamesRes.status !== "success") throw new Error("Could not load match games.");
       const games = Array.isArray(gamesRes.data["items"])
         ? (gamesRes.data["items"] as Array<Record<string, unknown>>)
         : [];
@@ -228,55 +232,40 @@ export function useConnectedMatch(
     return pets;
   }, [seatAppearances]);
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
+  const latestSnapshot = useRef<PlayerSnapshot | null>(null);
+  const submitting = useRef(false);
+  const awaitingView = useRef<{
+    basis: PlayerSnapshot["basis"];
+    controller: AbortController;
+    onCovered?: () => void;
+  } | null>(null);
+  // A direct read, reconnect and stream can complete in any order.
+  const receiveSnapshot = useCallback((next: PlayerSnapshot) => {
+    const previous = latestSnapshot.current;
+    if (previous && staleSnapshot(previous, next)) return previous;
+    latestSnapshot.current = next;
+    setSnapshot(next);
+    const pending = awaitingView.current;
+    if (pending && coversBasis(next, pending.basis)) {
+      pending.onCovered?.();
+      pending.controller.abort();
+    }
+    return next;
+  }, []);
   const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
   const connectionStateRef = useRef<MatchConnectionState>("connecting");
-  const updateConnectionState = useCallback((next: MatchConnectionState) => {
-    connectionStateRef.current = next;
-    setConnectionState(next);
-  }, []);
-  const latestBasisRef = useRef<PlayerBasis | null>(null);
-  const pendingStreamWaitRef = useRef<{
-    basis: PlayerBasis;
-    resolve: (covered: boolean) => void;
-  } | null>(null);
-  const basisCovers = useCallback(
-    (candidate: PlayerBasis | null, required: PlayerBasis): boolean =>
-      candidate !== null &&
-      candidate.gameId === required.gameId &&
-      candidate.contextId === required.contextId &&
-      (BigInt(candidate.epoch) > BigInt(required.epoch) ||
-        (candidate.epoch === required.epoch &&
-          BigInt(candidate.revision) >= BigInt(required.revision))),
-    [],
+  connectionStateRef.current = connectionState;
+  const [sending, setSending] = useState(false);
+  const [acceptedView, setAcceptedView] = useState<
+    Pick<PlayerSnapshot, "basis" | "viewerSeatId"> | null
+  >(null);
+  // An accepted action must not become clickable again if the follow-up
+  // read failed. The stream or reconnect will clear this on the next view.
+  const commandPending = sending || Boolean(
+    snapshot && acceptedView && staleSnapshot(acceptedView, snapshot),
   );
-  const applySnapshot = useCallback(
-    (next: PlayerSnapshot) => {
-      const current = latestBasisRef.current;
-      if (
-        current &&
-        current.gameId === next.basis.gameId &&
-        current.contextId === next.basis.contextId &&
-        basisCovers(current, next.basis) &&
-        !(
-          current.epoch === next.basis.epoch &&
-          current.revision === next.basis.revision
-        )
-      ) {
-        return;
-      }
-      latestBasisRef.current = next.basis;
-      setSnapshot(next);
-      const wait = pendingStreamWaitRef.current;
-      if (wait && basisCovers(next.basis, wait.basis)) {
-        pendingStreamWaitRef.current = null;
-        wait.resolve(true);
-      }
-    },
-    [basisCovers],
-  );
-  const [commandPending, setCommandPending] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
   const cursorRef = useRef<PlayerCursor | null>(null);
 
@@ -377,18 +366,16 @@ export function useConnectedMatch(
   useEffect(() => {
     if (!started || !matchId) return;
     cursorRef.current = null;
-    latestBasisRef.current = null;
-    pendingStreamWaitRef.current?.resolve(false);
-    pendingStreamWaitRef.current = null;
+    latestSnapshot.current = null;
     setSnapshot(null);
     setSeatAppearances(new Map());
-    updateConnectionState("connecting");
+    setConnectionState("connecting");
     setFollowed({
       matchId,
       gameId: started.gameId,
       contextId: started.contextId,
     });
-  }, [started, matchId, updateConnectionState]);
+  }, [started, matchId]);
 
   // Starting the next game at once means answering with the deck already
   // being played. The room this match came from is where that deck is named.
@@ -424,7 +411,7 @@ export function useConnectedMatch(
     async (selectedRevisionId: string): Promise<boolean> => {
       if (!owner || !services || !deciding) return false;
       setAnswer({ decisionId: deciding.decisionId, state: "pending" });
-      let taken = false;
+      let taken: boolean;
       try {
         const res = await services.api.betweenGameReply(
           await ownerBearer(services, owner),
@@ -486,12 +473,12 @@ export function useConnectedMatch(
     if (!owner || !services || !target || finished) return;
     const abort = new AbortController();
     let stopped = false;
-    updateConnectionState("connecting");
+    setConnectionState("connecting");
 
     const confirmActivity = () => {
       if (stopped || abort.signal.aborted) return;
       setLastServerSyncAtMs(Date.now());
-      updateConnectionState("live");
+      setConnectionState("live");
     };
 
     const runLoop = async () => {
@@ -508,7 +495,7 @@ export function useConnectedMatch(
             );
             if (stopped || abort.signal.aborted) return;
             if (view.status === "success") {
-              applySnapshot(view.data);
+              receiveSnapshot(view.data);
               confirmActivity();
               attempt = 0;
             }
@@ -529,7 +516,7 @@ export function useConnectedMatch(
             if (rec.status === "success") {
               confirmActivity();
               if ("snapshot" in rec.data && rec.data.snapshot) {
-                applySnapshot(rec.data.snapshot);
+                receiveSnapshot(rec.data.snapshot);
               }
               if ("cursor" in rec.data && rec.data.cursor) {
                 cursorRef.current = rec.data.cursor;
@@ -537,37 +524,50 @@ export function useConnectedMatch(
             }
           }
 
+          const stream = new AbortController();
+          const signal = AbortSignal.any([abort.signal, stream.signal]);
           const streamRes = await services.api.gameStream(
             bearer,
             target.gameId,
             target.contextId,
             cursorRef.current,
             (frame) => {
-              if (stopped || abort.signal.aborted) return;
+              if (stopped || signal.aborted) return;
+              if (frame.kind === "gap") {
+                // Reopen from a full snapshot. The cursor in a gap is the
+                // request we could not resume, not a successfully seen frame.
+                cursorRef.current = null;
+                stream.abort();
+                return;
+              }
               confirmActivity();
               if (frame.kind === "snapshot") {
                 setSeatAppearances(new Map(
                   frame.presentation.seats.map(({ seatId, appearance }) => [seatId, appearance]),
                 ));
-                applySnapshot(frame.snapshot);
-                cursorRef.current = frame.cursor;
-              } else if (frame.kind === "gap") {
+                receiveSnapshot(frame.snapshot);
                 cursorRef.current = frame.cursor;
               }
             },
-            abort.signal,
+            signal,
             confirmActivity,
           );
           if (stopped || abort.signal.aborted) return;
           if (streamRes.status === "fail") {
-            updateConnectionState("ended");
+            setConnectionState("ended");
             return;
           }
         } catch {
           if (stopped || abort.signal.aborted) return;
         }
         attempt += 1;
-        updateConnectionState("reconnecting");
+        // No board to preserve on a cold start. Offer the existing Retry
+        // and Tables actions instead of leaving an endless loading screen.
+        if (!latestSnapshot.current && attempt >= 3) {
+          setConnectionState("ended");
+          return;
+        }
+        setConnectionState("reconnecting");
         await new Promise((resolve) =>
           window.setTimeout(resolve, Math.min(5000, 800 * attempt)),
         );
@@ -578,10 +578,56 @@ export function useConnectedMatch(
     return () => {
       stopped = true;
       abort.abort();
-      pendingStreamWaitRef.current?.resolve(false);
-      pendingStreamWaitRef.current = null;
     };
-  }, [owner, services, target, finished, applySnapshot, updateConnectionState]);
+  }, [owner, services, target, finished, receiveSnapshot]);
+
+  // A stream can stay open but miss the bot's reply between a command read
+  // and the next event. Recover from the authoritative player view without
+  // retrying the command, advancing a cursor or polling an actionable board.
+  const waitingForUpdate = snapshot && !sending && !finished &&
+    (commandPending || (snapshot.turn && !snapshot.decisions.length &&
+      !snapshot.turn.prioritySeatIds.includes(snapshot.viewerSeatId)));
+  const waitingRevision = waitingForUpdate ? snapshot?.basis.revision : null;
+  const waitingEpoch = waitingForUpdate ? snapshot?.basis.epoch : null;
+  useEffect(() => {
+    if (!owner || !services || !target || waitingRevision == null) return;
+    const base = latestSnapshot.current;
+    if (!base || base.basis.gameId !== target.gameId) return;
+    const controller = new AbortController();
+    let delay = 2500;
+    let timer: number;
+    const recover = async () => {
+      try {
+        const bearer = await ownerBearer(services, owner);
+        if (controller.signal.aborted) return;
+        const view = await services.api.gameView(
+          bearer, target.gameId, target.contextId,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        );
+        if (controller.signal.aborted) return;
+        if (view.status === "success" && sameView(base, view.data)) {
+          setLastServerSyncAtMs(Date.now());
+          if (!staleSnapshot(base, view.data) && (
+            view.data.basis.epoch !== waitingEpoch ||
+            view.data.basis.revision !== waitingRevision
+          )) {
+            receiveSnapshot(view.data);
+            return;
+          }
+        }
+      } catch {
+        // Let the existing connection indicator report prolonged outages.
+      }
+      if (controller.signal.aborted) return;
+      delay = Math.min(30000, delay * 2);
+      timer = window.setTimeout(recover, delay);
+    };
+    timer = window.setTimeout(recover, delay);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [owner, services, target, waitingRevision, waitingEpoch, receiveSnapshot]);
 
   const formats = useDeckFormats();
 
@@ -740,9 +786,16 @@ export function useConnectedMatch(
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
     const players = snapshot?.players ?? [];
-    for (const p of players) {
+    for (let i = 0; i < players.length; i += 1) {
+      const p = players[i]!;
       if (p.seatId === snapshot?.viewerSeatId) {
         map.set(p.seatId, viewerName ?? "You");
+      } else {
+        // Seed initial opponent/bot name from the cached lobby lineup while seatsQuery resolves.
+        const lineupSeat = lineup?.seats[i];
+        if (lineupSeat?.username) {
+          map.set(p.seatId, lineupSeat.username);
+        }
       }
     }
     for (const raw of seatsQuery.data ?? []) {
@@ -760,9 +813,28 @@ export function useConnectedMatch(
       else if (typeof username === "string" && username.trim()) map.set(seatId, username.trim());
     }
     return map;
-  }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data, viewerName, bots]);
+  }, [snapshot?.players, snapshot?.viewerSeatId, seatsQuery.data, viewerName, bots, lineup]);
 
-  // Resolve the scan and treatment together for every visible printing.
+  const humanOpponents = useMemo(() => {
+    const out: Array<{ accountId: string; username: string }> = [];
+    const seen = new Set<string>();
+    for (const raw of seatsQuery.data ?? []) {
+      if (raw["controllerKind"] !== "human" || raw["isAi"] === true) continue;
+      const accountId =
+        typeof raw["accountId"] === "string" ? raw["accountId"] : null;
+      if (!accountId || accountId === owner?.accountId || seen.has(accountId)) continue;
+      seen.add(accountId);
+      const person = raw["person"] as { username?: unknown } | null;
+      const usernameRaw = person?.username ?? raw["username"];
+      const username =
+        typeof usernameRaw === "string" && usernameRaw.trim()
+          ? usernameRaw.trim()
+          : "Player";
+      out.push({ accountId, username });
+    }
+    return out;
+  }, [seatsQuery.data, owner?.accountId]);
+
   const prints = useMatchPrints(snapshot?.visibleObjects);
 
   // Resolve revealed Open Play custom cards into rendered 300-DPI PNG blob URLs for 2D & 3D meshes.
@@ -1082,104 +1154,126 @@ export function useConnectedMatch(
 
   const sendAction = useCallback(
     async (action: MatchActionCommand, onAccepted?: () => void) => {
-      if (!owner || !services || !target || !snapshot || commandPending) return;
-      setCommandPending(true);
+      if (!owner || !services || !target || !snapshot || commandPending || submitting.current) return;
+      submitting.current = true;
+      setSending(true);
       setCommandError(null);
       try {
         const bearer = await ownerBearer(services, owner);
         let current = snapshot;
-        let finalAction: MatchActionCommand = action;
-
-        const settleAccepted = async (
-          accepted: PlayerBasis,
-          inlineSnapshot: PlayerSnapshot | undefined,
+        // An ACK is not a new hand. Use a matching authoritative stream
+        // frame as soon as it arrives, even if a fallback read is still running.
+        const refreshTable = async (
+          accepted?: PlayerSnapshot["basis"],
+          inlineSnapshot?: PlayerSnapshot,
         ) => {
-          onAccepted?.();
-          if (inlineSnapshot) {
-            applySnapshot(inlineSnapshot);
-            return;
+          if (inlineSnapshot && sameView(inlineSnapshot, current)) {
+            current = receiveSnapshot(inlineSnapshot);
+            if (!accepted || coversBasis(current, accepted)) return true;
           }
-          // When the live SSE stream is active, give it a brief grace window to
-          // deliver the accepted revision before issuing a duplicate POST /view.
-          let covered = basisCovers(latestBasisRef.current, accepted);
-          if (!covered && connectionStateRef.current === "live") {
-            covered = await new Promise<boolean>((resolve) => {
-              const finish = (hit: boolean) => {
-                window.clearTimeout(timer);
-                resolve(hit);
-              };
-              const timer = window.setTimeout(() => {
-                if (pendingStreamWaitRef.current?.resolve === finish) {
-                  pendingStreamWaitRef.current = null;
-                }
-                resolve(false);
-              }, 220);
-              pendingStreamWaitRef.current = { basis: accepted, resolve: finish };
-            });
-          }
-          if (!covered && !basisCovers(latestBasisRef.current, accepted)) {
-            const fresh = await services.api.gameView(
+          const observed = () => {
+            const next = latestSnapshot.current;
+            if (!accepted || !next || !sameView(next, current) || !coversBasis(next, accepted)) {
+              return false;
+            }
+            current = next;
+            return true;
+          };
+          if (observed()) return true;
+          if (accepted) setAcceptedView({ basis: accepted, viewerSeatId: current.viewerSeatId });
+          const controller = new AbortController();
+          try {
+            // When the live SSE stream is already connected, give its server-pushed
+            // revision a brief grace window before firing a redundant POST /view read.
+            if (accepted && connectionStateRef.current === "live") {
+              await new Promise<void>((resolve) => {
+                const timer = window.setTimeout(resolve, 220);
+                awaitingView.current = {
+                  basis: accepted,
+                  controller,
+                  onCovered: () => {
+                    window.clearTimeout(timer);
+                    resolve();
+                  },
+                };
+              });
+              if (observed()) return true;
+            }
+            if (accepted) awaitingView.current = { basis: accepted, controller };
+            const view = await services.api.gameView(
               bearer,
               target.gameId,
               target.contextId,
+              controller.signal,
             );
-            if (fresh.status === "success") applySnapshot(fresh.data);
+            if (observed()) return true;
+            const last = latestSnapshot.current;
+            if (view.status !== "success" || !last || !sameView(last, current) ||
+              !sameView(view.data, current)) return false;
+            current = receiveSnapshot(view.data);
+            return !accepted || coversBasis(current, accepted);
+          } finally {
+            if (awaitingView.current?.controller === controller) awaitingView.current = null;
           }
         };
+        let finalAction: MatchActionCommand = action;
 
-        // When casting a server-offered spell with payment: null, prefer the
-        // single-roundtrip atomic /cast-batch endpoint (zero mana tapped on reject),
-        // falling back seamlessly to sequential taps on older servers or exotic casts.
+        // Accepted taps are real commands. Never replay a tap after a lost response.
         if (
           (action.kind === "cast-untargeted" ||
             action.kind === "cast-targeted" ||
-            action.kind === "cast-with-resources") &&
+            action.kind === "cast-with-resources" ||
+            action.kind === "activate-untargeted-ability" ||
+            action.kind === "activate-ability") &&
           action.payment === null
         ) {
-          const offer = current.castOffers?.find(
-            (entry) => entry.source === action.source,
-          );
+          const offer = paymentOffer(current, action);
           if (offer) {
-            const paySources = offer.paySources ?? [];
+            const taps = paymentTaps(current, offer);
+            if (!taps || (taps.length && (!canFollowPayment(current, action) ||
+                (!autoTap && "ability" in action)))) {
+              setCommandError("Choose your mana sources before paying.");
+              return;
+            }
+            // Prefer single-roundtrip atomic /cast-batch when all taps are
+            // deterministic (no interactive color-choice prompt required).
             const canUseCastBatch =
+              taps.length > 0 &&
+              Boolean(offer.payment) &&
+              !taps.some((tap) => Boolean(tap.chosenColor)) &&
               (action.kind === "cast-untargeted" ||
-                action.kind === "cast-targeted") &&
-              paySources.length > 0 &&
-              Boolean(offer.payment);
+                action.kind === "cast-targeted" ||
+                action.kind === "activate-untargeted-ability" ||
+                action.kind === "activate-ability");
             if (canUseCastBatch) {
-              const tapCommands: PlayerCommand[] = [];
-              let allAbilitiesFound = true;
-              for (const paySource of paySources) {
-                const permanent = current.visibleObjects.find(
-                  (obj) => obj.handle === paySource,
-                );
-                const manaAbility = permanent?.abilities.find(
-                  (ab) => ab.kind === "mana",
-                );
-                if (!permanent || !manaAbility) {
-                  allAbilitiesFound = false;
-                  break;
-                }
-                tapCommands.push({
-                  requestId: crypto.randomUUID(),
-                  basis: current.basis,
-                  action: {
-                    kind: "activate-mana",
-                    source: paySource,
-                    ability: manaAbility.handle,
-                  },
-                });
-              }
-              if (allAbilitiesFound) {
-                const batchCastAction: MatchActionCommand = offer.payment
-                  ? { ...action, payment: offer.payment }
-                  : action;
+              const allPresent = taps.every((tap) =>
+                current.visibleObjects.some(
+                  (obj) =>
+                    obj.handle === tap.source &&
+                    obj.abilities.some(
+                      (ab) => ab.handle === tap.ability && ab.kind === "mana",
+                    ),
+                ),
+              );
+              if (allPresent) {
+                const batchFinalAction: MatchActionCommand =
+                  offer.payment && "payment" in finalAction
+                    ? { ...finalAction, payment: offer.payment }
+                    : finalAction;
                 const batchCommands: PlayerCommand[] = [
-                  ...tapCommands,
+                  ...taps.map((tap) => ({
+                    requestId: crypto.randomUUID(),
+                    basis: current.basis,
+                    action: {
+                      kind: "activate-mana" as const,
+                      source: tap.source,
+                      ability: tap.ability,
+                    },
+                  })),
                   {
                     requestId: crypto.randomUUID(),
                     basis: current.basis,
-                    action: batchCastAction,
+                    action: batchFinalAction,
                   },
                 ];
                 const batchRes = await services.api.gameCastBatch(
@@ -1188,45 +1282,42 @@ export function useConnectedMatch(
                   batchCommands,
                 );
                 if (batchRes.status === "success") {
-                  await settleAccepted(
-                    batchRes.data.basis,
-                    batchRes.data.snapshot,
-                  );
+                  onAccepted?.();
+                  await refreshTable(batchRes.data.basis, batchRes.data.snapshot);
                   return;
                 }
                 if (batchRes.status === "fail") {
                   setCommandError(
                     friendlyFailMessage(
                       batchRes.data,
-                      "Couldn’t cast that spell right now.",
+                      "Couldn’t take that action.",
                     ),
                   );
-                  const fresh = await services.api.gameView(
-                    bearer,
-                    target.gameId,
-                    target.contextId,
-                  );
-                  if (fresh.status === "success") applySnapshot(fresh.data);
+                  await refreshTable(undefined);
                   return;
                 }
                 if (batchRes.status === "error") {
-                  setCommandError(
-                    "Couldn’t connect. Check your connection and try again.",
-                  );
+                  setCommandError("Spellwake couldn’t confirm that action.");
+                  await refreshTable(undefined);
                   return;
                 }
                 // batchRes.status === "unsupported": fall through to sequential path.
               }
             }
-
-            for (const paySource of paySources) {
-              const permanent = current.visibleObjects.find(
-                (obj) => obj.handle === paySource,
-              );
-              const manaAbility = permanent?.abilities.find(
-                (ab) => ab.kind === "mana",
-              );
-              if (!permanent || !manaAbility) continue;
+            for (let step = 0; step < taps.length; step++) {
+              const updated = paymentOffer(current, finalAction);
+              const remaining = updated && paymentTaps(current, updated);
+              if (remaining && !remaining.length) break;
+              const tap = remaining?.[0];
+              if (!tap) {
+                setCommandError("The payment changed. Check the available mana and try again.");
+                return;
+              }
+              if (!current.visibleObjects.some((obj) => obj.handle === tap.source &&
+                  obj.abilities.some((ab) => ab.handle === tap.ability && ab.kind === "mana"))) {
+                setCommandError("The available mana sources changed. Choose again.");
+                return;
+              }
               const tapRes = await services.api.gameCommand(
                 bearer,
                 target.gameId,
@@ -1235,25 +1326,15 @@ export function useConnectedMatch(
                   basis: current.basis,
                   action: {
                     kind: "activate-mana",
-                    source: paySource,
-                    ability: manaAbility.handle,
+                    source: tap.source,
+                    ability: tap.ability,
                   },
                 },
               );
-              if (tapRes.status === "success" && tapRes.data.snapshot) {
-                current = tapRes.data.snapshot;
-                applySnapshot(tapRes.data.snapshot);
-              } else {
-                const refreshed = await services.api.gameView(
-                  bearer,
-                  target.gameId,
-                  target.contextId,
-                );
-                if (refreshed.status === "success") {
-                  current = refreshed.data;
-                  applySnapshot(refreshed.data);
-                }
-              }
+              const refreshed = await refreshTable(
+                tapRes.status === "success" ? tapRes.data.basis : undefined,
+                tapRes.status === "success" ? tapRes.data.snapshot : undefined,
+              );
               if (tapRes.status === "fail") {
                 setCommandError(
                   friendlyFailMessage(
@@ -1263,13 +1344,42 @@ export function useConnectedMatch(
                 );
                 return;
               }
-              if (tapRes.status === "error") {
-                setCommandError("Couldn’t connect. Check your connection and try again.");
+              if (tapRes.status === "error" || !refreshed ||
+                  current.basis.revision !== tapRes.data.basis.revision ||
+                  !coversBasis(current, tapRes.data.basis)) {
+                setCommandError("Spellwake couldn’t confirm the mana tap.");
                 return;
               }
+              if (current.decisions.length) {
+                const prompt = current.decisions[0]!;
+                const answer = plannedColor(prompt, tap);
+                if (!answer || current.decisions.length !== 1 ||
+                    !prompt.respondingSeatIds.includes(current.viewerSeatId)) return;
+                const choice = await services.api.gameCommand(bearer, target.gameId, {
+                  requestId: crypto.randomUUID(), basis: current.basis, action: answer,
+                });
+                const updated = await refreshTable(
+                  choice.status === "success" ? choice.data.basis : undefined,
+                  choice.status === "success" ? choice.data.snapshot : undefined,
+                );
+                if (choice.status !== "success" || !updated || current.decisions.length ||
+                    current.basis.revision !== choice.data.basis.revision ||
+                    !coversBasis(current, choice.data.basis)) return;
+              }
+              const resumed = continuePayment(snapshot, current, action);
+              if (!resumed) {
+                setCommandError("The available plays changed. Choose again.");
+                return;
+              }
+              finalAction = resumed;
             }
-            if (offer.payment) {
-              finalAction = { ...action, payment: offer.payment };
+            const confirmed = paymentOffer(current, finalAction);
+            if (taps.length && (!confirmed || confirmed.paySources?.length)) {
+              setCommandError("The payment changed. Check the available mana and try again.");
+              return;
+            }
+            if (confirmed?.payment && "payment" in finalAction) {
+              finalAction = { ...finalAction, payment: confirmed.payment };
             }
           }
         }
@@ -1283,25 +1393,25 @@ export function useConnectedMatch(
           setCommandError(
             friendlyFailMessage(res.data, "Couldn’t take that action."),
           );
-          // Refresh view in case basis moved.
-          const fresh = await services.api.gameView(
-            bearer,
-            target.gameId,
-            target.contextId,
-          );
-          if (fresh.status === "success") applySnapshot(fresh.data);
         } else if (res.status === "error") {
-          setCommandError("Couldn’t connect. Check your connection and try again.");
+          setCommandError("Spellwake couldn’t confirm that action.");
         } else {
-          await settleAccepted(res.data.basis, res.data.snapshot);
+          onAccepted?.();
         }
+        // An unavailable response doesn't tell us whether the command committed.
+        // Read back the authoritative state without replaying the action.
+        await refreshTable(
+          res.status === "success" ? res.data.basis : undefined,
+          res.status === "success" ? res.data.snapshot : undefined,
+        );
       } catch {
         setCommandError("Couldn’t send action.");
       } finally {
-        setCommandPending(false);
+        submitting.current = false;
+        setSending(false);
       }
     },
-    [owner, services, target, snapshot, commandPending, applySnapshot, basisCovers],
+    [owner, services, target, snapshot, commandPending, receiveSnapshot, autoTap],
   );
 
   const sessionMatch = target
@@ -1396,6 +1506,7 @@ export function useConnectedMatch(
     seatPets,
     seatAppearances,
     seatNames,
+    ...(humanOpponents.length > 0 ? { humanOpponents } : {}),
     ...(seatBadges.size > 0 ? { seatBadges } : {}),
     prints,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),

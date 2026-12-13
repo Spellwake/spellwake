@@ -33,7 +33,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 const MAX_RETRIES_PER_BOUNDARY: usize = 3;
@@ -58,6 +58,7 @@ pub struct AiRuntimeService {
     langfuse_config: Option<LangfuseConfig>,
     langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
     active_tasks: Mutex<HashMap<Uuid, Option<ActiveAiGameRow>>>,
+    wake: Arc<Notify>,
 }
 
 impl AiRuntimeService {
@@ -77,7 +78,19 @@ impl AiRuntimeService {
             langfuse_config,
             langfuse: OnceLock::new(),
             active_tasks: Mutex::new(HashMap::new()),
+            wake: Arc::new(Notify::new()),
         }
+    }
+
+    /// Borrow a cloneable wakeup handle that triggers an immediate reconcile pass.
+    #[must_use]
+    pub fn wake_handle(&self) -> Arc<Notify> {
+        Arc::clone(&self.wake)
+    }
+
+    /// Trigger an immediate supervisor reconcile pass for newly provisioned bots.
+    pub fn wake(&self) {
+        self.wake.notify_one();
     }
 
     fn langfuse(&self) -> Option<&Arc<LangfuseRecorder>> {
@@ -190,6 +203,35 @@ impl AiRuntimeService {
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
 
         match lifecycle.read_binding_work(None, 50) {
+            Ok(items) if items.len() > 1 => {
+                // Reconcile pending bots concurrently in bounded batches so a 4-player
+                // pod does not serialize 12+ sequential RPC round-trips on one thread.
+                for batch in items.chunks(6) {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    std::thread::scope(|scope| {
+                        for item in batch {
+                            let lifecycle_ref = &lifecycle;
+                            let registry_ref = &self.registry;
+                            scope.spawn(move || {
+                                if *shutdown.borrow() {
+                                    return;
+                                }
+                                if let Err(err) =
+                                    lifecycle_ref.reconcile_binding(item, registry_ref)
+                                {
+                                    tracing::warn!(
+                                        binding = %item.id,
+                                        error = %err,
+                                        "AI binding reconcile failed"
+                                    );
+                                }
+                            });
+                        }
+                    });
+                }
+            }
             Ok(items) => {
                 for item in &items {
                     if *shutdown.borrow() {
@@ -332,6 +374,11 @@ impl AiRuntimeService {
                     let sd = shutdown.clone();
                     let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
                 }
+                _ = self.wake.notified() => {
+                    let svc = self.clone();
+                    let sd = shutdown.clone();
+                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
+                }
             }
         }
         tracing::info!(runner = %self.config.runner_label, "AI runtime supervisor stopped");
@@ -465,27 +512,27 @@ impl AiRuntimeService {
             .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
             .filter_map(|seat| {
                 let proof = self.registry.ensure_possessed(
-                seat.grant_id,
-                seat.binding_id,
-                &seat.epoch,
-                &seat.secret_ref,
-            )?;
-            let view = match self.runtime.controller_view_with_actions(
-                &repository,
-                self.registry.secrets(),
-                &proof,
-                &view_req,
-            ) {
-                Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
-                Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),
-                Ok(NativeControllerViewOutcome::Unavailable) => return None,
-                Err(err) => {
-                    tracing::warn!(game = %game_id, seat = %seat.seat_id, error = %err, "AI controller_view failed");
-                    return None;
-                }
-            };
-            Some(Ok((seat, proof, view)))
-        });
+                    seat.grant_id,
+                    seat.binding_id,
+                    &seat.epoch,
+                    &seat.secret_ref,
+                )?;
+                let view = match self.runtime.controller_view_with_actions(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &view_req,
+                ) {
+                    Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
+                    Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),
+                    Ok(NativeControllerViewOutcome::Unavailable) => return None,
+                    Err(err) => {
+                        tracing::warn!(game = %game_id, seat = %seat.seat_id, error = %err, "AI controller_view failed");
+                        return None;
+                    }
+                };
+                Some(Ok((seat, proof, view)))
+            });
         let (seat, proof, view) = match first_acting_view(views, |(_, _, view)| &view.snapshot) {
             Ok(acting) => acting,
             Err(step) => return step,

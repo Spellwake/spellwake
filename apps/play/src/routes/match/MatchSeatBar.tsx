@@ -1,5 +1,7 @@
 import type { ReactElement } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useSeatPreview } from "./use-seat-preview";
+import { AnimatePresence, motion } from "motion/react";
+import { useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
 import {
   Bolt,
@@ -123,8 +125,8 @@ const revealItem = {
 const instant = { duration: 0 };
 
 /** Only the glass resizes. Each keyed symbol and amount travel together at their natural size. */
-function ResourceStrip({ counters, mana }: SeatResources): ReactElement {
-  const reduced = useReducedMotion();
+function ResourceStrip({ counters, mana, seatId }: SeatResources & { seatId: string }): ReactElement {
+  const reduced = !useAllowsControlMotion();
   const count = counters.length + mana.length;
   const dense = count > 4;
   const transition = reduced ? instant : settle;
@@ -188,6 +190,8 @@ function ResourceStrip({ counters, mana }: SeatResources): ReactElement {
                 <motion.span
                   {...movement}
                   key={symbol}
+                  data-bar-mana={seatId}
+                  data-mana-symbol={symbol}
                   className={s.seatMicroChip}
                   title={`${count} ${label}`}
                 >
@@ -212,6 +216,9 @@ export interface MatchSeatBarProps {
   seatNames: ReadonlyMap<string, string>;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   tableView: TableView;
+  onPreview: (view: TableView | null) => void;
+  previewDisabled: boolean;
+  landing: string | null;
   seatMarks?: ReadonlyMap<string, SeatMark> | undefined;
   gameEnded?: boolean;
   onToggleOverview: () => void;
@@ -224,14 +231,18 @@ export function MatchSeatBar({
   seatNames,
   seatBadges,
   tableView,
+  onPreview,
+  previewDisabled,
+  landing,
   seatMarks,
   gameEnded = false,
   onToggleOverview,
   onActivateSeat,
 }: MatchSeatBarProps): ReactElement {
+  const seatPress = useSeatPreview(onPreview, previewDisabled);
   const podSize = snapshot.players.length;
   const overviewActive = tableView.kind === "overview";
-  const portraitDiameter = 46;
+  const portraitDiameter = 54;
 
   return (
     <div className={s.seatBarAnchor}>
@@ -242,7 +253,7 @@ export function MatchSeatBar({
           overviewActive ? "Return to your board" : "View the whole table"
         }
         aria-pressed={overviewActive}
-        onClick={onToggleOverview}
+        {...seatPress({ kind: "overview" }, onToggleOverview)}
       >
         <OverviewGridIcon seatCount={podSize} />
       </button>
@@ -298,7 +309,12 @@ export function MatchSeatBar({
                   type="button"
                   className={s.seatCard}
                   data-active-turn={takingTurn ? "true" : undefined}
-                  data-viewing={viewingOpponent ? "true" : undefined}
+                  data-camera-seat={player.seatId}
+                  data-viewing={
+                    (landing ? landing === player.seatId : viewingOpponent)
+                      ? "true"
+                      : undefined
+                  }
                   data-out={out ? "true" : undefined}
                   data-recipient={recipient}
                   disabled={out && !isTargetCandidate && !isTargetLocked}
@@ -308,7 +324,9 @@ export function MatchSeatBar({
                       : `${actionLabel}, ${player.life} life${takingTurn ? ", active turn" : ""}${resourceSummary}`
                   }
                   aria-current={takingTurn ? "true" : undefined}
-                  onClick={() => onActivateSeat(player.seatId)}
+                  {...seatPress({ kind: "seat", seatId: player.seatId }, () =>
+                    onActivateSeat(player.seatId),
+                  )}
                 >
                   {takingTurn && (
                     <span className={s.activeTurnDiamond} aria-hidden="true" />
@@ -326,14 +344,14 @@ export function MatchSeatBar({
                     )}
                   </span>
 
-                  <span className={s.seatName}>{name || "Player"}</span>
+                  <span className={s.seatName} title={name || "Player"}>{name || "Player"}</span>
 
                   <span className={s.seatLife}>
                     {out ? (isViewer ? "Conceded" : "Out") : player.life}
                   </span>
                 </button>
 
-                <ResourceStrip {...resources} />
+                <ResourceStrip {...resources} seatId={player.seatId} />
               </span>
             );
           })}

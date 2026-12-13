@@ -11,7 +11,6 @@ import { shellTokens } from "../../components/shell/shell.css";
  */
 const ivory = t.ink.ivory;
 const gold = t.ink.goldBright;
-// Unified luminous Spellwake teal-blue across both spell targeting and combat arrows.
 const combatTeal = "#5ec7c4";
 const blockTeal = "#9cd8d4";
 const teal = "#7fe9e0";
@@ -69,6 +68,7 @@ export const hitAnchor = style({
   pointerEvents: "auto",
 });
 export const hitButton = style({
+  touchAction: "none",
   appearance: "none",
   display: "block",
   position: "relative",
@@ -105,6 +105,12 @@ export const badge = style({
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
+export const markedDamage = style({
+  display: "block",
+  color: t.status.dangerInk,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+});
 export const seatLabel = style({
   position: "absolute",
   transform: "translate(-50%, -50%)",
@@ -120,11 +126,23 @@ export const seatLabel = style({
  * Portrait Seal in the WebGL scene: zero 2D image duplication, compact
  * life badge cleanly below the seal rim, crisp name, and icon-only counter badges.
  */
+export const hoverFace = style({
+  position: "absolute", zIndex: 620, pointerEvents: "none",
+  borderRadius: "5% / 3.6%", boxShadow: t.shadow.modal,
+  "@media": { "(hover: none)": { display: "none" } },
+});
+
+export const carryLayer = style({
+  position: "absolute", inset: 0, zIndex: 750, cursor: "grabbing", touchAction: "none",
+});
+
 export const seatCrest = style({
   appearance: "none",
   position: "absolute",
-  // Centers the circular hitbox dead-center over the native 3D seal's projected center
-  transform: "translate(-50%, -50%)",
+  left: 0,
+  top: 0,
+  // Projection writes the transform directly on the WebGL frame.
+  willChange: "transform",
   display: "inline-flex",
   flexDirection: "column",
   alignItems: "center",
@@ -148,6 +166,8 @@ export const seatCrest = style({
 
 export const seatCrestHitbox = style({
   display: "block",
+  width: "100%",
+  height: "100%",
   borderRadius: "50%",
   pointerEvents: "auto",
   cursor: "pointer",
@@ -196,31 +216,49 @@ export const seatCrestLifeBadge = style({
   },
 });
 
-/** Compact icon-only counter badges flanking cleanly beside the 3D seal. */
-export const seatCrestCounters = style({
+// Grow outwards after three rows so a full pool stays clear of the hand.
+const crestResources = style({
+  "@media": collapseSeatDetails,
   position: "absolute",
-  left: "calc(100% + 6px)",
   top: "50%",
   transform: "translateY(-50%)",
   display: "flex",
   flexDirection: "column",
-  gap: "4px",
+  alignItems: "flex-start",
+  gap: "3PX",
   pointerEvents: "none",
+  selectors: {
+    "&:has(> :nth-child(4))": {
+      display: "grid",
+      gridAutoFlow: "column",
+      gridTemplateRows: "repeat(3, auto)",
+      justifyItems: "start",
+    },
+  },
 });
 
-export const seatCrestCounterChip = style({
+export const seatCrestMana = style([
+  crestResources,
+  { right: "calc(100% + 3PX)", direction: "rtl" },
+]);
+export const seatCrestCounters = style([
+  crestResources,
+  { left: "calc(100% + 3PX)" },
+]);
+
+export const seatCrestChip = style({
   display: "inline-flex",
+  direction: "ltr",
   alignItems: "center",
-  gap: "3px",
-  padding: "2px 6px",
+  gap: "3PX",
+  padding: "2PX 5PX",
   borderRadius: t.radius.pill,
   border: `1px solid ${glassEdge}`,
   ...navigationGlass,
   boxShadow: t.shadow.card,
   color: t.ink.ivory,
-  font: `700 ${t.type.xs}/1 ${shellTokens.sans}`,
+  font: `700 calc(${t.type.xs} / var(--sw-display-scale))/1 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
-  pointerEvents: "auto",
   selectors: {
     '&[data-tone="poison"]': {
       borderColor: t.status.successBorder,
@@ -241,7 +279,7 @@ export const seatCrestCounterChip = style({
   },
 });
 
-export const seatCrestCounterCount = style({
+export const seatCrestCount = style({
   color: ivory,
   fontWeight: 700,
 });
@@ -267,16 +305,14 @@ export const line = style({
   fill: "none",
   strokeWidth: "2.4PX",
   strokeLinecap: "round",
-  filter: "drop-shadow(0 0 6PX rgba(94, 199, 196, 0.55))",
+  filter: `drop-shadow(0 0 4PX ${t.status.dangerInk})`,
   selectors: {
-    '&[data-tone="copper"]': { stroke: combatTeal },
-    '&[data-tone="ivory"]': { stroke: blockTeal },
+    '&[data-tone="copper"]': { stroke: t.status.dangerInk },
   },
 });
 export const lineHead = style({
   selectors: {
-    '&[data-tone="copper"]': { fill: combatTeal },
-    '&[data-tone="ivory"]': { fill: blockTeal },
+    '&[data-tone="copper"]': { fill: t.status.dangerInk },
   },
 });
 /** A player offered as a defender, or chosen as one. */
@@ -559,37 +595,7 @@ export const pendingCastFallback = style({
   background: t.glass.elevated,
 });
 
-export const pendingCastArrowSvg = style({
+export const targetArrows = style({
   position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  overflow: "visible",
   pointerEvents: "none",
-});
-
-export const pendingCastArrowGlow = style({
-  fill: "none",
-  stroke: "rgba(94, 199, 196, 0.34)",
-  strokeWidth: "8px",
-  strokeLinecap: "round",
-});
-
-export const pendingCastArrowPath = style({
-  fill: "none",
-  stroke: combatTeal,
-  strokeWidth: "3px",
-  strokeLinecap: "round",
-  filter: "drop-shadow(0 0 8px rgba(94, 199, 196, 0.65))",
-});
-
-export const pendingCastArrowHead = style({
-  fill: combatTeal,
-  filter: "drop-shadow(0 0 8px rgba(94, 199, 196, 0.72))",
-});
-
-export const pendingCastReticle = style({
-  fill: "rgba(94, 199, 196, 0.14)",
-  stroke: blockTeal,
-  strokeWidth: "1.8px",
 });

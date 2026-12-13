@@ -1,16 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { playerSnapshotSchema } from "@spellwake/application-contracts";
+import { combatActions } from "../match/combat-actions";
 import {
+  ALL_ATTACKERS,
   attackTarget,
   attackTargets,
+  attackWithAll,
   attackWithCreature,
   blockAttacker,
+  blockTargets,
   blockWithCreature,
   canAttack,
   canBlock,
   canSkipAttack,
   canSkipBlock,
   cancelPending,
+  eligibleAttackers,
   EMPTY_ATTACK,
   EMPTY_BLOCK,
   publishedAttackers,
@@ -37,8 +42,80 @@ const attack: AttackDomain = {
   ],
   required: [],
 };
+const duel: AttackDomain = {
+  ...attack,
+  choices: attack.choices.map(({ attacker }) => ({
+    attacker,
+    defenders: [alex],
+  })),
+};
 
 describe("declaring attackers", () => {
+  test("a sole defender is assigned on the first click and toggles off on the second", () => {
+    const draft = attackWithCreature(EMPTY_ATTACK, duel, "bear");
+    expect(draft.pending).toBeNull();
+    expect(draft.assigned.get("bear")).toEqual(alex);
+    expect(attackWithCreature(draft, duel, "bear")).toEqual(EMPTY_ATTACK);
+  });
+
+  test("All Attack is an editable draft and respects single-attacker limits", () => {
+    const all = attackWithAll(duel)!;
+    expect(canAttack(all, duel)).toBe(true);
+    expect([...all.assigned.keys()]).toEqual(["bear", "angel"]);
+    expect(attackWithCreature(all, duel, "angel").assigned.size).toBe(1);
+    const limited = {
+      ...duel,
+      singleAttacker: true,
+      required: ["bear", "angel"],
+    };
+    expect(attackWithAll(limited)).toBeNull();
+    expect(canAttack(all, limited)).toBe(false);
+    const one = attackWithCreature(EMPTY_ATTACK, limited, "angel");
+    expect(canAttack(one, limited)).toBe(true);
+    expect([
+      ...attackWithCreature(one, limited, "bear").assigned.keys(),
+    ]).toEqual(["bear"]);
+    expect(attackWithAll({ ...duel, choices: [] })).toBeNull();
+  });
+
+  test("only required contenders are eligible when a single creature can attack", () => {
+    const limited = { ...duel, singleAttacker: true, required: ["angel"] };
+    expect([...eligibleAttackers(EMPTY_ATTACK, limited)]).toEqual(["angel"]);
+    expect(attackWithCreature(EMPTY_ATTACK, limited, "bear")).toBe(
+      EMPTY_ATTACK,
+    );
+  });
+
+  test("multiplayer All Attack waits for a shared legal defender", () => {
+    const group = attackWithAll(attack)!;
+    expect(group.pending).toBe(ALL_ATTACKERS);
+    expect(attackTargets(group, attack)).toEqual([alex, morgan]);
+    expect(attackTarget(group, attack, walker)).toBe(group);
+    expect(cancelPending(group)).toEqual(EMPTY_ATTACK);
+    const all = attackTarget(group, attack, morgan);
+    expect([...all.assigned.values()]).toEqual([morgan, morgan]);
+    expect(canAttack(all, attack)).toBe(true);
+  });
+
+  test("a capped defender is never offered twice or to a group", () => {
+    const cappedDefenders = [alex.seatId];
+    expect(attackWithAll({ ...duel, cappedDefenders })).toBeNull();
+    const constrained = { ...duel, cappedDefenders };
+    const first = attackWithCreature(EMPTY_ATTACK, constrained, "angel");
+    expect(eligibleAttackers(first, constrained).has("bear")).toBe(false);
+    const capped = { ...attack, cappedDefenders };
+    expect(attackTargets(attackWithAll(capped)!, capped)).toEqual([morgan]);
+    const bear = attackTarget(
+      attackWithCreature(EMPTY_ATTACK, capped, "bear"),
+      capped,
+      alex,
+    );
+    const next = attackWithCreature(bear, capped, "angel");
+    expect(attackTargets(next, capped)).toEqual([morgan]);
+    expect(attackTarget(next, capped, alex)).toBe(next);
+    expect(canAttack(attackWithAll(duel)!, capped)).toBe(false);
+  });
+
   test("select, then a player: one line, and the selection clears", () => {
     const selected = attackWithCreature(EMPTY_ATTACK, attack, "bear");
     expect(selected.pending).toBe("bear");
@@ -161,6 +238,31 @@ const block: BlockDomain = {
 };
 
 describe("declaring blockers", () => {
+  test("only reversible links remain offered at capacity and zero-capacity blockers stay idle", () => {
+    const choices = [
+      {
+        blocker: "wall",
+        attackers: ["ogre", "wolf", "bear"],
+        minimum: "0",
+        maximum: "2",
+      },
+    ];
+    const limited = { ...block, choices };
+    let draft = blockWithCreature(EMPTY_BLOCK, limited, "wall");
+    draft = blockAttacker(draft, limited, "wolf");
+    draft = blockAttacker(draft, limited, "ogre");
+    expect(blockTargets(draft, limited)).toEqual(["wolf", "ogre"]);
+    expect(blockAttacker(draft, limited, "bear")).toBe(draft);
+    const unavailable = {
+      ...block,
+      choices: choices.map((c) => ({ ...c, maximum: "0" })),
+    };
+    expect(blockWithCreature(EMPTY_BLOCK, unavailable, "wall")).toBe(
+      EMPTY_BLOCK,
+    );
+    expect(reconcileBlock(draft, unavailable).draft).toEqual(EMPTY_BLOCK);
+  });
+
   test("select, then the attacking card: one link, selection clears", () => {
     const selected = blockWithCreature(EMPTY_BLOCK, block, "angel");
     expect(canBlock(selected, block)).toBe(false);
@@ -252,6 +354,82 @@ describe("declaring blockers", () => {
     const result = reconcileBlock(draft, narrowed);
     expect(result.changed).toBe(true);
     expect(result.draft.assigned.size).toBe(0);
+  });
+});
+
+describe("combat actions", () => {
+  const actions = {
+    busy: false,
+    count: 0,
+    canDeclare: false,
+    choosing: false,
+    onSkip: () => {},
+    onClear: () => {},
+    onDeclare: () => {},
+    onAll: () => {},
+  };
+
+  test("All Attack and No Attacks perform separate actions before selection", () => {
+    const initial = combatActions({ ...actions, kind: "attackers" });
+    expect(initial.primary.label).toBe("All Attack");
+    expect(initial.primary.onActivate).toBe(actions.onAll);
+    expect(initial.secondary?.label).toBe("No Attacks");
+    expect(initial.secondary?.onActivate).toBe(actions.onSkip);
+    const forced = combatActions({
+      ...actions,
+      kind: "attackers",
+      onSkip: null,
+    });
+    expect(forced.secondary).toBeNull();
+  });
+
+  for (const kind of ["attackers", "blockers"] as const) {
+    test(`${kind} cancel only clears the draft and never submits an empty declaration`, () => {
+      const cancel = kind === "attackers" ? "Cancel Attacks" : "Cancel Blocks";
+      const aiming = combatActions({ ...actions, kind, choosing: true });
+      expect(aiming.primary.label).toBe(cancel);
+      expect(aiming.primary.onActivate).toBe(actions.onClear);
+      expect(aiming.secondary).toBeNull();
+      const selected = combatActions({
+        ...actions,
+        kind,
+        count: 2,
+        canDeclare: true,
+      });
+      expect(selected.primary.label).toBe(
+        kind === "attackers" ? "2 Attackers" : "2 Blockers",
+      );
+      expect(selected.primary.onActivate).toBe(actions.onDeclare);
+      expect(selected.secondary?.label).toBe(cancel);
+      expect(selected.secondary?.onActivate).toBe(actions.onClear);
+      const busy = combatActions({
+        ...actions,
+        kind,
+        count: 2,
+        canDeclare: true,
+        busy: true,
+      });
+      expect(busy.primary.disabled).toBe(true);
+      expect(busy.secondary?.disabled).toBe(true);
+    });
+  }
+
+  test("one blocker linked twice counts once and invalid declarations stay disabled", () => {
+    const initial = combatActions({ ...actions, kind: "blockers" });
+    expect(initial.primary.label).toBe("No Blocks");
+    expect(initial.primary.onActivate).toBe(actions.onSkip);
+    let draft = blockWithCreature(EMPTY_BLOCK, block, "wall");
+    draft = blockAttacker(draft, block, "ogre");
+    draft = blockAttacker(draft, block, "wolf");
+    const counted = combatActions({
+      ...actions,
+      kind: "blockers",
+      count: draft.assigned.size,
+      canDeclare: canBlock(draft, { ...block, required: ["elf"] }),
+    });
+    expect(counted.primary.label).toBe("1 Blocker");
+    expect(counted.primary.disabled).toBe(true);
+    expect(counted.secondary?.onActivate).toBe(actions.onClear);
   });
 });
 

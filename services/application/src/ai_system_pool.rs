@@ -356,19 +356,10 @@ pub fn select_hidden_system_pool_deck(
         });
     }
 
-    // 60-card Constructed: Collection Play (post-Welcome / AI Ante) fails closed unless
-    // a Competitive-tier deck is available (never downgrades AI Ante to weak Starter decks).
-    let competitive: Vec<&SystemPoolDeckCandidate> = base
-        .iter()
-        .copied()
-        .filter(|d| d.tier == AiDeckTier::Competitive)
-        .collect();
-    let chosen_pool = if req.mode == AiSelectionMode::Collection || !competitive.is_empty() {
-        &competitive
-    } else {
-        &base
-    };
-    let chosen = pick_by_entropy(chosen_pool, req.entropy_seed)?;
+    // 60-card Constructed: post-Welcome Collection Play draws across both starter and
+    // competitive pool decks (matching migration 20261212001500_post_welcome_ai_pool_all_tiers.sql).
+    // Welcome Milestones remain strictly starter-only (filtered in `base` above).
+    let chosen = pick_by_entropy(&base, req.entropy_seed)?;
     Some(AiDeckSelection {
         deck_id: chosen.deck_id,
         from_host_assignment: false,
@@ -479,24 +470,37 @@ mod tests {
         assert_eq!(welcome_pick.deck_id, starter.deck_id);
         assert_eq!(welcome_pick.resolved_tier, Some(AiDeckTier::Starter));
 
-        let ante_pick = select_hidden_system_pool_deck(
-            &pool,
-            &AiDeckSelectionRequest {
-                mode: AiSelectionMode::Collection,
-                format_key: "standard",
-                active_legality_revision_id: rev,
-                welcome_milestones_active: false,
-                host_assigned_deck_id: None,
-                human_commander_brackets: &[],
-                explicit_target_bracket: None,
-                already_picked_deck_ids: &[],
-                already_picked_commanders: &[],
-                entropy_seed: 0,
-            },
-        )
-        .expect("competitive pick");
-        assert_eq!(ante_pick.deck_id, comp.deck_id);
-        assert_eq!(ante_pick.resolved_tier, Some(AiDeckTier::Competitive));
+        let post_welcome_picks: Vec<_> = (0..2)
+            .map(|seed| {
+                select_hidden_system_pool_deck(
+                    &pool,
+                    &AiDeckSelectionRequest {
+                        mode: AiSelectionMode::Collection,
+                        format_key: "standard",
+                        active_legality_revision_id: rev,
+                        welcome_milestones_active: false,
+                        host_assigned_deck_id: None,
+                        human_commander_brackets: &[],
+                        explicit_target_bracket: None,
+                        already_picked_deck_ids: &[],
+                        already_picked_commanders: &[],
+                        entropy_seed: seed,
+                    },
+                )
+                .expect("post-welcome collection pick")
+            })
+            .collect();
+        assert!(
+            post_welcome_picks
+                .iter()
+                .any(|p| p.deck_id == comp.deck_id
+                    && p.resolved_tier == Some(AiDeckTier::Competitive))
+                && post_welcome_picks
+                    .iter()
+                    .any(|p| p.deck_id == starter.deck_id
+                        && p.resolved_tier == Some(AiDeckTier::Starter)),
+            "post-welcome Collection selection should span both starter and competitive tiers (matching 20261212001500)"
+        );
     }
 
     #[test]
@@ -578,12 +582,11 @@ mod tests {
     }
 
     #[test]
-    fn collection_post_welcome_fails_closed_without_competitive_deck_and_welcome_never_picks_cedh()
-    {
+    fn collection_post_welcome_draws_all_tiers_and_welcome_never_picks_cedh() {
         let rev = Uuid::new_v4();
         let starter = mk_deck("standard", AiDeckTier::Starter, None, None, rev);
         let post_welcome = select_hidden_system_pool_deck(
-            &[starter],
+            &[starter.clone()],
             &AiDeckSelectionRequest {
                 mode: AiSelectionMode::Collection,
                 format_key: "standard",
@@ -597,7 +600,7 @@ mod tests {
                 entropy_seed: 0,
             },
         );
-        assert!(post_welcome.is_none());
+        assert_eq!(post_welcome.map(|pick| pick.deck_id), Some(starter.deck_id));
 
         let cedh = mk_deck(
             "commander",

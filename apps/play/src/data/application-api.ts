@@ -4943,6 +4943,297 @@ export class ApplicationApi {
       signal,
     );
   }
+
+  /** Submit a private player report (never routed to public bug reports or GitHub). */
+  submitPlayerReport(
+    bearer: string,
+    payload: {
+      reportedAccountId: string;
+      sourceSurface:
+        | "lobby_seat"
+        | "lobby_chat"
+        | "game_seat"
+        | "table_chat"
+        | "direct_message"
+        | "profile";
+      reason:
+        | "harassment"
+        | "abusive_language"
+        | "threats"
+        | "discrimination"
+        | "spam"
+        | "inappropriate_messages"
+        | "preventing_game_start"
+        | "repeated_countdown_stop"
+        | "lobby_disruption"
+        | "other_misconduct";
+      explanation?: string | null;
+      eventId?: string | null;
+      matchId?: string | null;
+      conversationId?: string | null;
+      messageIds?: readonly string[];
+    },
+    signal?: AbortSignal,
+  ) {
+    const receiptSchema = z.strictObject({
+      reportId: identifierSchema,
+      referenceCode: z.string(),
+      deduplicated: z.boolean(),
+    });
+    return this.request(
+      "/v1/reports",
+      bearer,
+      receiptSchema,
+      payload,
+      signal,
+    );
+  }
+
+  /** Read the caller's own submitted player report receipts. */
+  readMyPlayerReports(bearer: string, signal?: AbortSignal) {
+    const schema = z.object({
+      items: z.array(
+        z.object({
+          id: identifierSchema,
+          referenceCode: z.string(),
+          sourceSurface: z.string(),
+          reason: z.string(),
+          status: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    });
+    return this.request("/v1/reports/mine", bearer, schema, undefined, signal);
+  }
+
+  /** Read active restrictions, warnings, and appeal statuses on the current account. */
+  readMyAccountRestrictions(bearer: string, signal?: AbortSignal) {
+    const schema = z.object({
+      restrictions: z.array(
+        z.object({
+          id: identifierSchema,
+          scope: z.string(),
+          actionKind: z.string(),
+          reason: z.string(),
+          startsAt: z.string(),
+          expiresAt: z.string().nullable(),
+          liftedAt: z.string().nullable(),
+          isActive: z.boolean(),
+          appeal: z
+            .object({
+              id: identifierSchema,
+              status: z.string(),
+              createdAt: z.string(),
+              reviewedAt: z.string().nullable(),
+              reviewNote: z.string().nullable(),
+            })
+            .nullable(),
+        }),
+      ),
+    });
+    return this.request(
+      "/v1/account/restrictions",
+      bearer,
+      schema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Submit an appeal for a restriction on the caller's account. */
+  submitRestrictionAppeal(
+    bearer: string,
+    restrictionId: string,
+    explanation: string,
+    signal?: AbortSignal,
+  ) {
+    const schema = z.strictObject({
+      appealId: identifierSchema,
+      status: z.string(),
+    });
+    return this.request(
+      `/v1/account/restrictions/${encodeURIComponent(restrictionId)}/appeal`,
+      bearer,
+      schema,
+      { explanation },
+      signal,
+    );
+  }
+
+  /** Verify whether the current signed-in account holds an active moderation role. */
+  readModeratorMe(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/moderation/me",
+      bearer,
+      z.strictObject({ isModerator: z.boolean() }),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: list and filter submitted player reports. */
+  moderationListReports(
+    bearer: string,
+    params?: { status?: string; q?: string },
+    signal?: AbortSignal,
+  ) {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.q) query.set("q", params.q);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    const schema = z.object({
+      items: z.array(
+        z.object({
+          id: identifierSchema,
+          referenceCode: z.string(),
+          status: z.string(),
+          sourceSurface: z.string(),
+          reason: z.string(),
+          reportedAccountId: identifierSchema,
+          reportedUsername: z.string(),
+          reporterUsername: z.string(),
+          assignedModeratorId: identifierSchema.nullable(),
+          assignedUsername: z.string().nullable(),
+          eventId: identifierSchema.nullable(),
+          matchId: identifierSchema.nullable(),
+          createdAt: z.string(),
+          updatedAt: z.string(),
+        }),
+      ),
+    });
+    return this.request(
+      `/v1/moderation/reports${suffix}`,
+      bearer,
+      schema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: read full case detail, server-verified evidence, and lobby disruption timeline. */
+  moderationCaseDetail(bearer: string, reportId: string, signal?: AbortSignal) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: assign a moderation case to self. */
+  moderationAssignCase(bearer: string, reportId: string, signal?: AbortSignal) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}/assign`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      {},
+      signal,
+    );
+  }
+
+  /** Staff-only: record an internal note on a moderation case. */
+  moderationAddNote(
+    bearer: string,
+    reportId: string,
+    body: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}/notes`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      { body },
+      signal,
+    );
+  }
+
+  /** Staff-only: dismiss a report, issue a warning, or apply a scoped temporary ban. */
+  moderationResolveCase(
+    bearer: string,
+    reportId: string,
+    payload: {
+      outcome: "dismiss" | "warning" | "temporary_ban";
+      scope?:
+        | "messaging"
+        | "matchmaking"
+        | "event_participation"
+        | "hosting"
+        | "full_suspension";
+      durationMinutes?: number;
+      reason?: string;
+      resolutionNote?: string;
+    },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}/resolve`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      payload,
+      signal,
+    );
+  }
+
+  /** Staff-only: lift an active restriction early. */
+  moderationLiftRestriction(
+    bearer: string,
+    restrictionId: string,
+    reason?: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/restrictions/${encodeURIComponent(restrictionId)}/lift`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      reason ? { reason } : {},
+      signal,
+    );
+  }
+
+  /** Staff-only: list restriction appeals. */
+  moderationListAppeals(
+    bearer: string,
+    status?: string,
+    signal?: AbortSignal,
+  ) {
+    const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+    return this.request(
+      `/v1/moderation/appeals${suffix}`,
+      bearer,
+      z.object({ items: z.array(z.record(z.string(), z.unknown())) }),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: uphold or reverse an appeal. */
+  moderationDecideAppeal(
+    bearer: string,
+    appealId: string,
+    decision: "upheld" | "reversed",
+    reviewNote?: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/appeals/${encodeURIComponent(appealId)}/decide`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      { decision, ...(reviewNote ? { reviewNote } : {}) },
+      signal,
+    );
+  }
+
+  /** Staff-only: inspect the tamper-resistant moderation audit log. */
+  moderationAuditLog(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/moderation/audit",
+      bearer,
+      z.object({ items: z.array(z.record(z.string(), z.unknown())) }),
+      undefined,
+      signal,
+    );
+  }
 }
 
 /** Refinement must stay total even when an earlier nested URL refinement reported an issue. */

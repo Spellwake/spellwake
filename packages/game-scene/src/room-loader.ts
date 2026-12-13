@@ -163,12 +163,33 @@ export async function loadBakedRoom(
     const hdrLoader = new HDRLoader();
     const maxAniso = Math.max(1, options.maxAnisotropy);
 
-    // 1. Load UV2 lightmap atlases (.hdr or .png) in parallel so CDN RTTs overlap,
-    // reporting monotonic progress as each atlas completes.
+    // Launch all independent network/decode fetches in parallel (lightmap atlases,
+    // HDR environment probe, hero detail textures, and Draco+WebP GLB room mesh)
+    // so CDN / local asset RTTs overlap instead of stacking sequentially.
+    const heroCfg = manifest.hero ?? {
+      floorMaterialNames: ["Ground-2"],
+      tableMaterialNames: ["Table2-16"],
+      chairMaterialNames: ["Table2-17"],
+      chairNodePattern: "dinnerchair",
+    };
+    if ((heroCfg.floorTextureDir || heroCfg.tableTextureDir) && !options.texturesBaseUrl) {
+      disposePartial();
+      return { status: "fail", reason: "Room detail texture base URL required" };
+    }
+
     const atlasMap = new Map<number, THREE.Texture>();
     const atlasEntries = Object.entries(manifest.atlases);
     let atlasesCompleted = 0;
-    await Promise.all(
+    let probeDone = false;
+    let glbFrac = 0;
+    const reportProgress = () => {
+      const atlasFrac = atlasesCompleted / Math.max(1, atlasEntries.length);
+      options.onProgress?.(
+        0.12 + atlasFrac * 0.24 + (probeDone ? 0.16 : 0) + glbFrac * 0.26,
+      );
+    };
+
+    const atlasesPromise = Promise.all(
       atlasEntries.map(async ([idxStr, filename]) => {
         if (options.signal?.aborted) return;
         const url = joinAssetUrl(roomBaseUrl, filename);
@@ -212,47 +233,16 @@ export async function loadBakedRoom(
           }
         });
         atlasesCompleted += 1;
-        options.onProgress?.(
-          0.12 + (atlasesCompleted / Math.max(1, atlasEntries.length)) * 0.28,
-        );
+        reportProgress();
       }),
     );
-    await yieldFrame();
 
-    if (options.signal?.aborted) {
-      disposePartial();
-      return { status: "fail", reason: "Room load aborted" };
-    }
-
-    // 2. Load the required table-center HDR probe.
     const probeUrl = joinAssetUrl(roomBaseUrl, manifest.probeFile);
-    const loadedProbe = await hdrLoader.loadAsync(probeUrl);
-    try {
-      await yieldFrame();
-      if (options.signal?.aborted) {
-        disposePartial();
-        return { status: "fail", reason: "Room load aborted" };
-      }
-      const pmrem = new THREE.PMREMGenerator(options.renderer);
-      try {
-        envRenderTarget = pmrem.fromEquirectangular(loadedProbe);
-      } finally {
-        pmrem.dispose();
-      }
-    } finally {
-      loadedProbe.dispose();
-    }
-    const envTexture = envRenderTarget.texture;
-    options.onProgress?.(0.56);
-    await yieldFrame();
-
-    // 3. Optional Hero Trio detail textures (floor POM + table satin walnut detail)
-    const heroCfg = manifest.hero ?? {
-      floorMaterialNames: ["Ground-2"],
-      tableMaterialNames: ["Table2-16"],
-      chairMaterialNames: ["Table2-17"],
-      chairNodePattern: "dinnerchair",
-    };
+    const probePromise = hdrLoader.loadAsync(probeUrl).then((probe) => {
+      probeDone = true;
+      reportProgress();
+      return probe;
+    });
 
     const detailLoads: Promise<void>[] = [];
     const imageLoader = new THREE.ImageLoader();
@@ -291,11 +281,6 @@ export async function loadBakedRoom(
         height: loadOne("heightMap.png", false),
       };
     };
-
-    if ((heroCfg.floorTextureDir || heroCfg.tableTextureDir) && !options.texturesBaseUrl) {
-      disposePartial();
-      return { status: "fail", reason: "Room detail texture base URL required" };
-    }
     const floorDetail = loadOptionalDetailSet(
       heroCfg.floorTextureDir,
       6.5,
@@ -303,13 +288,6 @@ export async function loadBakedRoom(
     );
     const tableDetail = loadOptionalDetailSet(heroCfg.tableTextureDir, 1, 1);
 
-    await Promise.all(detailLoads);
-    if (options.signal?.aborted) {
-      disposePartial();
-      return { status: "fail", reason: "Room load aborted" };
-    }
-
-    // 4. Load Draco+WebP GLB room mesh
     const draco = new DRACOLoader().setDecoderPath(options.dracoPath);
     const manager = new THREE.LoadingManager();
     let dependencyFailed = false;
@@ -318,11 +296,48 @@ export async function loadBakedRoom(
     };
     const gltfLoader = new GLTFLoader(manager).setDRACOLoader(draco);
     const glbUrl = joinAssetUrl(roomBaseUrl, manifest.glbFile);
-    const gltf = await gltfLoader.loadAsync(glbUrl, (evt) => {
-      if (evt.lengthComputable && evt.total > 0) {
-        options.onProgress?.(0.56 + (evt.loaded / evt.total) * 0.22);
+    const gltfPromise = gltfLoader
+      .loadAsync(glbUrl, (evt) => {
+        if (evt.lengthComputable && evt.total > 0) {
+          glbFrac = Math.min(1, evt.loaded / evt.total);
+          reportProgress();
+        }
+      })
+      .finally(() => draco.dispose());
+
+    const [, loadedProbe, , gltf] = await Promise.all([
+      atlasesPromise,
+      probePromise,
+      Promise.all(detailLoads),
+      gltfPromise,
+    ]);
+
+    if (options.signal?.aborted) {
+      loadedProbe.dispose();
+      glbRoot = gltf.scene;
+      disposePartial();
+      return { status: "fail", reason: "Room load aborted" };
+    }
+
+    // Compile the HDR environment probe into a PMREM texture, yielding a frame
+    // around the GPU pass so the loading screen stays smooth.
+    try {
+      await yieldFrame();
+      if (options.signal?.aborted) {
+        glbRoot = gltf.scene;
+        disposePartial();
+        return { status: "fail", reason: "Room load aborted" };
       }
-    }).finally(() => draco.dispose());
+      const pmrem = new THREE.PMREMGenerator(options.renderer);
+      try {
+        envRenderTarget = pmrem.fromEquirectangular(loadedProbe);
+      } finally {
+        pmrem.dispose();
+      }
+    } finally {
+      loadedProbe.dispose();
+    }
+    const envTexture = envRenderTarget.texture;
     options.onProgress?.(0.78);
     await yieldFrame();
 

@@ -32,6 +32,7 @@ import {
   type RoomCatalogEntry,
 } from "@spellwake/game-scene";
 import {
+  ActionMenu,
   ConfirmationDialog,
   Dialog,
   EmptyState,
@@ -41,6 +42,7 @@ import {
   SettingSwitch,
   toast,
 } from "@spellwake/ui";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import {
   MessageConversation,
   type ConversationMessage,
@@ -73,6 +75,8 @@ const AT_END = 24;
  */
 export function TableChat({
   open,
+  matchId = null,
+  humanOpponents = [],
   messages,
   send,
   watching,
@@ -82,6 +86,8 @@ export function TableChat({
   onClose,
 }: {
   open: boolean;
+  matchId?: string | null;
+  humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   messages: readonly MatchChatEntry[];
   /** Null where this table cannot send. */
   send: ((body: string) => Promise<boolean>) | null;
@@ -97,7 +103,32 @@ export function TableChat({
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{
+    accountId: string;
+    username: string;
+    surface: "table_chat" | "game_seat";
+  } | null>(null);
   const newest = messages.at(-1);
+
+  const chatSenderIds = new Set(
+    messages.filter((m) => !m.isMine && Boolean(m.senderId)).map((m) => m.senderId),
+  );
+  const reportableSenders = Array.from(
+    (() => {
+      const acc = new Map<string, string>();
+      for (const m of messages) {
+        if (!m.isMine && m.senderId && !acc.has(m.senderId)) {
+          acc.set(m.senderId, m.senderName || "Player");
+        }
+      }
+      for (const opp of humanOpponents) {
+        if (opp.accountId && !acc.has(opp.accountId)) {
+          acc.set(opp.accountId, opp.username || "Player");
+        }
+      }
+      return acc;
+    })().entries(),
+  );
 
   useLayoutEffect(() => {
     const node = log.current;
@@ -144,6 +175,34 @@ export function TableChat({
             <div className={inbox.headText}>
               <h2 className={inbox.title}>Table chat</h2>
             </div>
+            {reportableSenders.length > 0 && (
+              <ActionMenu
+                label="Report player"
+                commands={reportableSenders.map(([accountId, username]) => ({
+                  id: accountId,
+                  label: `Report ${username}`,
+                }))}
+                onCommand={(id) => {
+                  const found = reportableSenders.find(([aid]) => aid === id);
+                  if (found) {
+                    setReportTarget({
+                      accountId: found[0],
+                      username: found[1],
+                      surface: chatSenderIds.has(found[0]) ? "table_chat" : "game_seat",
+                    });
+                  }
+                }}
+                trigger={
+                  <button
+                    type="button"
+                    className={inbox.clearButton}
+                    aria-label="Report player from table chat"
+                  >
+                    Report
+                  </button>
+                }
+              />
+            )}
             <button
               type="button"
               className={inbox.iconButton}
@@ -211,6 +270,24 @@ export function TableChat({
             }
           />
         </motion.section>
+      )}
+      {reportTarget && (
+        <ReportPlayerDialog
+          open
+          reportedAccountId={reportTarget.accountId}
+          reportedUsername={reportTarget.username}
+          sourceSurface={reportTarget.surface}
+          matchId={matchId}
+          selectableMessages={messages
+            .filter((m) => !m.isMine && m.senderId === reportTarget.accountId)
+            .slice(-15)
+            .map((m) => ({
+              id: m.id,
+              body: m.body,
+              sentAt: m.sentAt,
+            }))}
+          onClose={() => setReportTarget(null)}
+        />
       )}
     </AnimatePresence>
   );

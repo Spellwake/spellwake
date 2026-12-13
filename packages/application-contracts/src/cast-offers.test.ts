@@ -231,18 +231,32 @@ function baseSnapshot(
 }
 
 describe("playerCastOfferSchema and PlayerSnapshot.castOffers", () => {
+  test("land offers distinguish no plays from an older snapshot and require unique visible handles", () => {
+    const { snapshot, facts } = baseSnapshot([]);
+    for (const landPlayOffers of [[], ["obj-mountain"]]) {
+      const parsed = playerSnapshotSchema.parse({ ...snapshot, landPlayOffers });
+      expect(validPlayerSnapshot(parsed, facts)).toBe(true);
+    }
+    for (const landPlayOffers of [["obj-missing"], ["obj-mountain", "obj-mountain"]]) {
+      expect(validPlayerSnapshot({ ...snapshot, landPlayOffers }, facts)).toBe(false);
+    }
+  });
+
   test("parses and validates server-authored cast offers with targets, paySources, and payment", () => {
     const offer = playerCastOfferSchema.parse({
       source: "obj-bolt",
       targets: [{ kind: "seat", seatId: SEAT_B }],
       cost: "{R}",
       paySources: ["obj-mountain"],
+      taps: [{ source: "obj-mountain", ability: "ab-red" }],
       payment: { spend: [{ color: "red", amount: "1" }] },
     });
     const { snapshot, facts } = baseSnapshot([offer]);
     const parsed = playerSnapshotSchema.parse(snapshot);
     expect(parsed.castOffers).toHaveLength(1);
     expect(validPlayerSnapshot(parsed, facts)).toBe(true);
+    parsed.castOffers![0]!.taps![0]!.ability = "not-issued";
+    expect(validPlayerSnapshot(parsed, facts)).toBe(false);
   });
 
   test("rejects cast offers referencing unknown objects, targets, or duplicate sources", () => {

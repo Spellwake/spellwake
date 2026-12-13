@@ -108,7 +108,14 @@ function localSceneRoomsDevPlugin(): Plugin {
             MIME_BY_EXT[extname(full).toLowerCase()] ??
             "application/octet-stream";
           res.setHeader("Content-Type", mime);
-          res.setHeader("Cache-Control", "no-store");
+          // Allow browser preload cache for static room geometry/textures while
+          // keeping catalog.json uncached above for live room switching.
+          res.setHeader(
+            "Cache-Control",
+            extname(full).toLowerCase() === ".json"
+              ? "no-store"
+              : "public, max-age=3600",
+          );
           res.end(readFileSync(full));
           return true;
         };

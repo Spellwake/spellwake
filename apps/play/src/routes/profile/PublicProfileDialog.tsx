@@ -23,6 +23,7 @@ import type {
 import { Portrait } from "../../account/Portrait";
 import { seal2dUrl } from "../../account/seal-assets";
 import { useCommand } from "../account/operation";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import * as s from "./profile.css";
 
 const UNRANKED = seal2dUrl("default-unbadged");
@@ -169,6 +170,7 @@ export function PublicProfileDialog({
   const [confirmAction, setConfirmAction] = useState<
     "remove" | "block" | null
   >(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const hasFailed = source.status === "failed";
   const isStale = source.status === "ready" && source.isStale;
   useEffect(() => {
@@ -356,6 +358,18 @@ export function PublicProfileDialog({
                 </button>
               </div>
             )}
+            {social && ready.accountId && (
+              <div className={s.heroQuietRow}>
+                <button
+                  type="button"
+                  className={s.heroTextLink}
+                  disabled={command.isBusy}
+                  onClick={() => setReportOpen(true)}
+                >
+                  Report
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -428,6 +442,20 @@ export function PublicProfileDialog({
           runSocial(action);
         }}
         onCancel={() => setConfirmAction(null)}
+      />
+    )}
+    {ready?.accountId && reportOpen && (
+      <ReportPlayerDialog
+        open={reportOpen}
+        reportedAccountId={ready.accountId}
+        reportedUsername={ready.username}
+        sourceSurface="profile"
+        onBlockSeparately={
+          social && !social.isBlocked
+            ? () => setConfirmAction("block")
+            : undefined
+        }
+        onClose={() => setReportOpen(false)}
       />
     )}
     </>

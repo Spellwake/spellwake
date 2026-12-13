@@ -160,6 +160,12 @@ pub struct PlayerPowerUpCost {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerAbilityView {
+    /// Verified current payment and targets of a standard activation, for the priority holder only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation: Option<PlayerCastOffer>,
+    /// Direct mana production when the current source has exactly one fixed output color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana_color: Option<ManaColor>,
     /// Present on currently available Power-up ability definitions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power_up_cost: Option<PlayerPowerUpCost>,
@@ -722,13 +728,25 @@ pub struct PlayerProjectionFacts<'a> {
         Option<&'a spellwake_contracts::creature_types::CreatureTypeVocabulary>,
     pub ability_bindings: &'a [PlayerAbilityBinding],
 }
-/// Server-authored legal cast offer for a card in the viewer's hand.
+/// A verified mana activation, optionally followed by an exact color decision.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerManaTap {
+    pub source: PlayerHandle,
+    pub ability: PlayerHandle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_color: Option<ManaColor>,
+}
+/// Server-authored payment and targets for a spell or ordinary activation.
 /// Never inferred client-side from card text or mana counting.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerCastOffer {
-    /// Opaque object handle in the viewer's hand that may be cast now.
+    /// Opaque object handle of the source.
     pub source: PlayerHandle,
+    /// Exact source abilities in payment order, before the final command.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taps: Vec<PlayerManaTap>,
     /// Verified legal targets for a targeted cast, or `None` for an untargeted cast.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub targets: Option<Vec<PlayerTarget>>,
@@ -771,6 +789,9 @@ pub struct PlayerSnapshot {
     /// priority window (possibly empty); `None` means no priority cast probe applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cast_offers: Option<Vec<PlayerCastOffer>>,
+    /// Land plays from the same priority probe. An empty list rules out all land plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land_play_offers: Option<Vec<PlayerHandle>>,
     pub through_event_sequence: Amount,
 }
 impl PlayerSnapshot {
@@ -1130,12 +1151,61 @@ impl PlayerSnapshot {
                 return false;
             }
         }
+        if let Some(lands) = &self.land_play_offers
+            && (!list(lands)
+                || !unique(lands.iter())
+                || !lands.iter().all(|source| objects.contains(source)))
+        {
+            return false;
+        }
+        let valid_taps = |offer: &PlayerCastOffer| {
+            offer.taps.is_empty()
+                || (list(&offer.taps)
+                    && offer
+                        .taps
+                        .iter()
+                        .map(|t| &t.source)
+                        .eq(offer.pay_sources.iter())
+                    && offer.taps.iter().all(|tap| {
+                        self.visible_objects.iter().any(|obj| {
+                            obj.handle == tap.source
+                                && obj.abilities.iter().any(|a| {
+                                    a.handle == tap.ability && a.kind == PlayerAbilityKind::Mana
+                                })
+                        })
+                    }))
+        };
+        for obj in &self.visible_objects {
+            for ability in &obj.abilities {
+                if ability.mana_color.is_some() && ability.kind != PlayerAbilityKind::Mana {
+                    return false;
+                }
+                if let Some(offer) = &ability.activation
+                    && (offer.source != obj.handle
+                        || !offer.cost.is_empty()
+                        || !unique(offer.pay_sources.iter())
+                        || offer.pay_sources.len() != offer.taps.len()
+                        || !valid_taps(offer)
+                        || !offer.payment.as_ref().is_none_or(PlayerPayment::valid)
+                        || !offer.targets.as_ref().is_none_or(|targets| {
+                            !targets.is_empty()
+                                && list(targets)
+                                && targets
+                                    .iter()
+                                    .all(|t| target_in(t, &objects, &stack, f.roster))
+                        }))
+                {
+                    return false;
+                }
+            }
+        }
         if let Some(cast_offers) = &self.cast_offers {
             if !list(cast_offers) || !unique(cast_offers.iter().map(|offer| &offer.source)) {
                 return false;
             }
             for offer in cast_offers {
                 if !objects.contains(&offer.source)
+                    || !valid_taps(offer)
                     || !display_text(&offer.cost, 256)
                     || !list(&offer.pay_sources)
                     || !unique(offer.pay_sources.iter())

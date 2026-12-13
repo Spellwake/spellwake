@@ -351,13 +351,7 @@ fn parse_hybrid_symbol(sym: &str) -> Option<HybridPip> {
     }
 }
 
-/// One planned mana activation, with optional chosen color for `ChooseColor` abilities.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PlannedTap {
-    pub source: PlayerHandle,
-    pub ability: PlayerHandle,
-    pub chosen_color: Option<ManaColor>,
-}
+pub use crate::player_wire::PlayerManaTap as PlannedTap;
 
 /// Complete solved mana plan: ordered mana taps, exact `PlayerPayment`, and hybrid choices.
 #[derive(Clone, PartialEq, Eq)]
@@ -421,6 +415,8 @@ pub struct CastableSpell {
     pub cost_text: String,
     /// Mana-source object handles an automatic payment plan would tap.
     pub pay_sources: Vec<PlayerHandle>,
+    /// Exact activation and optional color for each automatic tap.
+    pub taps: Vec<PlannedTap>,
     /// Exact `PlayerPayment` required after tapping `pay_sources`.
     pub payment: Option<PlayerPayment>,
     /// Representative verified legal `PlayerAction` (useful for complex casts like X/modal/split/face-down).
@@ -445,6 +441,8 @@ pub struct LegalActionSurface {
     pub castable_spells: Vec<CastableSpell>,
     /// Non-mana activated abilities `(source, ability)` across ALL zones verified legal right now.
     pub activatable_abilities: Vec<(PlayerHandle, PlayerHandle)>,
+    /// Standard activation plans retained from the same successful probe.
+    pub activation_offers: Vec<(PlayerHandle, crate::player_wire::PlayerCastOffer)>,
     /// Verified legal special actions & complex activations (Foretell, Plot, Suspend, Cycle,
     /// Ninjutsu, Transmute, TurnFaceUp, CastFaceDown, Crew/Saddle/Station, CostObjects, Emblems).
     pub special_actions: Vec<PlayerAction>,
@@ -1296,6 +1294,7 @@ pub fn probe_legal_surface(
                 &own_hand_handles,
                 &own_graveyard_handles,
                 &mut out.activatable_abilities,
+                &mut out.activation_offers,
                 &mut out.special_actions,
             );
         }
@@ -2293,6 +2292,7 @@ fn probe_standard_cast_with_plan(
         legal_targets,
         cost_text: cost_text.to_owned(),
         pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
         payment: payment_opt,
         sample_action,
     })
@@ -2362,6 +2362,7 @@ fn probe_cast_with_resources_simple(
         legal_targets,
         cost_text: cost_text.to_owned(),
         pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
         payment: payment_opt,
         sample_action,
     })
@@ -2449,6 +2450,7 @@ fn probe_modal_spell(
         legal_targets: Vec::new(),
         cost_text: cost_text.to_owned(),
         pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
         payment: payment_opt,
         sample_action: Some(candidates[first].clone()),
     })
@@ -2512,6 +2514,7 @@ fn probe_activated_ability(
     own_hand_handles: &[PlayerHandle],
     own_graveyard_handles: &[PlayerHandle],
     activatable_abilities: &mut Vec<(PlayerHandle, PlayerHandle)>,
+    activation_offers: &mut Vec<(PlayerHandle, crate::player_wire::PlayerCastOffer)>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
     // Resolve native `ActivatedAbility` when available to obtain exact mana cost and flags.
@@ -2689,7 +2692,25 @@ fn probe_activated_ability(
             payment: payment_opt.clone(),
         });
     }
-    if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+    let accepted = probe_candidates_with_plan(scope, &plan, &candidates);
+    if !accepted.is_empty() {
+        let targets = (!accepted.contains(&0)).then(|| {
+            accepted
+                .into_iter()
+                .map(|i| candidate_targets[i - 1].clone())
+                .collect()
+        });
+        activation_offers.push((
+            ability.handle.clone(),
+            crate::player_wire::PlayerCastOffer {
+                source: object.handle.clone(),
+                targets,
+                cost: String::new(),
+                pay_sources: plan.pay_source_handles(),
+                taps: plan.taps,
+                payment: payment_opt,
+            },
+        ));
         activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
         return;
     }
@@ -3105,11 +3126,11 @@ fn probe_candidates_with_plan(
         // Automatically resolve `RuleFrame::ManaColor` on the cloned read-only probe state.
         if let Some(pending) = state.pending_decision() {
             if let RuleFrame::ManaColor(frame) = pending.frame() {
+                // Only advertise a payment the client can complete without a new choice.
                 let desired = tap
                     .chosen_color
                     .map(native_mana_color)
-                    .filter(|c| frame.colors().contains(c))
-                    .or_else(|| frame.colors().iter().next().copied());
+                    .filter(|c| frame.colors().contains(c));
                 let Some(color) = desired else {
                     return Vec::new();
                 };

@@ -1809,6 +1809,7 @@ mod tests {
                 stack: vec![],
                 decisions: vec![decision.clone()],
                 cast_offers: None,
+                land_play_offers: None,
             };
             let cmd = fallback_command(&snap)
                 .unwrap_or_else(|| panic!("fallback_command returned None for {label}"));

@@ -12,6 +12,7 @@
     "local:dev": "bun scripts/dev-local.ts",
     "local:check": "bun scripts/dev-local.ts --check",
     "local:reset": "bun scripts/local-reset.ts",
+    "local:build:linux": "docker buildx build --resource memory=6g --resource memory-swap=8g --resource cpu-quota=200000 --target local-binaries --build-arg APPLICATION_OPT_LEVEL=2 --output type=local,dest=services/application/target/local-linux --file services/application/Dockerfile .",
     "build": "bun run app:build",
     "tauri": "tauri",
     "app:dev": "bun apps/play/scripts/tauri.ts dev",

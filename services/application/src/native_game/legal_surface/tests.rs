@@ -317,6 +317,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         stack: vec![],
         decisions: vec![],
         cast_offers: None,
+        land_play_offers: None,
         through_event_sequence: 1u64.into(),
     }
 }

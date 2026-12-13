@@ -48,6 +48,7 @@ mod history_routes;
 mod import_routes;
 mod invitation_routes;
 mod matchmaking_routes;
+mod moderation_routes;
 mod native_ai_probe_routes;
 mod native_command_routes;
 mod native_delivery_routes;
@@ -106,6 +107,7 @@ pub struct ApiConfig {
     ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
+    ai_wake: Option<Arc<tokio::sync::Notify>>,
 }
 impl ApiConfig {
     pub fn new(
@@ -169,6 +171,7 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             ),
             codex_vision: None,
+            ai_wake: None,
         })
     }
 
@@ -338,6 +341,22 @@ impl ApiConfig {
         self
     }
 
+    /// Attach the in-process AI runtime wakeup handle so newly provisioned bot seats
+    /// reconcile immediately instead of waiting for the next polling interval.
+    pub fn with_ai_wake(mut self, wake: Arc<tokio::sync::Notify>) -> Self {
+        self.ai_wake = Some(wake);
+        self
+    }
+
+    pub(super) fn wake_ai_runtime(&self) -> bool {
+        if let Some(wake) = &self.ai_wake {
+            wake.notify_one();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Build the optional co-located Rust AI runtime supervisor sharing this server's
     /// `NativeGameRuntime`, when `SPELLWAKE_AI_PROVIDER` or `SPELLWAKE_AI_ENABLED` is set.
     /// # Errors
@@ -397,6 +416,27 @@ impl ApiConfig {
                 poll_interval: Duration::from_secs(2),
             },
         ))
+    }
+
+    /// Build the background native lifecycle supervisor that drives validated room countdowns,
+    /// reserved game openings, durable match/rank handoffs, and browserless scheduled deadlines.
+    #[must_use]
+    pub fn build_native_lifecycle_supervisor(
+        &self,
+    ) -> Arc<crate::native_lifecycle_supervisor::NativeLifecycleSupervisor> {
+        Arc::new(
+            crate::native_lifecycle_supervisor::NativeLifecycleSupervisor::new(
+                crate::native_lifecycle_supervisor::NativeLifecycleSupervisorConfig {
+                    supabase_base: self.base.clone(),
+                    supabase_secret_key: self.secret_key.clone(),
+                    native_views: self.native_views.clone(),
+                    commander_admission: self.commander_admission.clone(),
+                    admission: self.admission.clone(),
+                    host_owner: self.native_host_owner.clone(),
+                    poll_interval: Duration::from_secs(1),
+                },
+            ),
+        )
     }
 
     fn actor(&self) -> Result<ActorClient, ActorError> {
@@ -1337,6 +1377,50 @@ fn router_with_state(state: ApiState) -> Router {
             post(bug_report_routes::create_bug_report)
                 .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
+        .route("/v1/reports", post(moderation_routes::submit_report))
+        .route("/v1/reports/mine", get(moderation_routes::my_reports))
+        .route(
+            "/v1/account/restrictions",
+            get(moderation_routes::my_restrictions),
+        )
+        .route(
+            "/v1/account/restrictions/{restriction}/appeal",
+            post(moderation_routes::submit_appeal),
+        )
+        .route("/v1/moderation/me", get(moderation_routes::moderator_me))
+        .route(
+            "/v1/moderation/reports",
+            get(moderation_routes::list_reports),
+        )
+        .route(
+            "/v1/moderation/reports/{report}",
+            get(moderation_routes::case_detail),
+        )
+        .route(
+            "/v1/moderation/reports/{report}/assign",
+            post(moderation_routes::assign_case),
+        )
+        .route(
+            "/v1/moderation/reports/{report}/notes",
+            post(moderation_routes::add_note),
+        )
+        .route(
+            "/v1/moderation/reports/{report}/resolve",
+            post(moderation_routes::resolve_case),
+        )
+        .route(
+            "/v1/moderation/restrictions/{restriction}/lift",
+            post(moderation_routes::lift_restriction),
+        )
+        .route(
+            "/v1/moderation/appeals",
+            get(moderation_routes::list_appeals),
+        )
+        .route(
+            "/v1/moderation/appeals/{appeal}/decide",
+            post(moderation_routes::decide_appeal),
+        )
+        .route("/v1/moderation/audit", get(moderation_routes::audit_log))
         .route("/v1/rooms/{room}/game", get(ui_surface_routes::room_game))
         .route(
             "/v1/rooms/{room}/detail",

@@ -1,3 +1,4 @@
+import { visiblePrint } from "../../match/match-prints";
 import {
   useCallback,
   useEffect,
@@ -8,7 +9,6 @@ import {
   type ReactElement,
 } from "react";
 import {
-  ArrowLeft,
   Comments,
   Lock,
   Settings,
@@ -21,7 +21,6 @@ import {
   registerWindowSceneHarness,
   type CameraEventCue,
   type LiveMatchSceneHandle,
-  type SceneEffectEvent,
   type SceneHarnessBridge,
   type SceneMetrics,
 } from "@spellwake/game-scene";
@@ -41,13 +40,12 @@ import {
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
-import { visiblePrint } from "../../match/match-prints";
 import {
   DOCK_MARGIN,
   handShownHeight,
-  seatBoard,
   type TableView,
 } from "../../match/table-model";
+import type { CastOrigin } from "../../match/stack-layout";
 import { CombatLines, useCombat, type CombatUi } from "./combat";
 import {
   CastPrompt,
@@ -56,8 +54,9 @@ import {
   useCasting,
 } from "./casting";
 import { DamagePills, DamageSources, useDamage } from "./damage";
-import { partitionStackEntries } from "../../match/stack-layout";
 import { MatchStack, useStackReading } from "./stack";
+import { ManaFlight } from "./ManaFlight";
+import { currentObject, sameStackPrefix } from "../../match/automatic-payment";
 import { evaluateConnectionHeartbeat } from "../../match/connection-heartbeat";
 import {
   applyPriorityShortcut,
@@ -81,21 +80,15 @@ import {
   matchPreferences,
 } from "../../match/table-panels";
 import { RequiredRoom, type TableRoom } from "./RequiredRoom";
-import {
-  buildFeedbackPlan,
-  normalizeAudioSettings,
-  playTabletopAudioCue,
-  type TabletopEventKind,
-} from "../../match/tabletop-feedback";
 import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
+import { PermanentActions, colorChoices, useAbilityTarget } from "./PermanentActions";
 import { TurnPhaseRail } from "./TurnPhaseRail";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
   buildCastFaceDownAction,
-  buildCastUntargetedAction,
   buildDiscardSpecialAction,
   buildForetellAction,
   buildPlayLandAction,
@@ -106,10 +99,12 @@ import {
   classifyAbility,
   detectSpecialActions,
   emblemLabel,
-  isActivatableAbility,
+  inspectionAbilities,
+  requiresSourceTap,
+  singleBattlefieldAbility,
   isActivatableEmblem,
   isLandObject,
-  isPlayableFromZone,
+  canPlayNow,
   resolveObjectZoneType,
   type SpecialActionItem,
 } from "../../match/action-wiring";
@@ -119,6 +114,7 @@ import {
   FoldedStackBrowser,
   type StackBrowserCard,
 } from "./FoldedStackBrowser";
+import { browsePile, groupPile, type BrowsedPile } from "../../match/browsed-pile";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { MatchSeatBar } from "./MatchSeatBar";
 import * as overlay from "./card-overlays.css";
@@ -504,12 +500,14 @@ function DecisionPanel({
 }
 
 /**
- * Where the turn panel docks along the lower edge (an upright phone or
- * tablet), the hand shows beneath it and the board stays above it. Measured
- * from the frame, so the table follows the shell's own layout.
+ * Measure the turn controls so the hand sits above a bottom dock or
+ * beside a side rail. The fan and the board share the same clear area.
  */
-export function useLowerDock(): { trayHeight: number; clearBottom: number } {
-  const [dock, setDock] = useState({ trayHeight: 0, clearBottom: 0 });
+export function useLowerDock() {
+  const [dock, setDock] = useState({
+    clearBottom: 0,
+    handRightInset: 0,
+  });
   const measure = useCallback(() => {
     const panel = document.querySelector('[data-frame="hud-side"]');
     const stage = { width: window.innerWidth, height: window.innerHeight };
@@ -518,28 +516,30 @@ export function useLowerDock(): { trayHeight: number; clearBottom: number } {
     // Docked along the lower edge, the panel spans the stage; beside the
     // table it is a narrow column. Its width does not change with what it
     // holds or with the tray, so this answer cannot flip as either grows.
-    const docked = !!box && box.width > stage.width * 0.6;
-    const rootSize = parseFloat(
-      getComputedStyle(document.documentElement).fontSize,
-    );
+    const docked = !!box && box.height > 0 && box.width > stage.width * 0.6;
     const next = docked
       ? {
-          // The frame reserves its tray in design pixels.
-          trayHeight: (handShownHeight(stage) * 16) / rootSize,
           clearBottom: stage.height - top + DOCK_MARGIN,
+          handRightInset: 0,
         }
-      : { trayHeight: 0, clearBottom: 0 };
+      : {
+          clearBottom: 0,
+          // Keep even partner commanders and long hands clear of the real action rail.
+          handRightInset:
+            box &&
+            box.height > 0 &&
+            box.bottom > stage.height - handShownHeight(stage)
+              ? Math.max(0, stage.width - box.left + DOCK_MARGIN)
+              : 0,
+        };
     setDock((current) =>
-      Math.abs(current.trayHeight - next.trayHeight) < 1 &&
-      Math.abs(current.clearBottom - next.clearBottom) < 1
+      Math.abs(current.clearBottom - next.clearBottom) < 1 &&
+      Math.abs(current.handRightInset - next.handRightInset) < 1
         ? current
         : next,
     );
   }, []);
-  // The frame reserves the tray this hook reports, which lifts the panel
-  // without resizing it. No observer reports that move, so the panel is read
-  // again once the tray it asked for is in place.
-  useLayoutEffect(measure, [measure, dock.trayHeight]);
+  useLayoutEffect(measure, [measure]);
   useEffect(() => {
     const panel = document.querySelector('[data-frame="hud-side"]');
     const observer = new ResizeObserver(measure);
@@ -550,7 +550,8 @@ export function useLowerDock(): { trayHeight: number; clearBottom: number } {
       window.removeEventListener("resize", measure);
     };
   }, [measure]);
-  return dock;
+  // Hand cards render on the stage, leaving the frame's bottom tray empty.
+  return { ...dock, trayHeight: 0 };
 }
 
 function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): ReactElement {
@@ -574,27 +575,69 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     snapshot.players.some((player) => player.seatId === view.seatId)
       ? view.seatId
       : null;
-  const tableView: TableView =
-    view.kind === "overview"
-      ? view
-      : { kind: "seat", seatId: viewedSeat ?? snapshot.viewerSeatId };
+  const [previewView, setPreviewView] = useState<TableView | null>(null);
+  const [pendingLand, setPendingLand] = useState<{
+    handle: string;
+    release: { x: number; y: number } | null;
+  } | null>(null);
+  const [pendingTappedHandles, setPendingTappedHandles] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const [pendingPass, setPendingPass] = useState(false);
+  // Only yield to the stack the player saw. A new response or a decision stops it.
+  const [resolveQueue, setResolveQueue] = useState<ReadyMatch["snapshot"] | null>(null);
 
-  const [inspectedHandle, setInspectedHandle] = useState<string | null>(null);
+  // Clear optimistic states the instant a fresh authoritative snapshot arrives.
+  useEffect(() => {
+    setPendingTappedHandles((prev) => (prev.size > 0 ? new Set() : prev));
+    setPendingPass(false);
+  }, [snapshot]);
+
+  const tableSnapshot = useMemo(() => {
+    if (pendingTappedHandles.size === 0) return snapshot;
+    return {
+      ...snapshot,
+      visibleObjects: snapshot.visibleObjects.map((obj) =>
+        pendingTappedHandles.has(obj.handle) && !obj.tapped
+          ? { ...obj, tapped: true }
+          : obj,
+      ),
+    };
+  }, [snapshot, pendingTappedHandles]);
+  const [landing, setLanding] = useState<string | null>(null);
+  const tableView: TableView =
+    previewView ??
+    (view.kind === "overview"
+      ? view
+      : { kind: "seat", seatId: viewedSeat ?? snapshot.viewerSeatId });
+
+  const [inspection, setInspection] = useState<{handle: string; rect?: DOMRect | undefined} | null>(null);
+  const [activation, setActivation] = useState<{ handle: string; rect: DOMRect; revision: string } | null>(null);
+  const [manaStart, setManaOrigin] = useState<{ handle: string; rect: DOMRect; view: typeof snapshot } | null>(null);
+  const manaOrigin = useMemo(() => {
+    if (!manaStart) return null;
+    const card = currentObject(manaStart.view, snapshot, manaStart.handle);
+    return { handle: card?.handle ?? manaStart.handle, rect: manaStart.rect };
+  }, [manaStart, snapshot]);
+  const [activationPayment, setActivationPayment] = useState<{source: string; paySources: readonly string[]} | null>(null);
+  const [releaseHeld, setReleaseHeld] = useState<(() => void) | null>(null);
+  const holdingChanged = useCallback((cancel: (() => void) | null) => setReleaseHeld(() => cancel), []);
+  const inspectedHandle = inspection?.handle ?? null;
+  const handleCardInspect = (obj: PlayerObject, rect?: DOMRect) => {
+    setInspection({handle: obj.handle, rect});
+  };
   const [actionSheet, setActionSheet] = useState<ActionSheetRequest | null>(
     null,
   );
-  const [pileView, setPileView] = useState<{
-    title: string;
-    cards: StackBrowserCard[];
-    seatId?: string | undefined;
-  } | null>(null);
-  const openStackBrowser = useCallback(
-    (title: string, cards: StackBrowserCard[], seatId?: string) => {
-      setChatOpen(false);
-      setPileView({ title, cards, seatId });
-    },
-    [],
-  );
+  const [pile, setPile] = useState<BrowsedPile | null>(null);
+  const openPile = (next: BrowsedPile) => {
+    setChatOpen(false);
+    setPile(next);
+  };
+  // Static groups belong to one projection. Ordinary zone views stay live.
+  useEffect(() => {
+    setPile((current) => (current && "cards" in current ? null : current));
+  }, [snapshot.throughEventSequence]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState("");
   // The newest table message this player has actually had on screen.
@@ -610,10 +653,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     useState<PriorityShortcutState>(() => createInitialPriorityState());
   const lastAutoPassedSeqRef = useRef<string | null>(null);
   const passInFlightRef = useRef<boolean>(false);
-  const [pendingPass, setPendingPass] = useState(false);
-  const [pendingTappedHandles, setPendingTappedHandles] = useState<
-    readonly string[]
-  >([]);
   const ctrlModifierChordRef = useRef<{
     ctrlDown: boolean;
     shiftSeen: boolean;
@@ -623,16 +662,9 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   const lastTurnNumberRef = useRef<string | null>(currentTurnNumber);
 
   useEffect(() => {
-    setPendingTappedHandles([]);
-    setPendingPass(false);
-  }, [snapshot.throughEventSequence, snapshot.basis.revision]);
-
-  useEffect(() => {
     setPriorityShortcuts(createInitialPriorityState());
     lastAutoPassedSeqRef.current = null;
     passInFlightRef.current = false;
-    setPendingPass(false);
-    setPendingTappedHandles([]);
   }, [source.gameId]);
 
   useEffect(() => {
@@ -680,81 +712,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     sceneHandleRef.current = handle;
   }, []);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
-
-  useEffect(() => {
-    return () => {
-      const ctx = audioCtxRef.current;
-      audioCtxRef.current = null;
-      if (ctx && ctx.state !== "closed") {
-        void ctx.close().catch(() => {});
-      }
-    };
-  }, []);
-
-  const triggerTabletopEffect = useCallback(
-    (event: SceneEffectEvent): void => {
-      sceneHandleRef.current?.triggerEffect(event);
-      try {
-        if (typeof AudioContext !== "undefined") {
-          if (!audioCtxRef.current) {
-            audioCtxRef.current = new AudioContext();
-          }
-          if (audioCtxRef.current.state === "suspended") {
-            void audioCtxRef.current.resume().catch(() => {});
-          }
-          const mapKind = (): { kind: TabletopEventKind; magnitude: number } => {
-            switch (event.kind) {
-              case "mana-tap":
-                return { kind: "card_tap", magnitude: 1 };
-              case "card-play":
-                return {
-                  kind:
-                    event.impactTier === "epic" ? "mythic_enter" : "land_play",
-                  magnitude: event.impactTier === "heavy" ? 6 : 2,
-                };
-              case "spell-cast":
-                return {
-                  kind: "spell_cast",
-                  magnitude: event.impactTier === "heavy" ? 6 : 3,
-                };
-              case "counterspell":
-                return { kind: "counterspell", magnitude: 4 };
-              case "combat-strike":
-                return { kind: "damage", magnitude: event.amount ?? 3 };
-              case "damage-hit":
-                return { kind: "damage", magnitude: event.amount };
-              case "stack-resolve":
-                return { kind: "spell_cast", magnitude: 3 };
-              case "turn-start":
-                return { kind: "turn_pass", magnitude: 1 };
-            }
-          };
-          const mapped = mapKind();
-          const audioSettings = normalizeAudioSettings({
-            masterVolume: preferences.master / 100,
-            sfxVolume: preferences.effects / 100,
-            ambienceVolume: preferences.music / 100,
-            spikeFastMode: preferences.spikeFastMode,
-          });
-          const plan = buildFeedbackPlan(
-            mapped.kind,
-            audioSettings,
-            mapped.magnitude,
-          );
-          playTabletopAudioCue(audioCtxRef.current, plan);
-        }
-      } catch {
-        // Ignore audio playback errors in headless/restricted contexts.
-      }
-    },
-    [
-      preferences.master,
-      preferences.effects,
-      preferences.music,
-      preferences.spikeFastMode,
-    ],
-  );
 
   const effectiveFreeLook = devEnabled && devOptions.freeLook;
   const showDevPerfHud = devEnabled && devOptions.showPerfHud;
@@ -859,14 +816,19 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     !watching &&
     !result &&
     (snapshot.turn?.prioritySeatIds.includes(snapshot.viewerSeatId) ?? false);
-  const isViewerTurn =
-    snapshot.turn?.activeSeatIds.includes(snapshot.viewerSeatId) ?? false;
 
   const activeDecision = result
     ? undefined
     : snapshot.decisions.find((d) =>
         d.respondingSeatIds.includes(snapshot.viewerSeatId),
       );
+  const resolvingStack = !!resolveQueue && !activeDecision && !commandError &&
+    !priorityShortcuts.fullControl && !priorityShortcuts.holdFullControlOnce &&
+    sameStackPrefix(resolveQueue, snapshot);
+  useEffect(() => {
+    if (!resolvingStack) setResolveQueue(null);
+    else setResolveQueue(snapshot);
+  }, [resolvingStack, snapshot]);
 
   const openingHand = activeDecision && (
     (activeDecision.kind === "mulligan" && activeDecision.domain.kind === "options") ||
@@ -874,6 +836,23 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   ) ? activeDecision : null;
   const presentingHand = Boolean(openingHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId);
   const combat = useCombat(activeDecision ?? null, source);
+  const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
+    .filter((line) => line.tone === "copper" && (line.directional || !combat.ui))
+    .map((line) => line.from.slice(5))), [combat.ui, combat.confirmed]);
+  const lastStep = useRef(snapshot.turn?.step);
+  useLayoutEffect(() => {
+    const prior = lastStep.current;
+    lastStep.current = snapshot.turn?.step;
+    if (snapshot.turn?.step !== "combat-damage" || prior === "combat-damage") return;
+    const scene = sceneHandleRef.current;
+    if (!scene) return;
+    for (const line of combat.confirmed) {
+      if (line.tone !== "gold" || !line.to.startsWith("card:")) continue;
+      const from = scene.getCardWorldPosition(line.to.slice(5));
+      const to = scene.getCardWorldPosition(line.from.slice(5));
+      if (from && to) scene.triggerEffect({ kind: "combat-strike", from, to });
+    }
+  }, [combat.confirmed, snapshot.turn?.step]);
 
   const artFor = (obj: PlayerObject): string | undefined =>
     obj.identity.kind !== "known"
@@ -905,7 +884,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     conceding !== "closed" ||
     leaveOpen ||
     leavingMatch ||
-    pileView !== null;
+    pile !== null;
   // A spell is cast only while nothing else is asked and the player may act.
   const casting = useCasting(
     source,
@@ -933,25 +912,48 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     castCancelBlocked,
   );
   // What is being declared, assigned or cast on the table, if anything.
-  const declaring: CombatUi | null = combat.ui ?? damage ?? casting.ui;
+  const abilityTarget = useAbilityTarget(source, castCancelBlocked);
+  const declaring: CombatUi | null = combat.ui ?? damage ?? casting.ui ?? abilityTarget.ui;
   const reading = useStackReading(snapshot);
   const follow = `${tableView.kind === "seat" ? tableView.seatId : "table"}:${snapshot.throughEventSequence}:${dock.clearBottom}`;
 
+  const pileView = pile
+    ? browsePile(snapshot, pile, seatNames, casting.playable)
+    : null;
+  const pileAppearance =
+    pile && "zone" in pile
+      ? source.seatAppearances?.get(pile.seatId)
+      : undefined;
   const inspected = inspectedHandle
     ? (objectByHandle.get(inspectedHandle) ?? null)
     : null;
+  useEffect(() => {
+    if (inspectedHandle && !inspected) setInspection(null);
+  }, [inspectedHandle, inspected]);
   const inspectedZoneType = inspected
     ? resolveObjectZoneType(snapshot, inspected)
     : null;
-  const inspectedCanCastOrPlay = inspected
-    ? isPlayableFromZone(
-        inspected,
-        inspectedZoneType,
-        snapshot.viewerSeatId,
-        casting.playable,
-        source.castOffers !== undefined,
-      )
-    : false;
+  const canStartAction =
+    hasPriority &&
+    !activeDecision &&
+    !source.chooseOpening &&
+    !declaring &&
+    !casting.activeSource;
+  const activationSource = canStartAction && !castCancelBlocked && activation?.revision === snapshot.throughEventSequence
+    ? objectByHandle.get(activation.handle) : undefined;
+  const activationOptions = activationSource
+    ? inspectionAbilities(activationSource, "battlefield", snapshot.viewerSeatId) : [];
+  const manaChoices = manaOrigin ? colorChoices(activeDecision) : null;
+  useEffect(() => {
+    if (!activationSource && activation) setActivation(null);
+    if (!source.commandPending && !manaChoices) setManaOrigin(null);
+  }, [activationSource, activation, source.commandPending, manaChoices]);
+  const playableNow = (object: PlayerObject) =>
+    canStartAction &&
+    !activationSource &&
+    !source.commandPending &&
+    canPlayNow(object, snapshot, casting.playable);
+  const inspectedCanCastOrPlay = !!inspected && playableNow(inspected);
   const inspectedSpecialActions = inspected
     ? detectSpecialActions(inspected, inspectedZoneType, snapshot.viewerSeatId)
     : [];
@@ -978,18 +980,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                   : "idle";
   const effectiveCameraCue: CameraEventCue = derivedCameraCue;
 
-  const tableSnapshot = useMemo(() => {
-    if (pendingTappedHandles.length === 0) return snapshot;
-    const pendingSet = new Set(pendingTappedHandles);
-    let changed = false;
-    const visibleObjects = snapshot.visibleObjects.map((obj) => {
-      if (!pendingSet.has(obj.handle) || obj.tapped) return obj;
-      changed = true;
-      return { ...obj, tapped: true };
-    });
-    return changed ? { ...snapshot, visibleObjects } : snapshot;
-  }, [snapshot, pendingTappedHandles]);
-
   const activateAbility = (
     obj: PlayerObject,
     ab: PlayerObject["abilities"][number],
@@ -998,29 +988,42 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     switch (mode.kind) {
       case "non-activatable":
         return;
-      case "direct":
-        if (ab.kind === "mana") {
-          const worldPos = sceneHandleRef.current?.getCardWorldPosition(
-            `card:${obj.handle}`,
-          );
-          if (worldPos) {
-            triggerTabletopEffect({ kind: "mana-tap", at: worldPos });
-          }
-          if (!obj.tapped) {
-            setPendingTappedHandles((current) =>
-              current.includes(obj.handle) ? current : [...current, obj.handle],
-            );
-          }
-          void source.sendAction(mode.action).finally(() => {
-            setPendingTappedHandles((current) =>
-              current.filter((handle) => handle !== obj.handle),
-            );
+      case "direct": {
+        // The next snapshot may rotate handles. Capture the source now,
+        // optimistically rotate mana permanents tapped on frame 0, and roll back
+        // automatically if the server rejects.
+        const isMana = ab.kind === "mana";
+        if (ab.activation) setActivationPayment({ source: obj.handle, paySources: ab.activation.paySources ?? [] });
+        const tapSource = isMana && !obj.tapped && requiresSourceTap(obj, ab);
+        if (tapSource) {
+          setPendingTappedHandles((prev) => {
+            const next = new Set(prev);
+            next.add(obj.handle);
+            return next;
           });
+        }
+        void source
+          .sendAction(mode.action)
+          .finally(() => {
+            if (ab.activation) setActivationPayment(null);
+            if (!tapSource) return;
+            setPendingTappedHandles((prev) => {
+              if (!prev.has(obj.handle)) return prev;
+              const next = new Set(prev);
+              next.delete(obj.handle);
+              return next;
+            });
+          });
+        return;
+      }
+      case "target":
+        if (ab.activation?.targets?.length && !mode.multi &&
+            ab.activation.targets.every((target) => target.kind !== "object" ||
+              snapshot.zones.some((zone) => zone.zoneType === "battlefield" &&
+                zone.visibility !== "hidden" && zone.objects.includes(target.handle)))) {
+          abilityTarget.start(obj, ab);
           return;
         }
-        void source.sendAction(mode.action);
-        return;
-      case "target":
         setActionSheet({
           kind: "target",
           object: obj,
@@ -1100,47 +1103,16 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
 
   const castOrPlayObject = (
     obj: PlayerObject,
-    releasePos?: { x: number; y: number } | null,
+    releasePos: CastOrigin | null,
   ) => {
-    if (!hasPriority || source.commandPending || declaring || activeDecision) {
-      return;
-    }
+    if (!playableNow(obj)) return;
     if (casting.playable.has(obj.handle)) {
-      if (releasePos !== undefined) {
-        setCastOrigin(releasePos);
-      } else {
-        const stageEl =
-          document.querySelector<HTMLElement>("[data-match-table]");
-        const cardEl = document.querySelector<HTMLElement>(
-          `[data-anchor="card:${CSS.escape(obj.handle)}"]`,
-        );
-        if (stageEl && cardEl) {
-          const sb = stageEl.getBoundingClientRect();
-          const cb = cardEl.getBoundingClientRect();
-          setCastOrigin({
-            x: cb.left - sb.left + cb.width / 2,
-            y: cb.top - sb.top + cb.height / 2,
-          });
-        } else {
-          setCastOrigin(null);
-        }
-      }
+      setCastOrigin(releasePos);
       casting.begin(obj.handle);
       return;
     }
     const zoneType = resolveObjectZoneType(snapshot, obj);
-    if (
-      !isPlayableFromZone(
-        obj,
-        zoneType,
-        snapshot.viewerSeatId,
-        casting.playable,
-        source.castOffers !== undefined,
-      )
-    ) {
-      return;
-    }
-    if (isLandObject(obj)) {
+    if (isLandObject(obj) || snapshot.landPlayOffers?.includes(obj.handle)) {
       const special = detectSpecialActions(obj, zoneType, snapshot.viewerSeatId);
       const entryColor = special.find(
         (item) => item.kind === "play-land-with-entry-color",
@@ -1156,66 +1128,47 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         setActionSheet({ kind: "land-entry-reveal", object: obj });
         return;
       }
-      triggerTabletopEffect({
-        kind: "card-play",
-        at: { x: 0, z: 6.2 },
-        impactTier: "subtle",
-      });
-      void source.sendAction(buildPlayLandAction(obj.handle));
-      return;
+      if (source.commandPending) return;
+      setPendingLand({ handle: obj.handle, release: releasePos });
+      void source.sendAction(buildPlayLandAction(obj.handle)).finally(() => setPendingLand(null));
     }
-    void source.sendAction(buildCastUntargetedAction(obj.handle));
   };
 
-  // Left-click: directly cast/play from hand or command zone, target/declare if prompted,
-  // or activate a permanent's ability (opening inspection when multiple abilities or face-up options exist).
+  const handleActivatePermanent = (obj: PlayerObject, rect: DOMRect): boolean => {
+    if (
+      !canStartAction || source.commandPending || modalBlockingShortcuts ||
+      effectiveFreeLook || previewView || pendingTappedHandles.has(obj.handle)
+    ) return false;
+    if (obj.faceUpOptions?.length || obj.identity.kind !== "known") return false;
+    const ability = singleBattlefieldAbility(obj, snapshot);
+    if (ability?.kind === "mana") {
+      setManaOrigin({ handle: obj.handle, rect, view: snapshot });
+      activateAbility(obj, ability);
+      return true;
+    }
+    if (!inspectionAbilities(obj, "battlefield", snapshot.viewerSeatId).length) return false;
+    setActivation({ handle: obj.handle, rect, revision: snapshot.throughEventSequence });
+    return true;
+  };
+
+  // Combat and spell targeting own the click before inspection.
   const handleCardAction = (
     obj: PlayerObject,
-    zoneKind: "hand" | "battlefield" | "command",
+    _zoneKind: "hand" | "battlefield" | "command" | "exile",
+    rect: DOMRect,
   ) => {
-    const isCommand =
-      zoneKind === "command" || obj.zone === zoneByType.command?.handle;
-    if (!isCommand && zoneKind === "battlefield" && declaring?.onCard(obj)) {
-      return;
-    }
-    if (!hasPriority || source.commandPending) return;
-    if (zoneKind === "hand" || isCommand) {
-      castOrPlayObject(obj);
-      return;
-    }
-    const mine =
-      (obj.controllerSeatId ?? obj.ownerSeatId) === snapshot.viewerSeatId;
-    if (!mine) return;
-    if (declaring || activeDecision) {
-      const manaAbilities = obj.abilities.filter(
-        (ab) => ab.kind === "mana" && !obj.tapped,
-      );
-      if (manaAbilities.length === 1) {
-        activateAbility(obj, manaAbilities[0]!);
-      }
-      return;
-    }
-    const activatable = obj.abilities.filter(
-      (ab) => isActivatableAbility(ab) && (ab.kind !== "mana" || !obj.tapped),
-    );
-    const hasFaceUp = Boolean(obj.faceUpOptions && obj.faceUpOptions.length > 0);
-    if (activatable.length === 1 && !hasFaceUp) {
-      activateAbility(obj, activatable[0]!);
-      return;
-    }
-    if (activatable.length > 1 || hasFaceUp) {
-      setInspectedHandle(obj.handle);
-    }
+    if (declaring?.onCard(obj) || abilityTarget.ui) return;
+    handleCardInspect(obj, rect);
   };
 
   // Dragging a card out of hand onto the table casts/plays it immediately,
   // gliding smoothly from the exact drop point into center stage.
-  const [castOrigin, setCastOrigin] = useState<{ x: number; y: number } | null>(
+  const [castOrigin, setCastOrigin] = useState<CastOrigin | null>(
     null,
   );
   const handleCardPlay = (
     obj: PlayerObject,
-    releasePos?: { x: number; y: number },
+    releasePos?: CastOrigin,
   ) => {
     castOrPlayObject(obj, releasePos ?? null);
   };
@@ -1224,10 +1177,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     if (!casting.activeSource) setCastOrigin(null);
   }, [casting.activeSource]);
 
-  // Right-click on any card (hand or battlefield): open close-up card inspection.
-  const handleCardInspect = (obj: PlayerObject) => {
-    setInspectedHandle(obj.handle);
-  };
 
   const handleLeaveTable = () => {
     if (matchGoesOn) setLeavingMatch(true);
@@ -1238,18 +1187,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   const viewingOtherSeat =
     tableView.kind === "seat" && tableView.seatId !== snapshot.viewerSeatId;
 
-  const openZoneCards = (
-    title: string,
-    objects: readonly PlayerObject[],
-  ) => {
-    openStackBrowser(
-      title,
-      objects.map((object) => ({
-        id: object.handle,
-        object,
-        faceUp: object.identity.kind === "known",
-      })),
-    );
+  const openZoneCards = (title: string, objects: readonly PlayerObject[]) => {
+    openPile(groupPile(title, objects));
   };
 
   // The dot clears only once the newest message has been on screen.
@@ -1258,6 +1197,9 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
   // MTGO-grade priority shortcuts (Space/Enter, F6, Shift+F6, Ctrl, Shift+Ctrl, Esc).
   const modalBlockingShortcuts =
     !tableReady ||
+    !!activationSource ||
+    !!releaseHeld ||
+    !!manaChoices ||
     settingsOpen ||
     conceding !== "closed" ||
     leaveOpen ||
@@ -1332,6 +1274,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         controls: matchControls,
       });
       if (!command) return;
+      if (command.kind === "cancel_yields") setResolveQueue(null);
       if (command.kind === "cancel_yields" && chatOpen) {
         return;
       }
@@ -1421,21 +1364,23 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     viewerSeatId: snapshot.viewerSeatId,
     currentView: tableView,
     onChangeView: setView,
-    disabled: modalBlockingShortcuts || chatOpen || effectiveFreeLook,
+    disabled:
+      modalBlockingShortcuts || chatOpen || effectiveFreeLook || !!previewView,
   });
 
   useMatchGamepad({
     viewerSeatId: snapshot.viewerSeatId,
     disabled: !tableReady || watching || chatOpen,
     modalOpen: modalBlockingShortcuts,
-    targetingActive: casting.prompt !== null || combat.ui !== null,
+    targetingActive: casting.prompt !== null || declaring !== null,
     onCancelTargeting: casting.activeSource ? casting.cancel : undefined,
     onInspectCard: (handle) => {
       if (objectByHandle.has(handle)) {
-        setInspectedHandle(handle);
+        setInspection({handle});
       }
     },
     onPriorityCommand: (command) => {
+      if (command.kind === "cancel_yields") setResolveQueue(null);
       if (command.kind === "pass_or_resolve") {
         if (
           hasPriority &&
@@ -1465,9 +1410,9 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
       } else if (actionSheet) {
         setActionSheet(null);
       } else if (inspectedHandle) {
-        setInspectedHandle(null);
-      } else if (pileView) {
-        setPileView(null);
+        setInspection(null);
+      } else if (pile) {
+        setPile(null);
       } else if (chatOpen) {
         setChatOpen(false);
       }
@@ -1493,6 +1438,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
       blockersRequired: Boolean(declaring),
       mandatoryChoicePending:
         Boolean(activeDecision) ||
+        Boolean(activationSource) ||
+        Boolean(releaseHeld) ||
         Boolean(casting.dividing) ||
         Boolean(casting.modeChoice) ||
         Boolean(source.chooseOpening),
@@ -1500,7 +1447,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
       currentStepKey: snapshot.turn?.step ?? null,
     });
     if (
-      autoPass &&
+      (autoPass || (resolvingStack && hasPriority && !declaring && !modalBlockingShortcuts &&
+        !casting.activeSource && !source.chooseOpening)) &&
       lastAutoPassedSeqRef.current !== snapshot.throughEventSequence
     ) {
       lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
@@ -1525,6 +1473,11 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
     hasPriority,
     declaring,
     activeDecision,
+    activationSource,
+    releaseHeld,
+    resolvingStack,
+    modalBlockingShortcuts,
+    casting.activeSource,
     casting.dividing,
     casting.modeChoice,
   ]);
@@ -1538,13 +1491,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         : priorityShortcuts.yieldMode === "smart_eot"
           ? "Yield EOT (Esc to cancel)"
           : null;
-  const stackPartition = useMemo(() => {
-    const stackZone = snapshot.zones.find((z) => z.zoneType === "stack");
-    const spellHandles = new Set(
-      stackZone?.visibility === "visible" ? stackZone.objects : [],
-    );
-    return partitionStackEntries(snapshot.stack, spellHandles, isViewerTurn);
-  }, [snapshot.zones, snapshot.stack, isViewerTurn]);
   // Live server-clock heartbeat so a silent socket freeze never looks like opponent slow-play.
   const [heartbeatNowMs, setHeartbeatNowMs] = useState(Date.now);
   const monitorSync = source.lastServerSyncAtMs !== undefined && !result && source.connectionState === "live";
@@ -1733,6 +1679,9 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
               seatNames={seatNames}
               seatBadges={seatBadges}
               tableView={tableView}
+              landing={landing}
+              onPreview={setPreviewView}
+              previewDisabled={Boolean(declaring || effectiveFreeLook || modalBlockingShortcuts)}
               seatMarks={declaring?.seatMarks ?? reading.seatMarks}
               gameEnded={Boolean(result)}
               onToggleOverview={camera.toggleOverview}
@@ -1742,7 +1691,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
               }}
             />
             {(viewingOtherSeat || (openingHand && !presentingHand)) && !result && (
-              <div className={overlay.returnSeatWrap}>
+              <div className={overlay.returnSeatWrap} data-return-seat="">
                 <button
                   type="button"
                   className={overlay.returnSeatButton}
@@ -1750,7 +1699,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                     camera.visit({ kind: "seat", seatId: snapshot.viewerSeatId })
                   }
                 >
-                  <ArrowLeft size="1.1em" aria-hidden="true" />
                   {openingHand ? "Return to opening hand" : "Return to your board"}
                 </button>
               </div>
@@ -1772,7 +1720,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                       className={s.zonePill}
                       onClick={() => openZoneCards("Exile", exileObjects)}
                     >
-                      Exile ({exileObjects.length})
+                      Exile
                     </button>
                   )}
                   {(viewerPlayer?.emblems ?? []).map((emblem, idx) => {
@@ -1820,7 +1768,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
               )}
             {damage && <DamageSources sources={damage.sources} />}
             <div className={s.sideDecisions}>
-              {!result && heartbeat.isWarning && (
+              {!result && heartbeat.isWarning && (!snapshot.turn || (activeDecision && !declaring)) && (
                 <span className={hud.bottomHudStatus} data-tone="warning" role="status">
                   {heartbeat.label}
                 </span>
@@ -1853,7 +1801,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                   </div>
                 </div>
               )}
-              {activeDecision && !openingHand && !declaring && !casting.dividing && (
+              {activeDecision && !manaChoices && !openingHand && !declaring && !casting.dividing && (
                 <DecisionPanel
                   key={activeDecision.decision}
                   decision={activeDecision}
@@ -1896,6 +1844,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                 skipActive={priorityShortcuts.yieldMode !== "none"}
                 skipDisabled={Boolean(
                   declaring ||
+                    releaseHeld ||
+                    activationSource ||
                     activeDecision ||
                     casting.dividing ||
                     source.chooseOpening,
@@ -1913,6 +1863,10 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                 primary={
                   watching
                     ? null
+                    : releaseHeld
+                      ? { label: "Cancel", onActivate: releaseHeld }
+                    : activationSource
+                      ? { label: "Cancel", onActivate: () => setActivation(null) }
                     : declaring
                       ? declaring.primary
                       : hasPriority && !activeDecision && !source.chooseOpening
@@ -1924,12 +1878,21 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                               : snapshot.stack.length > 0
                                 ? "Resolve"
                                 : "Pass",
-                            pending: source.commandPending || pendingPass,
+                            pending: pendingPass || source.commandPending,
                             onActivate: handlePassPriority,
                           }
                         : null
                 }
-                secondary={declaring?.secondary ?? null}
+                secondary={declaring ? declaring.secondary : resolvingStack
+                  ? { label: "Cancel", onActivate: () => setResolveQueue(null) }
+                  : !watching && hasPriority && !activeDecision && !priorityShortcuts.fullControl &&
+                      !priorityShortcuts.holdFullControlOnce && !modalBlockingShortcuts && !source.commandPending &&
+                      snapshot.stack.length > 1
+                    ? { label: "Resolve All", onActivate: () => {
+                        setResolveQueue(snapshot);
+                        handlePassPriority();
+                      } }
+                    : null}
                 status={
                   heartbeat.isWarning
                     ? heartbeat.label
@@ -1957,39 +1920,31 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
           seatPets={source.seatPets}
           seatAppearances={source.seatAppearances}
           faceOf={artFor}
+          marks={activationSource ? new Map([activationSource.handle,
+            ...(activationOptions.length === 1 ? activationOptions[0]?.activation?.paySources ?? [] : [])
+          ].map((handle) => [handle, "gold" as const])) : declaring?.marks ?? reading.marks}
+          castOffers={source.castOffers}
+          attackers={attacks}
+          canActivate={canStartAction && !source.commandPending && !activationSource}
           prints={prints}
-          marks={declaring?.marks ?? reading.marks}
-          isPlayable={(object) =>
-            casting.playable.has(object.handle) ||
-            (hasPriority &&
-              !activeDecision &&
-              !casting.activeSource &&
-              resolveObjectZoneType(snapshot, object) === "command" &&
-              isPlayableFromZone(
-                object,
-                "command",
-                snapshot.viewerSeatId,
-                casting.playable,
-                source.castOffers !== undefined,
-              ))
-          }
+          isPlayable={playableNow}
           presentingHand={presentingHand}
           handTucked={
             casting.prompt !== null || combat.ui !== null || damage !== null
           }
-          targetingActive={casting.prompt !== null || combat.ui !== null}
-          seatSnapActive={
-            casting.ui !== null ||
-            combat.ui !== null ||
-            snapshot.stack.length > 0
-          }
+          targetingActive={casting.prompt !== null || declaring !== null}
+          onChangeView={camera.visit}
+          onLanding={setLanding}
+          handRightInset={dock.handRightInset}
+          onGroup={openZoneCards}
+          quickCamera={Boolean(previewView)}
+          cameraDisabled={Boolean(modalBlockingShortcuts || previewView)}
           hiddenHandHandle={casting.activeSource}
+          pendingLand={source.commandPending ? pendingLand : null}
           targetableSeats={
             casting.ui
               ? casting.targetSeats
-              : combat.ui
-                ? new Set(combat.ui.seatMarks.keys())
-                : undefined
+                : declaring?.offeredSeats
           }
           targetedSeats={
             casting.ui
@@ -2009,8 +1964,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
           onTargetSeat={
             casting.ui
               ? casting.chooseSeat
-              : combat.ui
-                ? (seatId) => void combat.ui?.onSeat(seatId)
+                : declaring
+                ? (seatId) => void declaring.onSeat(seatId)
                 : undefined
           }
           clearBottom={dock.clearBottom}
@@ -2029,56 +1984,41 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
           onLoadProgress={handleLoadProgress}
           onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
           onCard={handleCardAction}
+          onActivatePermanent={handleActivatePermanent}
           onCardPlay={handleCardPlay}
+          onHoldingChange={holdingChanged}
           onCardInspect={handleCardInspect}
-          onCancelTargeting={casting.activeSource ? casting.cancel : undefined}
-          onPile={(pile, seatId) => {
-            const seatLabel = seatNames.get(seatId);
-            const owner =
-              seatId === snapshot.viewerSeatId
-                ? "Your"
-                : seatLabel
-                  ? `${seatLabel}’s`
-                  : "";
-            const board = seatBoard(snapshot, seatId);
-            if (pile === "exile") {
-              openZoneCards(owner ? `${owner} exile` : "Exile", board.exile);
-              return;
-            }
-            if (pile === "graveyard") {
-              openZoneCards(
-                owner ? `${owner} graveyard` : "Graveyard",
-                board.graveyard,
-              );
-              return;
-            }
-            // Universal folded-fan stack browser also supports Library (mixed face-down + revealed cards).
-            const libraryZone = snapshot.zones.find(
-              (zone) => zone.zoneType === "library" && zone.ownerSeatId === seatId,
-            );
-            const cards: StackBrowserCard[] = [];
-            if (libraryZone && libraryZone.visibility !== "hidden") {
-              for (const handle of libraryZone.objects) {
-                const obj = objectByHandle.get(handle) ?? null;
-                cards.push({
-                  id: handle,
-                  object: obj,
-                  faceUp: obj?.identity.kind === "known",
-                });
-              }
-            } else {
-              for (let i = 0; i < board.libraryCount; i += 1) {
-                cards.push({
-                  id: `lib:${seatId}:${i}`,
-                  object: null,
-                  faceUp: false,
-                });
-              }
-            }
-            openStackBrowser(owner ? `${owner} library` : "Library", cards, seatId);
-          }}
+          onCancelTargeting={abilityTarget.ui ? abilityTarget.cancel : casting.activeSource ? casting.cancel : undefined}
+          onPile={(zone, seatId, back) => openPile({zone, seatId, back})}
         />
 
+        {activeDecision && manaChoices ? (
+          <PermanentActions
+            key={activeDecision.decision}
+            source={manaOrigin?.handle ?? null}
+            origin={manaOrigin?.rect ?? null}
+            follow={follow}
+            pending={source.commandPending}
+            actions={{ kind: "color", options: manaChoices, choose: (option) =>
+              void source.sendAction({ kind: "choose", decision: activeDecision.decision, response: { kind: "option", option } }) }}
+          />
+        ) : activationSource && activation ? (
+          <PermanentActions
+            source={activationSource.handle}
+            origin={activation.rect}
+            follow={follow}
+            pending={source.commandPending}
+            actions={{
+              kind: "activate", abilities: activationOptions,
+              cancel: () => setActivation(null),
+              choose: (ability) => {
+                if (ability.kind === "mana" && activation) setManaOrigin({ ...activation, view: snapshot });
+                setActivation(null);
+                activateAbility(activationSource, ability);
+              },
+            }}
+          />
+        ) : null}
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
           <div className={s.devOverlayBar} role="region" aria-label="Developer scene status">
             {effectiveFreeLook && (
@@ -2105,6 +2045,7 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         )}
         {openingHand && (
           <OpeningHand
+            prints={prints}
             hidden={!presentingHand}
             key={openingHand.decision}
             decision={openingHand}
@@ -2112,7 +2053,6 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
               <RollResults opening={source.opening} compact />
             )}
             cards={objectsIn(zoneByType.viewerHand)}
-            prints={prints}
             pending={source.commandPending}
             faceOf={artFor}
             inspect={handleCardInspect}
@@ -2121,7 +2061,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
             })}
           />
         )}
-        <CombatLines lines={declaring?.lines ?? []} follow={follow} />
+        <ManaFlight player={viewerPlayer} origin={manaOrigin} fast={preferences.spikeFastMode} />
+        <CombatLines lines={declaring?.lines ?? combat.confirmed} follow={follow} />
         <CastPrompt prompt={casting.prompt} />
         <DamagePills
           pills={damage?.pills ?? casting.pills}
@@ -2155,26 +2096,28 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
                 };
               });
             if (stackCards.length > 0) {
-              openStackBrowser("Stack", stackCards);
+              openPile({title:"Stack", cards:stackCards});
             }
           }}
-          pending={null}
+          pending={casting.pending}
+          activationPayment={activationPayment}
+          castOrigin={castOrigin}
+          fastMode={preferences.spikeFastMode}
           targets={
             casting.stackTargets.size > 0
               ? { ids: casting.stackTargets, choose: casting.chooseStack }
-              : null
+              : abilityTarget.stack
           }
-          locked={casting.ui !== null}
+          locked={casting.ui !== null || abilityTarget.ui !== null || !!releaseHeld}
+          suspended={!!releaseHeld || !!activationSource || !!manaChoices}
           aside={casting.sourceFace !== null}
-          isViewerTurn={isViewerTurn}
           follow={follow}
           clearBottom={dock.clearBottom}
         />
         <CastSource
           view={casting.sourceFace}
-          stackCount={stackPartition.side.length}
-          frontStackCount={stackPartition.front.length}
-          isViewerTurn={isViewerTurn}
+          stackCount={snapshot.stack.length}
+          fastMode={preferences.spikeFastMode}
           showCursorArrow={casting.showCursorArrow}
           lockedTargets={casting.lockedTargets}
           castOrigin={castOrigin}
@@ -2192,6 +2135,8 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         )}
         <TableChat
           open={chatOpen}
+          matchId={source.matchId}
+          humanOpponents={source.humanOpponents}
           messages={source.chat.messages}
           send={source.chat.send}
           watching={watching}
@@ -2234,27 +2179,34 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         }}
       />
 
-      {/* Direct Up-In-Your-Face Card Inspection (right-click any card; left-click multi-ability permanents) */}
+      {/* Inspection is read-only until the player chooses an action. */}
       <CardInspectOverlay
         object={inspected}
+        sourceRect={inspection?.rect}
         prints={prints}
+        fromPile={Boolean(pileView)}
         artUrl={inspected ? artFor(inspected) : undefined}
-        hasPriority={hasPriority && !activeDecision && !declaring}
-        canActivateAbilities={Boolean(
-          inspected &&
-            (inspected.controllerSeatId ?? inspected.ownerSeatId) ===
-              snapshot.viewerSeatId,
-        )}
+        hasPriority={canStartAction}
+        abilities={
+          inspected
+            ? inspectionAbilities(inspected, inspectedZoneType, snapshot.viewerSeatId)
+            : []
+        }
         commandPending={source.commandPending}
         canCastOrPlay={inspectedCanCastOrPlay}
         castOrPlayLabel={
           inspected ? castPlayLabel(inspected, inspectedZoneType) : "Cast"
         }
-        onCastOrPlay={(obj) => castOrPlayObject(obj, null)}
+        onCastOrPlay={(obj) => { setPile(null); castOrPlayObject(obj, null); }}
         specialActions={inspectedSpecialActions}
-        onSpecialAction={handleSpecialAction}
-        onActivateAbility={activateAbility}
-        onClose={() => setInspectedHandle(null)}
+        onSpecialAction={(obj, action) => { setPile(null); handleSpecialAction(obj,action); }}
+        onActivateAbility={(obj, ability) => {
+          if (ability.kind === "mana" && inspection?.rect)
+            setManaOrigin({ handle: obj.handle, rect: inspection.rect, view: snapshot });
+          setPile(null);
+          activateAbility(obj, ability);
+        }}
+        onClose={() => setInspection(null)}
       />
 
       <ActionSheet
@@ -2271,15 +2223,14 @@ function LiveMatch({ source, room }: { source: ReadyMatch; room: TableRoom }): R
         open={pileView !== null}
         title={pileView?.title ?? "Zone"}
         cards={pileView?.cards ?? []}
-        prints={prints}
-        seatId={pileView?.seatId}
-        appearances={source.seatAppearances}
         faceOf={artFor}
-        onSelectCard={(obj) => {
-          setPileView(null);
-          setInspectedHandle(obj.handle);
-        }}
-        onClose={() => setPileView(null)}
+        inspecting={Boolean(inspected)}
+        prints={prints}
+        appearances={source.seatAppearances}
+        appearance={pileAppearance}
+        libraryBack={pile && "zone" in pile ? pile.back : undefined}
+        onSelectCard={handleCardInspect}
+        onClose={() => setPile(null)}
       />
 
       {/* Leave / Concede confirmation */}

@@ -98,6 +98,9 @@ const OnboardingRoute = lazy(() =>
 const PatreonReturnRoute = lazy(() =>
   routeLoaders.patreonReturn().then((m) => ({ default: m.PatreonReturnRoute })),
 );
+const ModerationPage = lazy(() =>
+  routeLoaders.moderation().then((m) => ({ default: m.ModerationPage })),
+);
 
 /** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
 const lazyRoute = (element: ReactElement): ReactElement => (
@@ -248,6 +251,7 @@ const router = createBrowserRouter(
         },
         { path: "league/standings", element: gated(<StandingsRoute />) },
         { path: "league/history", element: gated(<HistoryRoute />) },
+        { path: "moderation", element: gated(<ModerationPage />) },
         {
           path: "league/history/:matchId",
           handle: immersive,

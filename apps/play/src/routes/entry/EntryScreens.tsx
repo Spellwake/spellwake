@@ -333,15 +333,28 @@ export function CodeScreen({
   );
 }
 
-/** AE-07: waiting on the account, or a return that could not be completed. */
-export function ReturnScreen({
-  state,
-  onBack,
-}: {
-  state: "checking" | "failed" | "original-method";
-  /** Ends the tentative session and returns to sign-in. */
-  onBack: () => void;
-}): ReactElement {
+/** An outage can retry the same session. Only a rejected return goes back. */
+export function ReturnScreen(
+  props:
+    | { state: "checking" | "failed" | "original-method"; onBack: () => void }
+    | { state: "unavailable"; pending: boolean; onReconnect: () => void },
+): ReactElement {
+  if (props.state === "unavailable")
+    return (
+      <EntryCard
+        title="Can’t reach Spellwake"
+        lede="We’ll keep trying to reconnect."
+      >
+        <ActionButton
+          className={s.submit}
+          pending={props.pending}
+          onClick={props.onReconnect}
+        >
+          Reconnect
+        </ActionButton>
+      </EntryCard>
+    );
+  const { state, onBack } = props;
   if (state === "checking")
     return <EntryCard title="Signing you in" loadingMark />;
   return (

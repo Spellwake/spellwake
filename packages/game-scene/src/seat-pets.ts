@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
+import { seatLanes, type SeatPlaymatWorldPose } from "./seat-seals-3d";
 import { petForId, type PetSpec, type SeatPet } from "./pets";
 
 /** Share geometry and texture memory across matching seats, with independent poses. */
@@ -33,13 +33,10 @@ export function seatPets(
       }
       const scale = T.MathUtils.clamp(mat.mh * 0.071, 0.5, 1.05);
       pet.root.scale.setScalar(scale);
-      // The right-hand corner is clear of the portrait seal, hand and dice.
-      const sign = mat.cz < 0 ? -1 : 1;
-      pet.root.position.set(
-        mat.cx + mat.mw * 0.5 - 1.8 * scale,
-        0.06 + 0.38 * scale,
-        mat.cz + sign * (mat.mh * 0.5 - (sign < 0 ? 2.86 : 1.73) * scale),
-      );
+      // Mirror the seal's lane across the physical hand. Neither end of
+      // the battlefield is available for a pet once lands and piles fill it.
+      const { petX, petZ: z } = seatLanes(mat);
+      pet.root.position.set(petX, 0.06 + 0.38 * scale, z);
     }
   }
   function sync(

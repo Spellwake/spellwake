@@ -3443,6 +3443,8 @@ pub enum SubjectStaticRule {
     CanBlockOrBeBlockedOnlyBy(Box<ObjectFilter>),
     /// Unstable (`Yet Another Aether Vortex`): object is also on the battlefield under its owner's control.
     AlsoOnBattlefieldUnderOwnersControl,
+    /// This creature must block if able. AllMustBlock instead attracts blockers to an attacker.
+    MustBlockEachCombatIfAble,
 }
 
 /// Scope of attachments retained by a `"This effect doesn't remove ..."` clause.

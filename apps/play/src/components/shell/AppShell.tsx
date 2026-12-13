@@ -31,6 +31,7 @@ import {
 import { GlobalUtilities } from "./GlobalUtilityCluster";
 import { AppHeader } from "./AppHeader";
 import { ActiveSessionBar } from "./ActiveSessionBar";
+import { AccountRestrictionsNotice } from "../../routes/moderation/AccountRestrictionsDialog";
 import {
   MessagesOverlay,
   useMessagesParam,
@@ -231,6 +232,7 @@ export function AppShell(): ReactElement {
                   />
                 )}
                 <ActiveSessionBar signOut={signOut} />
+                <AccountRestrictionsNotice />
               </div>
             )}
             <div className={s.workspace}>

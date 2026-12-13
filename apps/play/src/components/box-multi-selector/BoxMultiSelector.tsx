@@ -175,6 +175,10 @@ export function DeckMultiSelector({
   searchPlaceholder?: string;
   emptyMessage?: string;
 }): ReactElement {
+  const selectedLookup = useMemo(
+    () => (selectedIds instanceof Set ? selectedIds : new Set(selectedIds)),
+    [selectedIds],
+  );
   const options = useMemo<BoxMultiOption[]>(
     () =>
       decks.map((deck) => {
@@ -187,7 +191,7 @@ export function DeckMultiSelector({
           title: deck.name,
           subtitle: deck.formatName ?? null,
           ...(deck.formatName ? { keywords: deck.formatName } : {}),
-          disabled: Boolean(deck.hasIssues),
+          disabled: Boolean(deck.hasIssues) && !selectedLookup.has(deck.id),
           leading: (
             <DeckBoxStill
               appearance={appearance}
@@ -201,7 +205,7 @@ export function DeckMultiSelector({
             : {}),
         };
       }),
-    [decks],
+    [decks, selectedLookup],
   );
 
   return (

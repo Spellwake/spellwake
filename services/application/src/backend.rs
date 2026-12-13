@@ -53,7 +53,9 @@ impl RpcDiagnosticError {
         match self {
             Self::Transport(_) => true,
             Self::Http { status, pg_code } => {
-                *status == 429 || *status >= 500 || pg_code.as_deref() == Some("57014")
+                *status == 429
+                    || *status >= 500
+                    || matches!(pg_code.as_deref(), Some("57014" | "40001" | "40P01"))
             }
             Self::Configuration | Self::Decode(_) => false,
         }
@@ -123,6 +125,17 @@ impl BackendClient {
         name: &str,
         payload: &Value,
     ) -> Result<T, RpcDiagnosticError> {
+        const MAX_JSON: u64 = 1024 * 1024;
+        self.rpc_bounded_diagnostic(name, payload, MAX_JSON)
+    }
+
+    /// Invoke a trusted RPC with an explicit response size bound and safe diagnostic error.
+    pub(crate) fn rpc_bounded_diagnostic<T: DeserializeOwned>(
+        &self,
+        name: &str,
+        payload: &Value,
+        maximum_bytes: u64,
+    ) -> Result<T, RpcDiagnosticError> {
         let request = self
             .http
             .rpc(name)
@@ -131,7 +144,16 @@ impl BackendClient {
             .timeout(Duration::from_secs(60))
             .json(payload)
             .send()
-            .map_err(|_| RpcDiagnosticError::Transport("send"))?;
+            .map_err(|err| {
+                let stage = if err.is_timeout() {
+                    "timeout"
+                } else if err.is_connect() {
+                    "connect"
+                } else {
+                    "send"
+                };
+                RpcDiagnosticError::Transport(stage)
+            })?;
         let status = response.status();
         if !status.is_success() {
             let pg_code = bounded_body(response, 4096)
@@ -147,7 +169,10 @@ impl BackendClient {
                 pg_code,
             });
         }
-        read_json_body(response).map_err(|_| RpcDiagnosticError::Decode("json"))
+        read_json_body_bounded(response, maximum_bytes).map_err(|err| match err {
+            BackendError::RequestCause { stage, .. } => RpcDiagnosticError::Decode(stage),
+            _ => RpcDiagnosticError::Decode("json"),
+        })
     }
 
     /// Read a domain's explicitly bounded source response without widening the

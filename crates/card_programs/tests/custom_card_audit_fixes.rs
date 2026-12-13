@@ -179,6 +179,44 @@ fn lightning_blade_sacrifices_attached_host_not_any_equipped_creature() {
 }
 
 #[test]
+fn grand_melee_requires_each_blocker_without_attracting_every_blocker_to_each_attacker() {
+    use spellwake_engine::characteristics::BlockingRestriction;
+
+    let result = compile_single(
+        "normal",
+        "Grand Melee",
+        Some("{3}{R}"),
+        "Enchantment",
+        "All creatures attack each combat if able.\nAll creatures block each combat if able.",
+        None,
+        None,
+    );
+    assert!(
+        result.report.stage2_playable,
+        "{:?}",
+        result.report.diagnostics
+    );
+    let program = result.program.expect("Grand Melee program");
+    let restrictions: Vec<_> = program
+        .continuous
+        .iter()
+        .chain(&program.additional_battlefield_abilities)
+        .filter_map(|ability| match ability {
+            StaticContinuousAbility::Battlefield { parts, .. } => Some(&parts.0),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|part| match part {
+            StaticPart::BlockingRestriction(rule) => Some(rule),
+            _ => None,
+        })
+        .collect();
+
+    assert!(restrictions.contains(&&BlockingRestriction::MustBlockEachCombatIfAble));
+    assert!(!restrictions.contains(&&BlockingRestriction::AllDefendingCreaturesMustBlock));
+}
+
+#[test]
 fn scale_mail_splits_fixed_toughness_from_scaled_power() {
     let res = compile_single(
         "normal",

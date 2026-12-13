@@ -29,22 +29,178 @@ import {
   buildSuspendAction,
   buildTransmuteAction,
   buildTurnFaceUpAction,
+  canPlayNow,
   castPlayLabel,
   classifyAbility,
   detectSpecialActions,
   emblemLabel,
   formatFaceUpCost,
-  isActivatableAbility,
+  inspectionAbilities,
   isActivatableEmblem,
   isPlayableFromZone,
   resolveObjectZoneType,
+  singleBattlefieldAbility,
+  abilityActionLabel,
+  requiresSourceTap,
 } from "./action-wiring";
-import { layoutTable } from "./table-model";
+import { combatTokenSlot, layoutTable } from "./table-model";
+import { canFollowPayment, continuePayment, currentObject, paymentOffer, paymentPreviewSources, paymentTaps, plannedColor, sameStackPrefix } from "./automatic-payment";
 
 const VIEWER_SEAT = "11111111-1111-4111-8111-111111111111";
 const OPPONENT_SEAT = "22222222-2222-4222-8222-222222222222";
 const GAME_ID = "33333333-3333-4333-8333-333333333333";
 const CONTEXT_ID = "44444444-4444-4444-8444-444444444444";
+
+test("a block link can keep its token slot without identifying a command target", () => {
+  const view = (handles: string[]) => {
+    const snapshot = makeSnapshot(handles.map((handle) => {
+      const card = makeObject({ handle, zone: "z:bf", tapped: true });
+      if (card.identity.kind === "known") card.identity.characteristics.typeLine = "Token Creature";
+      return card;
+    }));
+    snapshot.turn!.phase = "combat";
+    snapshot.turn!.step = "declare-blockers";
+    return snapshot;
+  };
+  const before = view(["a", "b", "c"]);
+  const now = view(["x", "y", "z"]);
+  expect(currentObject(before, now, "b")).toBeUndefined();
+  expect(combatTokenSlot(before, now, "b")?.handle).toBe("y");
+  expect(combatTokenSlot(before, view(["x", "y"]), "b")).toBeUndefined();
+  now.visibleObjects[0]!.tapped = false;
+  expect(combatTokenSlot(before, now, "b")).toBeUndefined();
+});
+
+describe("authoritative mana steps", () => {
+  test("keeps a remaining source lit across a color choice until the new plan supersedes it", () => {
+    const start = makeSnapshot([makeObject({ handle: "land1", zone: "z:bf" })]);
+    const next = makeSnapshot([makeObject({ handle: "land2", zone: "z:bf" })]);
+    next.basis.revision = "2";
+    expect(paymentPreviewSources(start, next, "spell2", ["land1"])).toEqual(["land2"]);
+    next.castOffers = [{ source: "spell2", cost: "{1}", paySources: [] }];
+    expect(paymentPreviewSources(start, next, "spell2", ["land1"])).toEqual([]);
+  });
+
+  test("uses the verified ability even when it is second, stops on ambiguous legacy offers", () => {
+    const land = makeObject({ handle: "land", zone: "z:bf", abilities: [
+      { kind: "mana", handle: "white", label: "Mana ability" },
+      { kind: "mana", handle: "blue", label: "Mana ability" },
+    ] });
+    const view = makeSnapshot([land]);
+    const legacy = { source: "spell", cost: "{U}", paySources: ["land"] };
+    const taps = [{ source: "land", ability: "blue" }];
+    expect(paymentTaps(view, legacy)).toBeNull();
+    expect(paymentTaps(view, { ...legacy, taps })).toEqual(taps);
+    expect(paymentTaps(view, { ...legacy, taps: [{ source: "land", ability: "stale" }] })).toBeNull();
+    expect(paymentTaps(view, { ...legacy, taps: [...taps, ...taps] })).toBeNull();
+  });
+  test("keeps a color prompt on the tapped permanent and refreshes the remaining payment", () => {
+    const view = (id: string) => {
+      const snap = makeSnapshot([
+        makeObject({ handle: "spell" + id, zone: "z:hand:v" }),
+        makeObject({ handle: "signet" + id, zone: "z:bf", tapped: id !== "1", abilities: [
+          { kind: "mana", handle: "choose" + id, label: "Mana ability" },
+        ] }),
+      ]);
+      snap.basis.revision = id;
+      return snap;
+    };
+    const start = view("1"), choosing = view("2"), paid = view("3");
+    start.castOffers = [{ source: "spell1", cost: "{U}", paySources: ["signet1"],
+      taps: [{ source: "signet1", ability: "choose1", chosenColor: "blue" }] }];
+    const action = { kind: "cast-untargeted", source: "spell1", payment: null } as const;
+    expect(canFollowPayment(start, action)).toBe(true);
+    const [tap] = paymentTaps(start, paymentOffer(start, action)!)!;
+    expect(currentObject(start, choosing, tap!.source)?.handle).toBe("signet2");
+    choosing.decisions = [{
+      decision: "color2", visibility: "responding-seat", deadlineAt: null, kind: "mana-color",
+      basis: choosing.basis, respondingSeatIds: [VIEWER_SEAT],
+      domain: { kind: "options", query: null, options: [
+        { handle: "r2", label: "Red" }, { handle: "u2", label: "Blue" },
+      ] },
+    }];
+    expect(continuePayment(start, choosing, action)).toBeNull();
+    expect(plannedColor(choosing.decisions[0]!, tap!)).toEqual({
+      kind: "choose", decision: "color2", response: { kind: "option", option: "u2" },
+    });
+    const payment = { spend: [{ amount: "1", color: "blue" as const }] };
+    paid.castOffers = [{ source: "spell3", cost: "{U}", paySources: [], payment }];
+    const next = continuePayment(start, paid, action);
+    expect(next).toEqual({ ...action, source: "spell3" });
+    expect(paymentOffer(paid, next!)?.payment).toEqual(payment);
+    expect(currentObject(start, paid, tap!.source)?.handle).toBe("signet3");
+  });
+  test("answers exactly the approved color, never an unrelated decision", () => {
+    const decision: PlayerSnapshot["decisions"][number] = {
+      decision: "color", visibility: "responding-seat", deadlineAt: null, kind: "mana-color",
+      basis: makeSnapshot([]).basis, respondingSeatIds: [VIEWER_SEAT],
+      domain: { kind: "options", query: null, options: [
+        { handle: "u", label: "Blue" }, { handle: "b", label: "Black" },
+      ] },
+    };
+    const tap = { source: "land", ability: "choose" };
+    expect(plannedColor(decision, tap)).toBeNull();
+    expect(plannedColor(decision, { ...tap, chosenColor: "red" })).toBeNull();
+    expect(plannedColor(decision, { ...tap, chosenColor: "black" })).toEqual({
+      kind: "choose", decision: "color", response: { kind: "option", option: "b" },
+    });
+    expect(plannedColor({ ...decision, kind: "mulligan" }, { ...tap, chosenColor: "black" })).toBeNull();
+  });
+  test("continues a targeted cast with fresh references and rejects duplicate or revoked targets", () => {
+    const view = (suffix: string) => {
+      const snap = makeSnapshot([
+        makeObject({ handle: "spell" + suffix, zone: "z:hand:v" }),
+        makeObject({ handle: "creature" + suffix, zone: "z:bf" }),
+      ]);
+      snap.castOffers = [{ source: "spell" + suffix, cost: "{U}",
+        targets: [{ kind: "object", handle: "creature" + suffix }] }];
+      return snap;
+    };
+    const before = view("1");
+    const after = view("2");
+    const action = { kind: "cast-targeted", source: "spell1", payment: null,
+      target: { kind: "object", handle: "creature1" } } as const;
+    expect(canFollowPayment(before, action)).toBe(true);
+    expect(continuePayment(before, after, action)).toEqual({
+      ...action, source: "spell2", target: { kind: "object", handle: "creature2" },
+    });
+    expect(continuePayment(before, { ...after, castOffers: [] }, action)).toBeNull();
+    after.visibleObjects.push(makeObject({ handle: "another", zone: "z:bf" }));
+    expect(continuePayment(before, after, action)).toBeNull();
+    before.visibleObjects.push(makeObject({ handle: "copy", zone: "z:hand:v" }));
+    expect(canFollowPayment(before, action)).toBe(false);
+  });
+  test("Resolve All follows a shrinking stack and stops for growth, changed targets or a timeline change", () => {
+    const next = (id: string) => {
+      const snapshot = makeSnapshot([makeObject({ handle: "stack-card" + id, zone: "z:stack" })]);
+      snapshot.stack = [{ handle: "entry" + id, controllerSeatId: VIEWER_SEAT,
+        sourceObject: "stack-card" + id, label: "Spell", targets: [{ kind: "seat", seatId: OPPONENT_SEAT }],
+        unavailableTargets: "0" }];
+      return snapshot;
+    };
+    const full = next("1");
+    full.stack.push({ ...full.stack[0]!, handle: "counter" });
+    const shrunk = next("2");
+    expect(sameStackPrefix(full, shrunk)).toBe(true);
+    expect(sameStackPrefix(shrunk, full)).toBe(false);
+    expect(sameStackPrefix(full, { ...shrunk, stack: [] })).toBe(false);
+    expect(sameStackPrefix(full, { ...shrunk, basis: { ...shrunk.basis, epoch: "1" } })).toBe(false);
+    shrunk.stack[0]!.targets = [{ kind: "seat", seatId: VIEWER_SEAT }];
+    expect(sameStackPrefix(full, shrunk)).toBe(false);
+  });
+  test("retains a specific standard ability and its verified payment after a tap", () => {
+    const view = (suffix: string) => makeSnapshot([makeObject({
+      handle: "source" + suffix, zone: "z:bf", abilities: [{
+        kind: "activated-untargeted", handle: "buff" + suffix, label: "Activated ability",
+        activation: { source: "source" + suffix, cost: "", payment: { spend: [{ amount: "1", color: "red" }] } },
+      }],
+    })]);
+    const action = { kind: "activate-untargeted-ability", source: "source1", ability: "buff1", payment: null } as const;
+    expect(continuePayment(view("1"), view("2"), action)).toEqual({
+      ...action, source: "source2", ability: "buff2",
+    });
+  });
+});
 
 function makeObject(
   overrides: Partial<PlayerObject> & { handle: string; zone: string },
@@ -215,6 +371,37 @@ function makeSnapshot(objects: PlayerObject[]): PlayerSnapshot {
 }
 
 describe("non-hand zone playability & casting", () => {
+  test("only a current offer makes a shortcut or land actionable", () => {
+    const emptyOffers = new Set<string>();
+    const commander = makeObject({ handle: "captain", zone: "z:cmd" });
+    const exiled = makeObject({
+      handle: "impulse",
+      zone: "z:exile",
+      mayPlayFromExile: true,
+    });
+    const land = makeObject({ handle: "mountain", zone: "z:hand:v" });
+    land.publicProperties!.cardTypes = ["land"];
+    const snapshot = makeSnapshot([commander, exiled, land]);
+    for (const obj of [commander, exiled]) {
+      expect(canPlayNow(obj, snapshot, emptyOffers)).toBe(false);
+      expect(canPlayNow(obj, snapshot, new Set([obj.handle]))).toBe(true);
+    }
+    expect(canPlayNow(land, snapshot, emptyOffers)).toBe(true);
+    expect(canPlayNow(land, { ...snapshot, turn: null }, emptyOffers)).toBe(
+      false,
+    );
+    expect(
+      canPlayNow(land, { ...snapshot, landPlayOffers: [] }, emptyOffers),
+    ).toBe(false);
+    expect(
+      canPlayNow(
+        land,
+        { ...snapshot, landPlayOffers: [land.handle] },
+        emptyOffers,
+      ),
+    ).toBe(true);
+  });
+
   test("exile cards with play permissions, foretell, plot, warp, or castOffer are playable", () => {
     const emptyOffers = new Set<string>();
     const impulse = makeObject({
@@ -380,11 +567,11 @@ describe("non-hand zone playability & casting", () => {
     );
     expect(cmdPlacement?.zone).toBe("command");
     expect(bfPlacement?.zone).toBe("battlefield");
-    expect(cmdPlacement!.x).toBeGreaterThan(bfPlacement!.x);
+    expect(cmdPlacement!.x).toBeLessThan(bfPlacement!.x);
     expect(cmdPlacement!.y).toBeGreaterThan(bfPlacement!.y);
   });
 
-  test("partners share the near right, clear of each other, lands and the mirrored command zone", () => {
+  test("partners sit left of the local hand and the opposite commander mirrors them", () => {
     const creature = makeObject({ handle: "attacker", zone: "z:bf" });
     const snapshot = makeSnapshot([
       creature,
@@ -401,9 +588,20 @@ describe("non-hand zone playability & casting", () => {
         { ...snapshot, turn: null }, { kind: "seat", seatId: OPPONENT_SEAT }, stage,
       );
       const find = (key: string) => placements.find((p) => p.key === key)!;
-      expect(find("first").x - find("second").x).toBeGreaterThan(find("first").width);
-      expect(find("second").x - find("land").x).toBeGreaterThan(find("land").width * 1.2);
-      expect(find("opponent").x).toBeLessThan(stage.width / 2);
+      expect(find("first").inHandFan).toBe(true);
+      expect(find("second").inHandFan).toBe(true);
+      const joint = (find("opening").x - find("first").x) / find("opening").width;
+      expect(joint).toBeGreaterThan(1);
+      expect(joint).toBeLessThan(1.3);
+      const overlap = (find("first").x - find("second").x) / find("first").width;
+      expect(overlap).toBeGreaterThan(0.5);
+      expect(overlap).toBeLessThan(0.85);
+      expect(find("first").y).toBeGreaterThan(find("opening").y);
+      expect(find("second").y).toBeGreaterThan(find("first").y);
+      expect(find("second").x - find("second").width * 0.65).toBeGreaterThan(0);
+      expect(find("opponent").inHandFan).toBeUndefined();
+      expect(find("opponent").opponentFan).toBe(true);
+      expect(find("opponent").x).toBeGreaterThan(stage.width / 2);
       expect(find("opponent").y).toBeLessThan(find("attacker").y);
       expect(find("opening").seatId).toBe(VIEWER_SEAT);
     }
@@ -470,7 +668,7 @@ describe("special actions & land entry choices validate against playerActionSche
           name: "Special Tester",
           typeLine: "Sorcery",
           rulesText:
-            "Disguise {3}\nForetell {1}{U}\nPlot {2}{U}\nSuspend 3—{U}\nChannel — {1}{G}, Discard Special Tester: Destroy target artifact.",
+            "Disguise {3}\nForetell {1}{U}\nPlot {2}{U}\nSuspend 3—{U}\nYou may discard this card any time you could cast an instant.",
           manaCost: "{3}{U}",
           printedPower: null,
           printedToughness: null,
@@ -587,6 +785,123 @@ describe("special actions & land entry choices validate against playerActionSche
 });
 
 describe("activated ability classification & command construction", () => {
+  const mana = { handle: "mana", kind: "mana", label: "Mana ability" } as const;
+  const island = makeObject({
+    handle: "island",
+    zone: "z:bf",
+    publicProperties: {
+      cardTypes: ["land"], supertypes: ["basic"], landTypes: ["Island"],
+      colors: [], keywords: [], creatureTypes: [], power: null, toughness: null,
+    },
+    abilities: [mana, { handle: "trigger", kind: "triggered", label: "Triggered ability" }],
+  });
+  const click = (object: PlayerObject) => singleBattlefieldAbility(object, makeSnapshot([object]));
+
+  test("primary click taps a single basic land and never repeats it when tapped", () => {
+    expect(click(island)).toBe(mana);
+    expect(classifyAbility(island, click(island)!)).toEqual({
+      kind: "direct", action: { kind: "activate-mana", source: "island", ability: "mana" },
+    });
+    expect(abilityActionLabel(mana)).toBe("Add mana");
+    expect(click({ ...island, tapped: true })).toBeNull();
+    expect(inspectionAbilities({ ...island, tapped: true }, "battlefield", VIEWER_SEAT)).toEqual([]);
+  });
+
+  test("no shortcut for the wrong zone, controller, exhausted or ambiguous abilities", () => {
+    expect(click({ ...island, zone: "z:hand:v" })).toBeNull();
+    expect(click({ ...island, controllerSeatId: OPPONENT_SEAT })).toBeNull();
+    expect(click({ ...island, abilities: [{ ...mana, exhausted: true }] })).toBeNull();
+    expect(click({ ...island, abilities: [mana, { ...mana, handle: "other" }] })).toBeNull();
+    expect(click({ ...island, abilities: [] })).toBeNull();
+  });
+
+  test("one non-mana ability routes by native target kind even with identical labels", () => {
+    const ability = { kind: "activated", handle: "aim", label: "Activated ability" } as const;
+    const object = makeObject({ handle: "permanent", zone: "z:bf", abilities: [ability] });
+    expect(classifyAbility(object, click(object)!)).toEqual({ kind: "target", multi: false });
+    object.abilities = [{ ...ability, kind: "activated-untargeted" }];
+    expect(classifyAbility(object, click(object)!)).toMatchObject({
+      kind: "direct", action: { kind: "activate-untargeted-ability", source: "permanent" },
+    });
+  });
+
+  test("a tapped permanent can still have a non-tap ability", () => {
+    const object = makeObject({ handle: "stone", zone: "z:bf", tapped: true, abilities: [mana] });
+    if (object.identity.kind !== "known") throw new Error("Expected a visible stone");
+    object.identity.characteristics.rulesText = "Sacrifice this artifact: Add {C}.";
+    expect(requiresSourceTap(object, mana)).toBe(false);
+    expect(click(object)).toBe(mana);
+    object.identity.characteristics.rulesText = "{T}: Add {C}.";
+    expect(click(object)).toBeNull();
+  });
+
+  test("inspection separates hand abilities from permanent abilities and respects control", () => {
+    const card = makeObject({
+      handle: "obj:source",
+      zone: "z:hand:v",
+      abilities: [
+        {
+          handle: "fetch",
+          kind: "activated-untargeted",
+          label: "Activated ability",
+        },
+        { handle: "equip", kind: "activated", label: "Activated ability" },
+        { handle: "mana", kind: "mana", label: "Mana ability" },
+        { handle: "cycle", kind: "cycling", label: "Cycling {2}" },
+        { handle: "transmute", kind: "transmute", label: "Transmute" },
+        { handle: "ninja", kind: "ninjutsu", label: "Ninjutsu" },
+        {
+          handle: "used",
+          kind: "activated",
+          label: "Exhaust",
+          exhausted: true,
+        },
+        {
+          handle: "trigger",
+          kind: "triggered",
+          label: "Whenever this attacks",
+        },
+        { handle: "static", kind: "continuous", label: "Flying" },
+      ],
+    });
+    const handles = (zone: Parameters<typeof inspectionAbilities>[1]) =>
+      inspectionAbilities(card, zone, VIEWER_SEAT).map((a) => a.handle);
+    expect(handles("hand")).toEqual(["cycle", "transmute", "ninja"]);
+    expect(handles("battlefield")).toEqual(["fetch", "equip", "mana"]);
+    expect(handles("command")).toEqual([]);
+    expect(handles(null)).toEqual([]);
+    expect(inspectionAbilities(card, "hand", OPPONENT_SEAT)).toEqual([]);
+    expect(inspectionAbilities(card, "battlefield", OPPONENT_SEAT)).toEqual([]);
+    const borrowed = { ...card, controllerSeatId: OPPONENT_SEAT };
+    expect(inspectionAbilities(borrowed, "battlefield", VIEWER_SEAT)).toEqual(
+      [],
+    );
+    expect(
+      inspectionAbilities(borrowed, "battlefield", OPPONENT_SEAT),
+    ).toHaveLength(3);
+  });
+
+  test("Channel is an activation, not a special discard, and commander ninjutsu survives", () => {
+    const card = makeObject({ handle: "obj:source", zone: "z:hand:v" });
+    if (card.identity.kind !== "known")
+      throw new Error("Expected known test card");
+    card.identity.characteristics.rulesText =
+      "Channel — {1}{G}, Discard this card: Destroy target artifact.";
+    card.abilities = [
+      { handle: "channel", kind: "activated", label: "Activated ability" },
+      { handle: "mana", kind: "mana", label: "Mana ability" },
+    ];
+    expect(
+      inspectionAbilities(card, "hand", VIEWER_SEAT).map((a) => a.handle),
+    ).toEqual(["channel"]);
+    expect(detectSpecialActions(card, "hand", VIEWER_SEAT)).toEqual([]);
+    card.identity.characteristics.rulesText = "Commander ninjutsu {U}{B}";
+    card.abilities = [{ handle: "ninja", kind: "ninjutsu", label: "Ninjutsu" }];
+    expect(inspectionAbilities(card, "command", VIEWER_SEAT)).toEqual(
+      card.abilities,
+    );
+  });
+
   test("classifies every ability kind accurately and filters triggered/continuous", () => {
     const walker = makeObject({
       handle: "obj:pw1",
@@ -692,20 +1007,6 @@ describe("activated ability classification & command construction", () => {
       }),
     ).toEqual({ kind: "cost-objects", needsTarget: false });
 
-    expect(
-      isActivatableAbility({
-        handle: "ab:trig",
-        kind: "triggered",
-        label: "Whenever ~ enters, draw a card.",
-      }),
-    ).toBe(false);
-    expect(
-      isActivatableAbility({
-        handle: "ab:cont",
-        kind: "continuous",
-        label: "Creatures you control get +1/+1.",
-      }),
-    ).toBe(false);
   });
 
   test("all constructed ability and emblem actions pass playerActionSchema", () => {

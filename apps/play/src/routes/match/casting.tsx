@@ -8,6 +8,7 @@ import {
   type ReactElement,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { controlMotion } from "@spellwake/ui/motion";
 import {
   ActionButton,
   ManaCost,
@@ -56,9 +57,18 @@ import {
   resolveAnchorTargetPoint,
   type CurvedArrowGeom,
 } from "./arrows";
+import { TargetArrows } from "./TargetArrows";
 import type { CardMark, CombatUi, SeatMark } from "./combat";
 import type { DamagePill } from "./damage";
-import { useFrontPilePlace, usePilePlace } from "./stack";
+import {
+  pendingInView,
+  remainingPaymentSources,
+  submittedSpell,
+  type CastOrigin,
+  type PendingSpell,
+} from "../../match/stack-layout";
+import { usePilePlace, useStackPlace } from "./stack";
+import { currentObject, paymentPreviewSources } from "../../match/automatic-payment";
 import * as sheet from "./action-sheet.css";
 import * as s from "./match-table.css";
 
@@ -79,6 +89,8 @@ export interface Casting {
   chooseStack: (handle: string) => void;
   /** The card handle currently lifted out of hand into an active cast draft, if any. */
   activeSource: string | null;
+  /** Submitted spell awaiting the authoritative view, including during mana taps. */
+  pending: PendingSpell | null;
   /** Targets already locked in during targeting or divided damage assignment. */
   lockedTargets: readonly CastTarget[];
   /** True while the player still needs to select a target or assign remaining divided damage. */
@@ -223,6 +235,8 @@ export function useCasting(
   // While a cast is with the game: what to put back if it is refused.
   const [sent, setSent] = useState<{
     origin: CastDraft | null;
+    spell: PendingSpell | null;
+    view: ReadyMatch["snapshot"];
     settled: boolean;
   } | null>(null);
   // A divided spell's shares, owed to the game once it asks for them.
@@ -284,7 +298,21 @@ export function useCasting(
     if (step.kind === "ignored") return false;
     setDraft(step.draft);
     if (step.kind === "submit") {
-      setSent({ origin, settled: false });
+      const object = snapshot.visibleObjects.find(
+        (entry) => entry.handle === step.draft.source,
+      );
+      const offeredSpell = offerFor(offers, step.draft.source);
+      const spell =
+        object && offeredSpell
+          ? submittedSpell(
+              step.draft,
+              offeredSpell,
+              object,
+              snapshot.viewerSeatId,
+              !origin,
+            )
+          : null;
+      setSent({ origin, spell, view: snapshot, settled: false });
       setOwed(step.division ?? null);
       void sendAction(step.action).finally(() =>
         setSent((current) => current && { ...current, settled: true }),
@@ -306,10 +334,31 @@ export function useCasting(
   };
 
   let ui: CombatUi | null = null;
-  // A spell sent with nothing to choose shows no draft: the turn action carries its wait.
-  const unseen = sent !== null && sent.origin === null;
+  const pending = useMemo(() => {
+    const spell = sent?.spell;
+    const handle = spell?.entry.sourceObject;
+    if (!sent || !spell || !handle) return null;
+    const same = pendingInView(spell, snapshot);
+    if (same) return same;
+    const source = currentObject(sent.view, snapshot, handle);
+    if (!source) return null;
+    const currentTargets = spell.entry.targets.flatMap((target): CastTarget[] => {
+      if (target.kind === "seat") return [target];
+      if (target.kind === "stack") {
+        const index = sent.view.stack.findIndex((s) => s.handle === target.handle);
+        const entry = snapshot.stack[index];
+        return entry && entry.label === sent.view.stack[index]?.label &&
+          entry.controllerSeatId === sent.view.stack[index]?.controllerSeatId
+          ? [{ kind: "stack", handle: entry.handle }] : [];
+      }
+      const card = currentObject(sent.view, snapshot, target.handle);
+      return card ? [{ kind: "object", handle: card.handle }] : [];
+    });
+    return pendingInView({ ...spell, zone: source.zone,
+      entry: { ...spell.entry, sourceObject: source.handle, targets: currentTargets } }, snapshot);
+  }, [sent, snapshot]);
   const choosingMode = draft?.stage === "mode" && !sending;
-  const shown = draft && offer && !unseen && !choosingMode;
+  const shown = draft && offer && !sending && !choosingMode;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
   const sendingRef = useRef(sending);
@@ -371,30 +420,66 @@ export function useCasting(
           canAddShare(offers, draft, target),
         )
       : [];
+  if (pending) {
+    // Never offer Cancel or solicit another target after submission, even
+    // when automatic payment takes several separate mana taps.
+    const marks = new Map<string, CardMark>();
+    const seatMarks = new Map<string, SeatMark>();
+    for (const handle of remainingPaymentSources(
+      sent && pending.entry.sourceObject
+        ? paymentPreviewSources(sent.view, snapshot, pending.entry.sourceObject, pending.paySources)
+        : [],
+      snapshot.visibleObjects,
+    )) {
+      marks.set(handle, "gold");
+    }
+    for (const target of pending.entry.targets) {
+      if (target.kind === "object") marks.set(target.handle, "linked");
+      if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
+    }
+    ui = {
+      marks,
+      seatMarks,
+      lines: [],
+      onCard: () => false,
+      onSeat: () => false,
+      primary: { label: "Cast", pending: true, onActivate: () => {} },
+      secondary: null,
+      status: null,
+    };
+  }
   if (draft && shown) {
     const marks = new Map<string, CardMark>([[draft.source, "gold"]]);
     const seatMarks = new Map<string, SeatMark>();
     const paying = draft.stage === "payment";
-    // Choices already made, and one gone back to, are ivory until replaced.
+    // Keep a linked card lit even if the next slot can target it again.
     draft.targets.forEach((target, index) => {
       if (!target || (!paying && index > draft.step)) return;
-      if (target.kind === "object") marks.set(target.handle, "ivory");
+      if (target.kind === "object") marks.set(target.handle, "linked");
       if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
     });
+    for (const { target } of draft.shares) {
+      if (target.kind === "object") marks.set(target.handle, "linked");
+    }
     for (const target of [
       ...targets,
       ...addable,
       ...draft.shares.map((share) => share.target),
     ]) {
-      if (target.kind === "object") marks.set(target.handle, "teal");
+      if (target.kind === "object" && !marks.has(target.handle))
+        marks.set(target.handle, "teal");
       if (target.kind === "seat") seatMarks.set(target.seatId, "target");
     }
     // The sources an automatic payment would use are shown, not tapped.
-    if (paying) for (const land of offer.paySources) marks.set(land, "gold");
+    for (const handle of remainingPaymentSources(
+      offer.paySources,
+      snapshot.visibleObjects,
+    )) {
+      if (!marks.has(handle)) marks.set(handle, "gold");
+    }
     const cancel = {
       label: "Cancel",
-      disabled: sending,
-      onActivate: () => setDraft(null),
+      onActivate: cancelDraft,
     };
     ui = {
       marks,
@@ -408,7 +493,6 @@ export function useCasting(
             layout: "payment" as const,
             primary: {
               label: "Auto Pay",
-              pending: sending,
               onActivate: () => apply(payCast(offers, draft), draft),
             },
             secondary: cancel,
@@ -418,7 +502,6 @@ export function useCasting(
             ? {
                 primary: {
                   label: "Confirm",
-                  pending: sending,
                   onActivate: () => apply(confirmShares(offers, draft), draft),
                 },
                 secondary: null,
@@ -430,13 +513,12 @@ export function useCasting(
           : {
               primary: cancel,
               // The first target has none before it: Cancel is the way out.
-              secondary:
-                canGoBack(draft) && !sending
-                  ? {
-                      label: "Back",
-                      onActivate: () => apply(backCast(draft), draft),
-                    }
-                  : null,
+              secondary: canGoBack(draft)
+                ? {
+                    label: "Back",
+                    onActivate: () => apply(backCast(draft), draft),
+                  }
+                : null,
             }),
       // A short screen has no clear place over the table for a divided
       // amount's words, so they stand with the actions instead.
@@ -488,7 +570,15 @@ export function useCasting(
     });
     return { source: draft.source, face: resolvedFace, highlights, links };
     // The draft and offer carry everything the face shows.
-  }, [draft, offer, shown, face?.name, face?.src, face?.rulesText, face?.printed]);
+  }, [
+    draft,
+    offer,
+    shown,
+    face?.name,
+    face?.src,
+    face?.rulesText,
+    face?.printed,
+  ]);
 
   const pills = useMemo((): readonly DamagePill[] => {
     if (!draft || !shown || draft.stage !== "divide" || !offer?.divide)
@@ -502,18 +592,12 @@ export function useCasting(
         name: describe(share.target),
         caption: null,
         amount: share.amount,
-        minus:
-          !sending && canShareMinus(offers, draft, share.target)
-            ? change(-1)
-            : null,
-        plus:
-          !sending && canSharePlus(offers, draft, share.target)
-            ? change(1)
-            : null,
+        minus: canShareMinus(offers, draft, share.target) ? change(-1) : null,
+        plus: canSharePlus(offers, draft, share.target) ? change(1) : null,
       };
     });
     // The draft and the offers decide every pill.
-  }, [draft, shown, offered, castOffers, sending]);
+  }, [draft, shown, offered, castOffers]);
 
   const seatsOf = (list: readonly CastTarget[]) =>
     list.flatMap((target) => (target.kind === "seat" ? [target.seatId] : []));
@@ -549,8 +633,10 @@ export function useCasting(
       [castOffers, offered, draft, sending],
     ),
     chooseStack: (handle) => void press({ kind: "stack", handle }),
-    activeSource: draft ? draft.source : null,
+    activeSource: pending?.entry.sourceObject ?? draft?.source ?? null,
+    pending,
     lockedTargets: useMemo((): readonly CastTarget[] => {
+      if (pending) return pending.entry.targets;
       if (!draft || !shown) return [];
       if (draft.stage === "divide") {
         return draft.shares.map((share) => share.target);
@@ -558,7 +644,7 @@ export function useCasting(
       return draft.targets.filter(
         (target): target is CastTarget => target !== null,
       );
-    }, [draft, shown]),
+    }, [draft, shown, pending]),
     showCursorArrow: Boolean(
       draft && shown && (draft.stage === "target" || needsMoreShares),
     ),
@@ -587,8 +673,8 @@ export function useCasting(
             const printed = face?.src ? (face.printed ?? null) : null;
             const hasPrintedRegions = Boolean(
               face?.src &&
-                printed &&
-                printed.regions.length >= offer.modes.length,
+              printed &&
+              printed.regions.length >= offer.modes.length,
             );
             return {
               face: {
@@ -815,14 +901,13 @@ const FACE = { width: 230, height: (230 * 680) / 488 };
 
 /**
  * The spell being cast on its complete face, gliding smoothly from where it
- * was dragged into center stage with live luminous blue cursor and locked-in
+ * was dragged to the edge of the stack with a live cursor and locked-in
  * target arrows that track every 3D camera frame.
  */
 export function CastSource({
   view,
   stackCount,
-  frontStackCount = 0,
-  isViewerTurn = false,
+  fastMode = false,
   showCursorArrow = false,
   lockedTargets = [],
   castOrigin = null,
@@ -830,24 +915,22 @@ export function CastSource({
   clearBottom = 0,
 }: {
   view: CastSourceView | null;
-  /** How many items the side pile holds: on an opponent's turn, the face stands to its left. */
+  /** Number of stack items beside the spell being drafted. */
   stackCount: number;
-  /** How many spell cards sit in the front-center pile on the viewer's turn. */
-  frontStackCount?: number;
-  /** True on the viewer's turn: the spell stays centered in front of you instead of jumping to the side. */
-  isViewerTurn?: boolean;
+  fastMode?: boolean;
   /** Show the live luminous blue arrow pointing straight to the player's cursor while targeting/dividing. */
   showCursorArrow?: boolean;
   /** Locked-in targets (for divided damage or multi-target spells) to connect with luminous blue arrows. */
   lockedTargets?: readonly CastTarget[];
   /** Screen coordinates relative to the match stage where the player released a dragged spell. */
-  castOrigin?: { x: number; y: number } | null;
+  castOrigin?: CastOrigin | null;
   /** Changes whenever the cards may have moved. */
   follow: unknown;
   clearBottom?: number;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
+  const prefersReduced = useReducedMotion();
+  const reduced = prefersReduced || fastMode;
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const alone = usePilePlace(
     root,
@@ -856,18 +939,13 @@ export function CastSource({
     FACE,
     stackCount > 0 ? "left-upper" : "left",
   );
-  const pile = usePilePlace(root, Math.max(stackCount, 1), clearBottom);
-  const frontAlone = useFrontPilePlace(root, 1, clearBottom, FACE);
-  const frontPile = useFrontPilePlace(
-    root,
-    Math.max(frontStackCount, 1),
-    clearBottom,
-  );
+  const pile = useStackPlace(root, Math.max(stackCount, 1), clearBottom, true);
   const allAnchorNames = useMemo(() => {
     const set = new Set<string>();
     for (const link of view?.links ?? []) {
       set.add(link.to);
-      if (link.to.startsWith("seat:")) set.add(`seat-board:${link.to.slice(5)}`);
+      if (link.to.startsWith("seat:"))
+        set.add(`seat-board:${link.to.slice(5)}`);
     }
     for (const target of lockedTargets) {
       const a = anchorOf(target);
@@ -879,7 +957,7 @@ export function CastSource({
   const { rects, width, height } = useAnchors(
     root,
     allAnchorNames,
-    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${frontAlone?.x}:${frontAlone?.y}:${frontAlone?.scale}:${stackCount}:${frontStackCount}:${isViewerTurn}`,
+    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${stackCount}:${pile?.x}:${pile?.scale}`,
   );
 
   useEffect(() => {
@@ -908,38 +986,26 @@ export function CastSource({
     return () => window.removeEventListener("pointermove", onMove);
   }, [view, showCursorArrow]);
 
-  let place = isViewerTurn ? frontAlone : alone;
-  if (isViewerTurn && frontAlone && frontPile && frontStackCount > 0) {
-    // Keep the spell being cast in front of you, just left of any existing front spells.
-    const peeks = Math.min(frontStackCount - 1, 5);
-    const edge = frontPile.x - peeks * 21 * frontPile.scale - 16;
-    const scale = Math.max(
-      0.42,
-      Math.min(frontAlone.scale, (edge - 12) / FACE.width),
-    );
+  let place = alone;
+  if (alone && pile && stackCount > 0 && !alone.apart) {
+    const edge = pile.x - 16;
+    const scale = Math.min(alone.scale, Math.max(0.3, (edge - 8) / FACE.width));
     place = {
       scale,
-      x: Math.max(12, edge - FACE.width * scale),
-      y: frontAlone.y,
+      x: Math.max(8, edge - FACE.width * scale),
+      y: alone.y + (alone.scale - scale) * FACE.height,
     };
-  } else if (!isViewerTurn && alone && pile && stackCount > 0 && !alone.apart) {
-    // Beside the pile, whose older cards peek out to its left.
-    const peeks = Math.min(stackCount - 1, 5);
-    const edge = pile.x - peeks * 21 * pile.scale - 16;
-    // On a wide screen the cards reach under where the face would stand,
-    // so it is drawn smaller rather than over them.
-    const clear =
-      width > 700
-        ? Math.max((edge - width * 0.64) / FACE.width, alone.scale * 0.55)
-        : alone.scale;
-    const scale = Math.max(
-      0.3,
-      Math.min(alone.scale, clear, (edge - 8) / FACE.width),
-    );
-    place = { scale, x: Math.max(8, edge - FACE.width * scale), y: alone.y };
   }
-  const shown = view && place && width > 0 ? { view, place } : null;
-  const cardCenterOrigin = shown
+  // An empty anchor list has no measured width. The first target and a
+  // payment with no targets still need a visible source and cursor arrow.
+  const shown = view && place ? { view, place } : null;
+  const [moving, setMoving] = useState<{ source: string; x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    setMoving(null);
+  }, [view?.source]);
+  const cardCenterOrigin = shown && !reduced && moving?.source === shown.view.source
+    ? moving
+    : shown
     ? {
         x: shown.place.x + (FACE.width * shown.place.scale) / 2,
         y: shown.place.y + (FACE.height * shown.place.scale) / 2,
@@ -976,38 +1042,14 @@ export function CastSource({
   const faceW = shown ? FACE.width * shown.place.scale : FACE.width;
   const faceH = shown ? FACE.height * shown.place.scale : FACE.height;
   const startX =
-    shown && castOrigin ? castOrigin.x - faceW / 2 : shown?.place.x ?? 0;
+    shown && castOrigin ? castOrigin.x - faceW / 2 : (shown?.place.x ?? 0);
   const startY =
     shown && castOrigin ? castOrigin.y - faceH / 2 : (shown?.place.y ?? 0) + 56;
 
   return (
     <div ref={root} className={s.sourceLayer} aria-hidden="true">
       {(lockedArrows.length > 0 || liveArrow) && (
-        <svg className={s.pendingCastArrowSvg} focusable="false">
-          {lockedArrows.map(({ id, geom }) => (
-            <g key={id} data-cast-link={id}>
-              <path d={geom.path} className={s.pendingCastArrowGlow} />
-              <path d={geom.path} className={s.pendingCastArrowPath} />
-              <polygon points={geom.head} className={s.pendingCastArrowHead} />
-            </g>
-          ))}
-          {liveArrow && (
-            <g data-cast-cursor-arrow="true">
-              <path d={liveArrow.path} className={s.pendingCastArrowGlow} />
-              <path d={liveArrow.path} className={s.pendingCastArrowPath} />
-              <polygon
-                points={liveArrow.head}
-                className={s.pendingCastArrowHead}
-              />
-              <circle
-                cx={liveArrow.tip.x}
-                cy={liveArrow.tip.y}
-                r={11}
-                className={s.pendingCastReticle}
-              />
-            </g>
-          )}
-        </svg>
+        <TargetArrows links={lockedArrows} cursor={liveArrow} />
       )}
       <AnimatePresence>
         {shown && (
@@ -1015,15 +1057,21 @@ export function CastSource({
             key={shown.view.source}
             className={s.sourceFace}
             data-cast-source={shown.view.face.name}
+            data-cast-handle={shown.view.source}
+            onUpdate={({ x, y }) => {
+              if (reduced || typeof x !== "number" || typeof y !== "number") return;
+              setMoving({ source: shown.view.source, x: x + faceW / 2, y: y + faceH / 2 });
+            }}
+            onAnimationComplete={() => setMoving(null)}
             style={{ width: faceW }}
             initial={
               reduced
                 ? false
                 : {
-                    opacity: castOrigin ? 0.94 : 0,
+                    opacity: castOrigin ? 1 : 0,
                     x: startX,
                     y: startY,
-                    scale: castOrigin ? 0.72 : 0.88,
+                    scale: castOrigin?.width ? castOrigin.width / faceW : 0.88,
                   }
             }
             animate={{
@@ -1032,7 +1080,10 @@ export function CastSource({
               y: shown.place.y,
               scale: 1,
             }}
-            exit={{ opacity: 0, scale: 0.92 }}
+            exit={{
+              opacity: 0,
+              transition: { duration: reduced ? 0 : controlMotion.feedback },
+            }}
             transition={
               reduced
                 ? { duration: 0 }

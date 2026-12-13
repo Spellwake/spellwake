@@ -11,7 +11,7 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-use super::qualified_opening::{OpeningMaterial, open_qualified};
+use super::qualified_opening::{OpenGameOutcome, OpeningMaterial, open_qualified};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,17 +84,38 @@ pub fn open_commander_game_from_env(game: Uuid) -> Result<bool, Box<dyn Error>> 
 
 /// Open an already admitted Commander reservation using the caller's live
 /// `NativeGameRuntime` and `CommanderRelease` without reloading the catalog.
+///
+/// Checks opening readiness before fetching the full 4-player admission payload
+/// so pending starter decisions avoid redundant 400-card reads and revalidation.
 pub(crate) fn open_commander_game_with_runtime(
     backend: BackendClient,
     runtime: &NativeGameRuntime,
     manifest: &CommanderRelease,
     game: Uuid,
-) -> Result<bool, Box<dyn Error>> {
+) -> Result<OpenGameOutcome, Box<dyn Error>> {
     let preparation = NativePreparationRepository::new(backend.clone());
     let repository = NativeSourceRepository::new(backend.clone());
     let owner = NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?;
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game":game}),
+        None,
+    )?;
+    if !material.ready {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    }
     let Some(reservation) = preparation.reserved_game(game)? else {
-        return Ok(false);
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
     };
     let meta = reservation.metadata();
     let bytes = backend.select_bytes_bounded(
@@ -127,14 +148,6 @@ pub(crate) fn open_commander_game_with_runtime(
     }) {
         return Err(invalid().into());
     }
-    let material: OpeningMaterial = repository.native_record(
-        "read_native_opening_material",
-        &json!({"p_game":game}),
-        None,
-    )?;
-    if !material.ready {
-        return Ok(false);
-    }
     let context = material
         .context_id
         .filter(|id| !id.is_nil())
@@ -161,7 +174,9 @@ pub(crate) fn open_commander_game_with_runtime(
         root,
         "native-commander-opening-v1",
     )?;
-    Ok(true)
+    Ok(OpenGameOutcome::Opened {
+        context_id: context,
+    })
 }
 
 enum WorkerRelease {
@@ -417,6 +432,14 @@ impl ReleaseOpeningWorker {
     /// # Errors
     /// Rejects mismatched retained content and any failure to record the opening.
     pub fn open(&self, game: Uuid) -> Result<bool, Box<dyn Error>> {
+        let material: OpeningMaterial = self.repository.native_record(
+            "read_native_opening_material",
+            &json!({"p_game":game}),
+            None,
+        )?;
+        if !material.ready {
+            return Ok(false);
+        }
         let Some(reservation) = self.preparation.reserved_game(game)? else {
             return Ok(false);
         };
@@ -465,14 +488,6 @@ impl ReleaseOpeningWorker {
             )
         }) {
             return Err(invalid().into());
-        }
-        let material: OpeningMaterial = self.repository.native_record(
-            "read_native_opening_material",
-            &json!({"p_game":game}),
-            None,
-        )?;
-        if !material.ready {
-            return Ok(false);
         }
         let context = material
             .context_id

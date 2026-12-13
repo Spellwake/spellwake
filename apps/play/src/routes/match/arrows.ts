@@ -1,36 +1,24 @@
-export interface CurvedArrowGeom {
-  path: string;
-  head: string;
-  tip: { x: number; y: number };
-}
+type Point = [number, number];
+export type CurvedArrowGeom = [Point, Point, Point, Point];
 
 export function buildCurvedArrow(
   from: { x: number; y: number },
   to: { x: number; y: number },
 ): CurvedArrowGeom | null {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const len = Math.hypot(dx, dy);
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
   if (len <= 14) return null;
-  const lift = Math.min(110, len * 0.2);
   const cx = (from.x + to.x) / 2;
-  const cy = Math.min(from.y, to.y) - lift;
-  const tx = to.x - cx;
-  const ty = to.y - cy;
-  const tLen = Math.hypot(tx, ty) || 1;
-  const ux = tx / tLen;
-  const uy = ty / tLen;
-  const px = -uy;
-  const py = ux;
-  const headLen = 16;
-  const headHalf = 7.5;
-  const baseX = to.x - ux * headLen;
-  const baseY = to.y - uy * headLen;
-  return {
-    path: `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${baseX.toFixed(1)} ${baseY.toFixed(1)}`,
-    head: `${to.x.toFixed(1)},${to.y.toFixed(1)} ${(baseX + px * headHalf).toFixed(1)},${(baseY + py * headHalf).toFixed(1)} ${(baseX - px * headHalf).toFixed(1)},${(baseY - py * headHalf).toFixed(1)}`,
-    tip: to,
-  };
+  // Fade out the lift for vertical links. An arc above both endpoints
+  // doubles back on itself when the target is directly above the source.
+  const lift = Math.min(110, Math.abs(to.x - from.x) * 0.2);
+  const cy = (from.y + to.y) / 2 - lift;
+  // Convert the table's quadratic arc to the effect's cubic control points.
+  return [
+    [from.x, from.y],
+    [(from.x + 2 * cx) / 3, (from.y + 2 * cy) / 3],
+    [(to.x + 2 * cx) / 3, (to.y + 2 * cy) / 3],
+    [to.x, to.y],
+  ];
 }
 
 export function resolveAnchorTargetPoint(

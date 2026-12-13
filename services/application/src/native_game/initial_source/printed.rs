@@ -108,14 +108,29 @@ pub(super) fn face_characteristics_pub(
     face_characteristics_with_flags(face, loyalty, loyalty_is_x, allow_missing_loyalty, defense)
 }
 
-fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, NativeInitialError> {
+fn single_printed_face(
+    card: &InventoryCard,
+) -> Result<&spellwake_content::CatalogFace, NativeInitialError> {
     let [face] = card.faces.as_slice() else {
         return Err(NativeInitialError::Invalid);
     };
-    if card.layout != "normal" || card.name != face.name {
+    if card.name != face.name {
         return Err(NativeInitialError::Invalid);
     }
-    face_characteristics(face, None, None)
+    Ok(face)
+}
+
+fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, NativeInitialError> {
+    // Library search describes every inspected card, including ineligible ones.
+    // These ordinary single-face layouts use the same printed fields as normal
+    // cards. Never take this path for an incomplete multi-face definition.
+    if !matches!(
+        card.layout.as_str(),
+        "normal" | "saga" | "class" | "case" | "mutate" | "prototype" | "leveler"
+    ) {
+        return Err(NativeInitialError::Invalid);
+    }
+    face_characteristics(single_printed_face(card)?, None, None)
 }
 fn split_characteristics(
     card: &InventoryCard,
@@ -243,12 +258,12 @@ impl NativeProgramSource {
             {
                 let face = if program.split.is_some() {
                     split_characteristics(card)?
-                } else if card.layout == "meld" && program.meld_partner.is_some() {
-                    let [face] = card.faces.as_slice() else {
-                        return Err(NativeInitialError::Invalid);
-                    };
+                } else if card.layout == "meld" {
+                    // A meld part is a separate physical card. The guarded program
+                    // may have no partner binding, but its own printed face is
+                    // still needed when inspecting a library (Hanweir Battlements).
                     face_characteristics_with_flags(
-                        face,
+                        single_printed_face(card)?,
                         program.printed_loyalty.as_ref(),
                         program.loyalty_is_x,
                         false,
@@ -395,6 +410,62 @@ mod tests {
         assert!(characteristics(&source).is_err());
         source.faces[0].oracle_text = Some("private\0invalid".into());
         assert!(characteristics(&source).is_err());
+    }
+    #[test]
+    fn library_search_can_describe_supported_single_face_layouts() {
+        let mut source = card();
+        source.name = "Urza's Saga".into();
+        source.faces[0].name.clone_from(&source.name);
+        source.faces[0].type_line = Some("Enchantment Land — Urza’s Saga".into());
+        let expected = characteristics(&source).unwrap();
+        for layout in ["saga", "class", "case", "mutate", "prototype", "leveler"] {
+            source.layout = layout.into();
+            assert!(characteristics(&source).unwrap() == expected, "{layout}");
+        }
+        source.faces.push(source.faces[0].clone());
+        assert!(characteristics(&source).is_err());
+    }
+    #[test]
+    fn a_meld_part_uses_its_own_printed_face_without_a_partner() {
+        let mut source = card();
+        source.layout = "meld".into();
+        source.name = "Hanweir Battlements".into();
+        source.faces[0].name.clone_from(&source.name);
+        source.faces[0].type_line = Some("Land".into());
+        let face = single_printed_face(&source).unwrap();
+        assert_eq!(
+            face_characteristics(face, None, None).unwrap().name,
+            source.name
+        );
+        source.faces[0].name = "Hanweir, the Writhing Township".into();
+        assert!(single_printed_face(&source).is_err());
+        source.faces.push(source.faces[0].clone());
+        assert!(single_printed_face(&source).is_err());
+    }
+    #[test]
+    #[ignore = "requires explicit dynamic catalogue and vocabulary inputs"]
+    fn library_search_resolves_guarded_printed_cards_including_ineligible_lands() {
+        let source = super::super::tests::source(NativeProgramPool::DynamicCatalog);
+        for name in [
+            "Flooded Strand",
+            "Island",
+            "Urza's Saga",
+            "Hanweir Battlements",
+        ] {
+            let (oracle, card) = source
+                .catalogue
+                .iter()
+                .find(|(_, card)| card.name == name)
+                .unwrap_or_else(|| panic!("missing guarded card {name}"));
+            let bound = source.registry.resolve(oracle).unwrap();
+            let printed = source.printed_card(bound.program()).unwrap().unwrap();
+            assert_eq!(printed.oracle_id(), oracle);
+            assert_eq!(printed.characteristics().name, name);
+            assert_eq!(
+                Some(printed.characteristics().type_line.as_str()),
+                card.faces[0].type_line.as_deref()
+            );
+        }
     }
     #[test]
     fn incomplete_faces_names_and_layouts_do_not_produce_guessed_descriptions() {

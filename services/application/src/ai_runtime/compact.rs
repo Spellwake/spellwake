@@ -2254,6 +2254,7 @@ mod tests {
             stack: vec![],
             decisions: vec![],
             cast_offers: None,
+            land_play_offers: None,
         }
     }
 
@@ -2912,6 +2913,7 @@ mod tests {
                 legal_targets: vec![],
                 cost_text: "{2}{R}".into(),
                 pay_sources: vec![],
+                taps: vec![],
                 payment: None,
                 sample_action: Some(PlayerAction::CastWithResources {
                     adventure: false,

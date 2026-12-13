@@ -54,6 +54,7 @@ pub mod milestones;
 #[path = "../build_support/native_identity.rs"]
 mod native_build_identity_tests;
 pub mod native_game;
+pub mod native_lifecycle_supervisor;
 pub mod notifications;
 pub mod onboarding;
 mod opening_choice;

@@ -64,6 +64,7 @@ import {
   STAMP_GAP_MS,
   type MessageGroupPosition,
 } from "./MessageThread";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import * as s from "./messages.css";
 
 /** What the panel shows: one person's thread, Updates, Requests or Find People. */
@@ -841,6 +842,7 @@ function Thread({
   }
 
   const { person } = thread;
+  const [reportOpen, setReportOpen] = useState(false);
   const act = (action: PersonAction) => {
     void command
       .run(() => source.act(person.id, action))
@@ -895,6 +897,16 @@ function Thread({
       leading: actionIcon(action),
       ...(index === 0 && !person.isDeleted ? { dividerBefore: true } : {}),
     })),
+    ...(!person.isDeleted
+      ? [
+          {
+            id: "report-player",
+            label: "Report player",
+            leading: <Ban />,
+            dividerBefore: menuActions.length === 0,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -941,6 +953,10 @@ function Thread({
               }
               if (id === "start-trade") {
                 onTrade(person.id);
+                return;
+              }
+              if (id === "report-player") {
+                setReportOpen(true);
                 return;
               }
               const action = id as PersonAction;
@@ -1137,6 +1153,30 @@ function Thread({
           )}
           <Composer source={source} person={person} />
         </>
+      )}
+
+      {reportOpen && !person.isDeleted && (
+        <ReportPlayerDialog
+          open={reportOpen}
+          reportedAccountId={person.id}
+          reportedUsername={person.name}
+          sourceSurface="direct_message"
+          selectableMessages={thread.events
+            .filter(
+              (ev): ev is Extract<ThreadEvent, { kind: "message" }> =>
+                ev.kind === "message" && !ev.isMine,
+            )
+            .slice(-15)
+            .map((ev) => ({
+              id: ev.id,
+              body: ev.body,
+              sentAt: ev.sentAt,
+            }))}
+          onBlockSeparately={
+            !person.isBlocked ? () => act("block") : undefined
+          }
+          onClose={() => setReportOpen(false)}
+        />
       )}
 
     </div>

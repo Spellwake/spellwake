@@ -36,7 +36,7 @@ export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions) {
       return result;
     },
     staleTime: (query) =>
-      !match && query.state.data?.status === "success" ? Infinity : 0,
+      query.state.data?.status === "success" ? (match ? 10_000 : Infinity) : 0,
     refetchOnWindowFocus: Boolean(match),
     retry: false,
   });

@@ -41,13 +41,57 @@ fn usage() {
     );
 }
 
+fn diagnose_backend_config(url: &str, key: &str) -> String {
+    let mut reasons = Vec::new();
+    match reqwest::Url::parse(url) {
+        Err(_) => reasons.push("SPELLWAKE_SUPABASE_URL is not a valid URL"),
+        Ok(parsed) => {
+            let loopback = matches!(
+                parsed.host_str(),
+                Some("127.0.0.1" | "[::1]" | "::1" | "localhost")
+            );
+            if !(parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback)) {
+                reasons.push("SPELLWAKE_SUPABASE_URL must use https (or http for loopback)");
+            }
+            if parsed.host_str().is_none()
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+                || parsed.path() != "/"
+            {
+                reasons.push("SPELLWAKE_SUPABASE_URL must be a bare origin with no path, credentials, query, or fragment");
+            }
+        }
+    }
+    if !key.starts_with("sb_secret_") {
+        reasons.push("SPELLWAKE_SUPABASE_SECRET_KEY must start with 'sb_secret_'");
+    } else if !(16..=512).contains(&key.len()) {
+        reasons.push("SPELLWAKE_SUPABASE_SECRET_KEY length must be 16..=512 bytes");
+    } else if reqwest::header::HeaderValue::from_str(key).is_err() {
+        reasons.push("SPELLWAKE_SUPABASE_SECRET_KEY contains invalid HTTP header bytes");
+    }
+    if reasons.is_empty() {
+        "private backend configuration is invalid".to_owned()
+    } else {
+        reasons.join("; ")
+    }
+}
+
 fn backend_from_env() -> Result<BackendClient, String> {
-    let url = env::var("SPELLWAKE_SUPABASE_URL")
+    let raw_url = env::var("SPELLWAKE_SUPABASE_URL")
         .map_err(|_| "SPELLWAKE_SUPABASE_URL is required for Postgres operations".to_owned())?;
-    let key = env::var("SPELLWAKE_SUPABASE_SECRET_KEY").map_err(|_| {
+    let raw_key = env::var("SPELLWAKE_SUPABASE_SECRET_KEY").map_err(|_| {
         "SPELLWAKE_SUPABASE_SECRET_KEY is required for Postgres operations".to_owned()
     })?;
-    let cfg = BackendConfig::new(&url, &key).map_err(|e| format!("invalid backend config: {e}"))?;
+    let url = raw_url.trim();
+    let key = raw_key.trim();
+    let cfg = BackendConfig::new(url, key).map_err(|e| {
+        format!(
+            "invalid backend config: {e} ({})",
+            diagnose_backend_config(url, key)
+        )
+    })?;
     BackendClient::new(
         cfg,
         "spellwake-recheck-card-support",
@@ -307,4 +351,21 @@ fn run() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::diagnose_backend_config;
+
+    #[test]
+    fn diagnose_backend_config_reports_structural_reason_without_leaking_values() {
+        let msg = diagnose_backend_config(
+            "https://project.supabase.co/rest/v1",
+            "eyJ_legacy_jwt_secret_value",
+        );
+        assert!(msg.contains("bare origin"));
+        assert!(msg.contains("sb_secret_"));
+        assert!(!msg.contains("project.supabase.co"));
+        assert!(!msg.contains("eyJ_legacy_jwt_secret_value"));
+    }
 }

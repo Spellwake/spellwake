@@ -11,6 +11,7 @@ const touchPointer = "(pointer: coarse)";
 
 const buttonHeight = "clamp(52px, 12dvh, 70px)";
 const seatWidth = "228px";
+const duelSeatWidth = "244px";
 const narrowSeat = "(max-width: 13rem)";
 const compact = ':root[data-shell="compact"] &';
 
@@ -29,13 +30,12 @@ export const seatBarAnchor = style({
   pointerEvents: "none",
   selectors: {
     [compact]: {
-      marginInline: 0,
-      width: "100%",
+      width: "calc(100% - 132px)",
       maxWidth: "none",
-      gap: "12px",
       pointerEvents: "auto",
       paddingBottom: "6px",
     },
+    [compactPortrait]: { width: "100%" },
   },
 });
 
@@ -49,6 +49,7 @@ export const seatScroller = style({
       minWidth: 0,
       containerType: "inline-size",
       overflowX: "auto",
+      justifyContent: "safe center",
       scrollbarWidth: "none",
       overscrollBehaviorX: "contain",
     },
@@ -62,6 +63,11 @@ globalStyle(
     maskImage: "none",
     WebkitMaskImage: "none",
   },
+);
+
+globalStyle(
+  `:root[data-shell="compact"][data-orientation="landscape"] [data-frame="hud-players"]:has(> ${seatBarAnchor})`,
+  { left: "152px", right: "152px" },
 );
 
 export const overviewBtn = style({
@@ -101,7 +107,14 @@ export const overviewBtn = style({
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
-    [compact]: { position: "relative", right: "auto" },
+    [compact]: { right: "calc(100% + 12px)" },
+    [compactPortrait]: {
+      top: "auto",
+      bottom: "calc(100% + 18px)",
+      left: "50%",
+      right: "auto",
+      transform: "translateX(-50%)",
+    },
   },
 });
 
@@ -136,11 +149,11 @@ export const seatAnchor = style({
   width: seatWidth,
   minWidth: 0,
   selectors: {
-    '[data-pod-size="2"] &': { width: "302px" },
     // Fit a whole pair where possible without squeezing out counters or life totals.
+    '[data-pod-size="2"] &': { width: duelSeatWidth },
     [compact]: { width: `clamp(196px, 50cqi, ${seatWidth})` },
     ':root[data-shell="compact"] [data-pod-size="2"] &': {
-      width: "max(182px, 50cqi)",
+      width: `clamp(132px, 50cqi, ${duelSeatWidth})`,
     },
     "& + &::before": {
       content: '""',
@@ -160,11 +173,11 @@ export const seatCard = style({
   width: "100%",
   height: buttonHeight,
   boxSizing: "border-box",
-  padding: "0 22px 0 18px",
+  padding: "0 18px 0 10px",
   display: "grid",
-  gridTemplateColumns: "46px minmax(0,1fr) auto",
+  gridTemplateColumns: `min(54px, calc(${buttonHeight} - 8px)) minmax(0,1fr) auto`,
   alignItems: "center",
-  gap: "10px",
+  gap: "8px",
   border: 0,
   borderRadius: 0,
   background: "transparent",
@@ -173,10 +186,17 @@ export const seatCard = style({
   cursor: "pointer",
   pointerEvents: "auto",
   "@container": {
-    "(max-width: 15rem)": {
-      gridTemplateColumns: "36px minmax(0,1fr) auto",
+    // Seat widths scale with the shell's root font. Keep these thresholds
+    // on the same scale so desktop zoom doesn't trigger the phone layout.
+    "(max-width: 12.875rem)": {
+      gridTemplateColumns: "42px minmax(0,1fr) auto",
       gap: "6px",
-      padding: "0 9px",
+      padding: "0 13px 0 7px",
+    },
+    "(max-width: 10.25rem)": {
+      gridTemplateColumns: "34px minmax(0,1fr) auto",
+      gap: "4px",
+      padding: "0 10px 0 5px",
     },
   },
   "@media": {
@@ -249,14 +269,16 @@ globalStyle(`${seatSealWrap} > [data-seal]`, {
 
 export const seatName = style({
   font: `500 ${t.type.lg}/1.15 ${t.font.display}`,
-  display: "-webkit-box",
-  WebkitLineClamp: 2,
-  WebkitBoxOrient: "vertical",
+  display: "block",
+  minWidth: 0,
+  whiteSpace: "nowrap",
   overflow: "hidden",
-  overflowWrap: "anywhere",
   textOverflow: "ellipsis",
   "@container": {
     [narrowSeat]: { fontSize: t.type.md },
+    "(max-width: 16rem)": {
+      selectors: { '[data-pod-size="2"] &': { fontSize: t.type.md } },
+    },
   },
 });
 
@@ -428,15 +450,20 @@ export const bottomHudStatus = style({
 
 export const bottomHudSecondaryBtn = style({
   appearance: "none",
-  padding: "6px 14px",
+  padding: "8px 16px",
+  minHeight: "36px",
   borderRadius: t.radius.pill,
-  border: `1px solid ${glassEdge}`,
+  border: `1px solid ${t.chrome.selectedBorder}`,
   ...navigationGlass,
   color: t.ink.ivory,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
   letterSpacing: "0.02em",
   cursor: "pointer",
   selectors: {
+    [compactPortrait]: {
+      minHeight: "44px",
+      backgroundImage: `linear-gradient(${t.chrome.selected}, ${t.chrome.selected})`,
+    },
     "&:hover:not(:disabled)": {
       borderColor: t.chrome.selectedBorder,
       backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
@@ -559,9 +586,6 @@ export const phaseStepBtn = style({
     },
     '&[data-active="true"]': {
       color: t.ink.goldBright,
-      transform: "scale(1.18)",
-      /* token-allow: luminous gold glow on active phase icon */
-      filter: "drop-shadow(0 0 8px rgba(226, 196, 137, 0.8))",
     },
     '&[data-active="true"][data-stop="true"]::after': {
       background: t.ink.goldBright,
@@ -569,14 +593,22 @@ export const phaseStepBtn = style({
   },
 });
 
+// Keep the tooltip and stop marker independent of the lit icon.
+globalStyle(`${phaseStepBtn}[data-active="true"] > svg`, {
+  transform: "scale(1.18)",
+  filter: `drop-shadow(0 0 8px ${t.ink.gold})`,
+});
+
 export const phaseStepTooltip = style({
   position: "absolute",
   bottom: "calc(100% + 10px)",
   left: "50%",
-  transform: "translateX(-50%) translateY(3px)",
+  translate: "-50% 0",
+  transform: "translateY(3px)",
   padding: "4px 8px",
   borderRadius: t.radius.sm,
-  ...navigationGlass,
+  background: t.glass.elevated,
+  backdropFilter: t.glass.blurControl,
   border: `1px solid ${glassEdge}`,
   boxShadow: t.shadow.card,
   color: t.ink.ivory,
@@ -590,20 +622,19 @@ export const phaseStepTooltip = style({
     },
   },
   selectors: {
+    [`${phaseStepItem}:first-child &`]: {
+      left: 0,
+      translate: "none",
+    },
     [`${phaseStepItem}:last-child &`]: {
       left: "auto",
       right: 0,
-      transform: "translateY(3px)",
+      translate: "none",
     },
     [`${phaseStepBtn}:hover &, ${phaseStepBtn}:focus-visible &`]: {
       opacity: 1,
-      transform: "translateX(-50%) translateY(0)",
+      transform: "translateY(0)",
     },
-    [`${phaseStepItem}:last-child ${phaseStepBtn}:hover &, ${phaseStepItem}:last-child ${phaseStepBtn}:focus-visible &`]:
-      {
-        opacity: 1,
-        transform: "translateY(0)",
-      },
   },
 });
 
@@ -737,6 +768,10 @@ export const stackFrame = style({
     },
   },
 });
+
+// The shared stack fades in new cards. A local spell is already visible
+// when it leaves the hand, including while the server assigns its handle.
+globalStyle(`${stackFrame} [data-travelling]`, { opacity: "1 !important" });
 
 export const stackWatermarkBtn = style({
   appearance: "none",

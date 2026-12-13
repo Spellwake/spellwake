@@ -18,6 +18,7 @@ pub use controller::{
 mod history;
 mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
+pub(crate) use qualified_opening::{OpenGameOutcome, open_qualified_game_with_runtime};
 mod replay;
 pub(crate) use history::NativeHistoryRead;
 pub(crate) use replay::NativeReplayRead;

@@ -131,7 +131,7 @@ impl NativePreparationRepository {
         game: Uuid,
     ) -> Result<Option<NativeReservedGameSource>, NativePreparationError> {
         if game.is_nil() {
-            return Err(invalid());
+            return Err(invalid_reason("nil_game_id"));
         }
         let record: Option<NativeReservedGameMetadata> = self.record(
             "read_native_admission_source",
@@ -143,7 +143,7 @@ impl NativePreparationRepository {
                 if record.valid(game) {
                     Ok(NativeReservedGameSource { record })
                 } else {
-                    Err(invalid())
+                    Err(invalid_reason("reserved_game_invariant"))
                 }
             })
             .transpose()

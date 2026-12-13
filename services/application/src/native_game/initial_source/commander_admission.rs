@@ -320,6 +320,14 @@ impl CommanderRelease {
                 expected_release_id = %self.release_id,
                 profile_id = %terms.profile.id,
                 expected_profile_id = %self.profile_id,
+                legality_match = (terms.legality_revision_id == self.legality_revision_id),
+                profile_qual_match = (terms.profile.qualification_ref.as_str() == self.profile_qualification.as_str()),
+                evidence_match = self.pin.as_ref().is_some_and(|pin| terms.release.evidence_ref.as_str() == pin.as_str()),
+                kernel_match = (terms.release.kernel_ref.as_str() == format!("sha256:{}", native_runtime_identity())),
+                rules_match = (terms.release.rules_ref.as_str() == hash_text(source.vocabulary.rules_sha256()).as_str()),
+                program_manifest_match = (terms.release.program_manifest_ref.as_str() == source.identity().as_str()),
+                source_identity = %source.identity().as_str(),
+                release_program_manifest = %terms.release.program_manifest_ref.as_str(),
                 "prepare_event_start binds() failed"
             );
             return None;

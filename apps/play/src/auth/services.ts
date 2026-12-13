@@ -4,6 +4,7 @@ import { ApplicationApi } from "../data/application-api";
 import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
+import { createSessionFetch } from "./session-recovery";
 
 export type ApplicationServices = {
   auth: SupabaseClient["auth"];
@@ -57,6 +58,7 @@ export function createApplicationServices(
   if (!api) return { status: "unconfigured" };
   const persistence = createAuthPersistence(authUrl);
   const client = createClient(authUrl, key, {
+    global: { fetch: createSessionFetch() },
     auth: {
       flowType: "pkce",
       detectSessionInUrl: false,

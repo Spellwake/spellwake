@@ -228,7 +228,7 @@ pub(super) async fn detail(
     state
         .blocking(move |config| {
             let client = match config.actor() {
-                Ok(c) => c,
+                Ok(c) => c.with_commander_pins(config.commander_admission.as_deref()),
                 Err(e) => return actor_error(e),
             };
             let actor = match client.resolve(&token) {
@@ -236,7 +236,8 @@ pub(super) async fn detail(
                 Err(e) => return actor_error(e),
             };
             // This authorized RPC also settles a scheduled lobby at its deadline.
-            // Read the resulting state and roster after it removes unready seats.
+            // Active Commander release/legality pins are attached to `client` so
+            // scheduled Commander backfill always stays aligned with the running release.
             let handle_resp = match client.authenticated_rpc(
                 &token,
                 "read_event_participant_handles",
@@ -321,7 +322,7 @@ pub(super) async fn detail(
             let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_participant?event_id=eq.{event_id}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+                    "/rest/v1/event_participant?event_id=eq.{event_id}&dropped=eq.false&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -400,14 +401,25 @@ pub(super) async fn detail(
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let lent_decks = match client.authenticated_table_get(
+            // Read lent decks via SECURITY DEFINER RPC so human borrowers see lent deck names
+            // without weakening app.deck row-level security.
+            let lent_decks = match client.authenticated_rpc(
                 &token,
-                &format!(
-                    "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
-                ),
+                "read_event_lent_decks_for_event",
+                &json!({ "p_event_id": event_id }),
             ) {
-                Ok(v) => v,
-                Err(e) => return actor_error(e),
+                Ok(ApiResponse::Success { data }) if data.get("items").is_some_and(|v| v.is_array()) => {
+                    data.get("items").cloned().unwrap_or_else(|| json!([]))
+                }
+                _ => match client.authenticated_table_get(
+                    &token,
+                    &format!(
+                        "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                    ),
+                ) {
+                    Ok(v) => v,
+                    Err(e) => return actor_error(e),
+                },
             };
             let mut messages = match client.authenticated_table_get(
                 &token,
@@ -494,18 +506,19 @@ pub(super) async fn join(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "join_event_lobby",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_team_ref": input.team_ref,
-                            "p_deck_revision_id": input.deck_revision_id,
-                            "p_owned_packs_to_use": input.owned_packs_to_use.max(0),
-                            "p_pool_id": input.pool_id,
-                            "p_invite_code": input.invite_code,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "join_event_lobby",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_team_ref": input.team_ref,
+                                "p_deck_revision_id": input.deck_revision_id,
+                                "p_owned_packs_to_use": input.owned_packs_to_use.max(0),
+                                "p_pool_id": input.pool_id,
+                                "p_invite_code": input.invite_code,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,
@@ -535,11 +548,12 @@ pub(super) async fn leave(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "leave_event_lobby",
-                        &json!({ "p_event_id": event_id }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "leave_event_lobby",
+                            &json!({ "p_event_id": event_id }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,
@@ -663,15 +677,16 @@ pub(super) async fn set_bot_tier(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "set_event_ai_bot_tier",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                            "p_ai_tier": input.ai_tier,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "set_event_ai_bot_tier",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_participant_id": input.participant_id,
+                                "p_ai_tier": input.ai_tier,
+                            }),
+                        )
                 }),
                 &["event", "participant"],
                 StatusCode::OK,
@@ -702,11 +717,16 @@ pub(super) async fn start(
     };
     state
         .blocking(move |config| {
+            let start_lock = event_start_lock(event_id);
+            let _serial = start_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let started = std::time::Instant::now();
             let start_result = config.actor().and_then(|c| {
                 c.with_commander_pins(config.commander_admission.as_deref()).authenticated_rpc(&token, "start_event", &json!({ "p_event_id": event_id }))
             });
-            tracing::debug!(elapsed_ms = started.elapsed().as_millis() as u64, "lobby start RPC timing");
+            let start_rpc_ms = started.elapsed().as_millis() as u64;
+            tracing::info!(%event_id, start_rpc_ms, "lobby start_event RPC timing");
             let mut data = match start_result {
                 Ok(ApiResponse::Success { data }) => data,
                 other => return relay_event_rpc(other, &["event"], StatusCode::OK),
@@ -731,7 +751,7 @@ pub(super) async fn start(
             };
 
             if format_key != "commander" {
-                match provision_non_commander_single_match(&backend, event_id) {
+                match provision_non_commander_single_match(&backend, config, event_id) {
                     Ok(NonCommanderLaunch::Preparing) => {
                         data["preparing"] = json!(true);
                         (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
@@ -758,16 +778,30 @@ pub(super) async fn start(
                     return unavailable();
                 };
                 let admission = std::time::Instant::now();
-                let launch = admit_and_open_single_match(&backend, runtime, manifest, event_id);
-                tracing::debug!(elapsed_ms = admission.elapsed().as_millis() as u64, "Commander admission and opening timing");
+                let launch =
+                    admit_and_open_single_match(&backend, config, runtime, manifest, event_id);
+                tracing::info!(
+                    %event_id,
+                    admission_ms = admission.elapsed().as_millis() as u64,
+                    total_ms = started.elapsed().as_millis() as u64,
+                    outcome = ?launch,
+                    "Commander single match launch timing"
+                );
                 match launch {
                     Ok(Launch::Preparing) => {
                         data["preparing"] = json!(true);
                         (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
                     }
-                    Ok(Launch::Opened { match_id, game_id }) => {
+                    Ok(Launch::Opened {
+                        match_id,
+                        game_id,
+                        context_id,
+                    }) => {
                         data["matchId"] = json!(match_id);
                         data["gameId"] = json!(game_id);
+                        if let Some(ctx) = context_id {
+                            data["contextId"] = json!(ctx);
+                        }
                         success(data)
                     }
                     Err(error) => {
@@ -780,10 +814,31 @@ pub(super) async fn start(
         .await
 }
 
+fn event_start_lock(event_id: Uuid) -> Arc<std::sync::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<std::sync::Mutex<HashMap<Uuid, Arc<std::sync::Mutex<()>>>>> =
+        std::sync::OnceLock::new();
+    let table = LOCKS.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let mut guard = table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.len() > 256 {
+        guard.retain(|_, lock| Arc::strong_count(lock) > 1);
+    }
+    Arc::clone(
+        guard
+            .entry(event_id)
+            .or_insert_with(|| Arc::new(std::sync::Mutex::new(()))),
+    )
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Launch {
     Preparing,
-    Opened { match_id: Uuid, game_id: Uuid },
+    Opened {
+        match_id: Uuid,
+        game_id: Uuid,
+        context_id: Option<Uuid>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -840,31 +895,53 @@ enum NonCommanderLaunch {
     Opened { match_id: Uuid, game_id: Uuid },
 }
 
+fn provision_event_room_with_ai_wake(
+    backend: &BackendClient,
+    config: &ApiConfig,
+    event_id: Uuid,
+    payload: &Value,
+) -> Result<EventRoom, LaunchError> {
+    let mut woke = false;
+    for attempt in 0..10 {
+        let provision: ApiResponse<EventRoom> = backend
+            .rpc("provision_event_backing_room", payload)
+            .map_err(|err| {
+                tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
+                LaunchError::Unavailable
+            })?;
+        let room = match provision {
+            ApiResponse::Success { data } => data,
+            ApiResponse::Fail { data } if data.contains_key("botDeck") => {
+                return Err(LaunchError::NoBotDeck);
+            }
+            _ => return Err(LaunchError::Unavailable),
+        };
+        if !matches!(room, EventRoom::Preparing) {
+            return Ok(room);
+        }
+        if !woke {
+            woke = config.wake_ai_runtime();
+        }
+        if !woke || attempt == 9 {
+            return Ok(EventRoom::Preparing);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Ok(EventRoom::Preparing)
+}
+
 fn provision_non_commander_single_match(
     backend: &BackendClient,
+    config: &ApiConfig,
     event_id: Uuid,
 ) -> Result<NonCommanderLaunch, LaunchError> {
-    let provision: ApiResponse<EventRoom> = backend
-        .rpc(
-            "provision_event_backing_room",
-            &json!({
-                "p_event_id": event_id,
-                "p_profile_id": Value::Null,
-                "p_legality": Value::Null,
-                "p_release": Value::Null,
-            }),
-        )
-        .map_err(|err| {
-            tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
-            LaunchError::Unavailable
-        })?;
-    let room = match provision {
-        ApiResponse::Success { data } => data,
-        ApiResponse::Fail { data } if data.contains_key("botDeck") => {
-            return Err(LaunchError::NoBotDeck);
-        }
-        _ => return Err(LaunchError::Unavailable),
-    };
+    let payload = json!({
+        "p_event_id": event_id,
+        "p_profile_id": Value::Null,
+        "p_legality": Value::Null,
+        "p_release": Value::Null,
+    });
+    let room = provision_event_room_with_ai_wake(backend, config, event_id, &payload)?;
     match room {
         EventRoom::Preparing => Ok(NonCommanderLaunch::Preparing),
         EventRoom::Ready { room_id, .. } => Ok(NonCommanderLaunch::Ready { room_id }),
@@ -876,37 +953,69 @@ fn provision_non_commander_single_match(
 
 fn admit_and_open_single_match(
     backend: &BackendClient,
+    config: &ApiConfig,
     runtime: &crate::native_game::NativeGameRuntime,
     manifest: &crate::native_game::CommanderRelease,
     event_id: Uuid,
 ) -> Result<Launch, LaunchError> {
-    let provision: ApiResponse<EventRoom> = backend
-        .rpc(
-            "provision_event_backing_room",
-            &json!({
-                "p_event_id": event_id, "p_profile_id": manifest.profile_id,
-                "p_legality": manifest.legality_revision_id, "p_release": manifest.release_id,
-            }),
-        )
-        .map_err(|err| {
-            tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
-            LaunchError::Unavailable
-        })?;
-    let room = match provision {
-        ApiResponse::Success { data } => data,
-        ApiResponse::Fail { data } if data.contains_key("botDeck") => {
-            return Err(LaunchError::NoBotDeck);
-        }
-        _ => return Err(LaunchError::Unavailable),
-    };
+    let t_provision = std::time::Instant::now();
+    let payload = json!({
+        "p_event_id": event_id, "p_profile_id": manifest.profile_id,
+        "p_legality": manifest.legality_revision_id, "p_release": manifest.release_id,
+    });
+    let room = provision_event_room_with_ai_wake(backend, config, event_id, &payload)?;
+    let provision_ms = t_provision.elapsed().as_millis() as u64;
+    let t_reserve = std::time::Instant::now();
     let (match_id, game_id) = match room {
         EventRoom::Preparing => return Ok(Launch::Preparing),
-        EventRoom::Active { match_id, game_id } => return Ok(Launch::Opened { match_id, game_id }),
+        EventRoom::Active { match_id, game_id } => {
+            let repo = crate::native_game::NativeSourceRepository::new(backend.clone());
+            let context_id = repo
+                .read(game_id)
+                .ok()
+                .flatten()
+                .map(|src| src.context_ids().0);
+            return Ok(Launch::Opened {
+                match_id,
+                game_id,
+                context_id,
+            });
+        }
         EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
         EventRoom::Ready { room_id, revision } => {
-            reserve_event_match(backend, runtime, manifest, room_id, &revision)?
+            match reserve_event_match(backend, runtime, manifest, room_id, &revision) {
+                Ok(pair) => pair,
+                Err(LaunchError::Unavailable) => {
+                    // One fresh re-read recovers cleanly from transient room revision drift.
+                    match provision_event_room_with_ai_wake(backend, config, event_id, &payload)? {
+                        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
+                        EventRoom::Ready {
+                            room_id: next_room,
+                            revision: next_rev,
+                        } => reserve_event_match(backend, runtime, manifest, next_room, &next_rev)?,
+                        EventRoom::Active { match_id, game_id } => {
+                            let repo =
+                                crate::native_game::NativeSourceRepository::new(backend.clone());
+                            let context_id = repo
+                                .read(game_id)
+                                .ok()
+                                .flatten()
+                                .map(|src| src.context_ids().0);
+                            return Ok(Launch::Opened {
+                                match_id,
+                                game_id,
+                                context_id,
+                            });
+                        }
+                        EventRoom::Preparing => return Ok(Launch::Preparing),
+                    }
+                }
+                Err(err) => return Err(err),
+            }
         }
     };
+    let reserve_ms = t_reserve.elapsed().as_millis() as u64;
+    let t_finalize = std::time::Instant::now();
     let finalized: ApiResponse<Value> = backend
         .rpc(
             "finalize_event_single_match",
@@ -916,14 +1025,47 @@ fn admit_and_open_single_match(
     if !matches!(finalized, ApiResponse::Success { .. }) {
         return Err(LaunchError::Unavailable);
     }
+    let finalize_ms = t_finalize.elapsed().as_millis() as u64;
+    let t_open = std::time::Instant::now();
     match crate::native_game::open_commander_game_with_runtime(
         backend.clone(),
         runtime,
         manifest,
         game_id,
     ) {
-        Ok(true) => Ok(Launch::Opened { match_id, game_id }),
-        Ok(false) => Ok(Launch::Preparing),
+        Ok(
+            crate::native_game::OpenGameOutcome::Opened { context_id }
+            | crate::native_game::OpenGameOutcome::AlreadyActive { context_id },
+        ) => {
+            tracing::info!(
+                %event_id,
+                %match_id,
+                %game_id,
+                provision_ms,
+                reserve_ms,
+                finalize_ms,
+                open_ms = t_open.elapsed().as_millis() as u64,
+                "Commander single match opened"
+            );
+            Ok(Launch::Opened {
+                match_id,
+                game_id,
+                context_id: Some(context_id),
+            })
+        }
+        Ok(crate::native_game::OpenGameOutcome::PendingStarter) => {
+            tracing::info!(
+                %event_id,
+                %match_id,
+                %game_id,
+                provision_ms,
+                reserve_ms,
+                finalize_ms,
+                open_ms = t_open.elapsed().as_millis() as u64,
+                "Commander single match awaiting starter choice"
+            );
+            Ok(Launch::Preparing)
+        }
         Err(err) => {
             tracing::warn!(%event_id, %match_id, %game_id, ?err, "commander opening failed");
             Err(LaunchError::Opening)
@@ -1240,14 +1382,15 @@ pub(super) async fn kick(
         .blocking(move |config| {
             relay_event_rpc(
                 config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "kick_event_participant",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                        }),
-                    )
+                    c.with_commander_pins(config.commander_admission.as_deref())
+                        .authenticated_rpc(
+                            &token,
+                            "kick_event_participant",
+                            &json!({
+                                "p_event_id": event_id,
+                                "p_participant_id": input.participant_id,
+                            }),
+                        )
                 }),
                 &["event"],
                 StatusCode::OK,

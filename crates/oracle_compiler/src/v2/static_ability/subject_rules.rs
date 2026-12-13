@@ -2403,7 +2403,7 @@ pub(super) fn parse_subject_static_ability(
             },
             StaticAbility::SubjectRule {
                 subject,
-                rule: SubjectStaticRule::AllMustBlock,
+                rule: SubjectStaticRule::MustBlockEachCombatIfAble,
                 condition,
             },
         ]));
@@ -2414,7 +2414,7 @@ pub(super) fn parse_subject_static_ability(
     ]) {
         return Ok(StaticAbility::SubjectRule {
             subject,
-            rule: SubjectStaticRule::AllMustBlock,
+            rule: SubjectStaticRule::MustBlockEachCombatIfAble,
             condition,
         });
     }

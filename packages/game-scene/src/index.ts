@@ -13,6 +13,8 @@ export {
   type RenderLightingMode,
   type SceneMetrics,
 } from "./graphics";
+export { tableInk } from "./table-ink";
+export { usesFlame } from "./playable-rim";
 
 export {
   dirnameUrl,
@@ -88,7 +90,6 @@ export {
   type LiveMatchSceneState,
   type LiveSceneCard,
   type LiveScenePlaymat,
-  type LiveTargetingFocus,
   type ProjectedCardRect,
   type RoomMountRequest,
   type SceneScreenshotOptions,

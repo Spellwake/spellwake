@@ -188,7 +188,7 @@ export function MatchLoadingScreen({
       data-ready={ready ? "true" : "false"}
       role="status"
       aria-live="polite"
-      aria-label={ready ? undefined : `${heading} — ${subheading}`}
+      aria-label={ready ? undefined : `${heading} · ${subheading}`}
       aria-hidden={ready}
     >
       <FireflySwarmCanvas active={!ready} className={s.firefliesCanvas} />

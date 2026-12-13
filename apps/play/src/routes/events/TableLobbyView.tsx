@@ -77,6 +77,7 @@ import {
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
 import * as prizeCss from "./prize-breakdown.css";
@@ -424,6 +425,11 @@ export function TableLobbyView({
     card: CardZoomCard;
     origin: CardZoomOrigin;
   } | null>(null);
+  const [reportTarget, setReportTarget] = useState<{
+    accountId: string;
+    username: string;
+    surface: "lobby_seat" | "lobby_chat";
+  } | null>(null);
   const [zoomedSealed, setZoomedSealed] = useState<{
     setCode: string;
     setName: string;
@@ -731,6 +737,14 @@ export function TableLobbyView({
         label: p.controllerKind === "ai" ? "Remove bot" : "Kick",
         danger: true,
         dividerBefore: true,
+      });
+    }
+    // Only human seats can be reported; never expose report actions for AI bots or self.
+    if (!isSelf && p.controllerKind !== "ai" && p.accountId) {
+      cmds.push({
+        id: "report",
+        label: "Report player",
+        dividerBefore: !isHost,
       });
     }
     return cmds;
@@ -1101,6 +1115,13 @@ export function TableLobbyView({
           else if (id === "toggle-bot-tier")
             onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
           else if (id === "kick") onKickParticipant(p.id);
+          else if (id === "report" && p.controllerKind !== "ai" && p.accountId) {
+            setReportTarget({
+              accountId: p.accountId,
+              username: p.username,
+              surface: "lobby_seat",
+            });
+          }
         }}
       />
       {showBots && (
@@ -1440,6 +1461,58 @@ export function TableLobbyView({
                   ? singlePack?.title
                   : rulesTitle}
             </h2>
+            {sideTab === "chat" &&
+              (() => {
+                const senders = Array.from(
+                  messages
+                    .filter(
+                      (m) =>
+                        m.kind === "message" &&
+                        Boolean(m.senderAccountId) &&
+                        m.senderAccountId !== selfAccountId,
+                    )
+                    .reduce((acc, m) => {
+                      if (m.senderAccountId && !acc.has(m.senderAccountId)) {
+                        acc.set(
+                          m.senderAccountId,
+                          senderNameByAccountId.get(m.senderAccountId) ??
+                            "Player",
+                        );
+                      }
+                      return acc;
+                    }, new Map<string, string>())
+                    .entries(),
+                );
+                if (senders.length === 0) return null;
+                return (
+                  <ActionMenu
+                    label="Report chat sender"
+                    commands={senders.map(([accountId, username]) => ({
+                      id: accountId,
+                      label: `Report ${username}`,
+                    }))}
+                    onCommand={(id) => {
+                      const found = senders.find(([aid]) => aid === id);
+                      if (found) {
+                        setReportTarget({
+                          accountId: found[0],
+                          username: found[1],
+                          surface: "lobby_chat",
+                        });
+                      }
+                    }}
+                    trigger={
+                      <button
+                        type="button"
+                        style={{ width: "auto", padding: "0 12px" }}
+                        aria-label="Report player from lobby chat"
+                      >
+                        Report
+                      </button>
+                    }
+                  />
+                );
+              })()}
             <button type="button" aria-label="Close panel" onClick={closePanel}>
               <X size={18} />
             </button>
@@ -1951,6 +2024,29 @@ export function TableLobbyView({
           else onLeave();
         }}
       />
+
+      {reportTarget && (
+        <ReportPlayerDialog
+          open
+          reportedAccountId={reportTarget.accountId}
+          reportedUsername={reportTarget.username}
+          sourceSurface={reportTarget.surface}
+          eventId={table.id}
+          selectableMessages={messages
+            .filter(
+              (m) =>
+                m.kind === "message" &&
+                m.senderAccountId === reportTarget.accountId,
+            )
+            .slice(-15)
+            .map((m) => ({
+              id: m.id,
+              body: m.body,
+              sentAt: m.createdAt,
+            }))}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
 
       {zoomedCard && (
         <CardZoomOverlay

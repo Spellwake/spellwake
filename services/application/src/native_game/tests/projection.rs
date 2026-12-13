@@ -182,7 +182,7 @@ fn spectator_seat_has_no_private_knowledge_or_commands() {
             assert_eq!(snapshot.visible_objects.len(), visible);
             assert_eq!(display.seen.borrow().len(), visible);
             assert!(snapshot.decisions.is_empty());
-            assert!(snapshot.cast_offers.is_none());
+            assert!(snapshot.cast_offers.is_none() && snapshot.land_play_offers.is_none());
             assert_eq!(
                 snapshot
                     .zones
@@ -2465,6 +2465,12 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     let source = main_state(vec![
         card(1, A, ObjectDestination::Hand, burn),
         card(
+            3,
+            A,
+            ObjectDestination::Hand,
+            Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
+        ),
+        card(
             2,
             A,
             ObjectDestination::Battlefield { controller: A },
@@ -2489,6 +2495,10 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     let land_handle = view_a
         .issue(NativeReference::Object(object(&source, 2)))
         .unwrap();
+    let playable_land = view_a
+        .issue(NativeReference::Object(object(&source, 3)))
+        .unwrap();
+    assert!(snap_a.land_play_offers == Some(vec![playable_land]));
     let offers = snap_a
         .cast_offers
         .as_ref()
@@ -2496,7 +2506,11 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     assert_eq!(offers.len(), 1);
     assert!(offers[0].source == spell_handle);
     assert_eq!(offers[0].cost, "{R}");
+    assert!(offers[0].taps.len() == 1 && offers[0].taps[0].source == land_handle);
     assert!(offers[0].pay_sources == vec![land_handle]);
+    let mut bad_tap = snap_a.clone();
+    bad_tap.cast_offers.as_mut().unwrap()[0].taps[0].ability = spell_handle.clone();
+    assert!(bad_tap.validate(&facts_a).is_err());
     assert!(offers[0].payment.is_some());
     assert!(
         offers[0]
@@ -2512,6 +2526,13 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
         .project(&metadata(), &display)
         .unwrap();
     assert!(snap_b.cast_offers.is_none());
+    assert!(snap_b.land_play_offers.is_none());
+
+    let mut bad_land = snap_a.clone();
+    bad_land.land_play_offers = Some(vec![
+        PlayerHandle::try_from("unknown-land".to_owned()).unwrap(),
+    ]);
+    assert!(bad_land.validate(&facts_a).is_err());
 
     // Snapshot validation rejects forged/invalid cast offers.
     let mut dup = snap_a.clone();

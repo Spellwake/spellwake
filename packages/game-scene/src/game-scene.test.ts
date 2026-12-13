@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { usesFlame } from "./playable-rim";
 import * as THREE from "three";
 import {
   CARD_WIDTH,
@@ -35,6 +36,13 @@ import {
 } from "./index";
 
 describe("@spellwake/game-scene core contracts and geometry", () => {
+  test("playable cards use steady light at lower tiers and under reduced motion", () => {
+    for (const tier of ["potato", "medium", "high", "ultra"] as const) {
+      expect(usesFlame(tier, true)).toBe(false);
+      expect(usesFlame(tier, false)).toBe(tier === "high" || tier === "ultra");
+    }
+  });
+
   test("approved card, pressed sleeve, rim, and deck geometries construct finite vertices", () => {
     const shape = createCardSilhouette();
     const face = createMappedFaceGeometry(shape, CARD_WIDTH, 3.49);
@@ -111,6 +119,27 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
 
     expect(parseGraphicsQuality("invalid", "high")).toBe("high");
     expect(parseCameraAngleMode("room", "classic")).toBe("room");
+  });
+
+  test("table window reflections are opt-in and require finite, positive pane sizes", () => {
+    const room = {
+      glbFile: "table.glb",
+      probeFile: "lighting.hdr",
+      tableCenterThree: [0, 0.72, 0],
+      atlases: {},
+      meshToAtlas: {},
+    };
+    const skylight = { center: [-1, 1, -1], size: [0.8, 1], intensity: 0.12 };
+    const parse = (size: number[], intensity = skylight.intensity) =>
+      RoomManifestSchema.safeParse({
+        ...room,
+        hero: { skylight: { ...skylight, size, intensity } },
+      });
+    expect(RoomManifestSchema.parse(room).hero?.skylight).toBeUndefined();
+    expect(parse(skylight.size).data?.hero?.skylight).toEqual(skylight);
+    expect(parse([0, 1]).success).toBe(false);
+    expect(parse([1, Infinity]).success).toBe(false);
+    expect(parse([1, 1], -1).success).toBe(false);
   });
 
   test("a room host is required", async () => {

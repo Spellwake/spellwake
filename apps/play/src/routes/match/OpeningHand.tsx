@@ -31,7 +31,7 @@ export function OpeningHand({
   prints: MatchPrints;
   pending: boolean;
   faceOf: (card: PlayerObject) => string | undefined;
-  inspect: (card: PlayerObject) => void;
+  inspect: (card: PlayerObject, rect: DOMRect) => void;
   answer: (response: Answer) => void;
   result?: ReactNode;
   hidden?: boolean;
@@ -117,7 +117,7 @@ export function OpeningHand({
                 data-selectable={canSelect(id) || undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  inspect(card);
+                  inspect(card, e.currentTarget.getBoundingClientRect());
                 }}
                 onPointerDown={(e) => {
                   if (!e.isPrimary || e.button !== 0) return;
@@ -153,7 +153,7 @@ export function OpeningHand({
                 onClick={(e) => {
                   if (e.detail && suppressClick.current) return;
                   if (bottom) select(id, true);
-                  else inspect(card);
+                  else inspect(card, e.currentTarget.getBoundingClientRect());
                 }}
               >
                 {url ? (

@@ -29,11 +29,12 @@ import {
   verifyShuffleProof,
   type ShuffleVerificationReport,
 } from "../../match/shuffle-verifier";
-import { seatBoard, type TableView } from "../../match/table-model";
+import type { TableView } from "../../match/table-model";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { CardInspectOverlay } from "./CardInspectOverlay";
-import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
+import { browsePile, groupPile, type BrowsedPile } from "../../match/browsed-pile";
+import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchTable } from "./MatchTable";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { MatchSeatBar } from "./MatchSeatBar";
@@ -286,61 +287,38 @@ function ReadyReplay({
   const { preferences, request: roomRequest } = room;
   const [tableReady, setTableReady] = useState(false);
   const [view, setView] = useState<TableView | null>(null);
-  const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
-  const [browsedPile, setBrowsedPile] = useState<{
-    seatId: string;
-    zone: "library" | "graveyard" | "exile";
-  } | null>(null);
-  const shownView: TableView | null = snapshot
+  const [previewView, setPreviewView] = useState<TableView | null>(null);
+  const [landing, setLanding] = useState<string | null>(null);
+  const [inspection, setInspection] = useState<{card: PlayerObject; rect?: DOMRect | undefined} | null>(null);
+  const inspectedCard = inspection?.card ?? null;
+  const inspect = (card: PlayerObject, rect?: DOMRect) => setInspection({card, rect});
+  const [browsedPile, setBrowsedPile] = useState<BrowsedPile | null>(null);
+  const shownView: TableView | null = previewView ?? (snapshot
     ? view &&
       (view.kind === "overview" ||
         snapshot.players.some((p) => p.seatId === view.seatId))
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId }
-    : null;
+    : null);
+  const viewingCards = Boolean(inspectedCard || browsedPile);
 
   const camera = useTableCameraHotkeys({
     seats: snapshot?.players ?? [],
     viewerSeatId: snapshot?.viewerSeatId ?? "",
     currentView: shownView ?? { kind: "overview" },
     onChangeView: setView,
-    disabled: !tableReady || !snapshot || Boolean(inspectedCard || browsedPile),
+    disabled: !tableReady || !snapshot || viewingCards || Boolean(previewView),
   });
 
   useEffect(() => {
-    setInspectedCard(null);
+    setInspection(null);
     setBrowsedPile(null);
   }, [source.gameIndex, source.step, source.everyHand]);
 
-  const pileCards = useMemo((): {
-    title: string;
-    cards: StackBrowserCard[];
-  } | null => {
-    if (!browsedPile || !snapshot) return null;
-    const board = seatBoard(snapshot, browsedPile.seatId);
-    const seatName = source.seatNames.get(browsedPile.seatId) ?? "";
-    if (browsedPile.zone === "library") {
-      const count = board.libraryCount;
-      return {
-        title: seatName ? `${seatName} · Library (${count})` : `Library (${count})`,
-        cards: Array.from({ length: count }, (_, idx) => ({
-          id: `lib-${browsedPile.seatId}-${idx}`,
-          object: null,
-          faceUp: false,
-        })),
-      };
-    }
-    const pile = board[browsedPile.zone];
-    const label = browsedPile.zone === "exile" ? "Exile" : "Graveyard";
-    return {
-      title: `${seatName ? `${seatName} · ` : ""}${label} (${pile.length})`,
-      cards: pile.map((obj) => ({
-        id: obj.handle,
-        object: obj,
-        faceUp: obj.identity.kind === "known",
-      })),
-    };
-  }, [browsedPile, snapshot, source.seatNames]);
+  const pileCards = useMemo(
+    () => browsedPile && snapshot ? browsePile(snapshot, browsedPile, source.seatNames) : null,
+    [browsedPile, snapshot, source.seatNames],
+  );
 
   return (
     <>
@@ -366,6 +344,9 @@ function ReadyReplay({
               seatNames={source.seatNames}
               seatBadges={source.seatBadges}
               tableView={shownView}
+              landing={landing}
+              onPreview={setPreviewView}
+              previewDisabled={viewingCards}
               onToggleOverview={camera.toggleOverview}
               onActivateSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
             />
@@ -387,6 +368,7 @@ function ReadyReplay({
             seatBadges={source.seatBadges}
             faceOf={source.faceOf}
             clearBottom={dock.clearBottom}
+            handRightInset={dock.handRightInset}
             graphicsQuality={preferences.graphicsQuality}
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
@@ -394,10 +376,15 @@ function ReadyReplay({
             onRoomFailure={room.onFailure}
             showLoadingVeil
             onReadyChange={setTableReady}
-            onCard={(obj) => setInspectedCard(obj)}
-            onCardInspect={(obj) => setInspectedCard(obj)}
+            onCard={(obj, _zone, rect) => inspect(obj, rect)}
+            onCardInspect={inspect}
             onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
-            onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
+            onChangeView={camera.visit}
+            onLanding={setLanding}
+            quickCamera={Boolean(previewView)}
+            cameraDisabled={viewingCards || Boolean(previewView)}
+            onGroup={(title, objects) => setBrowsedPile(groupPile(title, objects))}
+            onPile={(zone, seatId, back) => setBrowsedPile({ seatId, zone, back })}
           />
         ) : (
           <div className={s.reading}>
@@ -408,13 +395,15 @@ function ReadyReplay({
         )}
       </ImmersiveFrame>
       <CardInspectOverlay
+        fromPile={Boolean(browsedPile)}
         prints={source.prints}
         object={inspectedCard}
+        sourceRect={inspection?.rect}
         artUrl={inspectedCard ? source.faceOf(inspectedCard) : undefined}
         hasPriority={false}
         commandPending={false}
         onActivateAbility={noop}
-        onClose={() => setInspectedCard(null)}
+        onClose={() => setInspection(null)}
       />
       <FoldedStackBrowser
         open={pileCards !== null}
@@ -422,10 +411,10 @@ function ReadyReplay({
         cards={pileCards?.cards ?? []}
         prints={source.prints}
         faceOf={source.faceOf}
-        onSelectCard={(obj) => {
-          setBrowsedPile(null);
-          setInspectedCard(obj);
-        }}
+        inspecting={Boolean(inspectedCard)}
+        libraryBack={browsedPile && "zone" in browsedPile ? browsedPile.back : undefined}
+        reducedMotion={preferences.spikeFastMode}
+        onSelectCard={inspect}
         onClose={() => setBrowsedPile(null)}
       />
     </>

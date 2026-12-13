@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -8,6 +7,8 @@ import {
   type RefObject,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { controlMotion } from "@spellwake/ui/motion";
+import { controlTokens as t } from "@spellwake/ui/tokens";
 import type {
   PlayerObject,
   PlayerSnapshot,
@@ -20,33 +21,41 @@ import {
 } from "@spellwake/ui";
 import {
   PENDING_STACK_HANDLE,
-  partitionStackEntries,
+  stackLink,
+  type CastOrigin,
+  type PendingSpell,
 } from "../../match/stack-layout";
 import { useAnchors } from "./anchors";
+import { currentObject } from "../../match/automatic-payment";
 import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
+import { TargetArrows } from "./TargetArrows";
 import type { CardMark, SeatMark } from "./combat";
 import * as hud from "./match-hud.css";
 import * as s from "./match-table.css";
 
 type WireEntry = PlayerSnapshot["stack"][number];
-type StackTargetValue = WireEntry["targets"][number];
 const PENDING = PENDING_STACK_HANDLE;
 
 /** The pile's own card size at true 63:88 MTG aspect ratio. */
 const CARD = { width: 178, height: 249 };
 /** Outer dimensions of the right-edge Stack frame (padding + watermark header + card). */
 const SIDE_STACK_FRAME = { width: CARD.width + 24, height: CARD.height + 46 };
-/** Card top-left offset inside the Stack frame (10px padding + border + watermark + gap). */
-const SIDE_FRAME_CARD_OFFSET = { x: 12, y: 34 };
 /** How far each older card shows above and to the left of the one in front. */
 const PEEK = { x: 21, y: 20, most: 5 };
-/** Extra leftward allowance per peek inside the frame to clear CompactSpellStack's -7deg card tilt. */
-const SIDE_PEEK_X = 38;
+/** CompactSpellStack spreads the older of two offered cards by 50px.
+ * Reserve its tilted corner once, even in a deep stack. */
+const peekWidth = (depth: number) =>
+  depth ? Math.max(50, depth * PEEK.x) + 8 : 0;
 
 /** Map a known object's printed characteristics to a stack trigger frame accent. */
 function stackFrameAccent(
   characteristics:
-    | { name: string; typeLine: string; rulesText: string; manaCost: string | null }
+    | {
+        name: string;
+        typeLine: string;
+        rulesText: string;
+        manaCost: string | null;
+      }
     | undefined,
 ): CardFrameAccent {
   if (!characteristics) return "gold";
@@ -98,23 +107,26 @@ export function useStackReading(snapshot: PlayerSnapshot): {
   seatMarks: ReadonlyMap<string, SeatMark>;
 } {
   const [chosen, select] = useState<string | null>(null);
-  // An item that has left the stack is no longer being read.
+  const top = snapshot.stack.at(-1)?.handle;
+  // A new response always comes forward, even when we were reading an older spell.
+  useLayoutEffect(() => select(null), [top]);
   const selected = snapshot.stack.find((entry) => entry.handle === chosen);
-  const target = selected?.targets[0];
   return useMemo(
     () => ({
       selectedId: selected?.handle ?? null,
       select,
-      marks:
-        target?.kind === "object"
-          ? new Map([[target.handle, "ivory" as const]])
-          : new Map(),
-      seatMarks:
-        target?.kind === "seat"
-          ? new Map([[target.seatId, "marked" as const]])
-          : new Map(),
+      marks: new Map(
+        (selected?.targets ?? []).flatMap((entry) =>
+          entry.kind === "object" ? [[entry.handle, "linked"] as const] : [],
+        ),
+      ),
+      seatMarks: new Map(
+        (selected?.targets ?? []).flatMap((target) =>
+          target.kind === "seat" ? [[target.seatId, "marked"] as const] : [],
+        ),
+      ),
     }),
-    [selected, target],
+    [selected],
   );
 }
 
@@ -135,16 +147,14 @@ export function usePilePlace(
   host: RefObject<HTMLDivElement | null>,
   count: number,
   clearBottom: number,
-  /** What is being placed, in the pile's design pixels: the pile's own card when absent. */
-  card: { width: number; height: number } = CARD,
+  /** What is being placed, in the pile's design pixels. */
+  card: { width: number; height: number },
   /**
    * Where it goes with no room under the turn panel, as on a phone held
    * sideways: beside the panel, or at the table's left edge, clear of the
    * cards. Two things share that edge as its upper and lower parts.
    */
-  crowded: "beside" | "left" | "left-upper" | "left-lower" = "beside",
-  /** True when the pile is wrapped in the Stack frame that already reserves peek padding internally. */
-  framed = false,
+  crowded: "beside" | "left" | "left-upper" | "left-lower",
 ): Place | null {
   const [place, setPlace] = useState<Place | null>(null);
   useLayoutEffect(() => {
@@ -160,8 +170,7 @@ export function usePilePlace(
       const density =
         parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
       const peeks = Math.min(Math.max(count - 1, 0), PEEK.most);
-      const peekX = framed ? SIDE_PEEK_X : PEEK.x;
-      const frameW = card.width + (framed ? peeks * peekX : 0);
+      const frameW = card.width + peekWidth(peeks);
       const under = (players?.bottom ?? stage.top) - stage.top;
       const floor = stage.height - clearBottom - 10;
       const fit = (top: number, right: number, most: number): Place => {
@@ -176,7 +185,7 @@ export function usePilePlace(
         return {
           scale,
           x: right - frameW * scale,
-          y: framed ? top : top + peeks * PEEK.y * scale,
+          y: top,
         };
       };
       const aside = (top: number): Place => {
@@ -191,8 +200,8 @@ export function usePilePlace(
           return {
             scale,
             // Room for the older cards, which show more while offered as targets.
-            x: 12 + (peeks > 0 ? Math.max(peeks * PEEK.x, 50) : 0) * scale,
-            y: floor - card.height * scale,
+            x: 12,
+            y: floor - tall * scale,
             apart: true,
           };
         }
@@ -202,27 +211,38 @@ export function usePilePlace(
         Boolean(side) &&
         side!.width < stage.width * 0.5 &&
         side!.top - stage.top > stage.height * 0.45;
-      const phoneDocked = !side || (side.width >= stage.width * 0.5 && side.top - stage.top > stage.height * 0.45);
+      const phoneDocked =
+        !side ||
+        (side.width >= stage.width * 0.5 &&
+          side.top - stage.top > stage.height * 0.45);
       let next: Place;
       if (bottomDockedDesktop && side) {
-        // Desktop Rev 2: stack cascades cleanly directly ABOVE the bottom-right Turn/Phase dock.
+        // Keep the stack near mid-table with both HUD edges clear.
         const ceiling = under + 18;
         const dockTop = Math.max(ceiling + 90, side.top - stage.top - 18);
         const availH = Math.max(80, dockTop - ceiling);
         const tall = card.height + peeks * PEEK.y;
         const scale = Math.max(
-          0.52,
-          Math.min(density, availH / tall, (stage.height * 0.44) / tall),
+          0.3,
+          Math.min(
+            density * 1.25,
+            availH / tall,
+            (stage.height * 0.5) / tall,
+            (stage.width * 0.37) / frameW,
+          ),
         );
         const rightEdge = side.right - stage.left - 12;
         next = {
           scale,
           x: rightEdge - frameW * scale,
-          y: dockTop - tall * scale,
+          y: Math.max(
+            ceiling,
+            Math.min(dockTop - tall * scale, (stage.height - tall * scale) / 2),
+          ),
         };
       } else if (phoneDocked) {
         // A phone: small, along the right edge under the players.
-        const most = Math.min(density, (stage.width * 0.27) / card.width);
+        const most = Math.min(density, (stage.width * 0.34) / frameW);
         next = fit(under + 14, stage.width - 14, most);
       } else if (side) {
         const below = fit(
@@ -264,222 +284,163 @@ export function usePilePlace(
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [host, count, clearBottom, card.width, card.height, crowded, framed]);
+  }, [host, count, clearBottom, card.width, card.height, crowded]);
   return place;
 }
 
-/**
- * Centered front-of-you placement above the viewer's hand for spells on your turn,
- * aligned with the pending cast hover position so cast cards never jump to the side.
- */
-export function useFrontPilePlace(
+/** Share the exact same frame bounds with the face waiting for targets. */
+export function useStackPlace(
   host: RefObject<HTMLDivElement | null>,
   count: number,
   clearBottom: number,
-  card: { width: number; height: number } = CARD,
+  aside: boolean,
 ): Place | null {
-  const [place, setPlace] = useState<Place | null>(null);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const stage = host.current?.parentElement?.getBoundingClientRect();
-      if (!stage || stage.width === 0) return;
-      const players = document
-        .querySelector('[data-frame="hud-players"]')
-        ?.getBoundingClientRect();
-      const peeks = Math.min(Math.max(count - 1, 0), PEEK.most);
-      const ceiling = (players?.bottom ?? stage.top) - stage.top + 18;
-      const bottomClear = Math.max(
-        clearBottom + 24,
-        stage.height <= 700 ? 136 : Math.min(220, stage.height * 0.2),
-      );
-      const floor = stage.height - bottomClear;
-      const availH = Math.max(110, floor - ceiling);
-      const tall = card.height + peeks * PEEK.y;
-      // Balanced viewport-proportional card height: readable without crowding the board.
-      const desiredCardH = Math.min(Math.max(stage.height * 0.27, 200), 335);
-      const targetScale = desiredCardH / card.height;
-      const scale = Math.max(
-        0.54,
-        Math.min(
-          targetScale,
-          availH / tall,
-          (stage.height * 0.38) / tall,
-          (stage.width * 0.22) / card.width,
-        ),
-      );
-      const next: Place = {
-        scale,
-        x: (stage.width - card.width * scale) / 2,
-        y: Math.max(
-          ceiling + peeks * PEEK.y * scale,
-          floor - card.height * scale,
-        ),
-      };
-      setPlace((current) =>
-        current &&
-        Math.abs(current.x - next.x) < 0.5 &&
-        Math.abs(current.y - next.y) < 0.5 &&
-        Math.abs(current.scale - next.scale) < 0.005
-          ? current
-          : next,
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (host.current?.parentElement) {
-      observer.observe(host.current.parentElement);
-    }
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [host, count, clearBottom, card.width, card.height]);
-  return place;
-}
-
-function StackPile({
-  placement,
-  entries,
-  objects,
-  spells,
-  seatNames,
-  faceOf,
-  reading,
-  onSelect,
-  onInspectStack,
-  pending,
-  targets,
-  locked,
-  aside,
-  follow,
-  clearBottom,
-}: {
-  placement: "front" | "side";
-  entries: readonly WireEntry[];
-  objects: ReadonlyMap<string, PlayerObject>;
-  spells: ReadonlySet<string>;
-  seatNames: ReadonlyMap<string, string>;
-  faceOf: (object: PlayerObject) => string | undefined;
-  reading: string | null;
-  onSelect: (id: string | null) => void;
-  onInspectStack?: (() => void) | undefined;
-  pending: { object: PlayerObject; target: StackTargetValue | null } | null;
-  targets: {
-    ids: ReadonlySet<string>;
-    choose: (handle: string) => void;
-  } | null;
-  locked: boolean;
-  aside: boolean;
-  follow: unknown;
-  clearBottom: number;
-}): ReactElement {
-  const host = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  // The pile fades out with what it last held.
-  const last = useRef(entries);
-  useEffect(() => {
-    if (entries.length > 0) last.current = entries;
-  }, [entries]);
-  const shown = entries.length > 0 ? entries : last.current;
-  const sidePlace = usePilePlace(
+  return usePilePlace(
     host,
-    shown.length,
+    count,
     clearBottom,
     SIDE_STACK_FRAME,
     aside ? "left-lower" : "beside",
-    true,
   );
-  const frontPlace = useFrontPilePlace(host, shown.length, clearBottom, CARD);
-  const place = placement === "front" ? frontPlace : sidePlace;
+}
 
-  const arrowLayerRef = useRef<HTMLDivElement>(null);
-  // Show luminous center-to-center arrows for the currently read stack item, or
-  // automatically for the top spell waiting on the stack so multi-target spells
-  // like Common Bond and Arc Lightning never lose their target arrows on cast.
-  const activeArrowEntry =
-    entries.length > 0
-      ? (shown.find((entry) => entry.handle === reading) ?? shown.at(-1))
-      : undefined;
-  const externalTargets = useMemo(
-    () =>
-      (activeArrowEntry?.targets ?? []).filter(
-        (t) =>
-          !(t.kind === "stack" && shown.some((entry) => entry.handle === t.handle)),
-      ),
-    [activeArrowEntry, shown],
+/** Show the next response over what it answers, in resolution order on either turn. */
+export function MatchStack({
+  snapshot,
+  seatNames,
+  faceOf,
+  selectedId,
+  onSelect,
+  onInspectStack,
+  pending = null,
+  targets = null,
+  locked = false,
+  suspended = false,
+  aside = false,
+  castOrigin = null,
+  activationPayment,
+  fastMode = false,
+  follow,
+  clearBottom = 0,
+}: {
+  snapshot: PlayerSnapshot;
+  seatNames: ReadonlyMap<string, string>;
+  faceOf: (object: PlayerObject) => string | undefined;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  /** Optional handler to open the shared stack browser when clicking the Stack watermark. */
+  onInspectStack?: (() => void) | undefined;
+  /**
+   * A spell being cast: shown in front of the pile until the game accepts
+   * it, with a line to its target once one is chosen. It is not on the stack.
+   */
+  pending?: PendingSpell | null;
+  /**
+   * While a spell being cast may target a spell here: pressing an offered
+   * item chooses it as that target instead of reading it.
+   */
+  targets?: {
+    ids: ReadonlySet<string>;
+    choose: (handle: string) => void;
+  } | null;
+  /** A cast is being drafted: the pile is not read until it ends. */
+  locked?: boolean;
+  /** A held card or source picker owns the pointer over this pile. */
+  suspended?: boolean;
+  /**
+   * The spell being cast stands on its own face: where there is no room
+   * beside the turn panel, the pile shares the left edge with it.
+   */
+  aside?: boolean;
+  castOrigin?: CastOrigin | null;
+  activationPayment?: { source: string; paySources: readonly string[] } | null;
+  fastMode?: boolean;
+  /** Changes whenever the cards may have moved. */
+  follow: unknown;
+  clearBottom?: number;
+}): ReactElement {
+  const objects = useMemo(
+    () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
+    [snapshot.visibleObjects],
   );
-  const targetAnchorNames = useMemo(() => {
+  const stackZone = snapshot.zones.find((zone) => zone.zoneType === "stack");
+  const spells = useMemo(
+    () => new Set(stackZone?.visibility === "visible" ? stackZone.objects : []),
+    [stackZone],
+  );
+
+  const host = useRef<HTMLDivElement>(null);
+  const arrowLayer = useRef<HTMLDivElement>(null);
+  const prefersReduced = useReducedMotion();
+  const reduced = fastMode || prefersReduced;
+  const entries = useMemo(
+    () => (pending ? [...snapshot.stack, pending.entry] : snapshot.stack),
+    [pending, snapshot.stack],
+  );
+  const peeks = Math.min(Math.max(entries.length - 1, 0), PEEK.most);
+  const place = useStackPlace(arrowLayer, entries.length, clearBottom, aside);
+  // The listbox uses selection for wheel, arrow and pointer navigation.
+  // Browsing cannot commit a target. Only a click, Enter or Space can do so.
+  const [browsing, setBrowsing] = useState<string | null>(null);
+  useLayoutEffect(() => setBrowsing(null), [targets?.ids]);
+  const reading = targets ? browsing : locked || pending ? null : selectedId;
+  const active =
+    entries.find((entry) => entry.handle === reading) ?? entries.at(-1);
+  const targetAnchors = useMemo(() => {
     const names = new Set<string>();
-    for (const t of externalTargets) {
-      if (t.kind === "seat") {
-        names.add(`seat:${t.seatId}`);
-        names.add(`seat-board:${t.seatId}`);
-      } else if (t.kind === "object") {
-        names.add(`card:${t.handle}`);
-      } else if (t.kind === "stack") {
-        names.add(`stack:${t.handle}`);
+    if (active?.targets.length) {
+      names.add(`stack:${active.handle}`);
+      for (const target of active.targets) {
+        if (target.kind === "seat") names.add(`seat-board:${target.seatId}`);
+        else
+          names.add(
+            `${target.kind === "object" ? "card" : "stack"}:${target.handle}`,
+          );
       }
     }
     return [...names];
-  }, [externalTargets]);
-  const { rects, width: stageW, height: stageH } = useAnchors(
-    arrowLayerRef,
-    targetAnchorNames,
-    `${String(follow)}:${place?.x}:${place?.y}:${place?.scale}:${placement}:${activeArrowEntry?.handle ?? ""}`,
+  }, [active]);
+  const { rects, width, height } = useAnchors(
+    arrowLayer,
+    targetAnchors,
+    `${String(follow)}:${place?.x}:${place?.y}:${place?.scale}:${reading}`,
   );
 
-  const stackArrows = useMemo(() => {
-    if (!place || !activeArrowEntry || externalTargets.length === 0 || stageW <= 0) {
-      return [];
-    }
-    const peeks = Math.min(Math.max(shown.length - 1, 0), PEEK.most);
-    const offset =
-      placement === "side"
-        ? {
-            x: SIDE_FRAME_CARD_OFFSET.x + peeks * SIDE_PEEK_X,
-            y: SIDE_FRAME_CARD_OFFSET.y + peeks * PEEK.y,
-          }
-        : { x: 0, y: 0 };
+  const arrows = useMemo(() => {
+    if (!active) return [];
+    const source = rects.get(`stack:${active.handle}`);
+    if (!source) return [];
     const from = {
-      x: place.x + (offset.x + CARD.width / 2) * place.scale,
-      y: place.y + (offset.y + CARD.height / 2) * place.scale,
+      x: source.left + source.width / 2,
+      y: source.top + source.height / 2,
     };
-    return externalTargets.flatMap((t, idx) => {
-      const anchor =
-        t.kind === "seat"
-          ? `seat:${t.seatId}`
-          : t.kind === "object"
-            ? `card:${t.handle}`
-            : `stack:${t.handle}`;
-      const to = resolveAnchorTargetPoint(rects, stageW, stageH, anchor);
-      if (!to) return [];
-      const geom = buildCurvedArrow(from, to);
-      return geom ? [{ id: `${activeArrowEntry.handle}:${idx}:${anchor}`, geom }] : [];
+    return active.targets.flatMap((target, index) => {
+      const key =
+        target.kind === "seat"
+          ? `seat:${target.seatId}`
+          : `${target.kind === "object" ? "card" : "stack"}:${target.handle}`;
+      const stackTarget = target.kind === "stack" && rects.get(key);
+      const to = resolveAnchorTargetPoint(rects, width, height, key);
+      const geom = stackTarget
+        ? stackLink(source, stackTarget)
+        : to
+          ? buildCurvedArrow(from, to)
+          : null;
+      return geom ? [{ id: `${active.handle}:${index}:${key}`, geom }] : [];
     });
-  }, [place, placement, shown.length, activeArrowEntry, externalTargets, rects, stageW, stageH]);
+  }, [active, rects, width, height]);
 
-  const items = shown.map((entry: WireEntry): StackEntry => {
+  const items = entries.map((entry: WireEntry): StackEntry => {
     const source = entry.sourceObject
       ? objects.get(entry.sourceObject)
       : undefined;
     const face = source ? faceOf(source) : undefined;
     const name = nameOf(source);
-    const first = entry.targets[0];
-    // Intra-stack counterspell arrows stay inside CompactSpellStack; board/seat
-    // target arrows render through our unified center-to-center luminous blue SVG layer.
-    const targeted: StackEntry["target"] =
-      entry.handle === reading &&
-      first?.kind === "stack" &&
-      shown.some((candidate) => candidate.handle === first.handle)
-        ? { kind: "item", id: first.handle }
-        : undefined;
     const controllerName = seatNames.get(entry.controllerSeatId) ?? "";
     const base = {
       id: entry.handle,
       controller: controllerName,
       portrait: null,
-      ...(targeted ? { target: targeted } : {}),
     };
     const isSpell =
       entry.handle === PENDING ||
@@ -505,237 +466,243 @@ function StackPile({
       };
     }
     const typeLabel = abilityType(entry.label);
+    const abilityText = known?.characteristics.rulesText.split("\n").filter((line) =>
+      typeLabel === "Activated ability" ? line.includes(":") && !/\badd\b/i.test(line)
+        : /^(?:when|whenever|at)\b/i.test(line));
     return {
       ...base,
       kind: "ability",
+      // A sacrifice can leave the public stack entry without a source.
+      // Show its controller instead of repeating the ability type twice.
       name: name ?? entry.label,
       ...(face ? { artUrl: face, artSourceKind: "full_card" as const } : {}),
       frameAccent,
-      typeLabel,
-      effect: entry.label === typeLabel ? "" : entry.label,
+      typeLabel: !name && controllerName ? controllerName : typeLabel,
+      effect: !name ? "" : entry.label !== typeLabel ? entry.label :
+        abilityText?.length === 1 ? abilityText[0]! : "",
     };
   });
 
+  const activeTargets =
+    active?.targets.flatMap((target) => {
+      if (target.kind === "seat") return seatNames.get(target.seatId) ?? [];
+      if (target.kind === "object")
+        return nameOf(objects.get(target.handle)) ?? [];
+      const item = items.find((entry) => entry.id === target.handle);
+      return item ? (item.kind === "spell" ? item.image.name : item.name) : [];
+    }) ?? [];
+
+  // Only the submitted face travels from the hand. Moving the frame would
+  // also pull every older spell along with it. Interrupt on a new view.
+  const previous = useRef<{
+    pending: PendingSpell | null;
+    snapshot: PlayerSnapshot;
+  }>({ pending: null, snapshot });
+  const paymentStart = useRef<PlayerSnapshot | null>(null);
+  const [payment, setPayment] = useState<{
+    handle: string;
+    paths: string[];
+  } | null>(null);
+  useLayoutEffect(() => {
+    const prior = previous.current;
+    if ((pending || activationPayment) && !paymentStart.current) paymentStart.current = prior.snapshot;
+    const before = paymentStart.current ?? prior.snapshot;
+    if (!pending && !activationPayment) paymentStart.current = null;
+    previous.current = { pending, snapshot };
+    const front = host.current?.querySelector<HTMLElement>("[data-front]");
+    const stage = arrowLayer.current?.getBoundingClientRect();
+    if (!front || !stage || !place) return;
+    const top = snapshot.stack.at(-1);
+    const accepted =
+      !pending &&
+      top &&
+      top.controllerSeatId === snapshot.viewerSeatId &&
+      top.sourceObject &&
+      snapshot.stack.length > prior.snapshot.stack.length;
+    if (!pending && !accepted) return;
+    const x = place.x + (11 + peekWidth(peeks) + CARD.width / 2) * place.scale;
+    const y = place.y + (32 + peeks * PEEK.y + CARD.height / 2) * place.scale;
+    // Replace the shared stack's generic entrance for a local cast. The new
+    // authoritative handle must not replay the entrance from zero opacity.
+    if ((pending && !prior.pending) || accepted) {
+      // A targeted spell has already travelled from hand. Continue from its
+      // exiting draft face instead of replaying that part of the movement.
+      const draft =
+        pending && !pending.direct && pending.entry.sourceObject
+          ? arrowLayer.current?.parentElement
+              ?.querySelector(
+                `[data-cast-handle="${CSS.escape(pending.entry.sourceObject)}"]`,
+              )
+              ?.getBoundingClientRect()
+          : null;
+      const abilitySource = accepted && top.sourceObject && !spells.has(top.sourceObject)
+        ? document.querySelector(`[data-anchor="card:${CSS.escape(top.sourceObject)}"]`)?.getBoundingClientRect()
+        : null;
+      const start = draft ?? abilitySource;
+      const release = start
+        ? {
+            x: start.left - stage.left + start.width / 2,
+            y: start.top - stage.top + start.height / 2,
+            width: start.width,
+          }
+        : pending?.direct
+          ? castOrigin
+          : null;
+      const dx = release ? (release.x - x) / place.scale : 0;
+      const dy = release ? (release.y - y) / place.scale : 0;
+      const startScale = abilitySource ? 0.24 :
+        release?.width ? release.width / (CARD.width * place.scale) : 1;
+      // Motion also drives the shared stack's initial fade. Keep this face
+      // opaque until the shared entrance has finished, including its first paint.
+      front.dataset.travelling = "true";
+      const flight = front.animate(
+        [
+          {
+            transform: reduced ? "none" : `translate(${dx}px, ${dy}px) scale(${startScale})`,
+            opacity: 1,
+          },
+          { transform: "none", opacity: 1 },
+        ],
+        {
+          duration: (controlMotion.settle + controlMotion.feedback) * 1000,
+          easing: `cubic-bezier(${controlMotion.ease.join(",")})`,
+        },
+      );
+      const releaseOpacity = () => { delete front.dataset.travelling; };
+      flight.onfinish = flight.oncancel = releaseOpacity;
+    }
+    if (!accepted || reduced) return;
+    const seat = snapshot.viewerSeatId;
+    const pool = (view: PlayerSnapshot) =>
+      view.players.find((player) => player.seatId === seat)?.manaPool ?? [];
+    const remaining = pool(snapshot);
+    const spent = pool(before).some(
+      (mana) =>
+        Number(mana.amount) >
+        Number(
+          remaining.find((entry) => entry.color === mana.color)?.amount ?? 0,
+        ),
+    );
+    const sources = prior.pending?.paySources ?? activationPayment?.paySources ?? [];
+    const anchors = sources.flatMap((id) => {
+      const obj = currentObject(before, snapshot, id) ?? currentObject(prior.snapshot, snapshot, id);
+      return obj ? ["card:" + obj.handle] : [];
+    });
+    if (spent) anchors.push("seat-board:" + seat);
+    const paths = anchors.flatMap((anchor) => {
+      const rect = document.querySelector(`[data-anchor="${CSS.escape(anchor)}"]`)?.getBoundingClientRect();
+      if (!rect) return [];
+      const sx = rect.left - stage.left + rect.width / 2;
+      const sy = rect.top - stage.top + rect.height / 2;
+      if (sx < 0 || sx > stage.width || sy < 0 || sy > stage.height) return [];
+      return [`M${sx} ${sy} Q${(sx + x) / 2} ${Math.min(y, sy) - 40} ${x} ${y}`];
+    });
+    if (paths.length) setPayment({ handle: top.handle, paths });
+  }, [snapshot, pending, castOrigin, activationPayment, place, reduced, peeks, spells]);
+
   return (
     <>
-      <div
-        ref={arrowLayerRef}
-        className={s.sourceLayer}
-        aria-hidden="true"
-      >
-        {stackArrows.length > 0 && (
-          <svg className={s.pendingCastArrowSvg} focusable="false">
-            {stackArrows.map(({ id, geom }) => (
-              <g key={id} data-stack-target-arrow={id}>
-                <path d={geom.path} className={s.pendingCastArrowGlow} />
-                <path d={geom.path} className={s.pendingCastArrowPath} />
-                <polygon
-                  points={geom.head}
-                  className={s.pendingCastArrowHead}
-                />
-              </g>
-            ))}
+      <div ref={arrowLayer} className={s.sourceLayer} aria-hidden="true">
+        {arrows.length > 0 && <TargetArrows links={arrows} stack />}
+        {payment && !reduced && payment.handle === active?.handle && (
+          <svg width="100%" height="100%">
+            {payment.paths.map((path, i) => <motion.path
+              key={payment.handle + i}
+              d={path}
+              stroke={t.ink.goldBright}
+              strokeWidth={4}
+              strokeLinecap="round"
+              fill="none"
+              initial={{ pathLength: 0, pathOffset: 0, opacity: 0 }}
+              animate={{
+                pathLength: [0, 0.25, 0],
+                pathOffset: [0, 0.4, 1],
+                opacity: [0, 1, 0],
+              }}
+              transition={{ duration: controlMotion.settle * 2, delay: Math.min(i, 6) * .04 }}
+              onAnimationComplete={() => {
+                if (i === payment.paths.length - 1) setPayment((p) => p === payment ? null : p);
+              }}
+            />)}
           </svg>
         )}
       </div>
       <AnimatePresence>
-        {entries.length > 0 && (
+        {entries.length > 0 && place && (
           <motion.div
             ref={host}
-            key={`pile-${placement}`}
+            inert={suspended}
+            key="stack"
             className={s.pileHost}
             data-match-stack={entries.length}
-            data-stack-placement={placement}
-            style={{
-              x: place?.x ?? 0,
-              y: place?.y ?? 0,
-              scale: place?.scale ?? 1,
-              visibility: place ? "visible" : "hidden",
-            }}
-            initial={reduced ? false : { opacity: 0 }}
+            data-stack-placement="side"
+            data-pending-spell={pending?.entry.sourceObject ?? undefined}
+            role="group"
+            aria-label={
+              activeTargets.length
+                ? `Stack, targeting ${activeTargets.join(", ")}`
+                : "Stack"
+            }
+            style={{ x: place.x, y: place.y, scale: place.scale }}
+            initial={false}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{
-              duration: reduced ? 0 : 0.24,
-              ease: [0.22, 1, 0.36, 1],
-            }}
+            transition={{ duration: reduced ? 0 : controlMotion.feedback }}
           >
-            {placement === "side" ? (
-              <div className={hud.stackFrame}>
-                <button
-                  type="button"
-                  className={hud.stackWatermarkBtn}
-                  aria-label={`Inspect stack (${entries.length})`}
-                  onClick={() => onInspectStack?.()}
-                >
-                  Stack
-                </button>
-                <div
-                  style={{
-                    paddingTop: `${Math.min(Math.max(shown.length - 1, 0), PEEK.most) * PEEK.y}px`,
-                    paddingLeft: `${Math.min(Math.max(shown.length - 1, 0), PEEK.most) * SIDE_PEEK_X}px`,
-                  }}
-                >
-                  <CompactSpellStack
-                    items={items}
-                    selectedId={
-                      shown.some((e) => e.handle === reading) ? reading : null
-                    }
-                    offeredIds={targets ? [...targets.ids] : []}
-                    onSelect={(id) => {
-                      if (id !== null && targets?.ids.has(id)) targets.choose(id);
-                      else if (!pending && !locked && id !== PENDING) onSelect(id);
-                    }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <CompactSpellStack
-                items={items}
-                selectedId={
-                  shown.some((e) => e.handle === reading) ? reading : null
+            <div className={hud.stackFrame}>
+              <button
+                type="button"
+                className={hud.stackWatermarkBtn}
+                aria-label={
+                  snapshot.stack.length
+                    ? `Inspect stack (${snapshot.stack.length})`
+                    : "Casting"
                 }
-                offeredIds={targets ? [...targets.ids] : []}
-                // Choosing a target comes before reading; the pending spell is
-                // not a stack item to read or put back. Clicking a lone front-center
-                // spell should not highlight it blue like a stuck draft.
-                onSelect={(id) => {
-                  if (id !== null && targets?.ids.has(id)) targets.choose(id);
-                  else if (placement === "front" && shown.length === 1) return;
-                  else if (!pending && !locked && id !== PENDING) onSelect(id);
+                disabled={!snapshot.stack.length || !onInspectStack}
+                onClick={onInspectStack}
+              >
+                Stack
+              </button>
+              <div
+                style={{
+                  paddingTop: peeks * PEEK.y,
+                  paddingLeft: peekWidth(peeks),
                 }}
-              />
-            )}
+                onClickCapture={(event) => {
+                  if (!targets || !(event.target instanceof Element)) return;
+                  const item = event.target.closest<HTMLElement>("[data-item]");
+                  const handle = item?.dataset.item;
+                  if (!item || !handle || !targets.ids.has(handle)) return;
+                  event.stopPropagation();
+                  item
+                    .closest<HTMLElement>('[role="listbox"]')
+                    ?.focus({ preventScroll: true });
+                  targets.choose(handle);
+                }}
+                onKeyDownCapture={(event) => {
+                  if (!targets || (event.key !== "Enter" && event.key !== " "))
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!event.repeat && active && targets.ids.has(active.handle))
+                    targets.choose(active.handle);
+                }}
+              >
+                <CompactSpellStack
+                  items={items}
+                  selectedId={reading}
+                  offeredIds={targets ? [...targets.ids] : []}
+                  onSelect={(id) => {
+                    if (targets) setBrowsing(id);
+                    else if (!pending && !locked && id !== PENDING)
+                      onSelect(id);
+                  }}
+                />
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
-    </>
-  );
-}
-
-/**
- * The spells and abilities waiting to resolve:
- * - On your turn, spells surface centered in front of you while triggered and
- *   activated abilities stay cleanly on the right side.
- * - On an opponent's turn, all spells and abilities stack on the right side.
- */
-export function MatchStack({
-  snapshot,
-  seatNames,
-  faceOf,
-  selectedId,
-  onSelect,
-  onInspectStack,
-  pending = null,
-  targets = null,
-  locked = false,
-  aside = false,
-  isViewerTurn = false,
-  follow,
-  clearBottom = 0,
-}: {
-  snapshot: PlayerSnapshot;
-  seatNames: ReadonlyMap<string, string>;
-  faceOf: (object: PlayerObject) => string | undefined;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-  /** Optional handler to open the shared stack browser when clicking the Stack watermark. */
-  onInspectStack?: (() => void) | undefined;
-  /**
-   * A spell being cast: shown in front of the pile until the game accepts
-   * it, with a line to its target once one is chosen. It is not on the stack.
-   */
-  pending?: { object: PlayerObject; target: StackTargetValue | null } | null;
-  /**
-   * While a spell being cast may target a spell here: pressing an offered
-   * item chooses it as that target instead of reading it.
-   */
-  targets?: {
-    ids: ReadonlySet<string>;
-    choose: (handle: string) => void;
-  } | null;
-  /** A cast is being drafted: the pile is not read until it ends. */
-  locked?: boolean;
-  /**
-   * The spell being cast stands on its own face: where there is no room
-   * beside the turn panel, the pile shares the left edge with it.
-   */
-  aside?: boolean;
-  /** True on the viewer's turn: spells surface in front of the viewer instead of the side. */
-  isViewerTurn?: boolean;
-  /** Changes whenever the cards may have moved. */
-  follow: unknown;
-  clearBottom?: number;
-}): ReactElement {
-  const stack = useMemo((): readonly WireEntry[] => {
-    if (!pending) return snapshot.stack;
-    return [
-      ...snapshot.stack,
-      {
-        handle: PENDING,
-        controllerSeatId: snapshot.viewerSeatId,
-        sourceObject: pending.object.handle,
-        label: nameOf(pending.object) ?? "Spell",
-        targets: pending.target ? [pending.target] : [],
-        unavailableTargets: "0",
-      },
-    ];
-  }, [snapshot.stack, snapshot.viewerSeatId, pending]);
-
-  // A pending spell with its target chosen is read as a matter of course.
-  const reading = pending?.target ? PENDING : locked ? null : selectedId;
-
-  const objects = useMemo(
-    () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
-    [snapshot.visibleObjects],
-  );
-  const stackZone = snapshot.zones.find((zone) => zone.zoneType === "stack");
-  const spells = useMemo(
-    () =>
-      new Set(stackZone?.visibility === "visible" ? stackZone.objects : []),
-    [stackZone],
-  );
-
-  const { front, side } = useMemo(
-    () => partitionStackEntries(stack, spells, isViewerTurn),
-    [stack, spells, isViewerTurn],
-  );
-
-  return (
-    <>
-      <StackPile
-        placement="front"
-        entries={front}
-        objects={objects}
-        spells={spells}
-        seatNames={seatNames}
-        faceOf={faceOf}
-        reading={reading}
-        onSelect={onSelect}
-        pending={pending}
-        targets={targets}
-        locked={locked}
-        aside={false}
-        follow={follow}
-        clearBottom={clearBottom}
-      />
-      <StackPile
-        placement="side"
-        entries={side}
-        objects={objects}
-        spells={spells}
-        seatNames={seatNames}
-        faceOf={faceOf}
-        reading={reading}
-        onSelect={onSelect}
-        onInspectStack={onInspectStack}
-        pending={pending}
-        targets={targets}
-        locked={locked}
-        aside={aside}
-        follow={follow}
-        clearBottom={clearBottom}
-      />
     </>
   );
 }

@@ -354,7 +354,7 @@ export function CardFace({
   const handleCssTiltMove = wantsCssTilt
     ? (event: PointerEvent<HTMLSpanElement>) => {
         const el = faceRef.current;
-        if (!el || event.pointerType === "touch") return;
+        if (!el || (event.pointerType === "touch" && !el.closest("[data-zoom-card]"))) return;
         if (
           typeof window !== "undefined" &&
           window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -363,8 +363,8 @@ export function CardFace({
         }
         const rect = el.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+        const nx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
+        const ny = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
         const rx = (-ny * 10).toFixed(2);
         const ry = (nx * 12).toFixed(2);
         el.style.transition = "transform 70ms ease-out";

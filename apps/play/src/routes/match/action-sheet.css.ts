@@ -1,6 +1,10 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
+import {
+  glassEdge,
+  navigationGlass,
+  TOUCH_TARGET,
+} from "../../components/shell/glass.css";
 
 /* Action Sheet & Modal Fallback Picker — 100% tokenized Obsidian Glass & Gold */
 
@@ -217,17 +221,30 @@ export const emptyNote = style({
 /* Quiet Inspect Action Bar (below card in CardInspectOverlay) */
 
 export const inspectActionRow = style({
+  position: "absolute",
+  zIndex: 1201,
+  left: "50%",
+  transform: "translateX(-50%)",
+  width: "max-content",
+  paddingBlock: t.space.xs,
+  boxSizing: "border-box",
+  overflowY: "auto",
   display: "flex",
+  flexShrink: 0,
   flexWrap: "wrap",
   justifyContent: "center",
   gap: t.space.sm,
-  maxWidth: "min(520px, 90vw)",
+  maxWidth: "min(520PX, 92vw)",
+  overflowWrap: "anywhere",
 });
 
 export const inspectActionButton = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
+  maxWidth: "100%",
+  minHeight: TOUCH_TARGET,
   gap: t.space.xs,
   padding: `${t.space.sm} ${t.space.md}`,
   borderRadius: t.preference.adjustRadius,
@@ -235,7 +252,7 @@ export const inspectActionButton = style({
   ...navigationGlass,
   color: t.ink.primary,
   fontFamily: t.font.display,
-  fontSize: t.type.sm,
+  fontSize: t.type.lg,
   fontWeight: 500,
   cursor: "pointer",
   selectors: {
@@ -259,6 +276,9 @@ export const inspectPrimaryActionButton = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
+  minWidth: "min(148PX, 80vw)",
+  minHeight: TOUCH_TARGET,
   gap: t.space.xs,
   padding: `${t.space.sm} ${t.space.md}`,
   borderRadius: t.preference.adjustRadius,
@@ -266,7 +286,7 @@ export const inspectPrimaryActionButton = style({
   background: t.color.primaryFill,
   color: t.ink.inverse,
   fontFamily: t.font.display,
-  fontSize: t.type.sm,
+  fontSize: t.type.lg,
   fontWeight: 600,
   cursor: "pointer",
   selectors: {

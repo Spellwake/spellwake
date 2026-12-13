@@ -561,6 +561,20 @@ fn populate_cast_offers(
         return Ok(());
     }
     let surface = legal_surface::probe_legal_surface(scope, &projected.snapshot);
+    for object in &mut projected.snapshot.visible_objects {
+        for ability in &mut object.abilities {
+            ability.activation = surface
+                .activation_offers
+                .iter()
+                .find(|(handle, _)| *handle == ability.handle)
+                .map(|(_, offer)| offer.clone());
+            ability.mana_color = surface
+                .mana_sources
+                .iter()
+                .find(|source| source.ability == ability.handle)
+                .and_then(|source| source.production.single_fixed_color());
+        }
+    }
     let mut seen_sources = BTreeSet::new();
     let mut offers = Vec::with_capacity(surface.castable_spells.len());
     for spell in &surface.castable_spells {
@@ -576,6 +590,7 @@ fn populate_cast_offers(
             .collect();
         offers.push(crate::player_wire::PlayerCastOffer {
             source: spell.source.clone(),
+            taps: spell.taps.clone(),
             targets: if spell.untargeted {
                 None
             } else {
@@ -586,6 +601,13 @@ fn populate_cast_offers(
             payment: spell.payment.clone(),
         });
     }
+    projected.snapshot.land_play_offers = Some(
+        surface
+            .land_plays
+            .iter()
+            .map(|play| play.source.clone())
+            .collect(),
+    );
     projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
@@ -950,6 +972,7 @@ impl Projection<'_, '_> {
             stack: self.stack,
             decisions,
             cast_offers: None,
+            land_play_offers: None,
             through_event_sequence: self.metadata.through_event_sequence.clone(),
         };
         snapshot
@@ -1461,6 +1484,8 @@ impl Projection<'_, '_> {
                 _ => None,
             };
             abilities.push(PlayerAbilityView {
+                activation: None,
+                mana_color: None,
                 power_up_cost,
                 exhausted:matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
                 handle: issued,
@@ -1572,6 +1597,8 @@ impl Projection<'_, '_> {
                 let exhausted =
                     terms.is_some_and(|t| source.execution().inherited_ability_exhausted(id, t));
                 abilities.push(PlayerAbilityView {
+                    activation: None,
+                    mana_color: None,
                     power_up_cost,
                     exhausted,
                     handle: issued,

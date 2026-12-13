@@ -1070,6 +1070,7 @@ pub(crate) fn lower_static_into_program(
                 | v2::SubjectStaticRule::EntersUntapped
                 | v2::SubjectStaticRule::AssignDamageAsUnblocked
                 | v2::SubjectStaticRule::AllMustBlock
+                | v2::SubjectStaticRule::MustBlockEachCombatIfAble
                 | v2::SubjectStaticRule::RemoveTypes(_)
                 | v2::SubjectStaticRule::SetSupertypes { .. }
                 | v2::SubjectStaticRule::LoseAllLandTypes
@@ -11775,14 +11776,17 @@ fn lower_temp_subject_rule(
             )));
             Ok(())
         }
-        v2::SubjectStaticRule::AllMustBlock => {
+        v2::SubjectStaticRule::AllMustBlock | v2::SubjectStaticRule::MustBlockEachCombatIfAble => {
             let query = lower_subject_to_query(subject, acc, ctx)?;
+            let restriction = if matches!(rule, v2::SubjectStaticRule::MustBlockEachCombatIfAble) {
+                BlockingRestriction::MustBlockEachCombatIfAble
+            } else {
+                BlockingRestriction::AllDefendingCreaturesMustBlock
+            };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
                     query,
-                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
-                        BlockingRestriction::AllDefendingCreaturesMustBlock,
-                    )]),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(restriction)]),
                     duration,
                 ),
             )));
@@ -21695,16 +21699,19 @@ fn lower_subject_rule_into_program_body(
                 cond,
             )
         }
-        v2::SubjectStaticRule::AllMustBlock => {
+        v2::SubjectStaticRule::AllMustBlock | v2::SubjectStaticRule::MustBlockEachCombatIfAble => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let restriction = if matches!(rule, v2::SubjectStaticRule::MustBlockEachCombatIfAble) {
+                BlockingRestriction::MustBlockEachCombatIfAble
+            } else {
+                BlockingRestriction::AllDefendingCreaturesMustBlock
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector: sel,
-                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
-                        BlockingRestriction::AllDefendingCreaturesMustBlock,
-                    )]),
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(restriction)]),
                 },
                 cond,
             )

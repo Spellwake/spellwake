@@ -35,6 +35,17 @@ export interface SeatPlaymatWorldPose {
   readonly isViewer: boolean;
 }
 
+/** The seal straddles the middle of the rear seam. Keep pets in the outer lane. */
+export function seatLanes(mat: SeatPlaymatWorldPose) {
+  const direction = mat.cz < 0 ? -1 : 1;
+  return {
+    sealX: mat.cx,
+    z: mat.cz + direction * mat.mh * 0.49,
+    petX: mat.cx + direction * mat.mw * 0.412,
+    petZ: mat.cz + direction * mat.mh * 0.65,
+  };
+}
+
 export interface SeatSealWorldAnchor {
   readonly x: number;
   readonly y: number;
@@ -249,8 +260,7 @@ interface MountedSeatSeal {
 }
 
 /**
- * Manages the physical 3D portrait seals resting directly on the walnut
- * tabletop behind each opponent's playmat and in the viewer's lower-left corner.
+ * Physical 3D portrait seals rest at each player's seat behind the mat.
  */
 export class SeatSeals3DRig {
   readonly group = new THREE.Group();
@@ -260,7 +270,7 @@ export class SeatSeals3DRig {
     | undefined;
   private readonly onDirty: () => void;
   private readonly mounted = new Map<string, MountedSeatSeal>();
-  private readonly targetGeo = new THREE.RingGeometry(0.96, 1.16, 48);
+  private readonly targetGeo = new THREE.RingGeometry(0.95, 1.005, 96);
   private disposed = false;
 
   constructor(options: {
@@ -349,31 +359,18 @@ export class SeatSeals3DRig {
       }
 
       // Proportional, restrained 3D seal scale (never bloated)
-      const scale = THREE.MathUtils.clamp(mat.mh * 0.142, 1.15, 1.65);
+      const scale = THREE.MathUtils.clamp(mat.mh * 0.128, 1.15, 1.55);
       const tiltRad = isOverview ? 0.06 : 0.14;
-      const sealY = safeSealCenterY(scale, tiltRad);
+      // Clear the fabric and its bevel where the seal meets the mat.
+      const sealY = safeSealCenterY(scale, tiltRad) + 0.08;
 
-      // Opponents sit cleanly pushed back behind their playmat & lands on the walnut wood;
-      // Viewer sits cleanly in the lower-left corner beside their Library/Graveyard (or behind their mat in Overview).
-      let posX = mat.cx;
-      let posZ =
-        mat.cz < 0
-          ? mat.cz - mat.mh * 0.5 - scale * 1.18 - 0.36
-          : mat.cz + mat.mh * 0.5 + scale * 1.18 + 0.36;
-      if (isOverview && playmats.length === 2) {
-        // The duel lanes leave a clear end of each mat for its owner. Keep
-        // the seal off the chair, the top navigation and the fanned hand.
-        posZ = mat.cz + mat.mh * (mat.cz < 0 ? -0.29 : 0.205);
-      } else if (mat.isViewer && !isOverview) {
-        posX = mat.cx - mat.mw * 0.5 - scale * 0.92 - 0.25;
-        posZ = mat.cz + mat.mh * 0.28;
-      }
+      const { sealX: posX, z: posZ } = seatLanes(mat);
 
       entry.root.position.set(posX, sealY, posZ);
       entry.root.rotation.set(-Math.PI / 2 + tiltRad, 0, 0);
       entry.sealHolder.scale.setScalar(scale);
 
-      entry.targetRing.position.set(posX, 0.025, posZ);
+      entry.targetRing.position.set(posX, 0.105, posZ);
       entry.targetRing.scale.setScalar(scale);
 
       entry.targetable = Boolean(spec.targetable);
@@ -408,11 +405,12 @@ export class SeatSeals3DRig {
                 mesh.castShadow = true;
                 mesh.receiveShadow = true;
                 if (mesh.name === "PortraitAperture") {
-                  const pMat = new THREE.MeshStandardMaterial({
-                    color: avatarTex ? 0xffffff : 0x262d3a,
+                  // Match the profile's aperture. Only the frame and gems take room lighting.
+                  mesh.receiveShadow = false;
+                  const pMat = new THREE.MeshBasicMaterial({
+                    color: avatarTex ? 0xffffff : 0x1b212d,
                     map: avatarTex ?? null,
-                    metalness: 0.05,
-                    roughness: 0.5,
+                    toneMapped: false,
                     side: THREE.DoubleSide,
                   });
                   mesh.material = pMat;
@@ -452,7 +450,7 @@ export class SeatSeals3DRig {
         entry.gemAttachment.update(t);
       }
       if (entry.targeted) {
-        entry.targetMat.color.setHex(0x7fe9e0);
+        entry.targetMat.color.setHex(0xffb463);
         entry.targetMat.opacity = 0.86;
       } else if (entry.targetable) {
         entry.targetMat.color.setHex(0x5ec7c4);

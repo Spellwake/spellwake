@@ -227,6 +227,8 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasCommanderAdmission).toBe(true);
     expect(result.hasAiRuntime).toBe(true);
     expect(result.env["SPELLWAKE_API_BIND"]).toBe("127.0.0.1:59090");
+    expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS"]).toBe("10000");
+    expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES"]).toBe("67108864");
     expect(result.env["SPELLWAKE_SUPABASE_URL"]).toBe(LOCAL_SUPABASE_URL);
     expect(result.env["SPELLWAKE_SUPABASE_PUBLISHABLE_KEY"]).toBe(
       SAMPLE_KEYS.publishableKey,
@@ -247,7 +249,7 @@ describe("dev-local API environment assembly", () => {
 
   test("gracefully disables AI when Codex CLI is missing instead of failing startup", () => {
     const result = buildApiEnvironment({
-      baseEnv: {},
+      baseEnv: { SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS: "12000" },
       dotEnv: {
         SPELLWAKE_AI_ENABLED: "true",
         SPELLWAKE_AI_PROVIDER: "chatgpt",
@@ -267,6 +269,7 @@ describe("dev-local API environment assembly", () => {
     });
 
     expect(result.env["SPELLWAKE_API_BIND"]).toBe(LOCAL_API_BIND);
+    expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS"]).toBe("12000");
     expect(result.hasNativeRuntime).toBe(true);
     expect(result.hasCommanderAdmission).toBe(false);
     expect(result.hasAiRuntime).toBe(false);

@@ -480,7 +480,9 @@ export function buildApiEnvironment(params: {
 
   if (options.isNativeEnabled && nativeAssets) {
     setDefault("SPELLWAKE_NATIVE_VIEWS_POOL", NATIVE_VIEWS_POOL);
-    setDefault("SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS", "250");
+    // Cold command recovery counts history pages, events, facts and replayed
+    // checkpoints separately. A 129-action duel already exceeds 250 records.
+    setDefault("SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS", "10000");
     setDefault("SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES", "67108864");
     setDefault("SPELLWAKE_NATIVE_ARTIFACT_BUCKET", NATIVE_ARTIFACT_BUCKET);
     setDefault("SPELLWAKE_CATALOGUE_METADATA", nativeAssets.metadataPath);
@@ -905,6 +907,8 @@ function buildApiBinary(): Promise<number> {
     [
       "cargo",
       "build",
+      "--jobs",
+      process.env["CARGO_BUILD_JOBS"] ?? "2",
       "--locked",
       "--profile",
       "dev-fast",
@@ -1105,7 +1109,9 @@ Usage:
   bun run local:check               Check health of all local services and exit
   bun run local:dev -- --no-native  Start API without loading the 35k card catalog (fast boot)
   bun run local:dev -- --no-ai      Disable the co-located AI bot runtime
-  bun run local:dev -- --build      Rebuild application_api with cargo before starting
+  bun run local:dev -- --build      Rebuild application_api before starting (defaults to 2 Cargo jobs)
+  bun run local:build:linux         Export the Linux API to services/application/target/local-linux
+                                    with Docker Buildx (6 GiB RAM, 2 GiB swap, 2 CPUs)
 `);
 }
 
