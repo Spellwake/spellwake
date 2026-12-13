@@ -1327,6 +1327,30 @@ pub(crate) fn lower_object_mutation(
             count,
         } => {
             require_instant_duration(duration, "v2:move-counters-unexpected-duration")?;
+            // CR 122.8: In a triggered ability with an object subject ("Whenever a creature you
+            // control leaves the battlefield, if it had counters on it, put those counters on ~"),
+            // `put those counters on <dest>` duplicates the departed permanent's LKI counters onto
+            // `<dest>` without clearing them from the departed object (e.g. The Ozolith).
+            if ctx.in_trigger
+                && ctx.trigger_has_object_subject
+                && !ctx.last_counter_removed_in_body
+                && matches!(from.as_ref(), v2::SubjectRef::SelfObject)
+                && *kind == v2::CounterKind::Any
+                && matches!(
+                    count,
+                    Some(v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany
+                    ))
+                )
+            {
+                let to_q = lower_mutation_subject_query(to, acc, ctx)?;
+                return emit_object_mutation(
+                    to_q,
+                    EngineObjectMutation::Counters(CounterOp::TransferFromTriggeringLki),
+                    acc,
+                    ctx,
+                );
+            }
             let engine_kind = match kind {
                 v2::CounterKind::Any => None,
                 other => Some(atoms::lower_counter_kind(other)?),
@@ -1773,7 +1797,7 @@ pub(crate) fn lower_object_mutation(
                         subtypes: SubtypeOperation::Set(InstructionSubtypeOperand::Chosen(slot)),
                     })
                 }
-                v2::CharacteristicKind::CardType => {
+                v2::CharacteristicKind::CardType | v2::CharacteristicKind::CardTypeFrom(_) => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-card-type"));
                 }
                 v2::CharacteristicKind::CardName | v2::CharacteristicKind::NonlandCardName => {
@@ -4793,6 +4817,7 @@ fn lower_player_mutation_inner(
                                                     alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::None,
                                                     enters_with_counter: None,
                                                     exile_on_gy: true,
+                                                    exile_on_leave_battlefield: false,
                                                     any_type: false,
                                                     bound_zone_owner: false,
                                 any_zone_owner: false,
@@ -6455,6 +6480,7 @@ pub(crate) fn lower_grant_play_permission(
                 face_down_creature: false,
                 bonus_max_modes: 0,
                 allow_multiple: false,
+                required_mana_value: None,
             },
         ))));
         return Ok(());
@@ -6545,6 +6571,7 @@ pub(crate) fn lower_grant_play_permission(
                 face_down_creature: false,
                 bonus_max_modes: 0,
                 allow_multiple: false,
+                required_mana_value: None,
             })));
         acc.push(Instruction::ForEach {
             query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6579,6 +6606,7 @@ pub(crate) fn lower_grant_play_permission(
                     face_down_creature: false,
                     bonus_max_modes: 0,
                     allow_multiple: false,
+                    required_mana_value: None,
                 },
             ))));
         } else {
@@ -6623,6 +6651,7 @@ pub(crate) fn lower_grant_play_permission(
                     face_down_creature: false,
                     bonus_max_modes: 0,
                     allow_multiple: false,
+                    required_mana_value: None,
                 })));
             acc.push(Instruction::ForEach {
                 query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6657,6 +6686,23 @@ pub(crate) fn lower_grant_play_permission(
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
         };
         (pool_q, Some(limit))
+    } else if matches!(duration, v2::Duration::ForAsLongAsExiled)
+        && !ctx.has_object_target
+        && ctx.in_loop_object.is_none()
+        && matches!(
+            subject,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::ExiledObject
+            )
+        )
+        && let Some(pool) = ctx.last_exiled_pool_binding
+    {
+        (ObjectQuery::Bound(pool), None)
     } else {
         (lower_grant_play_subject_query(subject, acc, ctx)?, None)
     };
@@ -6683,17 +6729,27 @@ pub(crate) fn lower_grant_play_permission(
                 }
                 _ => None,
             }
-            && matches!(
-                &acc.instructions[acc.instructions.len() - 2],
-                Instruction::ZoneOp(z)
-                    if matches!(z.destination, EngineZoneDest::Exile { .. })
-                        || matches!(&z.source, ObjectQuery::LinkedExile { .. })
-                        || matches!(
-                            &z.source,
-                            ObjectQuery::Filtered { source, .. }
-                                if matches!(source.as_ref(), ObjectQuery::LinkedExile { .. })
-                        )
-            )
+            && {
+                let mut prev_idx = acc.instructions.len() - 2;
+                if matches!(
+                    &acc.instructions[prev_idx],
+                    Instruction::BranchCondition { .. }
+                ) && prev_idx > 0
+                {
+                    prev_idx -= 1;
+                }
+                matches!(
+                    &acc.instructions[prev_idx],
+                    Instruction::ZoneOp(z)
+                        if matches!(z.destination, EngineZoneDest::Exile { .. })
+                            || matches!(&z.source, ObjectQuery::LinkedExile { .. })
+                            || matches!(
+                                &z.source,
+                                ObjectQuery::Filtered { source, .. }
+                                    if matches!(source.as_ref(), ObjectQuery::LinkedExile { .. })
+                            )
+                )
+            }
         {
             acc.instructions.pop();
             cast_query = copy_source;
@@ -6706,7 +6762,17 @@ pub(crate) fn lower_grant_play_permission(
         let allow_multiple = matches!(
             subject,
             v2::SubjectRef::Counted { count, .. } if count.any_number
-        ) || matches!(subject, v2::SubjectRef::All(_));
+        ) || matches!(
+            subject,
+            v2::SubjectRef::All(_)
+                | v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::OtherPile
+                        | v2::AnaphoraRef::TheRest
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::TheCopies
+                )
+        );
         for q in cast_queries {
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
                 ImmediateCastSpec {
@@ -6727,6 +6793,7 @@ pub(crate) fn lower_grant_play_permission(
                     face_down_creature: false,
                     bonus_max_modes: 0,
                     allow_multiple,
+                    required_mana_value: None,
                 },
             ))));
         }
@@ -6737,10 +6804,30 @@ pub(crate) fn lower_grant_play_permission(
         return Ok(());
     }
     let impulse = atoms::lower_impulse_duration_with_ctx(duration, ctx)?;
+    let owner_only = matches!(
+        player,
+        v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::AnyPlayer
+            | v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::EachOtherPlayer
+            | v2::PlayerRef::EachOtherOpponent
+            | v2::PlayerRef::AnyOpponent
+    ) && matches!(
+        subject,
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+            if matches!(
+                f.owner,
+                Some(
+                    ast::ControllerRelation::ThatPlayer
+                        | ast::ControllerRelation::OwnerThatPlayer
+                )
+            ) || f.flags.contains(v2::FilterFlags::EXILED_BY_ACTING_PLAYER)
+    );
     let spec = ApplyContinuousSpec::impulse_play_permission(
         query, ps, impulse, cast_only, free, any_color,
     )
-    .with_any_type(any_type);
+    .with_any_type(any_type)
+    .with_owner_only(owner_only);
     acc.push(Instruction::ApplyContinuous(Box::new(spec)));
     Ok(())
 }
@@ -6883,29 +6970,62 @@ fn lower_grant_play_subject_query(
     {
         let mut cleaned = (**f).clone();
         let mut from_prior = false;
-        cleaned.predicates.retain(|p| match p {
-            v2::FilterPredicate::AmongPriorCards => {
-                from_prior = true;
-                false
-            }
-            v2::FilterPredicate::AffectedByPriorAction(
-                v2::PriorActionKind::ExiledThisWay
-                | v2::PriorActionKind::RevealedThisWay
-                | v2::PriorActionKind::MilledThisWay
-                | v2::PriorActionKind::DiscardedThisWay
-                | v2::PriorActionKind::SacrificedThisWay
-                | v2::PriorActionKind::ReturnedThisWay
-                | v2::PriorActionKind::SearchedThisWay,
-            ) => {
-                from_prior = true;
-                false
-            }
-            _ => true,
-        });
+        let mut from_exiled_this_way = false;
+        fn strip_prior_preds(
+            flt: &mut v2::ObjectFilter,
+            from_prior: &mut bool,
+            from_exiled_this_way: &mut bool,
+        ) {
+            flt.predicates.retain_mut(|p| match p {
+                v2::FilterPredicate::AmongPriorCards => {
+                    *from_prior = true;
+                    false
+                }
+                v2::FilterPredicate::AffectedByPriorAction(kind) => match kind {
+                    v2::PriorActionKind::ExiledThisWay => {
+                        *from_prior = true;
+                        *from_exiled_this_way = true;
+                        false
+                    }
+                    v2::PriorActionKind::RevealedThisWay
+                    | v2::PriorActionKind::MilledThisWay
+                    | v2::PriorActionKind::DiscardedThisWay
+                    | v2::PriorActionKind::SacrificedThisWay
+                    | v2::PriorActionKind::ReturnedThisWay
+                    | v2::PriorActionKind::SearchedThisWay => {
+                        *from_prior = true;
+                        false
+                    }
+                    _ => true,
+                },
+                v2::FilterPredicate::AnyOf(branches) => {
+                    for b in branches.iter_mut() {
+                        strip_prior_preds(b, from_prior, from_exiled_this_way);
+                    }
+                    true
+                }
+                _ => true,
+            });
+        }
+        strip_prior_preds(&mut cleaned, &mut from_prior, &mut from_exiled_this_way);
         if from_prior && cleaned.zones.is_empty() {
             effect::register_filter_player_targets(&cleaned, acc, ctx)?;
             let ef = filter::lower_object_filter(&cleaned, ctx)?;
-            if let Some(binding) = ctx.last_moved_binding {
+            // When casting "from among the <filtered> cards exiled this way" after an
+            // exile-until-reveal (e.g. Etali exiling a Land // Adventure card like
+            // Lindblum // Mage Siege), query the full exiled pool (`last_scanned_binding`)
+            // so `execute_immediate_cast` can evaluate castable Adventure/Split faces
+            // against `ef` (CR 601.3e + 715.3a) instead of only the off-stack matched subset.
+            let chosen_binding = if from_exiled_this_way
+                && ctx.last_scanned_in_exile
+                && ef != EngineObjectFilter::any()
+                && let Some(scanned) = ctx.last_scanned_binding
+            {
+                Some(scanned)
+            } else {
+                ctx.last_moved_binding
+            };
+            if let Some(binding) = chosen_binding {
                 return Ok(if ef == EngineObjectFilter::any() {
                     ObjectQuery::Bound(binding)
                 } else {
@@ -7280,7 +7400,16 @@ fn lower_become_types(
         }
     };
     let creature_op = if creature_subs.is_empty() {
-        SubtypeOperation::Keep
+        if !keep_existing_types
+            && add_types.is_empty()
+            && land_subs.is_empty()
+            && artifact_subs.is_empty()
+            && enchantment_subs.is_empty()
+        {
+            SubtypeOperation::Set(InstructionSubtypeOperand::Literal(BTreeSet::new()))
+        } else {
+            SubtypeOperation::Keep
+        }
     } else if keep_existing_types {
         SubtypeOperation::Add(InstructionSubtypeOperand::Literal(creature_subs))
     } else {
@@ -12947,7 +13076,20 @@ fn lower_granted_static_continuous(
             }
         }
         other if matches!(query, ObjectQuery::Source) && !ctx.is_spell_body => {
-            if temporary_static_allowed_with_source(&other) {
+            if matches!(&other, StaticContinuousAbility::Battlefield { .. })
+                && super::static_ability::is_grantable_static_ability(&other)
+            {
+                let bf_static = StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector::default(),
+                    parts: StaticParts(vec![StaticPart::GrantStatic(Box::new(other))]),
+                };
+                Ok(ApplyContinuousSpec::static_rule(
+                    Some(resolved_parts_query(query.clone(), acc)),
+                    bf_static,
+                    dur,
+                ))
+            } else if temporary_static_allowed_with_source(&other) {
                 Ok(ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(other),
                     source_effective_dur,
@@ -14383,6 +14525,7 @@ fn try_lower_mana_spend_rider_kind(
                         as_shields: false,
                         with_counter: None,
                         attached_to: None,
+                        blocking: None,
                     },
             },
         ] if abilities.is_empty()
@@ -15846,6 +15989,12 @@ pub(super) fn lower_effect_restriction_note(
                     ResolvedDuration::UntilEndOfTurn,
                 ),
             )));
+            Ok(())
+        }
+        v2::EffectRestrictionNote::DoThisOnlyOnceEachTurn => {
+            // Standalone inline "Do this only once each turn." inside nested sub-bodies
+            // (e.g., delayed triggers or modal branches) is guarded at the enclosing trigger/ability
+            // boundary; wrap the preceding optional/action when encountered inline.
             Ok(())
         }
         _ => Err(LoweringError::Unsupported(

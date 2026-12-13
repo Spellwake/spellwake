@@ -317,7 +317,8 @@ impl Projection<'_, '_> {
                 )
             }
             spellwake_engine::land::EntryTap::ChooseCardName
-            | spellwake_engine::land::EntryTap::ChooseNonlandCardName => {
+            | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+            | spellwake_engine::land::EntryTap::ChooseCreatureCardName => {
                 let options = names
                     .iter()
                     .enumerate()
@@ -444,6 +445,36 @@ impl Projection<'_, '_> {
                 (
                     DecisionKind::EntryReveal,
                     self.objects_range(candidates, min, candidates.len().min(1))?,
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. } => {
+                let min = if candidates.is_empty() { 0 } else { 1 };
+                (
+                    DecisionKind::EntryReveal,
+                    self.objects_range(candidates, min, candidates.len().min(1))?,
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseText(kind) => {
+                use crate::player_wire::{PlayerPromptCategory, PlayerPromptDomain};
+                let label = match kind {
+                    spellwake_engine::land::EntryTextChoiceKind::Word => "Choose a word",
+                    spellwake_engine::land::EntryTextChoiceKind::Artist => "Choose an artist",
+                    spellwake_engine::land::EntryTextChoiceKind::Watermark => "Choose a watermark",
+                    spellwake_engine::land::EntryTextChoiceKind::KeywordOrAbilityWord => {
+                        "Choose a keyword or ability word"
+                    }
+                    spellwake_engine::land::EntryTextChoiceKind::PrintedCounterKind => {
+                        "Choose a counter kind"
+                    }
+                };
+                (
+                    DecisionKind::PromptChoice,
+                    PlayerDomain::PromptChoice {
+                        category: PlayerPromptCategory::Generic,
+                        prompt: PlayerPromptDomain::Text {
+                            prompt: label.to_owned(),
+                        },
+                    },
                 )
             }
             spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
@@ -1405,6 +1436,16 @@ impl Projection<'_, '_> {
                                     .collect(),
                                 labels,
                             },
+                        )
+                    }
+                    DrawReplacementDomain::OrderSources(sources) => {
+                        let targets = sources
+                            .iter()
+                            .map(|&id| self.target(TargetRef::Object(id)))
+                            .collect::<Result<_, _>>()?;
+                        (
+                            DecisionKind::ReplacementChooser,
+                            PlayerDomain::Targets { targets },
                         )
                     }
                     DrawReplacementDomain::Dredge(objects) => {
@@ -2630,6 +2671,9 @@ impl Projection<'_, '_> {
                     spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife {
                         ..
                     } => "Pay life to put the revealed card into its owner's graveyard instead of letting it be drawn.",
+                    spellwake_engine::effects::DrawReplacementDomain::OrderSources(_) => {
+                        "Choose which draw replacement effect applies first."
+                    }
                     spellwake_engine::effects::DrawReplacementDomain::Dredge(_) => {
                         "You may dredge a card from your graveyard instead of drawing a card."
                     }

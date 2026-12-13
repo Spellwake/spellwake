@@ -182,6 +182,11 @@ pub(crate) fn lower_activated_ability(
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             all_restrictions.extend(rs.iter().cloned());
+        } else if matches!(
+            eff,
+            v2::Effect::RestrictionNote(v2::EffectRestrictionNote::DoThisOnlyOnceEachTurn)
+        ) {
+            all_restrictions.push(v2::ActivationRestriction::OnceEachTurn);
         } else if let v2::Effect::ActivateLimitByValue { max } = eff {
             let lowered = super::value::lower_value_expr(max, ctx)?;
             max_per_turn_values.push(lowered);
@@ -555,11 +560,13 @@ pub(crate) fn lower_activated_ability(
     let prev_energy_paid = ctx.last_energy_paid;
     let prev_exiled_cost = ctx.last_exiled_cost;
     let prev_sacrificed_cost = ctx.last_sacrificed_cost;
+    let prev_sacrificed_selected_cost = ctx.last_sacrificed_selected_cost;
     ctx.last_counter_removed_cost = false;
     ctx.last_tapped_cost = false;
     ctx.last_energy_paid = false;
     ctx.last_exiled_cost = false;
     ctx.last_sacrificed_cost = false;
+    ctx.last_sacrificed_selected_cost = false;
 
     let res: LowerResult<()> = (|| {
         let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
@@ -673,6 +680,9 @@ pub(crate) fn lower_activated_ability(
             .any(|c| matches!(c, v2::Cost::Sacrifice { .. } | v2::Cost::SacrificeSelf))
         {
             ctx.last_sacrificed_cost = true;
+        }
+        if cost.iter().any(|c| matches!(c, v2::Cost::Sacrifice { .. })) {
+            ctx.last_sacrificed_selected_cost = true;
         }
         if let Some(only_mt) = spend_only_color_on_x {
             let has_snow = extra_costs
@@ -1127,6 +1137,7 @@ pub(crate) fn lower_activated_ability(
     ctx.last_energy_paid = prev_energy_paid;
     ctx.last_exiled_cost = prev_exiled_cost;
     ctx.last_sacrificed_cost = prev_sacrificed_cost;
+    ctx.last_sacrificed_selected_cost = prev_sacrificed_selected_cost;
     res
 }
 
@@ -4207,6 +4218,73 @@ fn try_lower_pure_mana_abilities(
                     count: *n as u8,
                 });
             }
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } if else_body.is_empty() => {
+                let sacrifices_self = matches!(
+                    then_body.as_slice(),
+                    [v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Sacrifice,
+                        subject: v2::SubjectRef::SelfObject
+                            | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        ..
+                    }]
+                );
+                let is_self_subj = |s: &v2::SubjectRef| {
+                    matches!(
+                        s,
+                        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                    )
+                };
+                let no_counters_kind = match condition {
+                    v2::ConditionExpr::Compare { lhs, op, rhs } => {
+                        match (lhs.as_ref(), op, rhs.as_ref()) {
+                            (
+                                v2::ValueExpr::CounterCount { subject, kind },
+                                spellwake_oracle_compiler::ast::CompareOp::Eq
+                                | spellwake_oracle_compiler::ast::CompareOp::Le,
+                                v2::ValueExpr::Const(0),
+                            ) if is_self_subj(subject.as_ref()) => Some(kind),
+                            _ => None,
+                        }
+                    }
+                    v2::ConditionExpr::Not(inner) => match inner.as_ref() {
+                        v2::ConditionExpr::SubjectCheck {
+                            subject,
+                            kind: v2::SubjectConditionKind::HasCounters(Some(kind)),
+                        } if is_self_subj(subject.as_ref()) => Some(kind),
+                        v2::ConditionExpr::Compare { lhs, op, rhs } => {
+                            match (lhs.as_ref(), op, rhs.as_ref()) {
+                                (
+                                    v2::ValueExpr::CounterCount { subject, kind },
+                                    spellwake_oracle_compiler::ast::CompareOp::Ge,
+                                    v2::ValueExpr::Const(1),
+                                )
+                                | (
+                                    v2::ValueExpr::CounterCount { subject, kind },
+                                    spellwake_oracle_compiler::ast::CompareOp::Gt,
+                                    v2::ValueExpr::Const(0),
+                                ) if is_self_subj(subject.as_ref()) => Some(kind),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if !sacrifices_self || side_effect.is_some() {
+                    return Ok(None);
+                }
+                let Some(kind) = no_counters_kind else {
+                    return Ok(None);
+                };
+                let Ok(ck) = super::atoms::lower_counter_kind(kind) else {
+                    return Ok(None);
+                };
+                side_effect = Some(ManaSideEffect::SacrificeIfNoCounters(ck));
+            }
             _ => return Ok(None),
         }
     }
@@ -4258,6 +4336,7 @@ fn try_lower_pure_mana_abilities(
     let mut paid_mana_hybrid_alts: Option<Vec<ManaCost>> = None;
     let mut sac_cost: Option<ManaSacrificeCost> = None;
     let mut tap_controlled_artifact = false;
+    let mut tap_controlled_permanents: Option<(spellwake_engine::program::ObjectFilter, u8)> = None;
     let mut discard_hand = false;
     let mut pay_life: Option<RulesInteger> = None;
     let mut remove_self_counters: Option<(spellwake_engine::effects::CounterKind, u32)> = None;
@@ -4381,8 +4460,30 @@ fn try_lower_pure_mana_abilities(
             v2::Cost::TapUntapped {
                 count: v2::ValueExpr::Const(1),
                 filter,
-            } if !tap_controlled_artifact && is_plain_controlled_artifact_filter(filter) => {
+            } if !tap_controlled_artifact
+                && tap_controlled_permanents.is_none()
+                && is_plain_controlled_artifact_filter(filter) =>
+            {
                 tap_controlled_artifact = true;
+            }
+            v2::Cost::TapUntapped {
+                count: v2::ValueExpr::Const(n),
+                filter,
+            } if *n >= 1
+                && !tap_controlled_artifact
+                && tap_controlled_permanents.is_none()
+                && matches!(filter.controller, None | Some(ControllerRelation::You))
+                && filter.zones.is_empty() =>
+            {
+                let Ok(cnt) = u8::try_from(*n) else {
+                    return Ok(None);
+                };
+                let mut f_clean = filter.clone();
+                f_clean.tapped = None;
+                let Ok(obj_filter) = super::filter::lower_object_filter(&f_clean, ctx) else {
+                    return Ok(None);
+                };
+                tap_controlled_permanents = Some((obj_filter, cnt));
             }
             v2::Cost::RemoveCounters {
                 kind,
@@ -4431,6 +4532,7 @@ fn try_lower_pure_mana_abilities(
         && !tap_self
         && sac_cost.is_none()
         && !tap_controlled_artifact
+        && tap_controlled_permanents.is_none()
         && !has_paid_mana
         && pay_life.is_none()
         && !discard_hand
@@ -4447,12 +4549,14 @@ fn try_lower_pure_mana_abilities(
     let pure_mana_filter = !tap_self
         && sac_cost.is_none()
         && !tap_controlled_artifact
+        && tap_controlled_permanents.is_none()
         && !remove_one_charge
         && remove_self_counters.is_none()
         && has_paid_mana;
     if !tap_self
         && sac_cost.is_none()
         && !tap_controlled_artifact
+        && tap_controlled_permanents.is_none()
         && !remove_one_charge
         && remove_self_counters.is_none()
         && pay_life.is_none()
@@ -4496,7 +4600,7 @@ fn try_lower_pure_mana_abilities(
             spec,
             v2::ManaSpec::ColorFromDomain {
                 amount: v2::ValueExpr::Const(1),
-                domain: v2::ManaColorDomain::ProducedBySubject(subj),
+                domain: v2::ManaColorDomain::ProducedBySubject { subject: subj, .. },
             } if matches!(
                 subj.as_ref(),
                 v2::SubjectRef::Anaphora(
@@ -4529,6 +4633,9 @@ fn try_lower_pure_mana_abilities(
             }
             out = out.tap_controlled_artifact();
         }
+        if let Some((filter, count)) = tap_controlled_permanents {
+            out = out.tap_controlled_permanents(filter, count, tap_self);
+        }
         if let Some(sac) = sac_cost {
             // Engine `ManaOutput::valid` requires sacrifice inner to be Fixed, ChooseColor,
             // or SacrificedPermanentProducible.
@@ -4559,6 +4666,7 @@ fn try_lower_pure_mana_abilities(
                 && (pay_life.is_some() || discard_hand)
                 && sac_cost.is_none()
                 && !tap_controlled_artifact
+                && tap_controlled_permanents.is_none()
                 && !remove_one_charge
                 && remove_self_counters.is_none())
         {
@@ -4852,7 +4960,10 @@ fn try_lower_mana_spec_outputs(
                 v2::ManaColorDomain::ExiledWithSelf => Ok(Some(vec![ManaOutput::SpecialColor(
                     SpecialColorYield::ExiledWithSource,
                 )])),
-                v2::ManaColorDomain::ProducedBySubject(subj) => match subj.as_ref() {
+                v2::ManaColorDomain::ProducedBySubject {
+                    subject: subj,
+                    include_colorless,
+                } => match subj.as_ref() {
                     v2::SubjectRef::SelfObject => Ok(Some(vec![ManaOutput::SpecialColor(
                         SpecialColorYield::ColorsAmong(Box::new(PermanentSelector {
                             controller: ControllerSelector::SourceItself,
@@ -4860,7 +4971,7 @@ fn try_lower_mana_spec_outputs(
                         })),
                     )])),
                     v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f)
-                        if is_plain_opponents_land_filter(f) =>
+                        if !*include_colorless && is_plain_opponents_land_filter(f) =>
                     {
                         Ok(Some(vec![ManaOutput::SpecialColor(
                             SpecialColorYield::OpponentsLandColors,
@@ -4876,7 +4987,7 @@ fn try_lower_mana_spec_outputs(
                         Ok(Some(vec![ManaOutput::SpecialColor(
                             SpecialColorYield::ProducibleByFilter {
                                 filter: Box::new(ef),
-                                include_colorless: false,
+                                include_colorless: *include_colorless,
                             },
                         )]))
                     }
@@ -5508,6 +5619,59 @@ fn append_purpose_to_predicate(
                 pred.allow_cost_containing_x = true;
                 return Some(());
             }
+            // Disjunctive spell filter where one or more branches are pure `{X}`-in-mana-cost
+            // (e.g. "spells with mana value 5 or greater or spells with {X} in their mana costs"):
+            if flt.all_types.is_empty()
+                && flt.any_types.is_empty()
+                && flt.forbidden_types.is_empty()
+                && flt.required_supertypes.is_empty()
+                && flt.forbidden_supertypes.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.forbidden_subtypes.is_empty()
+                && flt.any_colors.is_empty()
+                && flt.forbidden_colors.is_empty()
+                && flt.color_arity.is_none()
+                && flt.controller.is_none()
+                && flt.owner.is_none()
+                && flt.zones.is_empty()
+                && flt.combat.is_none()
+                && flt.tapped.is_none()
+                && flt.token.is_none()
+                && flt.required_keywords.is_empty()
+                && flt.forbidden_keywords.is_empty()
+                && flt.stat_bounds.is_empty()
+                && flt.flags.is_empty()
+                && flt.predicates.len() == 1
+                && let v2::FilterPredicate::AnyOf(branches) = &flt.predicates[0]
+                && !branches.is_empty()
+                && branches.iter().any(|b| {
+                    b.flags == v2::FilterFlags::HAS_X_IN_MANA_COST
+                        && b.all_types.is_empty()
+                        && b.any_types.is_empty()
+                        && b.forbidden_types.is_empty()
+                        && b.subtypes.is_empty()
+                        && b.stat_bounds.is_empty()
+                        && b.predicates.is_empty()
+                })
+            {
+                for branch in branches {
+                    if branch.flags == v2::FilterFlags::HAS_X_IN_MANA_COST
+                        && branch.all_types.is_empty()
+                        && branch.any_types.is_empty()
+                        && branch.forbidden_types.is_empty()
+                        && branch.subtypes.is_empty()
+                        && branch.stat_bounds.is_empty()
+                        && branch.predicates.is_empty()
+                    {
+                        pred.allow_cost_containing_x = true;
+                    } else {
+                        pred.spell_clauses
+                            .extend(lower_spell_mana_clauses(branch, None, ctx)?);
+                    }
+                }
+                return Some(());
+            }
+
             let clauses = lower_spell_mana_clauses(flt, None, ctx)?;
             pred.spell_clauses.extend(clauses);
             Some(())
@@ -5835,6 +5999,63 @@ fn lower_spell_mana_restriction(
         }
     }
 
+    // Disjunctive spell filter where one or more branches are pure `{X}`-in-mana-cost
+    // (e.g. "spells with mana value 5 or greater or spells with {X} in their mana costs"):
+    if flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.len() == 1
+        && let v2::FilterPredicate::AnyOf(branches) = &flt.predicates[0]
+        && !branches.is_empty()
+        && branches.iter().any(|b| {
+            b.flags == v2::FilterFlags::HAS_X_IN_MANA_COST
+                && b.all_types.is_empty()
+                && b.any_types.is_empty()
+                && b.forbidden_types.is_empty()
+                && b.subtypes.is_empty()
+                && b.stat_bounds.is_empty()
+                && b.predicates.is_empty()
+        })
+    {
+        let mut pred = ManaSpendPredicate::default();
+        for branch in branches {
+            if branch.flags == v2::FilterFlags::HAS_X_IN_MANA_COST
+                && branch.all_types.is_empty()
+                && branch.any_types.is_empty()
+                && branch.forbidden_types.is_empty()
+                && branch.subtypes.is_empty()
+                && branch.stat_bounds.is_empty()
+                && branch.predicates.is_empty()
+            {
+                pred.allow_cost_containing_x = true;
+            } else {
+                pred.spell_clauses
+                    .extend(lower_spell_mana_clauses(branch, None, ctx)?);
+            }
+        }
+        pred.canonicalize();
+        return pred.is_non_empty().then_some(ManaOutputRestriction::Fixed(
+            ManaRestriction::Predicate(pred),
+        ));
+    }
+
     let clauses = lower_spell_mana_clauses(flt, None, ctx)?;
     let mut pred = ManaSpendPredicate {
         spell_clauses: clauses,
@@ -5852,6 +6073,38 @@ fn lower_spell_mana_clauses(
     extra_cast_mode: Option<SpellCastMode>,
     ctx: &LowerCtx<'_>,
 ) -> Option<Vec<SpellManaClause>> {
+    // Disjunctive spell filter (e.g. "spells with mana value 5 or greater or spells with {X} in their mana costs"):
+    // lower each branch into its own `SpellManaClause` and flatten.
+    if flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.len() == 1
+        && let v2::FilterPredicate::AnyOf(branches) = &flt.predicates[0]
+        && !branches.is_empty()
+    {
+        let mut combined = Vec::new();
+        for branch in branches {
+            combined.extend(lower_spell_mana_clauses(branch, extra_cast_mode, ctx)?);
+        }
+        return Some(combined);
+    }
+
     if !flt.forbidden_supertypes.is_empty()
         || !flt.forbidden_subtypes.is_empty()
         || !flt.forbidden_colors.is_empty()

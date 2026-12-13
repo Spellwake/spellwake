@@ -2219,6 +2219,7 @@ impl EffectWindow {
             }
         }
         let mut candidates = BTreeMap::new();
+        let mut preset_controllers = Vec::new();
         let action = input.action;
         if matches!(
             action,
@@ -2520,10 +2521,12 @@ impl EffectWindow {
                         | ZoneActionKind::EffectLookToHand
                         | ZoneActionKind::EffectPutIntoLibrary
                         | ZoneActionKind::EffectShuffleGraveyard
-                ) && before
-                    .card_id()
-                    .is_some_and(|id| self.commanders.contains_key(&id))
-                {
+                ) && before.component_origins().any(|origin| match origin {
+                    crate::object_identity::ObjectOrigin::Card(id) => {
+                        self.commanders.contains_key(id)
+                    }
+                    _ => false,
+                }) {
                     let instance = ZoneEffectInstance {
                         source: object,
                         ability: ZoneReplacementAbilityId(0),
@@ -2567,6 +2570,19 @@ impl EffectWindow {
                     None
                 };
                 let current = staying.unwrap_or(destination);
+                let mut initial_ctrl = entering_controllers
+                    .and_then(|map| map.get(&object).copied())
+                    .filter(|_| staying.is_none());
+                if action == ZoneActionKind::EffectEnterBattlefield
+                    && current == PublicZoneDestination::Battlefield
+                    && let Some(ctrl) = initial_ctrl
+                    && let Some(override_ctrl) =
+                        self.entry_controller_override_for(&evaluated, object, ctrl)?
+                    && override_ctrl != ctrl
+                {
+                    initial_ctrl = Some(override_ctrl);
+                    preset_controllers.push((object, override_ctrl));
+                }
                 let candidate = ZoneCandidate {
                     key,
                     before,
@@ -2575,9 +2591,7 @@ impl EffectWindow {
                     original: destination,
                     current,
                     entry_prohibited: staying.is_some(),
-                    entering_controller: entering_controllers
-                        .and_then(|map| map.get(&object).copied())
-                        .filter(|_| staying.is_none()),
+                    entering_controller: initial_ctrl,
                 };
                 if action == ZoneActionKind::EffectEnterBattlefield
                     && !candidate.entry_prohibited
@@ -3052,7 +3066,7 @@ impl EffectWindow {
             entry_opponents,
             entry_history: Vec::new(),
             controller_domains,
-            selected_controllers: Vec::new(),
+            selected_controllers: preset_controllers,
             ordered_library_placement: None,
             cause: input.cause,
             intents: input.intents,

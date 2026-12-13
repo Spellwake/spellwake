@@ -303,9 +303,7 @@ fn parse_attached_or_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFi
         return Ok(ObjectFilter {
             any_types: types,
             any_permanent: types.is_empty(),
-            predicates: vec![FilterPredicate::AttachedTo(Box::new(
-                SubjectRef::SelfObject,
-            ))],
+            predicates: vec![FilterPredicate::IsAttachedHost],
             ..Default::default()
         });
     }
@@ -470,9 +468,7 @@ fn parse_activation_cost_modifier_static(
                             filter: Box::new(ObjectFilter {
                                 any_types: noun_types,
                                 any_permanent: noun_types.is_empty(),
-                                predicates: vec![FilterPredicate::AttachedTo(Box::new(
-                                    SubjectRef::SelfObject,
-                                ))],
+                                predicates: vec![FilterPredicate::IsAttachedHost],
                                 ..Default::default()
                             }),
                             except_mana: false,
@@ -1695,15 +1691,59 @@ fn attach_zone_cast_rider(st: &mut StaticAbility, rider: Vec<crate::v2::ir::Effe
     }
 }
 
+fn has_non_self_zone_cast_permission(st: &StaticAbility) -> bool {
+    match st {
+        StaticAbility::ZoneCastPermission { filter, .. }
+        | StaticAbility::ZoneCastPermissionExt { filter, .. } => filter.is_some(),
+        StaticAbility::Conditional { inner, .. } => has_non_self_zone_cast_permission(inner),
+        StaticAbility::Compound(items) => items.iter().any(has_non_self_zone_cast_permission),
+        _ => false,
+    }
+}
+
+fn is_supported_if_you_do_zone_cast_rider(body: &[crate::v2::ir::Effect]) -> bool {
+    match body {
+        [
+            crate::v2::ir::Effect::MutateObject {
+                mutation: crate::v2::ir::ObjectMutation::GrantAbility(face),
+                ..
+            },
+        ] => {
+            face.abilities.is_empty()
+                && face.statics.is_empty()
+                && face.keywords.is_empty()
+                && face.spell_effects.is_empty()
+                && matches!(
+                    face.replacements.as_slice(),
+                    [crate::v2::ir::Replacement::Rule(
+                        crate::v2::ir::ReplacementRuleKind::LeaveBattlefieldExileInstead
+                    )]
+                )
+        }
+        [crate::v2::ir::Effect::ApplyReplacement { .. }] => true,
+        _ => false,
+    }
+}
+
 fn parse_zone_cast_rider_companion(ts: &mut TokenStream<'_>, parts: &mut [StaticAbility]) -> bool {
     if !parts.iter().any(has_zone_cast_permission) {
         return false;
     }
     let cp = ts.checkpoint();
+    let mut is_if_you_do = false;
     let filter_opt = if (ts.eat_phrase(&["when", "you", "do"])
         || ts.eat_phrase(&["when", "they", "do"]))
         && ts.eat_comma()
     {
+        Some(None)
+    } else if (ts.eat_phrase(&["if", "you", "do"]) || ts.eat_phrase(&["if", "they", "do"]))
+        && ts.eat_comma()
+    {
+        if !parts.iter().any(has_non_self_zone_cast_permission) {
+            ts.restore(cp);
+            return false;
+        }
+        is_if_you_do = true;
         Some(None)
     } else if ts.eat_phrase(&["if", "you", "cast"])
         && let Ok(flt) = try_parse(ts, parse_object_filter)
@@ -1718,6 +1758,7 @@ fn parse_zone_cast_rider_companion(ts: &mut TokenStream<'_>, parts: &mut [Static
     if let Some(spell_flt) = filter_opt
         && let Ok(body) = try_parse(ts, crate::v2::clause::parse_effect_sentence)
         && !body.is_empty()
+        && (!is_if_you_do || is_supported_if_you_do_zone_cast_rider(&body))
     {
         let rider = match spell_flt {
             Some(flt) => vec![crate::v2::ir::Effect::BranchCondition {
@@ -1731,7 +1772,12 @@ fn parse_zone_cast_rider_companion(ts: &mut TokenStream<'_>, parts: &mut [Static
             None => body,
         };
         for part in parts.iter_mut().rev() {
-            if has_zone_cast_permission(part) && attach_zone_cast_rider(part, rider.clone()) {
+            let matches_target = if is_if_you_do {
+                has_non_self_zone_cast_permission(part)
+            } else {
+                has_zone_cast_permission(part)
+            };
+            if matches_target && attach_zone_cast_rider(part, rider.clone()) {
                 return true;
             }
         }

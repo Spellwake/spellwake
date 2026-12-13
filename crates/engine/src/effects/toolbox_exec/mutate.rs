@@ -171,6 +171,7 @@ impl EffectWindow {
                         .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
                     {
                         self.characteristics.prepared.insert(id);
+                        self.sync_prepared_exile_copy(id)?;
                     }
                 }
                 self.advance_instruction()?;
@@ -577,133 +578,138 @@ impl EffectWindow {
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
         }
-        let selected: Vec<ObjectId> =
-            if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply {
-                if let ZoneSelection::Prompt {
-                    constraint: Some(constraint),
-                    ..
-                } = &spec.selection
-                    && !self.satisfies_selection_constraint(&chosen, *constraint)?
-                {
-                    return Err(EffectError::SelectionOutsideDomain);
-                }
-                chosen
-            } else {
-                match &spec.selection {
-                    ZoneSelection::All => {
-                        if matches!(
-                            spec.op,
-                            ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
-                                optional: true,
-                                ..
-                            })
-                        ) && !candidates.is_empty()
-                        {
-                            let max_count = candidates.len();
-                            let frame = PromptChoiceFrame {
-                                revision: self.revision,
-                                entry: entry.id(),
-                                instruction: index,
-                                chooser: controller,
-                                category: crate::toolbox::ChoiceCategory::Generic,
-                                domain: ResolvedPromptDomain::Objects {
-                                    candidates,
-                                    min: 0,
-                                    max: max_count,
-                                    hidden: false,
-                                },
-                            };
-                            if let Some(cur) = self.resolution_cursor_mut() {
-                                cur.pending_prompt_frame = Some(frame.clone());
-                            }
-                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+        let mut pending_sticker_text: Option<String> = None;
+        let selected: Vec<ObjectId> = if let Some(PromptChoiceReply::Text(txt)) = pending_reply {
+            pending_sticker_text = Some(txt);
+            self.resolution_cursor_mut()
+                .and_then(|c| c.pending_sticker_targets.take())
+                .unwrap_or(candidates)
+        } else if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply {
+            if let ZoneSelection::Prompt {
+                constraint: Some(constraint),
+                ..
+            } = &spec.selection
+                && !self.satisfies_selection_constraint(&chosen, *constraint)?
+            {
+                return Err(EffectError::SelectionOutsideDomain);
+            }
+            chosen
+        } else {
+            match &spec.selection {
+                ZoneSelection::All => {
+                    if matches!(
+                        spec.op,
+                        ObjectMutation::StateMarker(ObjectStateMarkerOp::PutSticker {
+                            optional: true,
+                            ..
+                        })
+                    ) && !candidates.is_empty()
+                    {
+                        let max_count = candidates.len();
+                        let frame = PromptChoiceFrame {
+                            revision: self.revision,
+                            entry: entry.id(),
+                            instruction: index,
+                            chooser: controller,
+                            category: crate::toolbox::ChoiceCategory::Generic,
+                            domain: ResolvedPromptDomain::Objects {
+                                candidates,
+                                min: 0,
+                                max: max_count,
+                                hidden: false,
+                            },
+                        };
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_prompt_frame = Some(frame.clone());
                         }
+                        return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                    }
+                    candidates
+                }
+                ZoneSelection::Random { count, .. } => {
+                    let n = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            count,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    candidates.into_iter().take(n).collect()
+                }
+                ZoneSelection::Prompt {
+                    chooser,
+                    min,
+                    max,
+                    constraint,
+                    category,
+                    hidden,
+                } => {
+                    let chooser_seat = self
+                        .eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            chooser,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or(controller);
+                    let min_n = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            min,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    let max_n = self
+                        .resolve_value_expr_with_source(
+                            controller,
+                            max,
+                            self.resolution_cursor(),
+                            source_id,
+                        )?
+                        .to_usize()
+                        .unwrap_or(0);
+                    let clamped_max = max_n.min(candidates.len());
+                    let clamped_min = min_n.min(clamped_max);
+                    if candidates.is_empty() || clamped_max == 0 {
+                        Vec::new()
+                    } else if clamped_min == clamped_max
+                        && clamped_min == candidates.len()
+                        && match *constraint {
+                            None => true,
+                            Some(constraint) => {
+                                self.satisfies_selection_constraint(&candidates, constraint)?
+                            }
+                        }
+                    {
                         candidates
-                    }
-                    ZoneSelection::Random { count, .. } => {
-                        let n = self
-                            .resolve_value_expr_with_source(
-                                controller,
-                                count,
-                                self.resolution_cursor(),
-                                source_id,
-                            )?
-                            .to_usize()
-                            .unwrap_or(0);
-                        candidates.into_iter().take(n).collect()
-                    }
-                    ZoneSelection::Prompt {
-                        chooser,
-                        min,
-                        max,
-                        constraint,
-                        category,
-                        hidden,
-                    } => {
-                        let chooser_seat = self
-                            .eval_player_selector_at(
-                                controller,
-                                Some(entry),
-                                chooser,
-                                self.resolution_cursor(),
-                            )?
-                            .into_iter()
-                            .next()
-                            .unwrap_or(controller);
-                        let min_n = self
-                            .resolve_value_expr_with_source(
-                                controller,
-                                min,
-                                self.resolution_cursor(),
-                                source_id,
-                            )?
-                            .to_usize()
-                            .unwrap_or(0);
-                        let max_n = self
-                            .resolve_value_expr_with_source(
-                                controller,
-                                max,
-                                self.resolution_cursor(),
-                                source_id,
-                            )?
-                            .to_usize()
-                            .unwrap_or(0);
-                        let clamped_max = max_n.min(candidates.len());
-                        let clamped_min = min_n.min(clamped_max);
-                        if candidates.is_empty() || clamped_max == 0 {
-                            Vec::new()
-                        } else if clamped_min == clamped_max
-                            && clamped_min == candidates.len()
-                            && match *constraint {
-                                None => true,
-                                Some(constraint) => {
-                                    self.satisfies_selection_constraint(&candidates, constraint)?
-                                }
-                            }
-                        {
-                            candidates
-                        } else {
-                            let frame = PromptChoiceFrame {
-                                revision: self.revision,
-                                entry: entry.id(),
-                                instruction: index,
-                                chooser: chooser_seat,
-                                category: *category,
-                                domain: ResolvedPromptDomain::Objects {
-                                    candidates,
-                                    min: clamped_min,
-                                    max: clamped_max,
-                                    hidden: *hidden,
-                                },
-                            };
-                            if let Some(cur) = self.resolution_cursor_mut() {
-                                cur.pending_prompt_frame = Some(frame.clone());
-                            }
-                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                    } else {
+                        let frame = PromptChoiceFrame {
+                            revision: self.revision,
+                            entry: entry.id(),
+                            instruction: index,
+                            chooser: chooser_seat,
+                            category: *category,
+                            domain: ResolvedPromptDomain::Objects {
+                                candidates,
+                                min: clamped_min,
+                                max: clamped_max,
+                                hidden: *hidden,
+                            },
+                        };
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_prompt_frame = Some(frame.clone());
                         }
+                        return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
                     }
                 }
-            };
+            }
+        };
 
         let pre_eval = self.evaluated_characteristics()?;
         let pre_snaps_by_id: BTreeMap<ObjectId, crate::toolbox::ObjectSnapshot> = selected
@@ -864,9 +870,10 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::Orientation(OrientationOp::PhaseIn) => {
-                let to_phase_in: Vec<ObjectId> = if !selected.is_empty() {
-                    selected.clone()
-                } else if let crate::toolbox::ObjectQuery::ZoneScan {
+                // CR 702.26b: A battlefield ZoneScan skips phased-out permanents, so check
+                // `phased_out_ids()` unconditionally for ZoneScan queries (e.g. Time and Tide)
+                // instead of falling back only when `selected` is empty.
+                let to_phase_in: Vec<ObjectId> = if let crate::toolbox::ObjectQuery::ZoneScan {
                     zone: crate::toolbox::QueryZone::Battlefield,
                     filter,
                     ..
@@ -907,7 +914,7 @@ impl EffectWindow {
                         })
                         .collect()
                 } else {
-                    Vec::new()
+                    selected.clone()
                 };
                 let locked_phased: BTreeSet<ObjectId> = self
                     .temporary_rules
@@ -1141,6 +1148,7 @@ impl EffectWindow {
                     }
                     if card.zone() == ObjectZone::Exile {
                         self.window.set_orientation(id, None)?;
+                        self.characteristics.ext.face_down_overrides.remove(&id);
                         mutated.push(id);
                         continue;
                     }
@@ -1191,7 +1199,11 @@ impl EffectWindow {
                         || card
                             .card_id()
                             .and_then(|cid| self.programs.get(&cid))
-                            .is_some_and(|p| p.back_face().is_some() || p.meld_partner.is_some())
+                            .is_some_and(|p| {
+                                p.reverse_face().is_some()
+                                    || p.modal_back.is_some()
+                                    || p.meld_partner.is_some()
+                            })
                     {
                         continue;
                     }
@@ -1203,6 +1215,113 @@ impl EffectWindow {
                         .remove(&id)
                     {
                         self.characteristics.entry_copies.remove(&id);
+                    }
+                    // CR 613.2b / 708.2: If the same resolving effect defines custom face-down
+                    // characteristics in the immediately following ApplyContinuous instruction
+                    // (e.g. Cyber Conversion's "It's a 2/2 Cyberman artifact creature"), record
+                    // them as Layer 1b copiable values while this permanent remains face down.
+                    if let Some(Instruction::ApplyContinuous(next_spec)) = self
+                        .payloads
+                        .get(&entry.id())
+                        .and_then(StackPayload::instructions)
+                        .and_then(|ops| ops.get(index + 1))
+                        && next_spec.condition.is_none()
+                        && matches!(
+                            next_spec.duration,
+                            crate::characteristics::ResolvedDuration::NoStatedDuration
+                        )
+                        && let crate::toolbox::ContinuousPayload::ResolvedParts(parts_spec) =
+                            &next_spec.payload
+                    {
+                        let mut fd_prog = crate::face_down::FaceDownKind::Manifest
+                            .definition()
+                            .clone();
+                        let mut has_custom = false;
+                        for part in &parts_spec.0 {
+                            match part {
+                                crate::characteristics::ResolvedPartSpec::Type(tc) => {
+                                    has_custom = true;
+                                    match &tc.types {
+                                        crate::characteristics::TypeOperation::Set(types) => {
+                                            fd_prog.card_types = types.clone();
+                                        }
+                                        crate::characteristics::TypeOperation::Add(types) => {
+                                            fd_prog.card_types.extend(types.iter().copied());
+                                        }
+                                        crate::characteristics::TypeOperation::Remove(types) => {
+                                            fd_prog.card_types.retain(|t| !types.contains(t));
+                                        }
+                                        crate::characteristics::TypeOperation::Keep => {}
+                                    }
+                                    match &tc.subtypes {
+                                        crate::characteristics::SubtypeOperation::Set(
+                                            crate::characteristics::InstructionSubtypeOperand::Literal(
+                                                subs,
+                                            ),
+                                        ) => {
+                                            fd_prog.creature_subtypes = subs.clone();
+                                        }
+                                        crate::characteristics::SubtypeOperation::Add(
+                                            crate::characteristics::InstructionSubtypeOperand::Literal(
+                                                subs,
+                                            ),
+                                        ) => {
+                                            fd_prog
+                                                .creature_subtypes
+                                                .extend(subs.iter().copied());
+                                        }
+                                        crate::characteristics::SubtypeOperation::Remove(subs) => {
+                                            fd_prog
+                                                .creature_subtypes
+                                                .retain(|s| !subs.contains(s));
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                crate::characteristics::ResolvedPartSpec::SetPT(pt) => {
+                                    has_custom = true;
+                                    if let crate::program::ProgramKind::Permanent(perm) =
+                                        &mut fd_prog.kind
+                                    {
+                                        perm.printed_pt = Some(pt.clone().into());
+                                    }
+                                }
+                                crate::characteristics::ResolvedPartSpec::Color(cc) => {
+                                    has_custom = true;
+                                    match cc {
+                                        crate::characteristics::ColorOperation::Set(cols) => {
+                                            fd_prog.color_indicator = Some(cols.clone());
+                                            fd_prog.effect_defined_colors = Some(cols.clone());
+                                        }
+                                        crate::characteristics::ColorOperation::Add(cols) => {
+                                            let mut merged = fd_prog.defined_colors();
+                                            merged.extend(cols.iter().copied());
+                                            fd_prog.effect_defined_colors = Some(merged);
+                                        }
+                                        crate::characteristics::ColorOperation::Remove(cols) => {
+                                            let mut merged = fd_prog.defined_colors();
+                                            merged.retain(|c| !cols.contains(c));
+                                            fd_prog.effect_defined_colors = Some(merged);
+                                        }
+                                    }
+                                }
+                                crate::characteristics::ResolvedPartSpec::Abilities(ab)
+                                    if !ab.granted_keywords.is_empty() =>
+                                {
+                                    has_custom = true;
+                                    fd_prog
+                                        .printed_keywords
+                                        .extend(ab.granted_keywords.iter().copied());
+                                }
+                                _ => {}
+                            }
+                        }
+                        if has_custom {
+                            self.characteristics
+                                .ext
+                                .face_down_overrides
+                                .insert(id, Box::new(fd_prog));
+                        }
                     }
                     mutated.push(id);
                 }
@@ -2825,6 +2944,42 @@ impl EffectWindow {
                                 *count = count.minus(&cost_int).max(0.into());
                             }
                         }
+                        let mut name_sticker_word_idx: Option<usize> = None;
+                        let name_from_prompt = if resolved_kind == crate::toolbox::StickerKind::Name
+                            && sheet_card.is_none()
+                        {
+                            if let Some(raw_text) = pending_sticker_text.clone() {
+                                if let Some((word_part, idx_part)) = raw_text.rsplit_once('@')
+                                    && let Ok(parsed_idx) = idx_part.trim().parse::<usize>()
+                                    && !word_part.trim().is_empty()
+                                {
+                                    name_sticker_word_idx = Some(parsed_idx);
+                                    Some(word_part.trim().to_owned())
+                                } else {
+                                    Some(raw_text.trim().to_owned())
+                                }
+                            } else {
+                                let frame = PromptChoiceFrame {
+                                    revision: self.revision,
+                                    entry: entry.id(),
+                                    instruction: index,
+                                    chooser: controller,
+                                    category: crate::toolbox::ChoiceCategory::Generic,
+                                    domain: ResolvedPromptDomain::Text {
+                                        prompt: "Choose a name sticker".to_owned(),
+                                    },
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.pending_sticker_targets = Some(selected.clone());
+                                    cur.pending_prompt_frame = Some(frame.clone());
+                                }
+                                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(
+                                    frame,
+                                )));
+                            }
+                        } else {
+                            None
+                        };
                         let sticker_val = match resolved_kind {
                             crate::toolbox::StickerKind::PowerToughness => placed_pt_row
                                 .as_ref()
@@ -2832,12 +2987,18 @@ impl EffectWindow {
                             crate::toolbox::StickerKind::Ability => {
                                 placed_ability_row.as_ref().map(|row| format!("{row:?}"))
                             }
-                            crate::toolbox::StickerKind::Any
-                            | crate::toolbox::StickerKind::Name
-                            | crate::toolbox::StickerKind::Art => sheet_card
-                                .and_then(|cid| self.programs.get(&cid))
-                                .and_then(|prog| prog.names.iter().next())
-                                .map(|name| name.as_str().to_owned()),
+                            crate::toolbox::StickerKind::Name => name_from_prompt.or_else(|| {
+                                sheet_card
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .and_then(|prog| prog.names.iter().next())
+                                    .map(|name| name.as_str().to_owned())
+                            }),
+                            crate::toolbox::StickerKind::Any | crate::toolbox::StickerKind::Art => {
+                                sheet_card
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .and_then(|prog| prog.names.iter().next())
+                                    .map(|name| name.as_str().to_owned())
+                            }
                         }
                         .map_or(
                             crate::toolbox::TagValue::Flag(true),
@@ -2850,7 +3011,7 @@ impl EffectWindow {
                                 .name_stickers
                                 .entry(id)
                                 .or_default()
-                                .push(name.clone());
+                                .push((name.clone(), name_sticker_word_idx));
                         }
                         if let Some(row) = placed_ability_row {
                             self.characteristics.record_ability_sticker(id, row)?;

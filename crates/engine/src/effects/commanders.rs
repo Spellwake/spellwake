@@ -116,12 +116,16 @@ impl EffectWindow {
         let DamageSource::Object { object, .. } = source else {
             return;
         };
-        if let Some(record) = object.card_id().and_then(|id| self.commanders.get_mut(&id)) {
-            let dealt = record
-                .combat_damage
-                .entry(player)
-                .or_insert_with(|| 0.into());
-            *dealt = dealt.plus(amount);
+        for origin in object.component_origins() {
+            if let crate::object_identity::ObjectOrigin::Card(id) = origin
+                && let Some(record) = self.commanders.get_mut(id)
+            {
+                let dealt = record
+                    .combat_damage
+                    .entry(player)
+                    .or_insert_with(|| 0.into());
+                *dealt = dealt.plus(amount);
+            }
         }
     }
 }

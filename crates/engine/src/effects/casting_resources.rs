@@ -513,7 +513,69 @@ impl EffectWindow {
                     continue;
                 }
                 CastResource::Casualty(_) => {
-                    let Some(spec) = self.copiable_program(spell.object).and_then(|p| p.casualty)
+                    let granted_casualty = evaluated
+                        .objects
+                        .values()
+                        .filter(|p| p.zone == ObjectZone::Battlefield)
+                        .find_map(|p| {
+                            let p_ctrl = p.controller?;
+                            p.active_battlefield_rules().find_map(|ab| {
+                                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                                    permission:
+                                        crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                                            any_player,
+                                            matching,
+                                            grant,
+                                        },
+                                    ..
+                                } = ab
+                                    && let crate::characteristics::GrantedSpellKeyword::Casualty(qty) =
+                                        grant.as_ref()
+                                    && (*any_player || p_ctrl == actor)
+                                    && matching.matches_characteristics(spell, false, None)
+                                {
+                                    Some(crate::program::CasualtySpec {
+                                        threshold: crate::program::CasualtyThreshold::Fixed(*qty),
+                                        copy_nonlegendary: false,
+                                        copy_starting_loyalty_from_x: false,
+                                    })
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                        .or_else(|| {
+                            self.temporary_rules.iter().find_map(|active| {
+                                if let Some(
+                                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                                        permission:
+                                            crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                                                any_player,
+                                                matching,
+                                                grant,
+                                            },
+                                        ..
+                                    },
+                                ) = self.active_temporary_static(active, evaluated)
+                                    && let crate::characteristics::GrantedSpellKeyword::Casualty(qty) =
+                                        grant.as_ref()
+                                    && (*any_player || active.controller == actor)
+                                    && matching.matches_characteristics(spell, false, None)
+                                {
+                                    Some(crate::program::CasualtySpec {
+                                        threshold: crate::program::CasualtyThreshold::Fixed(*qty),
+                                        copy_nonlegendary: false,
+                                        copy_starting_loyalty_from_x: false,
+                                    })
+                                } else {
+                                    None
+                                }
+                            })
+                        });
+                    let Some(spec) = self
+                        .copiable_program(spell.object)
+                        .and_then(|p| p.casualty)
+                        .or(granted_casualty)
                     else {
                         return Err(EffectError::InvalidCastResource);
                     };

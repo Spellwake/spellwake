@@ -1604,17 +1604,21 @@ impl EffectWindow {
                 };
             }
         }
+        let land_abilities_stripped =
+            self.entering_land_loses_printed_abilities(&before.view().evaluated, object);
         if !tapped
+            && !land_abilities_stripped
             && self
                 .copiable_program(object)
                 .is_some_and(|p| p.enters_tapped_independent)
         {
             tapped = true;
         }
-        if let Some(amount) = self
-            .copiable_program(object)
-            .and_then(Program::permanent)
-            .and_then(|p| p.entry_tap_unless_pay_life)
+        if !land_abilities_stripped
+            && let Some(amount) = self
+                .copiable_program(object)
+                .and_then(Program::permanent)
+                .and_then(|p| p.entry_tap_unless_pay_life)
         {
             let pay = self.entry_pay_life_choices.remove(&object).unwrap_or(false);
             if pay {
@@ -1738,7 +1742,94 @@ impl EffectWindow {
                     })
             });
             if has_others_tapped_rule {
-                let evaluated_now = self.evaluated_characteristics()?;
+                let mut evaluated_now = self.evaluated_characteristics()?;
+                // CR 614.12: Static abilities on the entering permanent that depend on battlefield
+                // devotion (e.g. Theros Gods) look at the battlefield *before* the permanent enters,
+                // excluding the entering permanent's own mana symbols.
+                if let Some(entering) = evaluated_now.get(object).cloned()
+                    && entering.is_creature()
+                    && let Some(ctrl) = entering.controller
+                {
+                    // CR 614.12: Inspect the entering permanent's printed static abilities (unless
+                    // stripped in Layer 6) rather than `active_battlefield_rules()`, because
+                    // `evaluation.rs` disables devotion-gated abilities using post-entry devotion.
+                    let strips_creature_on_lookahead = !entering.abilities.layer6_all_removed
+                        && entering
+                            .printed_text
+                            .continuous
+                            .iter()
+                            .chain(&entering.printed_text.additional_battlefield_abilities)
+                            .any(|ab| {
+                                let crate::characteristics::StaticContinuousAbility::Battlefield {
+                                    id,
+                                    selector,
+                                    parts,
+                                    ..
+                                } = ab
+                                else {
+                                    return false;
+                                };
+                                let removes_creature = parts.0.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        crate::characteristics::StaticPart::Type(tc)
+                                            if matches!(
+                                                &tc.types,
+                                                crate::characteristics::TypeOperation::Remove(rem)
+                                                    if rem.contains(&CardType::Creature)
+                                            )
+                                    )
+                                });
+                                if !removes_creature {
+                                    return false;
+                                }
+                                if let Some((color, minimum)) = selector.devotion_below {
+                                    let mut prev_devotion: RulesInteger = 0.into();
+                                    for perm in previous.evaluated.objects.values() {
+                                        if perm.zone == ObjectZone::Battlefield
+                                            && perm.controller == Some(ctrl)
+                                            && perm.object != object
+                                            && let Some(count) =
+                                                perm.defined.colored_mana_symbols.get(&color)
+                                        {
+                                            prev_devotion = prev_devotion.plus(count);
+                                        }
+                                    }
+                                    prev_devotion = prev_devotion.plus(&RulesInteger::from_usize(
+                                        crate::characteristics::devotion_bonus_for(
+                                            ctrl,
+                                            &previous.evaluated.objects,
+                                        ),
+                                    ));
+                                    return prev_devotion < i64::from(minimum).into();
+                                }
+                                if let Some(cond) = &selector.source_condition {
+                                    return self.eval_static_source_condition_at(
+                                        &previous.evaluated,
+                                        cond,
+                                        Some(object),
+                                        ctrl,
+                                        None,
+                                    );
+                                }
+                                if let Some(cond) = entering.printed_text.static_conditions.get(id)
+                                {
+                                    return self.eval_static_source_condition_at(
+                                        &previous.evaluated,
+                                        cond,
+                                        Some(object),
+                                        ctrl,
+                                        None,
+                                    );
+                                }
+                                false
+                            });
+                    if strips_creature_on_lookahead
+                        && let Some(mut_entering) = evaluated_now.objects.get_mut(&object)
+                    {
+                        mut_entering.current_types.remove(&CardType::Creature);
+                    }
+                }
                 tapped = previous.evaluated.objects.values().any(|perm| {
                     if perm.zone != ObjectZone::Battlefield || perm.object == object {
                         return false;
@@ -2027,6 +2118,14 @@ impl EffectWindow {
         spell: Option<&crate::stack_window::StackEntry>,
         return_with_counters: bool,
     ) -> Result<PowerToughnessCounters, EffectError> {
+        let grant_entry = spell
+            .map(crate::stack_window::StackEntry::id)
+            .or_else(|| {
+                self.window
+                    .resolving()
+                    .map(crate::stack_window::StackEntry::id)
+            })
+            .unwrap_or_else(StackEntryId::entry_replacement_creator);
         if let Some(count) = self.prospective_devour_counters.remove(&object) {
             placement.plus_one = placement.plus_one.plus(&RulesInteger::from_usize(count));
         }
@@ -2054,9 +2153,43 @@ impl EffectWindow {
                                 .plus(&amount);
                             map.insert(object, next);
                         }
+                        if other.keyword_counter_ability().is_some() {
+                            self.characteristics.refresh_keyword_counter_grant(
+                                grant_entry,
+                                object,
+                                other,
+                            )?;
+                        }
                     }
                 }
             }
+        }
+        if let Some(entry) = spell
+            && self.pending_permanent_exile_on_leave.remove(&entry.id())
+        {
+            let id = self.next_temp_rule_id;
+            self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+            let mut resolved_objects = BTreeSet::new();
+            resolved_objects.insert(object);
+            self.temporary_rules.push(super::ActiveTemporaryRule {
+                id,
+                controller: entry.controller(),
+                source_object: Some(object),
+                source_damage: None,
+                source_entry: Some(entry.id()),
+                rule: crate::program::TemporaryRuleKind::exile_if_leaves_battlefield(
+                    crate::program::EffectSubject::AbilitySource,
+                ),
+                duration: crate::characteristics::ResolvedDuration::NoStatedDuration,
+                resolved_players: BTreeSet::new(),
+                resolved_objects,
+                target: None,
+                second_target: None,
+                consumed: false,
+                spell_cast_baselines: BTreeMap::new(),
+                chosen_card_name: None,
+                chosen_damage_sources: None,
+            });
         }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&object) {
             for (kind, amount) in staged {
@@ -2080,6 +2213,13 @@ impl EffectWindow {
                                 .plus(&amount);
                             map.insert(object, next);
                         }
+                        if other.keyword_counter_ability().is_some() {
+                            self.characteristics.refresh_keyword_counter_grant(
+                                grant_entry,
+                                object,
+                                other,
+                            )?;
+                        }
                     }
                 }
             }
@@ -2091,6 +2231,7 @@ impl EffectWindow {
             .is_some_and(|program| program.enters_prepared)
         {
             self.characteristics.prepared.insert(object);
+            self.sync_prepared_exile_copy(object)?;
         }
         let controller = self
             .current_characteristics(object)?
@@ -2136,14 +2277,6 @@ impl EffectWindow {
                 .plus_one
                 .plus(&RulesInteger::from_usize(extra_counters));
         }
-        let grant_entry = spell
-            .map(crate::stack_window::StackEntry::id)
-            .or_else(|| {
-                self.window
-                    .resolving()
-                    .map(crate::stack_window::StackEntry::id)
-            })
-            .unwrap_or_else(StackEntryId::entry_replacement_creator);
         let granted_taps = self.granted_entry_taps(before, object)?;
         let own_entry_tap = self
             .copiable_program(object)
@@ -2453,9 +2586,13 @@ impl EffectWindow {
         }
         let multiplier = controlled_counter_multiplier(&previous.evaluated, controller);
         if let Some(current) = self.current_characteristics(object)?
-            && let Some(last) = current.final_saga_chapter()
+            && current
+                .current_enchantment_subtypes
+                .contains(&crate::program::EnchantmentSubtype::Saga)
+            && !current.abilities.layer6_all_removed
             && !current.has_keyword(KeywordAbility::BedtimeStory)
         {
+            let last_opt = current.final_saga_chapter();
             let own_read_ahead = matches!(
                 current.abilities.entry_tap,
                 Some(crate::land::EntryTap::ReadAhead { .. })
@@ -2463,7 +2600,9 @@ impl EffectWindow {
             let granted_read_ahead = granted_taps
                 .iter()
                 .any(|tap| matches!(tap, crate::land::EntryTap::ReadAhead { .. }));
-            let number = if own_read_ahead || granted_read_ahead {
+            let number = if (own_read_ahead || granted_read_ahead)
+                && let Some(last) = last_opt
+            {
                 if let Some(crate::land::EntryChoice::Chapter(value)) =
                     self.entry_choices.remove(&object)
                 {
@@ -2489,6 +2628,30 @@ impl EffectWindow {
             );
             if final_lore.is_positive() {
                 self.characteristics.lore.insert(object, final_lore);
+            }
+        }
+        if let Some(entry) = spell
+            && entry.paid_conditional_cost()
+            && let Some(crate::program::ConditionalCastCost::Impending { counters, .. }) = self
+                .copiable_program(object)
+                .and_then(|p| p.conditional_cost.as_ref())
+            && !self.permanent_counter_prevented(&previous.evaluated, object, CounterKind::Time)
+        {
+            let base_time = RulesInteger::from(i64::from(*counters)).times(&multiplier);
+            let final_time = self.apply_static_counter_modifiers(
+                &previous.evaluated,
+                object,
+                CounterKind::Time,
+                base_time,
+                None,
+            );
+            if final_time.is_positive()
+                && let Some(map) = self
+                    .characteristics
+                    .named_permanent_counters_mut(CounterKind::Time)
+            {
+                let slot = map.entry(object).or_insert_with(|| 0.into());
+                *slot = slot.plus(&final_time);
             }
         }
         if let Some(current) = self.current_characteristics(object)?
@@ -2517,6 +2680,7 @@ impl EffectWindow {
         }
         if let Some(current) = self.current_characteristics(object)?
             && current.has_type(CardType::Planeswalker)
+            && !current.abilities.layer6_all_removed
         {
             let controller = current.controller.ok_or(EffectError::InconsistentProgram)?;
             let extra = before
@@ -3144,6 +3308,28 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
                         | crate::program::ConditionalCastCost::Spectacle(_)
                 )
             )
+            || p.continuous
+                .iter()
+                .chain(p.additional_battlefield_abilities.iter())
+                .any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                                    grant,
+                                    ..
+                                },
+                            ..
+                        } if matches!(
+                            grant.as_ref(),
+                            crate::characteristics::GrantedSpellKeyword::Mayhem(_)
+                                | crate::characteristics::GrantedSpellKeyword::Storm
+                                | crate::characteristics::GrantedSpellKeyword::Prowl(_)
+                                | crate::characteristics::GrantedSpellKeyword::Freerunning(_)
+                        )
+                    )
+                })
     });
     if direct {
         return true;
@@ -3161,4 +3347,57 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
         program.disturb.as_ref().map(|d| &d.back),
     ];
     sub_programs.into_iter().flatten().any(needs_cast_history)
+}
+
+/// True if `program` (or any nested/alternative face or token) needs per-turn discard history
+/// for printed or granted Mayhem casting permissions.
+pub(crate) fn needs_discard_history(program: &Program) -> bool {
+    let direct = definition_or_token_matches(program, |p| {
+        matches!(
+            p.conditional_cost,
+            Some(
+                crate::program::ConditionalCastCost::Mayhem(_)
+                    | crate::program::ConditionalCastCost::MayhemHybrid(_)
+            )
+        ) || p
+            .continuous
+            .iter()
+            .chain(p.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        permission:
+                            crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                                grant,
+                                ..
+                            },
+                        ..
+                    } if matches!(
+                        grant.as_ref(),
+                        crate::characteristics::GrantedSpellKeyword::Mayhem(_)
+                    )
+                )
+            })
+    });
+    if direct {
+        return true;
+    }
+    let sub_programs = [
+        program.nightbound_back.as_deref(),
+        program.transform_back.as_deref(),
+        program.modal_back.as_deref(),
+        program.flip_back.as_deref(),
+        program.prototype.as_deref(),
+        program.adventure.as_deref(),
+        program.prepare_spell.as_deref(),
+        program.split.as_ref().map(|s| &s.left),
+        program.split.as_ref().map(|s| &s.right),
+        program.siege_back.as_deref(),
+        program.disturb.as_ref().map(|d| &d.back),
+    ];
+    sub_programs
+        .into_iter()
+        .flatten()
+        .any(needs_discard_history)
 }

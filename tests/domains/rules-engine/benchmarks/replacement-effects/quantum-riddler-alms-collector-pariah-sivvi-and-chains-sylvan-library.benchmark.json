@@ -3,7 +3,7 @@
   "id": "replacement-effects/quantum-riddler-alms-collector-pariah-sivvi-and-chains-sylvan-library",
   "title": "Single-application draw and damage replacements, sequential Chains + Sylvan Library draws, and mid-resolution Laboratory Maniac wins (Quantum Riddler, Alms Collector, Pariah, Sivvi's Valor, Chains of Mephistopheles, Sylvan Library, Requiem Monolith)",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

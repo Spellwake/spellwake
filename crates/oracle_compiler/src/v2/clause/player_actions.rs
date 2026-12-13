@@ -80,7 +80,10 @@ fn try_parse_mana_color_domain(ts: &mut TokenStream<'_>) -> Option<ManaColorDoma
         && let Ok(subj) = try_parse(ts, parse_subject_ref)
         && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
     {
-        return Some(ManaColorDomain::ProducedBySubject(Box::new(subj)));
+        return Some(ManaColorDomain::ProducedBySubject {
+            subject: Box::new(subj),
+            include_colorless: false,
+        });
     }
     ts.restore(cp);
     if ts.eat_phrase(&["chosen", "as", "you", "drafted", "cards", "named"]) {
@@ -306,7 +309,10 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
             {
                 return Ok(ManaSpec::ColorFromDomain {
                     amount: ValueExpr::Const(1),
-                    domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
+                    domain: ManaColorDomain::ProducedBySubject {
+                        subject: Box::new(subj),
+                        include_colorless: true,
+                    },
                 });
             }
         }
@@ -373,7 +379,10 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
                 if let Some(subj) = eat_any_of_subject_colors(ts) {
                     return Ok(ManaSpec::ColorFromDomain {
                         amount,
-                        domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
+                        domain: ManaColorDomain::ProducedBySubject {
+                            subject: Box::new(subj),
+                            include_colorless: false,
+                        },
                     });
                 }
                 if ts.eat_phrase(&["of", "any", "one", "color"])

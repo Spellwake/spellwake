@@ -3,7 +3,7 @@
   "id": "combat-and-sba/flash-foliage-crafty-mobilize-creature-planeswalkers-and-attacking-puts",
   "title": "Put-Blocking Bypassing Restrictions vs CR 101.2 (Flash Foliage + Vindictive Mob / Teferi), Crafty Cutpurse Stealing Mobilize vs Electroduplicate Tokens (CR 506.3b & 701.21a), Creature-Planeswalker Trample-Over-Planeswalkers + Deathtouch and Animated Equipment (CR 702.19c & 301.5c), and Put-Attacking Bypassing Tax and Annihilator (CR 508.4)",
   "category": "combat-and-sba",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

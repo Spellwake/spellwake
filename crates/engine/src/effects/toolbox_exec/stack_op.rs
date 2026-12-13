@@ -61,6 +61,7 @@ impl EffectWindow {
                 adventure: before_game_obj
                     .as_ref()
                     .is_some_and(GameObject::is_adventure),
+                face_down_copy: before_game_obj.as_ref().and_then(GameObject::face_down),
                 payload: self.payloads.get(&target_id).cloned(),
             };
             let before_snap = self.rules_snapshot(None)?;
@@ -174,6 +175,21 @@ impl EffectWindow {
                         record.adventure,
                     )?;
                 self.window = next_window;
+                if let Some(kind) = record.face_down_copy {
+                    // CR 708.2 / Ertai's Meddling: a face-down spell exiled with delay counters
+                    // returns to the stack as a face-up copy of the nameless colorless 2/2 spell.
+                    self.prospective_entry_copies.insert(
+                        movement.after.id(),
+                        crate::effects::entry_copy::EntryCopyResult {
+                            definition: std::sync::Arc::new(kind.definition().clone()),
+                            extra_counters: 0,
+                            extra_typed_counters: Vec::new(),
+                            on_copy_rider: None,
+                            until_end_of_turn: false,
+                            until_turned_face_down: false,
+                        },
+                    );
+                }
                 if let Some(payload) = record.payload {
                     self.payloads.insert(new_entry_id, payload);
                 }
@@ -939,6 +955,12 @@ impl EffectWindow {
                         .ok()
                         .and_then(|bound| match bound.choice().target {
                             TargetRef::Stack(id) => Some(id),
+                            TargetRef::Object(obj_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|e| self.window.spell_object(e) == Some(obj_id))
+                                .map(StackEntry::id),
                             _ => None,
                         })
                         .into_iter()
@@ -1236,9 +1258,15 @@ impl EffectWindow {
                     }
                     None => vec![resolver],
                 };
+                let ordered_entries: Vec<StackEntry> =
+                    if *include_spells && !*include_abilities && matching_entries.len() > 1 {
+                        matching_entries.into_iter().rev().collect()
+                    } else {
+                        matching_entries
+                    };
                 let mut created_count = 0usize;
                 if copies > 0 {
-                    for target_entry in &matching_entries {
+                    for target_entry in &ordered_entries {
                         let target_id = target_entry.id();
                         let is_spell = matches!(
                             target_entry.kind(),
@@ -1348,6 +1376,12 @@ impl EffectWindow {
                         .ok()
                         .and_then(|bound| match bound.choice().target {
                             TargetRef::Stack(id) => Some(id),
+                            TargetRef::Object(obj_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|e| self.window.spell_object(e) == Some(obj_id))
+                                .map(StackEntry::id),
                             _ => None,
                         }),
                     StackCopyTarget::TriggeringSpell | StackCopyTarget::TriggeringAbility => self
@@ -1398,7 +1432,12 @@ impl EffectWindow {
                                 .and_then(|obj| self.copiable_program(obj))
                                 .is_some_and(|program| program.cannot_be_copied));
                     let bound_targets = target_entry.targets().targets();
-                    if !copy_prohibited && bound_targets.len() == 1 {
+                    if !copy_prohibited
+                        && !bound_targets.is_empty()
+                        && bound_targets
+                            .iter()
+                            .all(|b| b.choice().target == bound_targets[0].choice().target)
+                    {
                         let current_choice = bound_targets[0].choice();
                         let copy_seat = match copy_controller {
                             Some(sel) => self
@@ -1448,24 +1487,84 @@ impl EffectWindow {
                                 candidates.push(TargetRef::Player(seat));
                             }
                         }
+                        let mut legal_copies: Vec<(TargetRef, Vec<TargetChoice>)> = Vec::new();
                         for cand_ref in candidates {
                             if cand_ref == current_choice.target {
                                 continue;
                             }
-                            let proposed = TargetChoice {
-                                target: cand_ref,
-                                ..current_choice
-                            };
-                            if !self.existing_entry_target_legal_with_primary(
-                                &target_entry,
-                                proposed,
-                                &evaluated,
-                                &source,
-                                None,
-                            )? {
-                                continue;
+                            let mut changes = Vec::with_capacity(bound_targets.len());
+                            let mut all_legal = true;
+                            for bt in bound_targets {
+                                let proposed = TargetChoice {
+                                    target: cand_ref,
+                                    ..bt.choice()
+                                };
+                                if !self.existing_entry_target_legal_with_primary(
+                                    &target_entry,
+                                    proposed,
+                                    &evaluated,
+                                    &source,
+                                    Some(cand_ref),
+                                )? {
+                                    all_legal = false;
+                                    break;
+                                }
+                                changes.push(proposed);
                             }
-                            let changes = vec![proposed];
+                            if all_legal {
+                                legal_copies.push((cand_ref, changes));
+                            }
+                        }
+                        // CR 707.10d: When an effect creates multiple copies of a spell or
+                        // ability at once, the controller of the copies chooses the order in
+                        // which they are placed onto the stack (bottom to top).
+                        let ordered_copies: Vec<Vec<TargetChoice>> = if legal_copies.len() > 1 {
+                            if let Some(reply) = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.pending_prompt_reply.take())
+                            {
+                                let crate::toolbox::PromptChoiceReply::Targets(chosen_order) =
+                                    reply
+                                else {
+                                    return Err(EffectError::WrongDecisionKind);
+                                };
+                                let mut by_ref: BTreeMap<TargetRef, Vec<TargetChoice>> =
+                                    legal_copies.into_iter().collect();
+                                let mut ordered = Vec::with_capacity(chosen_order.len());
+                                for tref in chosen_order {
+                                    if let Some(ch) = by_ref.remove(&tref) {
+                                        ordered.push(ch);
+                                    }
+                                }
+                                ordered.extend(by_ref.into_values());
+                                ordered
+                            } else {
+                                let target_candidates: Vec<TargetRef> =
+                                    legal_copies.iter().map(|(t, _)| *t).collect();
+                                let count = target_candidates.len();
+                                let frame = crate::toolbox::PromptChoiceFrame {
+                                    revision: self.revision,
+                                    entry: entry.id(),
+                                    instruction: index,
+                                    chooser: copy_seat,
+                                    category: crate::toolbox::ChoiceCategory::Generic,
+                                    domain: crate::toolbox::ResolvedPromptDomain::Targets {
+                                        candidates: target_candidates,
+                                        min: count,
+                                        max: count,
+                                    },
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.pending_prompt_frame = Some(frame.clone());
+                                }
+                                return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(
+                                    frame,
+                                )));
+                            }
+                        } else {
+                            legal_copies.into_iter().map(|(_, ch)| ch).collect()
+                        };
+                        for changes in ordered_copies {
                             let before = self.rules_snapshot(None)?;
                             let occ = if is_spell {
                                 let Ok(copy_src) = self.capture_copy_source(target_id, 0.into())
@@ -1590,150 +1689,235 @@ impl EffectWindow {
         }))
     }
 
-    fn immediate_cast_candidate_playable(
+    /// CR 601.3e / 709.3a / 715.3a / 702.102a: Determine the first playable spell (or land, if
+    /// permitted) face for `card_id` under `spec`, honoring `required_mv` and `extra_filter`
+    /// against the proposed spell face rather than the card's off-stack characteristics.
+    #[allow(clippy::too_many_arguments)]
+    fn immediate_cast_playable_face(
         &self,
         card_id: ObjectId,
         caster: SeatId,
+        entry_controller: SeatId,
         spec: &crate::toolbox::ImmediateCastSpec,
         evaluated: &EvaluatedCharacteristics,
-    ) -> Result<bool, EffectError> {
+        required_mv: Option<&RulesInteger>,
+        extra_filter: Option<crate::program::ObjectFilter>,
+    ) -> Result<Option<(Program, Option<crate::program::SplitHalf>, bool)>, EffectError> {
         let Some(card) = self.window.cards().get(card_id) else {
-            return Ok(false);
+            return Ok(None);
         };
-        if matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Stack) {
-            return Ok(false);
-        }
-        let Some(program) = card.card_id().and_then(|c| self.programs.get(&c)) else {
-            return Ok(false);
+        let Some(base_program) = card.card_id().and_then(|c| self.programs.get(&c)) else {
+            return Ok(None);
         };
-        if program.has_type(CardType::Land) {
-            if !spec.allow_lands || caster != self.window.active_player() {
-                return Ok(false);
-            }
-            let cant_play = self.temporary_rules.iter().any(|active| {
-                !active.consumed
-                    && active.resolved_players.contains(&caster)
-                    && (matches!(
-                        active.rule,
-                        crate::program::TemporaryRuleKind::CantPlayLands { filter: None, .. }
-                    ) || (matches!(
-                        active.rule,
-                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
-                            kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
-                            ..
-                        }
-                    ) && matches!(card.zone(), ObjectZone::Hand(_))))
-            }) || self
-                .land_play_prohibited_by_temp_rule(evaluated, card_id, caster);
-            if cant_play {
-                return Ok(false);
-            }
-            let used = RulesInteger::from_usize(usize::from(
-                self.characteristics
-                    .lands_played_this_turn
-                    .get(&caster)
-                    .copied()
-                    .unwrap_or(0),
-            ));
-            return Ok(used < self.land_play_allowance(caster)?);
-        }
-        if !spec.without_paying_mana_cost
-            && !spec.pay_suspend_cost
-            && matches!(&program.kind, crate::program::ProgramKind::Spell(s) if s.uncastable_mana_cost)
+        // CR 707.14: Allow casting a copy of a face-down permanent on the battlefield whose
+        // underlying noted card is an instant or sorcery (e.g. Magar of the Magic Strings).
+        let magar_face_down_copy = card.zone() == ObjectZone::Battlefield
+            && spec.copy_card
+            && card.face_down().is_some()
+            && (base_program.has_type(CardType::Instant)
+                || base_program.has_type(CardType::Sorcery));
+        if matches!(card.zone(), ObjectZone::Battlefield | ObjectZone::Stack)
+            && !magar_face_down_copy
         {
-            return Ok(false);
+            return Ok(None);
         }
-        if spec.pay_life_equal_to_mv {
-            let mv = program.mana_value();
-            if mv.is_positive() {
-                let life = self.life.get(caster).cloned().unwrap_or_else(|| 0.into());
-                if life < mv {
-                    return Ok(false);
+        // Enumerate castable faces per CR 601.3e / 709.3a / 715.3a.
+        // Note: Fuse (CR 702.102a) applies only while casting from a player's hand, never from
+        // library/exile; individual split halves are evaluated separately.
+        let mut faces: Vec<(&Program, Option<crate::program::SplitHalf>, bool)> = Vec::new();
+        if let Some(split) = base_program.split.as_deref()
+            && !split.is_room()
+        {
+            if !split.aftermath || !matches!(card.zone(), ObjectZone::Graveyard(_)) {
+                faces.push((&split.left, Some(crate::program::SplitHalf::Left), false));
+            }
+            if !split.aftermath || matches!(card.zone(), ObjectZone::Graveyard(_)) {
+                faces.push((&split.right, Some(crate::program::SplitHalf::Right), false));
+            }
+        } else if base_program.has_type(CardType::Land) && !spec.allow_lands {
+            if let Some(adv) = base_program.adventure.as_deref() {
+                faces.push((adv, None, true));
+            }
+        } else {
+            faces.push((base_program, None, false));
+            if let Some(adv) = base_program.adventure.as_deref() {
+                faces.push((adv, None, true));
+            }
+        }
+        for (program, split_half, is_adventure) in faces {
+            if let Some(flt) = extra_filter {
+                let Some(view) = evaluated.get(card_id) else {
+                    continue;
+                };
+                let matches = if split_half.is_none() && !is_adventure {
+                    self.matches_object_filter(
+                        flt,
+                        view,
+                        entry_controller,
+                        None,
+                        &BTreeSet::new(),
+                        evaluated,
+                    )
+                } else {
+                    let mut face_view = view.clone();
+                    face_view.current_types = program.card_types.clone();
+                    face_view.current_colors = program.defined_colors();
+                    face_view.defined.mana_value = program.mana_value();
+                    face_view.current_names = program.names.clone();
+                    face_view.current_supertypes = program.supertypes.clone();
+                    face_view.current_spell_subtypes = program.spell_subtypes.clone();
+                    face_view.current_creature_subtypes = program.creature_subtypes.clone();
+                    self.matches_object_filter(
+                        flt,
+                        &face_view,
+                        entry_controller,
+                        None,
+                        &BTreeSet::new(),
+                        evaluated,
+                    )
+                };
+                if !matches {
+                    continue;
                 }
             }
-        }
-        let mut price = if spec.without_paying_mana_cost {
-            crate::mana::ManaCost::free()
-        } else if spec.pay_suspend_cost {
-            let Some(suspend_cost) = program
-                .exile_action
-                .as_ref()
-                .and_then(crate::program::ExileAction::suspend_mana_cost)
-            else {
-                return Ok(false);
-            };
-            suspend_cost.clone()
-        } else {
-            program
-                .printed_mana_cost()
-                .cloned()
-                .unwrap_or_else(crate::mana::ManaCost::free)
-        };
-        if let Some(extra) = &spec.extra_mana_cost {
-            price.generic = price.generic.plus(&extra.generic);
-            for (&color, amount) in &extra.required {
-                let slot = price.required.entry(color).or_insert_with(|| 0.into());
-                *slot = slot.plus(amount);
+            if let Some(req) = required_mv
+                && (program.has_type(CardType::Land) || program.mana_value() != *req)
+            {
+                continue;
             }
-        }
-        if let Some(red) = &spec.cost_reduction {
-            price.generic = price.generic.minus(&red.generic).max(0.into());
-            for (&color, amount) in &red.required {
-                if let Some(slot) = price.required.get_mut(&color) {
-                    *slot = slot.minus(amount).max(0.into());
-                    if !slot.is_positive() {
-                        price.required.remove(&color);
+            if program.has_type(CardType::Land) {
+                if !spec.allow_lands || caster != self.window.active_player() {
+                    continue;
+                }
+                let cant_play = self.temporary_rules.iter().any(|active| {
+                    !active.consumed
+                        && active.resolved_players.contains(&caster)
+                        && (matches!(
+                            active.rule,
+                            crate::program::TemporaryRuleKind::CantPlayLands { filter: None, .. }
+                        ) || (matches!(
+                            active.rule,
+                            crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                                ..
+                            }
+                        ) && matches!(card.zone(), ObjectZone::Hand(_))))
+                }) || self
+                    .land_play_prohibited_by_temp_rule(evaluated, card_id, caster);
+                if cant_play {
+                    continue;
+                }
+                let used = RulesInteger::from_usize(usize::from(
+                    self.characteristics
+                        .lands_played_this_turn
+                        .get(&caster)
+                        .copied()
+                        .unwrap_or(0),
+                ));
+                if used < self.land_play_allowance(caster)? {
+                    return Ok(Some((program.clone(), None, false)));
+                }
+                continue;
+            }
+            if !spec.without_paying_mana_cost
+                && !spec.pay_suspend_cost
+                && matches!(&program.kind, crate::program::ProgramKind::Spell(s) if s.uncastable_mana_cost)
+            {
+                continue;
+            }
+            if spec.pay_life_equal_to_mv {
+                let mv = program.mana_value();
+                if mv.is_positive() {
+                    let life = self.life.get(caster).cloned().unwrap_or_else(|| 0.into());
+                    if life < mv {
+                        continue;
                     }
                 }
             }
-        }
-        if self.allocate_mana_from_pool(caster, &price).is_none()
-            && (!spec.land_mana_abilities_only
-                || self
-                    .plan_land_mana_for_cost(caster, &price, evaluated)
-                    .is_none())
-        {
-            return Ok(false);
-        }
-        // Check target availability for targeted spells.
-        if let crate::program::ProgramKind::Spell(spell) = &program.kind {
-            if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
-                let Some(view) = evaluated.get(card_id) else {
-                    return Ok(false);
+            let mut price = if spec.without_paying_mana_cost {
+                crate::mana::ManaCost::free()
+            } else if spec.pay_suspend_cost {
+                let Some(suspend_cost) = program
+                    .exile_action
+                    .as_ref()
+                    .and_then(crate::program::ExileAction::suspend_mana_cost)
+                else {
+                    continue;
                 };
-                let prot = protection::ProtectionSource::from(view).with_controller(caster);
-                let src_ctx = TargetSourceContext {
-                    id: Some(card_id),
-                    names: Some(&view.current_names),
-                    related_player: None,
-                };
-                let empty_kicker_counts = BTreeMap::new();
-                if self
-                    .multi_target_slot_domains(
-                        ms,
-                        caster,
-                        src_ctx,
-                        &prot,
-                        None,
-                        0,
-                        &empty_kicker_counts,
-                        evaluated,
-                        None,
-                    )?
-                    .is_none()
-                {
-                    return Ok(false);
-                }
-            } else if spell.body.target != crate::program::BodyTarget::None {
-                let snap = self.rules_snapshot(None)?;
-                let app = snap.view().appearance(card_id);
-                let domain = self.trigger_target_domain(&spell.body, caster, app.as_ref())?;
-                if domain.is_empty() {
-                    return Ok(false);
+                suspend_cost.clone()
+            } else {
+                program
+                    .printed_mana_cost()
+                    .cloned()
+                    .unwrap_or_else(crate::mana::ManaCost::free)
+            };
+            if let Some(extra) = &spec.extra_mana_cost {
+                price.generic = price.generic.plus(&extra.generic);
+                for (&color, amount) in &extra.required {
+                    let slot = price.required.entry(color).or_insert_with(|| 0.into());
+                    *slot = slot.plus(amount);
                 }
             }
+            if let Some(red) = &spec.cost_reduction {
+                price.generic = price.generic.minus(&red.generic).max(0.into());
+                for (&color, amount) in &red.required {
+                    if let Some(slot) = price.required.get_mut(&color) {
+                        *slot = slot.minus(amount).max(0.into());
+                        if !slot.is_positive() {
+                            price.required.remove(&color);
+                        }
+                    }
+                }
+            }
+            if self.allocate_mana_from_pool(caster, &price).is_none()
+                && (!spec.land_mana_abilities_only
+                    || self
+                        .plan_land_mana_for_cost(caster, &price, evaluated)
+                        .is_none())
+            {
+                continue;
+            }
+            // Check target availability for targeted spells.
+            if let crate::program::ProgramKind::Spell(spell) = &program.kind {
+                if let crate::program::BodyTarget::MultiTarget(ms) = &spell.body.target {
+                    let Some(view) = evaluated.get(card_id) else {
+                        continue;
+                    };
+                    let prot = protection::ProtectionSource::from(view).with_controller(caster);
+                    let src_ctx = TargetSourceContext {
+                        id: Some(card_id),
+                        names: Some(&view.current_names),
+                        related_player: None,
+                    };
+                    let empty_kicker_counts = BTreeMap::new();
+                    if self
+                        .multi_target_slot_domains(
+                            ms,
+                            caster,
+                            src_ctx,
+                            &prot,
+                            None,
+                            0,
+                            &empty_kicker_counts,
+                            evaluated,
+                            None,
+                        )?
+                        .is_none()
+                    {
+                        continue;
+                    }
+                } else if spell.body.target != crate::program::BodyTarget::None {
+                    let snap = self.rules_snapshot(None)?;
+                    let app = snap.view().appearance(card_id);
+                    let domain = self.trigger_target_domain(&spell.body, caster, app.as_ref())?;
+                    if domain.is_empty() {
+                        continue;
+                    }
+                }
+            }
+            return Ok(Some((program.clone(), split_half, is_adventure)));
         }
-        Ok(true)
+        Ok(None)
     }
 
     fn execute_immediate_cast(
@@ -1753,19 +1937,75 @@ impl EffectWindow {
             .into_iter()
             .next()
             .unwrap_or_else(|| entry.controller());
-        let raw_candidates = self.eval_object_query_at(
-            entry.controller(),
-            Some(entry),
-            &spec.query,
-            self.resolution_cursor(),
-        )?;
+        let required_mv = match spec.required_mana_value.as_deref() {
+            Some(expr) => Some(self.resolve_value_expr(entry.controller(), expr)?),
+            None => None,
+        };
+        // CR 601.3e / 715.3a / 709.3a: When casting spells (not playing lands) from a filtered
+        // bound/query pool (e.g. Etali "nonland cards exiled this way"), evaluate the filter
+        // against each card's castable spell faces (Adventure / Split halves) rather than
+        // dropping land-Adventures based on their off-stack characteristics.
+        let (raw_candidates, extra_filter) = if !spec.allow_lands {
+            match &spec.query {
+                crate::toolbox::ObjectQuery::BoundFiltered { binding, filter } => (
+                    self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        &crate::toolbox::ObjectQuery::Bound(*binding),
+                        self.resolution_cursor(),
+                    )?,
+                    Some(**filter),
+                ),
+                crate::toolbox::ObjectQuery::Filtered { source, filter } => (
+                    self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        source,
+                        self.resolution_cursor(),
+                    )?,
+                    Some(**filter),
+                ),
+                _ => (
+                    self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        &spec.query,
+                        self.resolution_cursor(),
+                    )?,
+                    None,
+                ),
+            }
+        } else {
+            (
+                self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    &spec.query,
+                    self.resolution_cursor(),
+                )?,
+                None,
+            )
+        };
         let evaluated = self.evaluated_characteristics()?;
         let mut eligible = Vec::new();
+        let mut eligible_faces: BTreeMap<
+            ObjectId,
+            (Program, Option<crate::program::SplitHalf>, bool),
+        > = BTreeMap::new();
         for id in raw_candidates {
             if !eligible.contains(&id)
-                && self.immediate_cast_candidate_playable(id, caster, spec, &evaluated)?
+                && let Some(face) = self.immediate_cast_playable_face(
+                    id,
+                    caster,
+                    entry.controller(),
+                    spec,
+                    &evaluated,
+                    required_mv.as_ref(),
+                    extra_filter,
+                )?
             {
                 eligible.push(id);
+                eligible_faces.insert(id, face);
             }
         }
         if eligible.is_empty() {
@@ -1817,12 +2057,16 @@ impl EffectWindow {
                             targets: Vec::new(),
                         });
                     } else {
-                        let is_multi = self
-                            .window
-                            .cards()
-                            .get(saved.card_id)
-                            .and_then(GameObject::card_id)
-                            .and_then(|c| self.programs.get(&c))
+                        let is_multi = eligible_faces
+                            .get(&saved.card_id)
+                            .map(|(p, _, _)| p)
+                            .or_else(|| {
+                                self.window
+                                    .cards()
+                                    .get(saved.card_id)
+                                    .and_then(GameObject::card_id)
+                                    .and_then(|c| self.programs.get(&c))
+                            })
                             .is_some_and(|p| {
                                 matches!(
                                     &p.kind,
@@ -1923,23 +2167,26 @@ impl EffectWindow {
                 return Ok(StepOutcome::Continue);
             };
 
+            let (split_half, adventure) = eligible_faces
+                .get(&card_id)
+                .map(|(_, sh, adv)| (*sh, *adv))
+                .unwrap_or((None, false));
             PendingImmediateCastState {
                 card_id,
                 chosen_modes: None,
                 resolved_modes: Vec::new(),
                 single_target: None,
                 slot_targets: Vec::new(),
+                split_half,
+                adventure,
             }
         };
         let card_id = cast_state.card_id;
+        let (face_program, split_half, is_adventure) = eligible_faces
+            .remove(&card_id)
+            .ok_or(EffectError::NotCastableSpell)?;
 
-        let is_land = self
-            .window
-            .cards()
-            .get(card_id)
-            .and_then(GameObject::card_id)
-            .and_then(|c| self.programs.get(&c))
-            .is_some_and(|p| p.has_type(CardType::Land));
+        let is_land = face_program.has_type(CardType::Land);
 
         if is_land && spec.allow_lands {
             let before = self.rules_snapshot(None)?;
@@ -1956,6 +2203,7 @@ impl EffectWindow {
                 .entry(caster)
                 .or_insert(0);
             *count = count.saturating_add(1);
+            self.resolution_land_plays_consumed.push(caster);
             let movement = crate::object_identity::ObjectMovement {
                 before: record.before.clone(),
                 after: record.after.clone(),
@@ -2006,14 +2254,7 @@ impl EffectWindow {
         }
 
         // Spell cast (CR 608.2g)
-        let program = self
-            .window
-            .cards()
-            .get(card_id)
-            .and_then(GameObject::card_id)
-            .and_then(|c| self.programs.get(&c))
-            .cloned()
-            .ok_or(EffectError::NotCastableSpell)?;
+        let program = face_program;
         let mut price = if spec.without_paying_mana_cost {
             crate::mana::ManaCost::free()
         } else {
@@ -2255,6 +2496,8 @@ impl EffectWindow {
             mana: mana_payment,
             modes: cast_state.resolved_modes,
             slot_targets: cast_state.slot_targets,
+            split_half,
+            adventure: is_adventure,
             ..Default::default()
         };
         if spec.copy_card {
@@ -2265,8 +2508,15 @@ impl EffectWindow {
                 .map(|p| p.spend.clone())
                 .unwrap_or_default();
             if !spend.is_empty() {
-                self.spend_mana_lots(caster, &spend, &[], None)?;
-                self.debit_mana(caster, &spend);
+                let record = crate::mana::ManaPaymentRecord {
+                    from_lots: BTreeMap::new(),
+                    source: entry.id(),
+                    payer: caster,
+                    cost: ManaCost::free(),
+                    spend: spend.clone(),
+                    restricted_mana: Vec::new(),
+                };
+                self.debit_mana_at_cut(&record, true, None, ctx.append)?;
             }
             let before = self.rules_snapshot(None)?;
             let (mut next_window, copy_id) =
@@ -2306,10 +2556,37 @@ impl EffectWindow {
                     payload
                 }
                 crate::program::ProgramKind::Permanent(_) => {
-                    next_window.give_copy_permanent_definition(copy_id, program.clone())?;
+                    next_window.give_copy_permanent_definition(
+                        copy_id,
+                        program.clone(),
+                        None,
+                        false,
+                    )?;
                     StackPayload::Permanent
                 }
             };
+            let (from_graveyard, from_exile, from_hand, from_library) =
+                match self.window.cards().get(card_id) {
+                    Some(obj) => match obj.zone() {
+                        ObjectZone::Graveyard(_) => (true, false, false, None),
+                        ObjectZone::Exile => (false, true, false, None),
+                        ObjectZone::Hand(_) => (false, false, true, None),
+                        ObjectZone::Library(owner) => (false, false, false, Some(owner)),
+                        // CR 707.14: A face-down permanent representing a noted instant/sorcery
+                        // card put onto the battlefield from a graveyard (e.g. Magar of the Magic
+                        // Strings) creates its card copy in the graveyard using LKI.
+                        ObjectZone::Battlefield
+                            if obj.face_down().is_some()
+                                && (program.has_type(CardType::Instant)
+                                    || program.has_type(CardType::Sorcery)) =>
+                        {
+                            (true, false, false, None)
+                        }
+                        _ => (false, false, false, None),
+                    },
+                    None => (false, false, false, None),
+                };
+            let copy_mv = program.mana_value();
             self.window = next_window;
             self.payloads.insert(copy_id, payload);
             self.emit_from(
@@ -2320,8 +2597,8 @@ impl EffectWindow {
                 &before,
                 None,
                 ctx.append,
-                |_, _, _| {
-                    Ok(vec![crate::occurrence::RulesOccurrence::CopyCreated {
+                |_, current, _| {
+                    let mut events = vec![crate::occurrence::RulesOccurrence::CopyCreated {
                         copiable_card_types: traits.card_types.clone(),
                         copiable_creature_subtypes: traits.creature_subtypes.clone(),
                         copiable_spell_subtypes: traits.spell_subtypes.clone(),
@@ -2335,7 +2612,24 @@ impl EffectWindow {
                         original: entry.id(),
                         controller: caster,
                         targets: target_choices.clone(),
-                    }])
+                    }];
+                    if let Some(cast_occ) = current.card_copy_cast_occurrence(
+                        copy_id,
+                        caster,
+                        card_id,
+                        &program,
+                        copy_mv.clone(),
+                        &spend,
+                        from_graveyard,
+                        from_exile,
+                        from_hand,
+                        from_library,
+                    ) {
+                        events.push(crate::occurrence::RulesOccurrence::CastCompleted(Box::new(
+                            cast_occ,
+                        )));
+                    }
+                    Ok(events)
                 },
             )?;
             if let Some(cursor) = self.resolution_cursor_mut() {
@@ -2383,6 +2677,7 @@ impl EffectWindow {
                         kind: suspend::ExileCastAbility::ImmediateCast,
                         mana_abilities: &[],
                         immediate_override: Some(&ov),
+                        chooser_override: None,
                     }),
                 )?
                 .into_parts()
@@ -2399,6 +2694,7 @@ impl EffectWindow {
                     kind: suspend::ExileCastAbility::ImmediateCast,
                     mana_abilities: &[],
                     immediate_override: Some(&ov),
+                    chooser_override: None,
                 }),
             )?
             .into_parts()
@@ -2782,8 +3078,15 @@ impl EffectWindow {
             .map(|p| p.spend.clone())
             .unwrap_or_default();
         if !spend.is_empty() {
-            self.spend_mana_lots(caster, &spend, &[], None)?;
-            self.debit_mana(caster, &spend);
+            let record = crate::mana::ManaPaymentRecord {
+                from_lots: BTreeMap::new(),
+                source: entry.id(),
+                payer: caster,
+                cost: ManaCost::free(),
+                spend,
+                restricted_mana: Vec::new(),
+            };
+            self.debit_mana_at_cut(&record, true, None, ctx.append)?;
         }
 
         let before = self.rules_snapshot(None)?;
@@ -2823,7 +3126,12 @@ impl EffectWindow {
                 payload
             }
             crate::program::ProgramKind::Permanent(_) => {
-                next_window.give_copy_permanent_definition(copy_id, program.clone())?;
+                next_window.give_copy_permanent_definition(
+                    copy_id,
+                    program.clone(),
+                    None,
+                    false,
+                )?;
                 StackPayload::Permanent
             }
         };

@@ -33,8 +33,19 @@ pub(super) fn compile(
             ) => program.additional_battlefield_abilities.push(
                 spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                     id: StaticAbilityId(1),
-                    rule:
-                        spellwake_engine::characteristics::StaticModifierRule::DoublePlacedCounters,
+                    rule: spellwake_engine::characteristics::StaticModifierRule::ModifyCounters {
+                        selector: Box::new(
+                            spellwake_engine::characteristics::PermanentSelector {
+                                controller:
+                                    spellwake_engine::characteristics::ControllerSelector::SourceController,
+                                ..Default::default()
+                            },
+                        ),
+                        counter_kind: None,
+                        add: 0,
+                        multiply: 2,
+                        effect_only: true,
+                    },
                 },
             ),
             _ => return None,

@@ -3,7 +3,7 @@
   "id": "replacement-effects/etb-lookahead-god-devotion-echoing-deeps-hexproof-counters-and-exile-sacrifice",
   "title": "ETB look-ahead and zone-change tracking: Lumra + Echoing Deeps vs Vesuva, Erebos devotion 4-to-5, Indominus Rex hexproof-variant counters, and It That Betrays + Rest in Peace",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

@@ -774,6 +774,19 @@ pub fn input(value: &GameInput) -> Value {
         } => {
             json!({"tag":"CastPaid","spell":opaque(spell),"target":target(*value),"payment":spend(payment)})
         }
+        GameCommand::PayToIgnoreStatic {
+            source,
+            ability,
+            payment,
+        } => {
+            json!({"tag":"PayToIgnoreStatic","source":opaque(source),"ability":ability.0,"payment":payment.as_ref().map(spend)})
+        }
+        GameCommand::RevealCompanion { card } => {
+            json!({"tag":"RevealCompanion","card":opaque(card)})
+        }
+        GameCommand::CompanionPutIntoHand { card, payment } => {
+            json!({"tag":"CompanionPutIntoHand","card":opaque(card),"payment":payment.as_ref().map(spend)})
+        }
         GameCommand::Reply { decision, choice } => {
             json!({"tag":"Reply","decision":decision.0.to_string(),"choice":reply(choice)})
         }
@@ -3691,6 +3704,7 @@ fn zone_reason(value: ZoneReason) -> Value {
             json!({"tag":"StateBased","causes":causes.iter().map(opaque).collect::<Vec<_>>()})
         }
         ZoneReason::MechanismUnit => json!({"tag":"MechanismUnit"}),
+        ZoneReason::Companion => json!({"tag":"Companion"}),
     }
 }
 fn cause(value: &EventCause) -> Value {
@@ -3821,6 +3835,16 @@ fn cause(value: &EventCause) -> Value {
         EventCause::MechanismUnit => json!({"tag":"MechanismUnit"}),
         EventCause::DiscardSpecialAction { actor, source } => {
             json!({"tag":"DiscardSpecialAction","actor":actor.0,"source":opaque(source)})
+        }
+        EventCause::RevealCompanion { actor, card } => {
+            json!({"tag":"RevealCompanion","actor":actor.0,"card":opaque(card)})
+        }
+        EventCause::CompanionToHand {
+            actor,
+            source,
+            payment,
+        } => {
+            json!({"tag":"CompanionToHand","actor":actor.0,"source":opaque(source),"payment":spend(payment)})
         }
     }
 }

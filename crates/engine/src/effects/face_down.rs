@@ -521,6 +521,7 @@ impl EffectWindow {
             let mut append = RulesJournal::default();
             let before = next.rules_snapshot(turn)?;
             next.window = next.window.record_turn_face_up(actor, object)?;
+            next.characteristics.ext.face_down_overrides.remove(&object);
             if let Some(secret_name) = next.characteristics.hidden_agenda_names.remove(&object) {
                 next.characteristics.named_cards.insert(object, secret_name);
             }

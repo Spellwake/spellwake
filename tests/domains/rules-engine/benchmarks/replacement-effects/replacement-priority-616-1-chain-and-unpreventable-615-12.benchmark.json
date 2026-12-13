@@ -3,7 +3,7 @@
   "id": "replacement-effects/replacement-priority-616-1-chain-and-unpreventable-615-12",
   "title": "CR 616.1 replacement priority chain (616.1a self-replacement, 616.1b control before 616.1c copy) and CR 615.12 unpreventable damage side effects",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

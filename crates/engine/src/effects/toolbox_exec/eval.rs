@@ -127,12 +127,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(card.current_colors.len())),
         ObjectStatKind::Intensity => Some(RulesInteger::from(i64::from(card.intensity))),
-        ObjectStatKind::ColoredManaSymbols => Some(
-            card.defined
-                .colored_mana_symbols
-                .values()
-                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
-        ),
+        ObjectStatKind::ColoredManaSymbols => Some(card.defined.total_colored_mana_symbols.clone()),
         ObjectStatKind::ManaSymbolsOfColor(color) => Some(
             card.defined
                 .colored_mana_symbols
@@ -1143,6 +1138,7 @@ impl EffectWindow {
                             chosen_effect_color: None,
                             chosen_option_index: None,
                             pending_sticker_kind: None,
+                            pending_sticker_targets: None,
                             chosen_distinct_colors: Vec::new(),
                             chosen_mana_split: None,
                             tempting_token_offer: None,
@@ -1796,7 +1792,12 @@ impl EffectWindow {
                         let cards = self.window.cards();
                         let mut collected = Vec::new();
                         for seat in seats {
-                            for &id in cards.library(seat).iter().take(count) {
+                            for &id in cards
+                                .library(seat)
+                                .iter()
+                                .filter(|&&id| cards.get(id).is_some_and(|o| !o.is_token()))
+                                .take(count)
+                            {
                                 if self.object_passes_filter(
                                     id, **filter, controller, source_id, &evaluated,
                                 ) {
@@ -2235,6 +2236,19 @@ impl EffectWindow {
                                         .is_some_and(|c| c.zone() == ObjectZone::Exile)
                                 }));
                             }
+                            if let Some(list) = self.characteristics.imprinted_cards.get(&src) {
+                                for &id in list {
+                                    if !out.contains(&id)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                    {
+                                        out.push(id);
+                                    }
+                                }
+                            }
                             for default_group in [
                                 crate::program::LinkedExileGroup::SourceLinked,
                                 crate::program::LinkedExileGroup::Champion,
@@ -2492,6 +2506,61 @@ impl EffectWindow {
                         .map(|c| c.results.parent_trigger_objects.clone())
                         .unwrap_or_default()
                 }
+            }
+            ObjectQuery::TriggeringSpellTargets { filter } => {
+                let spell_entry_id = entry
+                    .or_else(|| self.window.resolving())
+                    .map(StackEntry::id)
+                    .and_then(|eid| self.execution_bindings(eid))
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .find_map(|cause| match &cause.related {
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    Some(cast.entry())
+                                }
+                                _ => None,
+                            })
+                    });
+                let mut targeted_objs: Vec<ObjectId> = spell_entry_id
+                    .and_then(|se_id| {
+                        self.window
+                            .entries()
+                            .iter()
+                            .chain(self.window.resolving())
+                            .find(|e| e.id() == se_id)
+                    })
+                    .map(|se| {
+                        se.targets()
+                            .targets()
+                            .iter()
+                            .filter_map(|bound| match bound.choice().target {
+                                TargetRef::Object(oid) => Some(oid),
+                                _ => None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(flt) = filter.as_deref()
+                    && let Ok(evaluated) = self.evaluated_characteristics()
+                {
+                    let empty_excluded = BTreeSet::new();
+                    targeted_objs.retain(|&oid| {
+                        evaluated.get(oid).is_some_and(|view| {
+                            self.matches_object_filter(
+                                *flt,
+                                view,
+                                controller,
+                                source_id,
+                                &empty_excluded,
+                                &evaluated,
+                            )
+                        })
+                    });
+                }
+                targeted_objs
             }
             ObjectQuery::AttachedHost => source_id
                 .map(|src| self.attachment_hosts_for_ability(src))
@@ -3578,7 +3647,7 @@ impl EffectWindow {
                     let Some(oid) = id else {
                         continue;
                     };
-                    let names_from_state: &[String] = self
+                    let names_from_state: &[(String, Option<usize>)] = self
                         .characteristics
                         .name_stickers
                         .get(&oid)
@@ -3593,7 +3662,7 @@ impl EffectWindow {
                     };
                     let iter = names_from_state
                         .iter()
-                        .map(String::as_str)
+                        .map(|(s, _)| s.as_str())
                         .chain(fallback_tag);
                     for name in iter {
                         match query {

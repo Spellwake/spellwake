@@ -3,7 +3,7 @@
   "id": "stack-and-priority/farewell-mode-order-pyroblast-vs-reb-lki-lifelink-and-branch-mana-triggers",
   "title": "Farewell printed mode order with Glass Casket vs Silkwrap, Pyroblast vs Red Elemental Blast targeting/splice/Flagbearer, LKI lifelink on Chainwhirler/Sorin/Piru, and Branch of Vitu-Ghazi non-mana trigger with Caged Sun & Manabarbs CR 800.4a",
   "category": "stack-and-priority",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

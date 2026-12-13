@@ -17,6 +17,14 @@ type EmitFromBuild<'a> = dyn FnMut(
     ) -> Result<Vec<RulesOccurrence>, EffectError>
     + 'a;
 
+type LandEffectManaBonus = (
+    ObjectId,
+    crate::mana::ManaAbilityId,
+    SeatId,
+    SeatId,
+    BTreeMap<ManaType, RulesInteger>,
+);
+
 /// Short-lived relevant state before an operation; never an accepted history/outbox.
 pub(super) struct RulesSnapshot {
     window: StackWindow,
@@ -103,7 +111,11 @@ impl RulesView<'_> {
         let physical = self.cards.get(object)?;
         let mana_value = if physical.face_down().is_some() {
             0.into()
-        } else if physical.transformed() && self.characteristics.copied_definition(object).is_none()
+        } else if physical.transformed()
+            && self.characteristics.copied_definition(object).is_none()
+            && physical
+                .front_program(self.programs)
+                .is_some_and(|front| front.modal_back.is_none())
         {
             physical.front_program(self.programs)?.mana_value()
         } else {
@@ -400,8 +412,14 @@ impl EffectWindow {
             }
             _ => None,
         };
+        let adventure_over_flashback = (entry.cast_with_flashback()
+            || entry.exiles_if_put_into_graveyard())
+            && matches!(
+                self.payloads.get(&entry.id()),
+                Some(StackPayload::Instructions(p)) if p.rebound_over_buyback != Some(false)
+            );
         let adventure = completion == crate::occurrence::EntryCompletion::Resolved
-            && destination == Some(ObjectDestination::Graveyard)
+            && (destination == Some(ObjectDestination::Graveyard) || adventure_over_flashback)
             && self
                 .stack_copiable_spell_subtypes(entry.id())
                 .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Adventure));
@@ -464,18 +482,29 @@ impl EffectWindow {
             self.adventured
                 .insert((moved.after.id(), entry.controller()));
         }
-        if omen
-            && let Some(moved) = movement.as_ref()
-            && let ObjectZone::Library(owner) = moved.after.zone()
-            && moved.after.card_id().is_some()
-        {
-            self.pending_post_resolution_shuffles.push_back((
-                owner,
-                EventCause::ResolutionCompleted {
-                    entry: entry.id(),
-                    completion,
-                },
-            ));
+        if omen {
+            let shuffle_owner = movement
+                .as_ref()
+                .and_then(|moved| match moved.after.zone() {
+                    ObjectZone::Library(owner) if moved.after.card_id().is_some() => Some(owner),
+                    _ => None,
+                })
+                .or(match &exit {
+                    Some(crate::stack_window::StackExit::Copy { after, .. }) => match after.zone {
+                        ObjectZone::Library(owner) => Some(owner),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+            if let Some(owner) = shuffle_owner {
+                self.pending_post_resolution_shuffles.push_back((
+                    owner,
+                    EventCause::ResolutionCompleted {
+                        entry: entry.id(),
+                        completion,
+                    },
+                ));
+            }
         }
         if let (Some(source), Some(moved)) = (rebound_source, movement.as_ref())
             && moved.after.zone() == ObjectZone::Exile
@@ -489,7 +518,11 @@ impl EffectWindow {
             && movement.after.zone() == ObjectZone::Battlefield
             && movement.before.zone() != ObjectZone::Battlefield
         {
-            if let Some(half) = movement.before.split_half() {
+            if !matches!(
+                movement.before.origin(),
+                crate::object_identity::ObjectOrigin::PermanentSpellCopy { .. }
+            ) && let Some(half) = movement.before.split_half()
+            {
                 let doors = self
                     .characteristics
                     .unlocked_doors
@@ -510,7 +543,43 @@ impl EffectWindow {
             }
             self.stage_resolution_entry_choice(movement.before.id(), movement.after.id())?;
             self.characteristics
+                .remap_resolved_effects_object(movement.before.id(), movement.after.id());
+            self.characteristics
                 .register_battlefield_entry(movement.after.id())?;
+            if self
+                .characteristics
+                .flash_sac_cleanup_spells
+                .remove(&movement.before.id())
+                && let Some(entered_appearance) = self
+                    .rules_snapshot(None)?
+                    .view()
+                    .appearance(movement.after.id())
+            {
+                let sac_body = crate::program::ExecutableBody::new(
+                    crate::program::BodyTarget::None,
+                    vec![crate::program::Instruction::ZoneOp(Box::new(
+                        crate::toolbox::ZoneOpSpec::sacrifice_delayed_objects(vec![
+                            movement.after.id(),
+                        ]),
+                    ))],
+                );
+                self.triggers.delay_event_trigger(
+                    entered_appearance,
+                    movement.after.controller().unwrap_or(entry.controller()),
+                    crate::program::TriggerSpec::step_began(
+                        crate::turn::Step::Cleanup,
+                        crate::program::PlayerRelation::AnyParticipant,
+                    ),
+                    Vec::new(),
+                    sac_body,
+                    crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    true,
+                    None,
+                    None,
+                    None,
+                    Vec::new(),
+                );
+            }
             self.apply_battlefield_entry_replacements(&[movement.after.id()])?;
             if self
                 .characteristics
@@ -574,16 +643,18 @@ impl EffectWindow {
             }
             self.characteristics
                 .transfer_object_state_track_ints(movement.before.id(), movement.after.id());
-            if entry.paid_conditional_cost()
-                && self.copiable_program(movement.after.id()).is_some_and(|p| {
-                    matches!(
-                        p.conditional_cost,
-                        Some(
-                            crate::program::ConditionalCastCost::Evoke(_)
-                                | crate::program::ConditionalCastCost::EvokeExtra { .. }
+            let granted_evoke_entry = self.granted_evoke_entries.remove(&entry.id());
+            if granted_evoke_entry
+                || (entry.paid_conditional_cost()
+                    && self.copiable_program(movement.after.id()).is_some_and(|p| {
+                        matches!(
+                            p.conditional_cost,
+                            Some(
+                                crate::program::ConditionalCastCost::Evoke(_)
+                                    | crate::program::ConditionalCastCost::EvokeExtra { .. }
+                            )
                         )
-                    )
-                })
+                    }))
             {
                 self.characteristics.evoked.insert(movement.after.id());
             }
@@ -1140,17 +1211,23 @@ impl EffectWindow {
         )?;
         // Triggered mana abilities resolve immediately after the land ability,
         // without using the stack. Capture each surviving instance at this cut.
-        let was_land_ability = !triggered
-            && (sacrificed_source
-                .as_ref()
-                .map(|source| source.was_land)
-                .unwrap_or_else(|| {
-                    before.evaluated.get(source).is_some_and(|object| {
-                        object.zone == ObjectZone::Battlefield
-                            && object.has_type(crate::program::CardType::Land)
-                    })
-                }));
+        // CR 605.1b / 605.4a: If a Land's own triggered mana ability (e.g. a Land Caged Sun)
+        // adds mana of its chosen color, it triggers itself in an uninterruptible mandatory loop
+        // that concludes the game in a draw under CR 104.4b / 732.4.
+        let was_land_ability = sacrificed_source
+            .as_ref()
+            .map(|source| source.was_land)
+            .unwrap_or_else(|| {
+                before.evaluated.get(source).is_some_and(|object| {
+                    object.zone == ObjectZone::Battlefield
+                        && object.has_type(crate::program::CardType::Land)
+                })
+            });
         if tap_mana || was_land_ability {
+            if triggered && self.triggered_mana_chain_depth >= 16 {
+                self.triggered_mana_loop_draw = true;
+                return Ok(production);
+            }
             let current = self.evaluated_characteristics()?;
             let was_land = sacrificed_source
                 .as_ref()
@@ -1381,7 +1458,8 @@ impl EffectWindow {
                 }
             }
             for (trig_source, trig_id, trig_controller, pool) in immediate_triggered_mana {
-                self.credit_mana_at_cut(
+                self.triggered_mana_chain_depth = self.triggered_mana_chain_depth.saturating_add(1);
+                let res = self.credit_mana_at_cut(
                     trig_source,
                     crate::mana::ManaAbilityRef::Printed(trig_id),
                     (trig_controller, controller),
@@ -1390,7 +1468,12 @@ impl EffectWindow {
                     true,
                     None,
                     append,
-                )?;
+                );
+                self.triggered_mana_chain_depth = self.triggered_mana_chain_depth.saturating_sub(1);
+                res?;
+                if self.triggered_mana_loop_draw {
+                    break;
+                }
             }
         }
         Ok(production)
@@ -1427,7 +1510,59 @@ impl EffectWindow {
             spent_traits,
             spent_sources,
         )?;
+        let mut expend_thresholds: Vec<u16> = Vec::new();
         if casting {
+            let spent_total: u64 = payment.spend.iter().fold(0u64, |acc, s| {
+                acc.saturating_add(s.amount.to_usize().map_or(0, |v| v as u64))
+            });
+            if spent_total > 0 {
+                let total_ref = self
+                    .characteristics
+                    .spell_mana_spent_this_turn
+                    .entry(payment.payer)
+                    .or_insert(0);
+                let before_spent = *total_ref;
+                let after_spent = before_spent.saturating_add(spent_total);
+                *total_ref = after_spent;
+                let mut active_n = BTreeSet::new();
+                fn collect_expend_n(ev: &crate::program::TriggerEvent, out: &mut BTreeSet<u16>) {
+                    match ev {
+                        crate::program::TriggerEvent::PlayerAction {
+                            action: crate::program::PlayerTriggerAction::Expend(n),
+                            ..
+                        } => {
+                            out.insert(*n);
+                        }
+                        crate::program::TriggerEvent::AnyOf(list) => {
+                            for inner in list {
+                                collect_expend_n(inner, out);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for (&obj_id, obj_chars) in &before.view().evaluated.objects {
+                    if let Some(prog) = self.copiable_program(obj_id) {
+                        for trig in &prog.triggered {
+                            collect_expend_n(&trig.condition.event, &mut active_n);
+                        }
+                    }
+                    for trigs in obj_chars.granted_triggers.values() {
+                        for trig in trigs {
+                            collect_expend_n(&trig.condition.event, &mut active_n);
+                        }
+                    }
+                }
+                for event in self.triggers.delayed_event_trigger_events() {
+                    collect_expend_n(event, &mut active_n);
+                }
+                for n in active_n {
+                    let threshold = u64::from(n);
+                    if before_spent < threshold && threshold <= after_spent {
+                        expend_thresholds.push(n);
+                    }
+                }
+            }
             self.floating_mana.remember_cast(payment.source, spent);
         }
         self.debit_mana(payment.payer, &payment.spend);
@@ -1445,7 +1580,7 @@ impl EffectWindow {
                 let after_pool = current
                     .mana_pool(payment.payer)
                     .ok_or(EffectError::InconsistentProgram)?;
-                Ok(payment
+                let mut occs: Vec<RulesOccurrence> = payment
                     .spend
                     .iter()
                     .map(|spend| RulesOccurrence::ManaDebited {
@@ -1455,7 +1590,14 @@ impl EffectWindow {
                         before: before_pool[&spend.mana_type].clone(),
                         after: after_pool[&spend.mana_type].clone(),
                     })
-                    .collect())
+                    .collect();
+                for &n in &expend_thresholds {
+                    occs.push(RulesOccurrence::KeywordActionPerformed {
+                        player: payment.payer,
+                        action: crate::program::PlayerTriggerAction::Expend(n),
+                    });
+                }
+                Ok(occs)
             },
         )
     }
@@ -1477,6 +1619,31 @@ impl EffectWindow {
         library_owner: SeatId,
         amount: RulesInteger,
         origin: DrawOrigin,
+        append: &mut RulesJournal,
+    ) -> Result<DrawJournal, EffectError> {
+        self.draw_at_cuts_from_library_inner(player, library_owner, amount, origin, true, append)
+    }
+
+    /// Draw after `draw_replacement.rs` has already interactively applied battlefield draw-amount
+    /// modifiers (`StaticDrawRule::ModifyDraw` and battlefield `ModifyAmount` event replacements).
+    pub(super) fn draw_at_cuts_from_library_post_modifiers(
+        &mut self,
+        player: SeatId,
+        library_owner: SeatId,
+        amount: RulesInteger,
+        origin: DrawOrigin,
+        append: &mut RulesJournal,
+    ) -> Result<DrawJournal, EffectError> {
+        self.draw_at_cuts_from_library_inner(player, library_owner, amount, origin, false, append)
+    }
+
+    fn draw_at_cuts_from_library_inner(
+        &mut self,
+        player: SeatId,
+        library_owner: SeatId,
+        amount: RulesInteger,
+        origin: DrawOrigin,
+        apply_battlefield_amount_modifiers: bool,
         append: &mut RulesJournal,
     ) -> Result<DrawJournal, EffectError> {
         #[cfg(test)]
@@ -1565,7 +1732,7 @@ impl EffectWindow {
                                     require_empty_hand,
                                 },
                             ..
-                        } if perm_ctrl == player => {
+                        } if perm_ctrl == player && apply_battlefield_amount_modifiers => {
                             if *require_empty_hand && !hand_empty {
                                 continue;
                             }
@@ -1694,7 +1861,7 @@ impl EffectWindow {
                                 crate::characteristics::StaticReplacementAction::ModifyAmount {
                                     add,
                                     multiply,
-                                } => {
+                                } if apply_battlefield_amount_modifiers => {
                                     let val =
                                         crate::characteristics::eval_world_value_expr(&ctx, add);
                                     if val.is_positive()
@@ -1707,6 +1874,9 @@ impl EffectWindow {
                                         factors.push(*multiply);
                                     }
                                 }
+                                crate::characteristics::StaticReplacementAction::ModifyAmount {
+                                    ..
+                                } => {}
                                 crate::characteristics::StaticReplacementAction::Skip => {
                                     skip_draw = true;
                                 }
@@ -2079,6 +2249,11 @@ impl EffectWindow {
                         .entry(player)
                         .or_insert(0);
                     *draw_count = draw_count.saturating_add(1);
+                    if !matches!(origin, DrawOrigin::Opening) {
+                        self.characteristics
+                            .objects_drawn_this_turn
+                            .insert(movement.after.id());
+                    }
                     let (after_evaluated, state, records) = {
                         let previous = context.view_with_evaluated(&before, before_evaluated);
                         let current = context.view_with_cards(next.cards())?;
@@ -2419,6 +2594,27 @@ impl EffectWindow {
         &mut self,
         evaluated: &EvaluatedCharacteristics,
     ) -> Result<Vec<ControllerChange>, EffectError> {
+        // CR 702.26d / 702.26f / 514.2: Also reconcile phased-out permanents whose temporary
+        // Layer 2 control effect (e.g. Threaten) expired while phased out.
+        let mut phased_updates = BTreeMap::new();
+        for card in self.window.cards().physical_objects() {
+            if card.zone() == ObjectZone::Battlefield
+                && self.window.cards().phased_out_under(card.id()).is_some()
+                && let Some(default_ctrl) = card.default_controller()
+            {
+                let target_ctrl = self
+                    .characteristics
+                    .resolved_controller_for_phased_out(card.id(), default_ctrl);
+                if card.controller() != Some(target_ctrl) {
+                    phased_updates.insert(card.id(), target_ctrl);
+                }
+            }
+        }
+        if !phased_updates.is_empty() {
+            self.window = self
+                .window
+                .reconcile_phased_out_controllers(self.window.revision(), &phased_updates)?;
+        }
         let desired = desired_controllers(self.window.cards(), evaluated)?;
         if desired.is_empty() {
             return Ok(vec![]);
@@ -2766,6 +2962,20 @@ impl EffectWindow {
         {
             self.departed_copy_sources
                 .insert(source_id, definition.clone());
+            let overwritten_by_copy = appearance.object.zone() == ObjectZone::Battlefield
+                && (before
+                    .characteristics
+                    .copied_definition(source_id)
+                    .is_some()
+                    || before.characteristics.entry_copies.contains_key(&source_id));
+            if appearance.object.face_down().is_none()
+                && !overwritten_by_copy
+                && let Some(front) = appearance.object.front_program(&before.programs)
+                && (front.transform_back.is_some() || front.nightbound_back.is_some())
+            {
+                self.departed_transforming_copy_sources
+                    .insert(source_id, (front.clone(), appearance.object.transformed()));
+            }
         }
         if self.needs_departed_ability_source(source_id) {
             self.departed_reflexive_sources
@@ -3207,6 +3417,82 @@ impl EffectWindow {
         let blessing = self.update_city_blessing(&evaluated);
         let current = self.rules_view_with_evaluated(turn, evaluated.clone());
         let mut values = build(&before.view(), &current, &controllers)?;
+        let mut lki_pt_updates: Vec<(ObjectId, crate::characteristics::PowerToughness)> =
+            Vec::new();
+        let mut land_effect_mana_bonuses: Vec<LandEffectManaBonus> = Vec::new();
+        for occ in &values {
+            match occ {
+                RulesOccurrence::ZoneChange(change)
+                    if change.before.object.zone() == ObjectZone::Battlefield =>
+                {
+                    if let Some(pt) = &change.before.current_power_toughness {
+                        lki_pt_updates.push((change.before.object.id(), pt.clone()));
+                    }
+                }
+                RulesOccurrence::ManaAddedByEffect {
+                    entry: entry_id,
+                    player,
+                    produced,
+                    ..
+                } if !produced.is_empty() => {
+                    // CR 605.1b / 605.4a: Triggered mana rules like Caged Sun ("Whenever a
+                    // land's ability causes you to add one or more mana of the chosen color")
+                    // also trigger when a land's non-mana ability (e.g. Branch of Vitu-Ghazi)
+                    // resolves and adds mana.
+                    let land_source = self
+                        .window
+                        .stack_entry_by_id(*entry_id)
+                        .and_then(|e| match e.kind() {
+                            crate::stack_window::StackKind::ActivatedAbility { source }
+                            | crate::stack_window::StackKind::TriggeredAbility { source, .. } => {
+                                Some(source.id())
+                            }
+                            _ => None,
+                        })
+                        .filter(|&src_id| {
+                            evaluated
+                                .get(src_id)
+                                .or_else(|| before.evaluated.get(src_id))
+                                .is_some_and(|o| o.has_type(crate::program::CardType::Land))
+                        });
+                    if land_source.is_some() {
+                        for object in evaluated
+                            .objects
+                            .values()
+                            .filter(|object| object.zone == ObjectZone::Battlefield)
+                        {
+                            let Some(mana_controller) = object.controller else {
+                                continue;
+                            };
+                            for mana in &object.printed_text.mana {
+                                if !object.abilities.mana.contains(&mana.id) {
+                                    continue;
+                                }
+                                if let crate::mana::ManaOutput::Triggered(
+                                    crate::mana::TriggeredManaRule::LandTappedChosenColor {
+                                        controller_only,
+                                    },
+                                ) = &mana.output
+                                    && (!*controller_only || mana_controller == *player)
+                                    && let Some(chosen) =
+                                        self.entry_color_choices.get(&object.object).copied()
+                                    && produced.contains_key(&chosen)
+                                {
+                                    land_effect_mana_bonuses.push((
+                                        object.object,
+                                        mana.id,
+                                        mana_controller,
+                                        *player,
+                                        BTreeMap::from([(chosen, 1.into())]),
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         for change in &control_exiles {
             values.push(zone_occurrence_at(
                 &before.view(),
@@ -3364,11 +3650,20 @@ impl EffectWindow {
         }
         for event in &values {
             if let RulesOccurrence::ZoneChange(change) = event {
-                let after = &change.after.object;
-                if let Some(record) = after.card_id().and_then(|id| self.commanders.get_mut(&id)) {
-                    record.return_eligible =
-                        matches!(after.zone(), ObjectZone::Exile | ObjectZone::Graveyard(_))
-                            .then_some(after.id());
+                let mut arrival_objs = vec![change.after.object.clone()];
+                for &oid in change.after.object.other_arrival_ids() {
+                    if let Some(obj) = self.window.cards().get(oid) {
+                        arrival_objs.push(obj.clone());
+                    }
+                }
+                for after in &arrival_objs {
+                    if let Some(record) =
+                        after.card_id().and_then(|id| self.commanders.get_mut(&id))
+                    {
+                        record.return_eligible =
+                            matches!(after.zone(), ObjectZone::Exile | ObjectZone::Graveyard(_))
+                                .then_some(after.id());
+                    }
                 }
             }
         }
@@ -3991,6 +4286,12 @@ impl EffectWindow {
                                 artifact_subtypes: change.before.artifact_subtypes.clone(),
                             });
                     }
+                    if matches!(change.before.object.zone(), ObjectZone::Library(_))
+                        && change.after.object.zone() != ObjectZone::Stack
+                        && let Some(deferred) = self.deferred_mana_cast.as_mut()
+                    {
+                        deferred.library_moved_non_stack = true;
+                    }
                     if matches!(change.after.object.zone(), ObjectZone::Graveyard(_)) {
                         self.characteristics
                             .put_into_gy_this_turn
@@ -4385,18 +4686,32 @@ impl EffectWindow {
                                 .saturating_add(1);
                         }
                         if change.before.is_creature()
-                            && let Some(actor) = cause_actor
+                            && change.before.object.zone() == ObjectZone::Battlefield
                         {
                             let victim = change
                                 .before
                                 .object
                                 .controller()
                                 .unwrap_or_else(|| change.before.object.owner());
-                            if victim != actor {
+                            let opponents: Vec<SeatId> = self
+                                .window
+                                .participants()
+                                .iter()
+                                .copied()
+                                .filter(|&seat| {
+                                    seat != victim
+                                        && !crate::variants::are_teammates(
+                                            &self.seat_teams,
+                                            seat,
+                                            victim,
+                                        )
+                                })
+                                .collect();
+                            for seat in opponents {
                                 let count = self
                                     .characteristics
                                     .opponents_creatures_exiled_this_turn
-                                    .entry(actor)
+                                    .entry(seat)
                                     .or_insert(0);
                                 *count = count.saturating_add(1);
                             }
@@ -5974,6 +6289,8 @@ impl EffectWindow {
             .collect::<BTreeSet<_>>();
         self.departed_copy_sources
             .retain(|id, _| live_copy_sources.contains(id));
+        self.departed_transforming_copy_sources
+            .retain(|id, _| live_copy_sources.contains(id));
         let live_ability_sources = self
             .departed_reflexive_sources
             .keys()
@@ -6089,6 +6406,29 @@ impl EffectWindow {
                 });
             }
             self.finish_linked_return_if_ready(append)?;
+        }
+        for (oid, pt) in lki_pt_updates {
+            self.characteristics
+                .last_known_battlefield_pt
+                .insert(oid, pt);
+        }
+        for (trig_source, trig_id, trig_controller, recipient, pool) in land_effect_mana_bonuses {
+            self.triggered_mana_chain_depth = self.triggered_mana_chain_depth.saturating_add(1);
+            let res = self.credit_mana_at_cut(
+                trig_source,
+                crate::mana::ManaAbilityRef::Printed(trig_id),
+                (trig_controller, recipient),
+                pool,
+                None,
+                true,
+                None,
+                append,
+            );
+            self.triggered_mana_chain_depth = self.triggered_mana_chain_depth.saturating_sub(1);
+            res?;
+            if self.triggered_mana_loop_draw {
+                break;
+            }
         }
         Ok(())
     }

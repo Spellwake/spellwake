@@ -1913,6 +1913,45 @@ fn parse_object_filter_opts(
                 if is_cond_clause {
                     break;
                 }
+                // Do not collapse `<subtype/type> card or [a/an] card with/without/that ...`
+                // into a single branch -- doing so would AND the right branch's post-modifiers
+                // onto the left branch (e.g. `Assassin card or card with freerunning`).
+                let already_has_head = flt.any_card || flt.any_permanent || flt.any_spell;
+                if already_has_head {
+                    let rhs_off = if matches!(
+                        ts.peek_n(1).map(|t| &t.kind),
+                        Some(TokenKind::Word(w))
+                            if w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an")
+                    ) {
+                        2
+                    } else {
+                        1
+                    };
+                    let rhs_is_generic_head = matches!(
+                        ts.peek_n(rhs_off).map(|t| &t.kind),
+                        Some(TokenKind::Word(w))
+                            if matches!(
+                                w.to_ascii_lowercase().as_str(),
+                                "card"
+                                    | "cards"
+                                    | "permanent"
+                                    | "permanents"
+                                    | "spell"
+                                    | "spells"
+                            )
+                    );
+                    let rhs_has_post_mod = matches!(
+                        ts.peek_n(rhs_off + 1).map(|t| &t.kind),
+                        Some(TokenKind::Word(w))
+                            if matches!(
+                                w.to_ascii_lowercase().as_str(),
+                                "with" | "without" | "that"
+                            )
+                    );
+                    if rhs_is_generic_head && rhs_has_post_mod {
+                        break;
+                    }
+                }
                 ts.next_word();
                 let _ = ts.eat_any_word(&["a", "an"]);
                 flush_branch(&mut ts_branches, &mut cur_branch);
@@ -2171,6 +2210,15 @@ fn parse_object_filter_opts(
             "spell" | "spells" => {
                 ts.next_word();
                 flt.any_spell = true;
+                if allow_comma_or
+                    && card_types_seen.is_empty()
+                    && !saw_subtype
+                    && !flt.any_permanent
+                    && !flt.is_ability
+                    && let Some(disj) = try_parse_spell_or_permanent_disjunction(ts, &flt)
+                {
+                    return Ok(disj);
+                }
             }
             "ability" | "abilities" => {
                 ts.next_word();
@@ -2579,6 +2627,12 @@ fn parse_object_filter_opts(
     // counter predicates, keywords, relative clauses).
     parse_filter_post_modifiers(ts, &mut flt)?;
 
+    // Two-branch disjunctive filter where the right side starts a new generic head noun with its
+    // own post-modifiers (e.g. `Assassin card or card with freerunning from your graveyard`).
+    if allow_comma_or && let Some(disj) = try_parse_generic_head_disjunction(ts, &mut flt) {
+        return Ok(disj);
+    }
+
     // Heterogeneous 3+-branch Oxford disjunctive list: `<flt1>, <flt2>[, ...], or <fltN>`
     // (e.g. `artifact, non-Aura enchantment, or land`, `enchantment, tapped artifact, or tapped creature`,
     // `Forest, green enchantment, or green planeswalker`) without flattening branch-specific modifiers.
@@ -2826,4 +2880,196 @@ fn try_parse_ungame_player_ref(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
         targeted,
         qualifier,
     })
+}
+
+/// Handle `"spell or creature"` / `"spell or artifact"` (where `"spell"` precedes
+/// `"or <permanent-type>"` without a trailing `"spell"`) as a true `AnyOf` disjunction
+/// rather than merging the permanent type onto the spell filter.
+#[inline(never)]
+fn try_parse_spell_or_permanent_disjunction(
+    ts: &mut TokenStream<'_>,
+    flt: &ObjectFilter,
+) -> Option<ObjectFilter> {
+    if !ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("or")) {
+        return None;
+    }
+    let or_cp = ts.checkpoint();
+    ts.next_word();
+    let _ = ts.eat_any_word(&["a", "an"]);
+    let next_is_spell_or_ability = ts.peek_word().is_some_and(|w| {
+        let l = w.to_ascii_lowercase();
+        matches!(
+            l.as_str(),
+            "spell" | "spells" | "ability" | "abilities" | "activated" | "triggered"
+        )
+    });
+    if !next_is_spell_or_ability
+        && let Ok(rhs) = try_parse(ts, parse_object_filter_branch)
+        && !rhs.any_spell
+        && !rhs.is_ability
+        && (rhs.any_permanent
+            || !rhs.any_types.is_empty()
+            || !rhs.all_types.is_empty()
+            || !rhs.subtypes.is_empty())
+        && !ts.peek_word().is_some_and(|w| {
+            matches!(
+                w.to_ascii_lowercase().as_str(),
+                "enter"
+                    | "enters"
+                    | "die"
+                    | "dies"
+                    | "leave"
+                    | "leaves"
+                    | "become"
+                    | "becomes"
+                    | "attack"
+                    | "attacks"
+                    | "block"
+                    | "blocks"
+                    | "deal"
+                    | "deals"
+                    | "is"
+                    | "are"
+                    | "cast"
+                    | "casts"
+                    | "play"
+                    | "plays"
+                    | "turn"
+                    | "turns"
+                    | "trigger"
+                    | "triggers"
+                    | "target"
+                    | "targets"
+                    | "gain"
+                    | "gains"
+                    | "lose"
+                    | "loses"
+                    | "has"
+                    | "have"
+                    | "would"
+            )
+        })
+    {
+        let mut spell_branch = flt.clone();
+        let mut rhs_branch = rhs;
+        if let Some(ctrl) = rhs_branch.controller
+            && spell_branch.controller.is_none()
+        {
+            spell_branch.controller = Some(ctrl);
+        }
+        if let Some(owner) = rhs_branch.owner
+            && spell_branch.owner.is_none()
+        {
+            spell_branch.owner = Some(owner);
+        }
+        let mut outer_preds = Vec::new();
+        rhs_branch.predicates.retain(|p| match p {
+            FilterPredicate::AmongPriorCards => {
+                outer_preds.push(p.clone());
+                false
+            }
+            _ => true,
+        });
+        outer_preds.push(FilterPredicate::AnyOf(vec![spell_branch, rhs_branch]));
+        return Some(ObjectFilter {
+            predicates: outer_preds,
+            ..Default::default()
+        });
+    }
+    ts.restore(or_cp);
+    None
+}
+
+/// Two-branch disjunctive filter where the right side starts a new generic head noun with its
+/// own post-modifiers (e.g. `Assassin card or card with freerunning from your graveyard`).
+#[inline(never)]
+fn try_parse_generic_head_disjunction(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> Option<ObjectFilter> {
+    if !ts
+        .peek_word()
+        .is_some_and(|w| w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or"))
+    {
+        return None;
+    }
+    let rhs_off = if matches!(
+        ts.peek_n(1).map(|t| &t.kind),
+        Some(TokenKind::Word(w)) if w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an")
+    ) {
+        2
+    } else {
+        1
+    };
+    let rhs_is_generic_head = matches!(
+        ts.peek_n(rhs_off).map(|t| &t.kind),
+        Some(TokenKind::Word(w))
+            if matches!(
+                w.to_ascii_lowercase().as_str(),
+                "card" | "cards" | "permanent" | "permanents" | "spell" | "spells"
+            )
+    );
+    let rhs_has_post_mod = matches!(
+        ts.peek_n(rhs_off + 1).map(|t| &t.kind),
+        Some(TokenKind::Word(w))
+            if matches!(w.to_ascii_lowercase().as_str(), "with" | "without" | "that")
+    );
+    if !(rhs_is_generic_head && rhs_has_post_mod) {
+        return None;
+    }
+    let or_cp = ts.checkpoint();
+    ts.next_word();
+    let _ = ts.eat_any_word(&["a", "an"]);
+    if let Ok(mut rhs) = try_parse(ts, parse_object_filter_branch) {
+        let mut lhs = std::mem::take(flt);
+        let mut outer_flags = FilterFlags::EMPTY;
+        if lhs.flags.contains(FilterFlags::EXCLUDE_SELF) {
+            lhs.flags = FilterFlags(lhs.flags.0 & !FilterFlags::EXCLUDE_SELF.0);
+            outer_flags = outer_flags.union(FilterFlags::EXCLUDE_SELF);
+        }
+        if let Some(ctrl) = rhs.controller
+            && lhs.controller.is_none()
+        {
+            lhs.controller = Some(ctrl);
+        }
+        if let Some(owner) = rhs.owner
+            && lhs.owner.is_none()
+        {
+            lhs.owner = Some(owner);
+        }
+        let shared_zones = if !rhs.zones.is_empty() && lhs.zones.is_empty() {
+            lhs.zones.clone_from(&rhs.zones);
+            rhs.zones.clone()
+        } else if lhs.zones == rhs.zones {
+            lhs.zones.clone()
+        } else {
+            Vec::new()
+        };
+        let mut outer_preds = Vec::new();
+        rhs.predicates.retain(|p| match p {
+            FilterPredicate::AmongPriorCards => {
+                outer_preds.push(p.clone());
+                false
+            }
+            FilterPredicate::AffectedByPriorAction(_)
+                if !lhs
+                    .predicates
+                    .iter()
+                    .any(|fp| matches!(fp, FilterPredicate::AffectedByPriorAction(_))) =>
+            {
+                outer_preds.push(p.clone());
+                false
+            }
+            _ => true,
+        });
+        outer_preds.push(FilterPredicate::AnyOf(vec![lhs, rhs]));
+        return Some(ObjectFilter {
+            flags: outer_flags,
+            zones: shared_zones,
+            predicates: outer_preds,
+            ..Default::default()
+        });
+    }
+    ts.restore(or_cp);
+    None
 }

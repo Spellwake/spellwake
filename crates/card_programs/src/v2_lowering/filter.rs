@@ -1258,6 +1258,14 @@ fn apply_subtypes_to_clause(
             clause.flags = clause.flags.union(ObjectFilterFlags::IS_RING_BEARER);
             continue;
         }
+        if raw.eq_ignore_ascii_case("outlaw")
+            && (filter.subtypes.len() == 1 || !filter.subtypes_match_any)
+        {
+            clause.extra_flags = clause
+                .extra_flags
+                .union(spellwake_engine::program::ExtraObjectFlags::IS_OUTLAW);
+            continue;
+        }
         if raw.eq_ignore_ascii_case("scheme") {
             clause.required_types = clause.required_types.union(EngineCardTypeMask::SCHEME);
             continue;
@@ -2101,6 +2109,8 @@ fn apply_flags_to_clause(
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
     // `BOTH_COLORS` was already handled in `apply_colors_to_clause`.
     let _ = take(v2::FilterFlags::BOTH_COLORS);
+    // `EXILED_BY_ACTING_PLAYER` is consumed by `PlayPermission` owner scoping.
+    let _ = take(v2::FilterFlags::EXILED_BY_ACTING_PLAYER);
 
     if rem != 0 {
         return Err(LoweringError::Unsupported(flag_error_code(rem)));
@@ -2108,7 +2118,7 @@ fn apply_flags_to_clause(
     Ok(())
 }
 
-const fn flag_error_code(rem: u32) -> &'static str {
+const fn flag_error_code(rem: u64) -> &'static str {
     if (rem & v2::FilterFlags::DIFFERENT_NAMES.0) != 0 {
         "v2:filter:flag:different-names"
     } else if (rem & v2::FilterFlags::WARPED.0) != 0 {
@@ -2820,6 +2830,9 @@ fn apply_predicates_to_clause(
         match pred {
             v2::FilterPredicate::AnyOf(subs) => {
                 deferred_any_of.push(subs.as_slice());
+            }
+            v2::FilterPredicate::IsAttachedHost => {
+                clause.source_relation = SourceRelation::AttachedToSelf;
             }
             v2::FilterPredicate::AttachedTo(subj) => match subj.as_ref() {
                 v2::SubjectRef::SelfObject
@@ -10264,6 +10277,19 @@ pub(crate) fn lower_object_filter(
     {
         effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
         clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+    } else if effective_flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        && let Some(ev_subtypes) = &ctx.intervening_if_non_self_subject_subtypes
+        && !filter.subtypes.is_empty()
+        && filter
+            .subtypes
+            .iter()
+            .any(|st| ev_subtypes.iter().any(|es| es.eq_ignore_ascii_case(st)))
+    {
+        // CR 603.4: Inside a trigger on a non-self subject with matching subtype (e.g.
+        // "Whenever a Mountain you control enters, if you control at least five other Mountains"),
+        // "other <subtype>" excludes the triggering object rather than the trigger source.
+        effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        apply_exclude_trigger_subject(&mut clause)?;
     }
     apply_flags_to_clause(&mut clause, effective_flags, ctx.in_trigger)?;
     let pred_clauses = apply_predicates_to_clause(
@@ -11786,7 +11812,15 @@ pub(crate) fn lower_filter_to_permanent_selector(
         sel.equipped_by_at_least = sel.equipped_by_at_least.max(1);
     }
     if take(v2::FilterFlags::ENCHANTED) {
-        sel.requires_enchanted = true;
+        if ctx.source_is_multi_host_aura
+            && filter.controller.is_none()
+            && filter.owner.is_none()
+            && filter.predicates.is_empty()
+        {
+            sel.attached_to_source = true;
+        } else {
+            sel.requires_enchanted = true;
+        }
     }
     if take(v2::FilterFlags::FACE_DOWN) {
         sel.face_down = Some(true);
@@ -11843,6 +11877,7 @@ pub(crate) fn lower_filter_to_permanent_selector(
     }
     let _ = take(v2::FilterFlags::BOTH_COLORS);
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
+    let _ = take(v2::FilterFlags::EXILED_BY_ACTING_PLAYER);
     if rem != 0 {
         return Err(LoweringError::Unsupported("v2:selector:unsupported-flag"));
     }
@@ -13450,6 +13485,7 @@ pub(crate) fn lower_spell_filter(
         target_shape,
         ordinal_this_turn,
         special,
+        card_only: filter.any_card && !filter.any_spell,
     })
 }
 

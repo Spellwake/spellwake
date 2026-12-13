@@ -3,7 +3,7 @@
   "id": "replacement-effects/academy-manufactor-token-replacements-and-miirym-sequential-doubling",
   "title": "Token-creation replacement effects (Academy Manufactor, Mirrormind Crown, Moonlit Meditation, Ygra, Vraska) and Miirym + Astral Dragon + Parallel Lives sequential doubling",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

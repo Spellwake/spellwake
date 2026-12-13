@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/zone-change-triggers-leaves-graveyard-same-zone-shufflers-and-mayhem-devil",
   "title": "Leaves-graveyard triggers vs ETB modifiers, same-zone non-triggers, Dress Down plus Wrath shufflers, Animate Dead on Karmic Guide, and Mayhem Devil sacrifice boundaries",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {
@@ -523,7 +523,7 @@
           "action": {
             "kind": "resolve-all",
             "actor": "game",
-            "description": "gy_bear returns to battlefield (A loses 2 life); Hushbringer does NOT suppress leaves-graveyard triggers, so Syr Konrad deals 1 damage to Player B and Teval creates a 2nd Zombie Druid token."
+            "description": "gy_bear returns to battlefield (A loses 2 life); Hushbringer does NOT suppress leaves-graveyard triggers, so Syr Konrad deals 1 damage to Player B (after 4 unblocked combat damage from Teval -> 15 life) and Teval creates a 2nd Zombie Druid token."
           },
           "checkpoint": {
             "id": "hushbringer-does-not-stop-konrad-or-teval",
@@ -541,7 +541,7 @@
               {
                 "kind": "player-life",
                 "player": "B",
-                "life": 19
+                "life": 15
               },
               {
                 "kind": "token-count",

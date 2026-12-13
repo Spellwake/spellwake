@@ -30210,20 +30210,23 @@ fn overnight_qa_grand_architect_rejects_activation_without_tapping_blue_creature
         &[],
     );
 
-    let tap_ability_id = architect.activated[1].id;
+    // CR 605.1a: "Tap an untapped blue creature you control: Add {C}{C}..." compiles as a
+    // mana ability; activating without selecting an untapped blue creature (or after Grand
+    // Architect is already tapped) must be rejected.
+    let mana_ability_id = architect.mana[0].id;
     let arch_id = object(&game, 1).id();
-    let res = game.advance(GameInput {
+    let res_empty = game.advance(GameInput {
         basis: game.basis().clone(),
         actor: ALICE,
-        command: GameCommand::ActivateUntargetedAbility {
+        command: GameCommand::ActivateManaWithCostObjects {
             source: arch_id,
-            ability: tap_ability_id,
-            payment: None,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ability_id),
+            objects: vec![],
         },
     });
     assert!(
-        res.is_err(),
-        "CR 602.2b: Grand Architect must reject activation when no untapped blue creature is selected to tap"
+        res_empty.is_err(),
+        "CR 602.2b / 605.1a: Grand Architect must reject activation when no untapped blue creature is selected to tap"
     );
 }
 
@@ -48566,6 +48569,21 @@ fn wave_b22_exile_inheritance_and_dungeon_room_doubler() {
             &g_hama,
             DecisionReply::OptionIndex(u8::try_from(idx).expect("u8")),
         );
+    }
+    // CR 309.4c: Dungeon room abilities are triggered abilities on the stack; order and resolve
+    // both doubled Yawning Portal triggers.
+    while g_hama.pending_decision().is_some() || !g_hama.execution().window().entries().is_empty() {
+        if let Some(pending) = g_hama.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    g_hama = reply(&g_hama, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected pending decision resolving room triggers: {other:?}"),
+            }
+        } else {
+            g_hama = pass(&g_hama);
+        }
     }
     assert_eq!(
         life(&g_hama, ALICE),

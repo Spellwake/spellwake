@@ -2166,6 +2166,8 @@ pub enum TemporaryRuleKind {
         once: bool,
         sorcery_only: bool,
         exile_if_would_go_to_graveyard: bool,
+        /// CR 601.2b/601.2f: Optional cost reduction bound to this specific permission.
+        cost_reduction: Option<ManaCost>,
     },
     /// Duration-scoped non-layer static ability installed by a resolving spell or ability (CR 611.2a),
     /// optionally gated by `condition`, consumed on first application when `one_shot` is true, or
@@ -5513,6 +5515,7 @@ fn validate_toolbox_object_query(
         | ObjectQuery::Source
         | ObjectQuery::GrantingSource
         | ObjectQuery::TriggerSubject
+        | ObjectQuery::TriggeringSpellTargets { .. }
         | ObjectQuery::AttachedHost
         | ObjectQuery::LastMoved
         | ObjectQuery::LastFought
@@ -5959,7 +5962,7 @@ impl ExecutableBody {
     }
 
     pub fn permanent_target_bounds(&self) -> Option<(usize, usize)> {
-        if self.target.is_multi_target() {
+        if self.target == BodyTarget::None || self.target.is_multi_target() {
             return None;
         }
         self.graveyard_target_bounds
@@ -9298,7 +9301,10 @@ impl ExecutableBody {
                             }
                             if let Some(receiver) = &spec.selector {
                                 match receiver {
-                                    crate::toolbox::ObjectQuery::TriggerSubject => {
+                                    crate::toolbox::ObjectQuery::TriggerSubject
+                                    | crate::toolbox::ObjectQuery::TriggeringSpellTargets {
+                                        ..
+                                    } => {
                                         if !matches!(context, BodyContext::TriggerBound { .. }) {
                                             return Err(DefinitionError::InvalidInstruction);
                                         }
@@ -10388,6 +10394,14 @@ impl ExecutableBody {
                     }
                     let mut token_family = None;
                     for creation in creations {
+                        if creation.attacking_defender
+                            == Some(crate::token::AttackingDefenderScope::BlockingTarget)
+                        {
+                            token_family = merge_family(
+                                token_family,
+                                Some(toolbox_object_target_family(&self.target)?),
+                            )?;
+                        }
                         if let Some(
                             crate::token::AttackingDefenderScope::Player(role)
                             | crate::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(role),
@@ -12664,7 +12678,8 @@ impl TriggeredAbility {
         };
         (self == &Self::spell_copies(self.id, *kind)).then_some(*kind)
     }
-    /// CR 702.86 captures the attacked player independently of later combat changes.
+    /// CR 702.86 & CR 508.5: defending player is the player the creature is attacking at
+    /// resolution (falling back to the captured defender if it left combat).
     pub fn annihilator(id: TriggeredAbilityId, amount: RulesInteger) -> Self {
         Self {
             id,
@@ -12679,7 +12694,7 @@ impl TriggeredAbility {
                 BodyTarget::None,
                 vec![Instruction::ZoneOp(Box::new(
                     crate::toolbox::ZoneOpSpec::sacrifice(
-                        AffectedPlayers::One(ResolvingPlayer::UniqueRelatedPlayer),
+                        AffectedPlayers::One(ResolvingPlayer::DefendingPlayer),
                         ValueExpr::Literal(amount),
                         PermanentTypeFilter {
                             any_types: Default::default(),
@@ -14875,8 +14890,19 @@ impl Program {
         self.defined_colors()
     }
 
-    /// Number of printed mana symbols of each color, including both sides of colored hybrids.
+    /// Number of printed mana symbols of each color, including both sides of colored hybrids
+    /// (CR 700.5 devotion / per-color symbol counts) and both halves of split/Room cards (CR 709.4b).
     pub fn colored_mana_symbols(&self) -> BTreeMap<Color, RulesInteger> {
+        if let Some(split) = self.split.as_deref() {
+            let mut combined: BTreeMap<Color, RulesInteger> = BTreeMap::new();
+            for (_, face) in split.faces() {
+                for (color, count) in face.colored_mana_symbols() {
+                    let slot = combined.entry(color).or_insert_with(|| 0.into());
+                    *slot = slot.plus(&count);
+                }
+            }
+            return combined;
+        }
         let mut colors: BTreeMap<_, _> = self
             .printed_mana_cost()
             .into_iter()
@@ -14894,6 +14920,33 @@ impl Program {
             }
         }
         colors
+    }
+
+    /// Total number of colored mana symbols in the mana cost (CR 107.4e, CR 709.4b):
+    /// each hybrid or Phyrexian symbol with at least one color counts as ONE colored mana symbol,
+    /// and split/Aftermath/Room cards combine all faces when outside the stack.
+    pub fn total_colored_mana_symbols(&self) -> RulesInteger {
+        if let Some(split) = self.split.as_deref() {
+            return split.faces().fold(RulesInteger::from(0), |acc, (_, face)| {
+                acc.plus(&face.total_colored_mana_symbols())
+            });
+        }
+        let mut total = self
+            .printed_mana_cost()
+            .into_iter()
+            .flat_map(|cost| &cost.required)
+            .filter(|(kind, n)| Color::from_mana(**kind).is_some() && n.is_positive())
+            .fold(RulesInteger::from(0), |acc, (_, n)| acc.plus(n));
+        for symbol in &self.hybrid_symbols {
+            if Color::from_mana(symbol.first).is_none()
+                && let crate::mana::HybridAlternative::Mana(other)
+                | crate::mana::HybridAlternative::ManaOrTwoLife(other) = symbol.alternative
+                && Color::from_mana(other).is_some()
+            {
+                total = total.plus(&1.into());
+            }
+        }
+        total
     }
     /// The qualified name domain on this exact prospective definition.
     pub fn nonland_card_names(&self) -> Option<&std::sync::Arc<crate::land::NonlandCardNames>> {
@@ -15014,9 +15067,6 @@ impl Program {
         }
         let planeswalker = self.has_type(CardType::Planeswalker);
         let emblem = self.has_type(CardType::Emblem);
-        let has_spark = self
-            .printed_keywords
-            .contains(&crate::characteristics::KeywordAbility::Spark);
         let loyalty_ok = if self.loyalty_is_x || self.loyalty_is_star {
             self.printed_loyalty.is_none() && !(self.loyalty_is_x && self.loyalty_is_star)
         } else if is_transform_back && self.printed_loyalty.is_none() {
@@ -15031,7 +15081,6 @@ impl Program {
                 && (self.printed_loyalty.is_some()
                     || self.loyalty_is_x
                     || self.loyalty_is_star
-                    || (!has_spark && !self.activation_tables.loyalty_costs.is_empty())
                     || (!emblem && !self.planeswalker_subtypes.is_empty())))
             || self
                 .activation_tables

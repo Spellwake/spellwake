@@ -3,7 +3,7 @@
   "id": "replacement-effects/rain-of-gore-kalitas-and-angraths-marauders",
   "title": "Replacement effect ordering (Torbran + Angrath's Marauders, Kalitas + Rest in Peace) and Rain of Gore vs Lifelink",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

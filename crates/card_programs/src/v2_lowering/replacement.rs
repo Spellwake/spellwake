@@ -3647,7 +3647,8 @@ fn lower_as_enters(
                     v2::ChoiceKind::ChooseCharacteristic(ch) => match ch {
                         v2::CharacteristicKind::Color => EntryTap::ChooseColor,
                         v2::CharacteristicKind::CreatureType => EntryTap::ChooseCreatureType,
-                        v2::CharacteristicKind::CardType => EntryTap::ChooseCardType,
+                        v2::CharacteristicKind::CardType
+                        | v2::CharacteristicKind::CardTypeFrom(_) => EntryTap::ChooseCardType,
                         v2::CharacteristicKind::CardName => EntryTap::ChooseCardName,
                         v2::CharacteristicKind::NonlandCardName => EntryTap::ChooseNonlandCardName,
                         v2::CharacteristicKind::BasicLandType => EntryTap::ChooseBasicLandType,
@@ -4638,6 +4639,9 @@ fn try_lower_as_enters_body(
             {
                 end -= 1;
             }
+        }
+        while end >= 2 && is_self_put_onto_battlefield_body(&effects[end - 1..end]) {
+            end -= 1;
         }
         &effects[..end]
     };
@@ -6123,7 +6127,6 @@ fn lower_enter_as_copy(
                 let parts = crate::v2_lowering::keywords::lower_granted_keywords(kws, ctx)?;
                 if parts.ability_change.granted_exalted > 0
                     || parts.ability_change.granted_toxic.is_some()
-                    || !parts.ability_change.granted_combat_keywords.is_empty()
                     || !parts.ability_change.granted_triggers.is_empty()
                     || parts.ability_change.granted_attachment.is_some()
                     || parts.extra_activated.iter().any(|(_, r)| r.is_some())
@@ -6134,6 +6137,14 @@ fn lower_enter_as_copy(
                 spec.extra_keywords
                     .extend(parts.ability_change.granted_keywords);
                 spec.extra_triggered.extend(parts.extra_triggers);
+                for kw in parts.ability_change.granted_combat_keywords {
+                    spec.extra_triggered.push(
+                        spellwake_engine::program::TriggeredAbility::combat_keyword(
+                            ctx.alloc_triggered_id(),
+                            kw,
+                        ),
+                    );
+                }
                 spec.extra_activated
                     .extend(parts.extra_activated.into_iter().map(|(ab, _)| ab));
             }
@@ -6839,6 +6850,7 @@ fn lower_replacement_to_static_ability_inner(
             kind,
             add,
             factor,
+            effect_only,
         } => {
             let multiply = if *factor == 0 { 1 } else { *factor };
             if *add == 0 && multiply == 1 {
@@ -6954,6 +6966,7 @@ fn lower_replacement_to_static_ability_inner(
                     counter_kind,
                     add: add_u8,
                     multiply,
+                    effect_only: *effect_only,
                 },
             })
         }
@@ -7088,6 +7101,7 @@ fn lower_replacement_to_static_ability_inner(
                     counter_kind,
                     add: 1,
                     multiply: 1,
+                    effect_only: false,
                 },
             })
         }
@@ -11750,15 +11764,28 @@ fn try_lower_event_replacement_static(
         body_slice
     };
 
-    // Mill amount modification: "If <player> would mill one or more cards, they mill that many
-    // cards plus <N> instead" (e.g. The Water Crystal). Lower to ModifyAmount so the engine's
-    // mill replacement scaling applies cleanly to the affected player without prompting in
-    // multiplayer.
+    // Mill / Draw amount modification: "If <player> would mill/draw one or more cards, they
+    // mill/draw that many cards plus <N> instead" (e.g. The Water Crystal, Quantum Riddler).
+    // Lower to ModifyAmount so the engine's replacement scaling & CR 616.1 ordering apply cleanly.
     if !optional
-        && matches!(replaceable, ReplaceableEvent::Mill { .. })
+        && ((matches!(replaceable, ReplaceableEvent::Mill { .. })
+            && matches!(
+                body_slice,
+                [v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Mill,
+                    ..
+                }]
+            ))
+            || (matches!(replaceable, ReplaceableEvent::Draw { .. })
+                && matches!(
+                    body_slice,
+                    [v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Draw,
+                        ..
+                    }]
+                )))
         && let [
             v2::Effect::ZoneOp {
-                op: v2::ZoneOpKind::Mill,
                 count:
                     Some(v2::CountSpec {
                         count: v2::ValueExpr::Add(lhs, rhs),

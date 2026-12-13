@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/threaten-phasing-summoning-sickness-and-vraska-non-planeswalker-ugin",
   "title": "Threaten + Phasing control reversion on stealer's untap step without summoning sickness, and Vraska returning manifested Ugin as a non-Planeswalker Treasure with loyalty abilities",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/instant-sorcery-battlefield-bars-suspended-lands-max-speed-and-lotus-vale",
   "title": "Instant/sorcery battlefield entry and turn-face-up prohibitions, suspended lands without haste, Max Speed zone rules, and Lotus Vale graveyard replacement",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

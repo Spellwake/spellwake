@@ -62,6 +62,11 @@ pub enum AttackingDefenderScope {
     AnyLegal,
     Player(crate::program::ResolvingPlayer),
     PlayerOrTheirPlaneswalker(crate::program::ResolvingPlayer),
+    /// CR 509.4b: Put the token onto the battlefield blocking the resolving spell/ability's target
+    /// attacking creature (bypassing declare-blockers restrictions).
+    BlockingTarget,
+    /// CR 509.4b: Put the token onto the battlefield blocking the triggering attacking creature.
+    BlockingTriggerSubject,
 }
 
 /// One authored group; every group in a CreateTokens instruction enters together.
@@ -475,6 +480,28 @@ impl TokenDefinition {
             }
             let mut seen = BTreeSet::new();
             ordered_subtypes.retain(|word| seen.insert(*word));
+        }
+    }
+    /// Rewrite color words in this token creation template (CR 612.2 / Layer 3).
+    pub(crate) fn rewrite_color_word(
+        &mut self,
+        from: Option<crate::characteristics::Color>,
+        to: crate::characteristics::Color,
+    ) {
+        if let Some(colors) = &mut self.program.effect_defined_colors {
+            match from {
+                Some(f) => {
+                    if colors.remove(&f) {
+                        colors.insert(to);
+                    }
+                }
+                None => {
+                    if !colors.is_empty() {
+                        colors.clear();
+                        colors.insert(to);
+                    }
+                }
+            }
         }
     }
 }

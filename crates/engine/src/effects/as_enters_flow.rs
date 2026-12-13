@@ -52,6 +52,13 @@ pub(super) enum AsEntersOrigin {
         pay_life_choice: Option<bool>,
         sacrifices: RulesJournal,
     },
+    TokenEntry {
+        entry: StackEntryId,
+        instruction: usize,
+        controller: SeatId,
+        resume_cursor: Box<ResolutionCursor>,
+        remaining: Vec<(ObjectId, SeatId, AsEntersSpec)>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +80,7 @@ impl AsEntersBodyWork {
         match &self.origin {
             AsEntersOrigin::PermanentSpell { entry } => entry.id(),
             AsEntersOrigin::LandPlay { .. } => StackEntryId::entry_replacement_creator(),
+            AsEntersOrigin::TokenEntry { entry, .. } => *entry,
         }
     }
 
@@ -80,13 +88,14 @@ impl AsEntersBodyWork {
         match &self.origin {
             AsEntersOrigin::PermanentSpell { entry } => entry.controller(),
             AsEntersOrigin::LandPlay { actor, .. } => *actor,
+            AsEntersOrigin::TokenEntry { controller, .. } => *controller,
         }
     }
 
     fn entry_opt(&self) -> Option<&StackEntry> {
         match &self.origin {
             AsEntersOrigin::PermanentSpell { entry } => Some(entry),
-            AsEntersOrigin::LandPlay { .. } => None,
+            AsEntersOrigin::LandPlay { .. } | AsEntersOrigin::TokenEntry { .. } => None,
         }
     }
 
@@ -97,6 +106,12 @@ impl AsEntersBodyWork {
                 completion: EntryCompletion::Resolved,
             },
             AsEntersOrigin::LandPlay { actor, .. } => EventCause::LandPlay { actor: *actor },
+            AsEntersOrigin::TokenEntry {
+                entry, instruction, ..
+            } => EventCause::Instruction {
+                entry: *entry,
+                instruction: *instruction,
+            },
         }
     }
 }
@@ -232,6 +247,47 @@ impl EffectWindow {
         self.progress_as_enters_body_work(work, RulesJournal::default())
     }
 
+    pub(super) fn build_token_as_enters_body_work(
+        entry: StackEntryId,
+        instruction: usize,
+        object: ObjectId,
+        controller: SeatId,
+        spec: AsEntersSpec,
+        resume_cursor: Box<ResolutionCursor>,
+        remaining: Vec<(ObjectId, SeatId, AsEntersSpec)>,
+    ) -> AsEntersBodyWork {
+        let rep = event_replacement::EventBodyReplacement {
+            source: Some(object),
+            ability: StaticAbilityId(0),
+            controller,
+            affected_player: controller,
+            optional: false,
+            body: (*spec.body).clone(),
+        };
+        AsEntersBodyWork {
+            origin: AsEntersOrigin::TokenEntry {
+                entry,
+                instruction,
+                controller,
+                resume_cursor,
+                remaining,
+            },
+            object,
+            destination: PublicZoneDestination::Battlefield,
+            frames: vec![AsEntersFrame::Block {
+                instructions: spec.body.instructions.clone(),
+                pc: 0,
+                optional_end: None,
+            }],
+            spec,
+            rep,
+            inline_env: event_replacement::InlineReplacementEnv::default(),
+            steps: 0,
+            pending_prompt: None,
+            pending_reply: None,
+        }
+    }
+
     fn finish_as_enters_origin(
         self,
         origin: AsEntersOrigin,
@@ -278,6 +334,36 @@ impl EffectWindow {
                     },
                     sacrifices,
                 ))
+            }
+            AsEntersOrigin::TokenEntry {
+                entry,
+                instruction,
+                resume_cursor,
+                mut remaining,
+                ..
+            } => {
+                if !remaining.is_empty() {
+                    let (next_obj, next_ctrl, next_spec) = remaining.remove(0);
+                    let next_work = Self::build_token_as_enters_body_work(
+                        entry,
+                        instruction,
+                        next_obj,
+                        next_ctrl,
+                        next_spec,
+                        resume_cursor,
+                        remaining,
+                    );
+                    return self.progress_as_enters_body_work(next_work, append);
+                }
+                let mut next = self;
+                next.pending_work = Some(PendingWork::Resolution(*resume_cursor));
+                next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    append,
+                )
             }
         }
     }

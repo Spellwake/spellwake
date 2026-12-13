@@ -1074,6 +1074,30 @@ impl EffectWindow {
         )
     }
 
+    /// CR 508.1i / CR 509.1e: True when combat declaration is pending and either an attack/block
+    /// payment is in progress or an active battlefield attack/block tax (e.g. Propaganda) grants
+    /// a mana-ability activation window during declaration.
+    pub(crate) fn has_combat_mana_ability_window(&self) -> bool {
+        if self.is_paying_attack_cost() {
+            return true;
+        }
+        if !matches!(&self.pending_work, Some(PendingWork::Combat(_))) {
+            return false;
+        }
+        self.evaluated_characteristics().is_ok_and(|evaluated| {
+            evaluated.objects.values().any(|object| {
+                object.zone == ObjectZone::Battlefield
+                    && (!object.combat_declaration_taxes.is_empty()
+                        || object.abilities.all_attack_requirements().any(|req| {
+                            matches!(
+                                req,
+                                crate::program::AttackRequirement::PayPerAttacker { .. }
+                            )
+                        }))
+            })
+        })
+    }
+
     fn await_attack_payment(self, frame: CombatDecision, append: RulesJournal) -> RuleProgress {
         RuleProgress::new(
             self,
@@ -1626,7 +1650,12 @@ impl EffectWindow {
             }
             return self.resume_block_payment(revision, work, frame, actor, choice, turn);
         }
-        if &cursor.frame != frame || frame.revision() != self.revision {
+        let expected_frame = match &cursor.frame {
+            CombatDecision::Attackers(f) => CombatDecision::Attackers(f.at_revision(self.revision)),
+            CombatDecision::Blockers(f) => CombatDecision::Blockers(f.at_revision(self.revision)),
+            other => other.clone(),
+        };
+        if &expected_frame != frame || frame.revision() != self.revision {
             return Err(CombatError::WrongFrame.into());
         }
         if frame.chooser() != actor {
@@ -1737,68 +1766,210 @@ impl EffectWindow {
                 {
                     return Err(CombatError::IllegalAttacker.into());
                 }
-                for required_target_owner in &bound.must_attack_with_at_least_one {
-                    let matches_req_target = |target: TargetRef| -> bool {
-                        match required_target_owner {
-                            None => true,
-                            Some(owner) => match target {
-                                TargetRef::Player(seat) => seat == *owner,
-                                TargetRef::Object(pw) => {
-                                    bound.planeswalkers().contains(&pw)
-                                        && self
-                                            .current_characteristics(pw)
-                                            .ok()
-                                            .flatten()
-                                            .and_then(|v| v.controller)
-                                            == Some(*owner)
-                                }
-                                TargetRef::Stack(_) => false,
-                            },
+                if !bound.must_attack_with_at_least_one.is_empty()
+                    && !bound.scores_with_caps.is_empty()
+                    && bound.capped_defenders.is_empty()
+                {
+                    let eval_req = self.evaluated_characteristics()?;
+                    let target_owner_of = |target: TargetRef| -> Option<SeatId> {
+                        match target {
+                            TargetRef::Player(seat) => Some(seat),
+                            TargetRef::Object(pw) if bound.planeswalkers().contains(&pw) => {
+                                eval_req.get(pw).and_then(|v| v.controller)
+                            }
+                            _ => None,
                         }
                     };
-                    let already_satisfied = selected.iter().any(|a| {
-                        let target = a
+                    let mut any_weight: usize = 0;
+                    let mut seat_weight_map: BTreeMap<SeatId, usize> = BTreeMap::new();
+                    for req_owner in &bound.must_attack_with_at_least_one {
+                        match req_owner {
+                            None => any_weight += 1,
+                            Some(seat) => *seat_weight_map.entry(*seat).or_insert(0) += 1,
+                        }
+                    }
+                    let seat_weights: Vec<(SeatId, usize)> = seat_weight_map.into_iter().collect();
+                    let k = seat_weights.len();
+                    let mut actual_score: i64 = 0;
+                    let mut satisfied_seats: BTreeSet<SeatId> = BTreeSet::new();
+                    for attack in &selected {
+                        let target = attack
                             .defending_planeswalker
-                            .map_or(TargetRef::Player(a.defender), TargetRef::Object);
-                        matches_req_target(target)
-                    });
-                    if !already_satisfied {
-                        let can_satisfy = bound.eligible_attackers().iter().any(|&attacker| {
-                            if bound.eligible_attackers().len() == 1
-                                && self
-                                    .current_characteristics(attacker)
-                                    .ok()
-                                    .flatten()
-                                    .is_some_and(|v| {
-                                        v.blocking_restrictions.contains(
-                                            &crate::characteristics::BlockingRestriction::CannotAttackAlone,
-                                        )
-                                    })
-                            {
-                                return false;
-                            }
-                            let forbidden = bound.forbidden_defenders().get(&attacker);
-                            bound
-                                .defenders()
-                                .iter()
-                                .copied()
-                                .map(TargetRef::Player)
-                                .chain(
-                                    bound
-                                        .planeswalkers()
-                                        .iter()
-                                        .chain(bound.battles())
-                                        .copied()
-                                        .map(TargetRef::Object),
+                            .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
+                        if let Some(opts) = bound.scores_with_caps.get(&attack.attacker)
+                            && let Some((_, s)) = opts.iter().find(|(t, _)| *t == target)
+                        {
+                            actual_score += *s as i64;
+                        }
+                        if let Some(owner) = target_owner_of(target) {
+                            satisfied_seats.insert(owner);
+                        }
+                    }
+                    if !selected.is_empty() {
+                        actual_score += any_weight as i64;
+                    }
+                    for &(seat, weight) in &seat_weights {
+                        if satisfied_seats.contains(&seat) {
+                            actual_score += weight as i64;
+                        }
+                    }
+
+                    let lone_cannot_attack_alone = bound.eligible_attackers().len() == 1
+                        && bound.eligible_attackers().first().is_some_and(|&att| {
+                            eval_req.get(att).is_some_and(|v| {
+                                v.blocking_restrictions.contains(
+                                    &crate::characteristics::BlockingRestriction::CannotAttackAlone,
                                 )
-                                .any(|target| {
-                                    matches_req_target(target)
-                                        && !forbidden.is_some_and(|f| f.contains(&target))
-                                        && !bound.defender_costs.contains_key(&target)
-                                })
+                            })
                         });
-                        if can_satisfy {
-                            return Err(CombatError::IllegalAttacker.into());
+                    let mut max_free_score: i64 = 0;
+                    if bound.single_attacker() {
+                        if !lone_cannot_attack_alone {
+                            for (&att, opts) in &bound.scores_with_caps {
+                                for &(target, s) in opts {
+                                    if !bound.defender_costs.contains_key(&target)
+                                        && self.attacker_declaration_cost(att, target, &eval_req)?
+                                            == crate::combat::AttackCost::default()
+                                    {
+                                        let mut total = (s + any_weight) as i64;
+                                        if let Some(owner) = target_owner_of(target)
+                                            && let Some(&(_, w)) =
+                                                seat_weights.iter().find(|&&(st, _)| st == owner)
+                                        {
+                                            total += w as i64;
+                                        }
+                                        max_free_score = max_free_score.max(total);
+                                    }
+                                }
+                            }
+                        }
+                    } else if !lone_cannot_attack_alone && k <= 12 {
+                        let mut base: i64 = 0;
+                        let mut has_any_free_attack = false;
+                        let neg_inf: i64 = i64::MIN / 4;
+                        let mut dp = vec![neg_inf; 1usize << k];
+                        dp[0] = 0;
+                        for (&att, opts) in &bound.scores_with_caps {
+                            let mut free_best: usize = 0;
+                            let mut free_for_seat: Vec<Option<usize>> = vec![None; k];
+                            for &(target, s) in opts {
+                                if !bound.defender_costs.contains_key(&target)
+                                    && self.attacker_declaration_cost(att, target, &eval_req)?
+                                        == crate::combat::AttackCost::default()
+                                {
+                                    has_any_free_attack = true;
+                                    free_best = free_best.max(s);
+                                    if let Some(owner) = target_owner_of(target)
+                                        && let Some(idx) =
+                                            seat_weights.iter().position(|&(st, _)| st == owner)
+                                    {
+                                        free_for_seat[idx] =
+                                            Some(free_for_seat[idx].map_or(s, |prev| prev.max(s)));
+                                    }
+                                }
+                            }
+                            base += free_best as i64;
+                            let mut next_dp = dp.clone();
+                            for (mask, &cur) in dp.iter().enumerate() {
+                                if cur <= neg_inf / 2 {
+                                    continue;
+                                }
+                                for (j, seat_opt) in free_for_seat.iter().enumerate() {
+                                    if (mask & (1usize << j)) != 0 {
+                                        continue;
+                                    }
+                                    if let Some(s_score) = seat_opt {
+                                        let delta = (*s_score as i64) - (free_best as i64);
+                                        let nmask = mask | (1usize << j);
+                                        next_dp[nmask] = next_dp[nmask].max(cur + delta);
+                                    }
+                                }
+                            }
+                            dp = next_dp;
+                        }
+                        for (mask, &delta) in dp.iter().enumerate() {
+                            if delta <= neg_inf / 2 {
+                                continue;
+                            }
+                            let mut bonus: i64 = 0;
+                            for (j, &(_, w)) in seat_weights.iter().enumerate() {
+                                if (mask & (1usize << j)) != 0 {
+                                    bonus += w as i64;
+                                }
+                            }
+                            if mask != 0 || base > 0 || has_any_free_attack {
+                                bonus += any_weight as i64;
+                            }
+                            max_free_score = max_free_score.max(base + delta + bonus);
+                        }
+                    }
+                    if actual_score < max_free_score {
+                        return Err(CombatError::IllegalAttacker.into());
+                    }
+                } else {
+                    for required_target_owner in &bound.must_attack_with_at_least_one {
+                        let matches_req_target = |target: TargetRef| -> bool {
+                            match required_target_owner {
+                                None => true,
+                                Some(owner) => match target {
+                                    TargetRef::Player(seat) => seat == *owner,
+                                    TargetRef::Object(pw) => {
+                                        bound.planeswalkers().contains(&pw)
+                                            && self
+                                                .current_characteristics(pw)
+                                                .ok()
+                                                .flatten()
+                                                .and_then(|v| v.controller)
+                                                == Some(*owner)
+                                    }
+                                    TargetRef::Stack(_) => false,
+                                },
+                            }
+                        };
+                        let already_satisfied = selected.iter().any(|a| {
+                            let target = a
+                                .defending_planeswalker
+                                .map_or(TargetRef::Player(a.defender), TargetRef::Object);
+                            matches_req_target(target)
+                        });
+                        if !already_satisfied {
+                            let can_satisfy = bound.eligible_attackers().iter().any(|&attacker| {
+                                if bound.eligible_attackers().len() == 1
+                                    && self
+                                        .current_characteristics(attacker)
+                                        .ok()
+                                        .flatten()
+                                        .is_some_and(|v| {
+                                            v.blocking_restrictions.contains(
+                                                &crate::characteristics::BlockingRestriction::CannotAttackAlone,
+                                            )
+                                        })
+                                {
+                                    return false;
+                                }
+                                let forbidden = bound.forbidden_defenders().get(&attacker);
+                                bound
+                                    .defenders()
+                                    .iter()
+                                    .copied()
+                                    .map(TargetRef::Player)
+                                    .chain(
+                                        bound
+                                            .planeswalkers()
+                                            .iter()
+                                            .chain(bound.battles())
+                                            .copied()
+                                            .map(TargetRef::Object),
+                                    )
+                                    .any(|target| {
+                                        matches_req_target(target)
+                                            && !forbidden.is_some_and(|f| f.contains(&target))
+                                            && !bound.defender_costs.contains_key(&target)
+                                    })
+                            });
+                            if can_satisfy {
+                                return Err(CombatError::IllegalAttacker.into());
+                            }
                         }
                     }
                 }

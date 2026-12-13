@@ -350,15 +350,37 @@ impl EffectWindow {
                                 }) {
                                     recipients.push(DamageRecipient::Battle(id));
                                 } else {
-                                    recipients.push(DamageRecipient::Planeswalker(id));
+                                    let already_blocker =
+                                        recipients.contains(&DamageRecipient::Creature(id));
+                                    if !already_blocker {
+                                        recipients.push(DamageRecipient::Planeswalker(id));
+                                    }
                                     if trample_pw {
                                         let loyalty = self.counters_of_kind(
                                             id,
                                             crate::effects::CounterKind::Loyalty,
                                         );
-                                        let required_with_pw = required.plus(&loyalty);
+                                        let required_with_pw = if already_blocker {
+                                            let prev = lethal
+                                                .get(&id)
+                                                .cloned()
+                                                .unwrap_or_else(|| 0.into());
+                                            let merged = prev.clone().max(loyalty.clone());
+                                            required.minus(&prev).plus(&merged)
+                                        } else {
+                                            required.plus(&loyalty)
+                                        };
                                         if power > required_with_pw {
-                                            lethal.insert(id, loyalty);
+                                            let merged = if already_blocker {
+                                                lethal
+                                                    .get(&id)
+                                                    .cloned()
+                                                    .unwrap_or_else(|| 0.into())
+                                                    .max(loyalty)
+                                            } else {
+                                                loyalty
+                                            };
+                                            lethal.insert(id, merged);
                                             recipients
                                                 .push(DamageRecipient::Player(attacker.defender()));
                                         }

@@ -1664,10 +1664,7 @@ impl EffectWindow {
             let donor_id = donors.into_iter().next();
             if resolved_count > 0
                 && let Some(donor) = donor_id
-                && let Some(mut program) = self
-                    .copiable_program(donor)
-                    .or_else(|| self.departed_copy_sources.get(&donor))
-                    .cloned()
+                && let Some((mut program, donor_enters_transformed)) = self.token_copy_donor(donor)
                 && program.permanent().is_some()
             {
                 if nonlegendary {
@@ -1836,6 +1833,7 @@ impl EffectWindow {
                         }
                     }
                 });
+                let back_override_pt = effective_override_pt.clone();
                 if let Some((p, t)) = effective_override_pt
                     && let crate::program::ProgramKind::Permanent(perm) = &mut program.kind
                 {
@@ -1862,6 +1860,7 @@ impl EffectWindow {
                         .additional_battlefield_abilities
                         .retain(|ab| !is_pt_cda(ab));
                 }
+                let back_override_colors = override_colors.clone();
                 if let Some(colors) = override_colors {
                     program.color_indicator = if colors.is_empty() {
                         None
@@ -1881,6 +1880,81 @@ impl EffectWindow {
                     }
                     program.x_mana_symbols = 0;
                     program.hybrid_symbols.clear();
+                }
+                // CR 707.8a / 707.9b: When creating a double-faced token copy, copy exceptions
+                // also modify permanent back faces (e.g. The Scarab God copying Lone Rider).
+                for back_slot in [
+                    program.transform_back.as_deref_mut(),
+                    program.nightbound_back.as_deref_mut(),
+                    program.modal_back.as_deref_mut(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if back_slot.permanent().is_none() {
+                        continue;
+                    }
+                    if nonlegendary {
+                        back_slot
+                            .supertypes
+                            .remove(&crate::program::Supertype::Legendary);
+                    }
+                    if replace_types && !extra_types.is_empty() {
+                        back_slot.card_types = extra_types.clone();
+                    } else {
+                        back_slot.card_types.extend(extra_types.iter().copied());
+                    }
+                    let back_has_creature_subtypes = back_slot
+                        .card_types
+                        .contains(&crate::program::CardType::Creature)
+                        || back_slot
+                            .card_types
+                            .contains(&crate::program::CardType::Kindred);
+                    if back_has_creature_subtypes {
+                        if replace_subtypes {
+                            back_slot.creature_subtypes = extra_subtypes.clone();
+                        } else {
+                            back_slot
+                                .creature_subtypes
+                                .extend(extra_subtypes.iter().copied());
+                        }
+                    } else if replace_subtypes {
+                        back_slot.creature_subtypes.clear();
+                    }
+                    back_slot
+                        .printed_keywords
+                        .extend(extra_keywords.iter().copied());
+                    if back_slot
+                        .card_types
+                        .contains(&crate::program::CardType::Creature)
+                        && let Some((ref p, ref t)) = back_override_pt
+                        && let crate::program::ProgramKind::Permanent(perm) = &mut back_slot.kind
+                    {
+                        perm.printed_pt = Some(crate::characteristics::PrintedPowerToughness {
+                            power: crate::characteristics::PrintedStat::Number(p.clone()),
+                            toughness: crate::characteristics::PrintedStat::Number(t.clone()),
+                        });
+                    }
+                    if let Some(ref colors) = back_override_colors {
+                        back_slot.color_indicator = if colors.is_empty() {
+                            None
+                        } else {
+                            Some(colors.clone())
+                        };
+                        back_slot.effect_defined_colors = Some(colors.clone());
+                    } else if !extra_colors.is_empty() {
+                        let mut merged = back_slot.defined_colors();
+                        merged.extend(extra_colors.iter().copied());
+                        back_slot.color_indicator = Some(merged.clone());
+                        back_slot.effect_defined_colors = Some(merged);
+                    }
+                    if strip_mana_cost {
+                        if let crate::program::ProgramKind::Permanent(perm) = &mut back_slot.kind {
+                            perm.casting_cost = None;
+                        }
+                        back_slot.x_mana_symbols = 0;
+                        back_slot.hybrid_symbols.clear();
+                    }
                 }
                 if keep_name {
                     let source_obj = match entry.kind() {
@@ -2008,6 +2082,9 @@ impl EffectWindow {
                     }
                 }
                 if !groups.is_empty() {
+                    if donor_enters_transformed && let Some(cursor) = self.resolution_cursor_mut() {
+                        cursor.results.next_token_copy_enters_transformed = true;
+                    }
                     self.begin_materialized_token_entries(groups, None, false)?;
                     return Ok(StepOutcome::Continue);
                 }
@@ -2102,14 +2179,11 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 }
             };
+            let materialized = definition
+                .materialize(&self.creature_vocabulary)
+                .unwrap_or_else(|_| definition.program().clone());
             self.begin_materialized_token_entries_with_aura_hosts(
-                vec![(
-                    entry.controller(),
-                    1,
-                    definition.program().clone(),
-                    false,
-                    preset_host,
-                )],
+                vec![(entry.controller(), 1, materialized, false, preset_host)],
                 None,
                 false,
             )?;
@@ -2153,13 +2227,16 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
+            let materialized = definition
+                .materialize(&self.creature_vocabulary)
+                .unwrap_or_else(|_| definition.program().clone());
             let groups = player_targets
                 .into_iter()
                 .map(|target| {
                     (
                         entry.controller(),
                         1,
-                        definition.program().clone(),
+                        materialized.clone(),
                         false,
                         Some(target),
                     )
@@ -2693,25 +2770,34 @@ impl EffectWindow {
                     });
             let mut materialized_body = body;
             materialized_body.materialize_instance_tags(entry.id().raw());
-            self.emit_from(
-                crate::occurrence::EventCause::Instruction {
-                    entry: entry.id(),
-                    instruction: index,
-                },
-                &snapshot,
-                None,
-                ctx.append,
-                |_, _, _| {
-                    Ok(vec![crate::occurrence::RulesOccurrence::ReflexiveTrigger {
-                        source: Box::new(appearance.clone()),
-                        controller: entry.controller(),
-                        body: materialized_body.clone(),
-                        chosen_x: entry.chosen_x().cloned(),
-                        subject: None,
-                        related_player: parent_related_player,
-                    }])
-                },
-            )?;
+            let emit_count = self
+                .resolution_cursor()
+                .and_then(|c| c.results.last_singular_token_reflexive_count)
+                .filter(|&(tok_idx, _)| tok_idx < index && index <= tok_idx + 2)
+                .map_or(1, |(_, count)| count);
+            if emit_count > 0 {
+                self.emit_from(
+                    crate::occurrence::EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &snapshot,
+                    None,
+                    ctx.append,
+                    |_, _, _| {
+                        Ok((0..emit_count)
+                            .map(|_| crate::occurrence::RulesOccurrence::ReflexiveTrigger {
+                                source: Box::new(appearance.clone()),
+                                controller: entry.controller(),
+                                body: materialized_body.clone(),
+                                chosen_x: entry.chosen_x().cloned(),
+                                subject: None,
+                                related_player: parent_related_player,
+                            })
+                            .collect())
+                    },
+                )?;
+            }
             if let Some(captured) = reflexive_ctx {
                 let new_ids: Vec<_> = self
                     .triggers
@@ -5984,7 +6070,7 @@ impl EffectWindow {
         Ok(())
     }
 
-    fn splice_replacing_current_op(
+    pub(super) fn splice_replacing_current_op(
         &mut self,
         entry_id: StackEntryId,
         index: usize,
@@ -6413,6 +6499,16 @@ impl EffectWindow {
         }
         next.ignored_statics_this_turn
             .insert((actor, source, ability_id));
+        if matches!(
+            next.window.phase(),
+            crate::stack_window::WindowPhase::Priority(crate::priority::PriorityPhase::Ready {
+                holder
+            }) if holder == actor
+        ) {
+            next.window = next
+                .window
+                .record_mana_action(next.window.revision(), actor)?;
+        }
         Ok(RulesTransition::new(next, (), append))
     }
 }

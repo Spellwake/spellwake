@@ -65,6 +65,7 @@ impl EffectWindow {
             chosen_effect_color: None,
             chosen_option_index: None,
             pending_sticker_kind: None,
+            pending_sticker_targets: Default::default(),
             chosen_distinct_colors: Vec::new(),
             chosen_mana_split: None,
             tempting_token_offer: None,

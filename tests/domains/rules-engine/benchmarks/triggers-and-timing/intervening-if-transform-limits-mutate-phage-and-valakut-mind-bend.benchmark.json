@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/intervening-if-transform-limits-mutate-phage-and-valakut-mind-bend",
   "title": "Mind Bend on Valakut vs Mountain intervening-if, CR 701.27f transform limits with Kirol, Mutate onto command-zone Phage, Legend Rule SBA before triggers, and Nethroi negative CDA",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

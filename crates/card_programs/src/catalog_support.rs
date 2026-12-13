@@ -406,6 +406,25 @@ pub struct SingleCardSupportVerdict {
     pub blocker_reason: Option<String>,
 }
 
+/// Compile and return the validated engine [`Program`] for a single card using the exact
+/// same production pipeline as [`evaluate_single_card_support`].
+///
+/// # Errors
+/// Returns the blocker reason string if lowering or `Program::validate` fails.
+pub fn compile_card_program_for_audit(
+    card: &InventoryCard,
+    inventory: &Inventory,
+    vocabulary: &CreatureTypeVocabulary,
+    nonland_names: &mut Option<std::sync::Arc<spellwake_engine::land::NonlandCardNames>>,
+) -> Result<Box<spellwake_engine::program::Program>, String> {
+    crate::keyword_creatures::compile_current_card_program(
+        card,
+        inventory,
+        vocabulary,
+        nonland_names,
+    )
+}
+
 /// Evaluate a single card through Stage 1 (`spellwake-oracle-compiler` v2) and
 /// Stage 2 (`compile_current_card_for_refresh` / `v2_lowering` + `Program::validate`).
 ///

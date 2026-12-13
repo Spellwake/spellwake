@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/look-back-triggers-delayed-control-and-cascade-exile",
   "title": "Look-back-in-time triggers (CR 603.10a), stolen delayed-sacrifice tokens (Calamity + Reins of Power), and sequential Cascade exile (Laelia)",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

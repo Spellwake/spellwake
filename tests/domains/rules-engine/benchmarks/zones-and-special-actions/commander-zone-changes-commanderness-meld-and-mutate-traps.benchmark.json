@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/commander-zone-changes-commanderness-meld-and-mutate-traps",
   "title": "Commander zone-change SBAs vs replacement effects, commanderness persistence, meld and mutate command-zone traps, and Wish companion bans",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {
@@ -1655,6 +1655,22 @@
             "controller": "A",
             "zone": "LIBRARY",
             "library_index": 5
+          },
+          {
+            "alias": "a_lib_7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_lib_8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
           },
           {
             "alias": "b_lib_1",

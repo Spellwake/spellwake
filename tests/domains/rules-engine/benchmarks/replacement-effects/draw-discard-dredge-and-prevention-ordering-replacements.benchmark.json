@@ -3,7 +3,7 @@
   "id": "replacement-effects/draw-discard-dredge-and-prevention-ordering-replacements",
   "title": "Draw, discard, Dredge, and damage prevention replacement ordering (Library of Leng, Abundance, Teferi's Ageless Insight, Alhammarret's Archive, Narset + Dredge, The Mindskinner + City on Fire)",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

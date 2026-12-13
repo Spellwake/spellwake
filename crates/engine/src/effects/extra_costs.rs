@@ -471,6 +471,9 @@ impl EffectWindow {
                     for movement in &movements {
                         if movement.after.zone() == ObjectZone::Exile {
                             payload.exiled_cost_objects.push(movement.after.id());
+                            if !*granting_source {
+                                payload.exiled_source_object = Some(movement.after.id());
+                            }
                         }
                     }
                 }

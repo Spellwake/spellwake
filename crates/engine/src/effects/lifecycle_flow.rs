@@ -1084,12 +1084,20 @@ impl EffectWindow {
                         && permanent.final_saga_chapter().is_some()
                         && !permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
-                        let count = next
-                            .characteristics
-                            .lore
-                            .entry(id)
-                            .or_insert_with(|| 0.into());
-                        *count = count.plus(&1.into());
+                        let added = next.apply_tba_counter_modifiers(
+                            &current,
+                            id,
+                            CounterKind::Lore,
+                            1.into(),
+                        );
+                        if added.is_positive() {
+                            let count = next
+                                .characteristics
+                                .lore
+                                .entry(id)
+                                .or_insert_with(|| 0.into());
+                            *count = count.plus(&added);
+                        }
                     }
                 }
             }
@@ -1101,12 +1109,20 @@ impl EffectWindow {
                         && permanent.final_saga_chapter().is_some()
                         && permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
-                        let count = next
-                            .characteristics
-                            .lore
-                            .entry(id)
-                            .or_insert_with(|| 0.into());
-                        *count = count.plus(&1.into());
+                        let added = next.apply_tba_counter_modifiers(
+                            &current,
+                            id,
+                            CounterKind::Lore,
+                            1.into(),
+                        );
+                        if added.is_positive() {
+                            let count = next
+                                .characteristics
+                                .lore
+                                .entry(id)
+                                .or_insert_with(|| 0.into());
+                            *count = count.plus(&added);
+                        }
                     }
                 }
             }
@@ -2495,10 +2511,14 @@ impl EffectWindow {
         }
         let mut occurrences = if untapping.is_empty() {
             Vec::new()
-        } else {
+        } else if self.window.resolving().is_some_and(|r| r.id() == entry) {
             let (window, changes) = self.window.untap_for_effect(entry, &untapping)?;
             self.window = window;
             status_occurrences(changes, StatusReason::Effect)
+        } else {
+            let (window, changes) = self.window.untap_for_cast_cost(entry, &untapping)?;
+            self.window = window;
+            status_occurrences(changes, StatusReason::ActivatedAbilityCost)
         };
         occurrences.extend(stun_occurrences);
         Ok(occurrences)

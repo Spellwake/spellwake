@@ -1648,6 +1648,11 @@ pub enum ActivationOrigin {
     Untargeted,
     Targeted(crate::targets::TargetRef),
     Modal(Vec<crate::mana::CastMode>),
+    /// Modal activated ability paired with selected cost objects (e.g. Power Conduit).
+    ModalWithCostObjects {
+        modes: Vec<crate::mana::CastMode>,
+        objects: Vec<ObjectId>,
+    },
     Cycling,
     Transmute,
 }

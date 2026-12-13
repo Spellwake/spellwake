@@ -1609,6 +1609,13 @@ impl EffectWindow {
                             {
                                 let cur = map.get(&new_id).cloned().unwrap_or_else(|| 0.into());
                                 map.insert(new_id, cur.plus(&amount));
+                                if other.keyword_counter_ability().is_some() {
+                                    let _ = self.characteristics.refresh_keyword_counter_grant(
+                                        entry.id(),
+                                        new_id,
+                                        other,
+                                    );
+                                }
                             }
                         }
                     }

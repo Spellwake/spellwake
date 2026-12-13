@@ -1395,6 +1395,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                     kind,
                                     add,
                                     factor,
+                                    effect_only: false,
                                 });
                             }
                         }
@@ -1597,6 +1598,51 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 instead: vec![crate::v2::ir::Effect::ZoneOp {
                     actor: player,
                     op: crate::v2::ir::ZoneOpKind::Mill,
+                    subject: SubjectRef::Player(player),
+                    from: vec![crate::v2::ir::ZoneRef {
+                        zone: ZoneKind::Library,
+                        owner: crate::v2::ir::ZoneOwner::ThatPlayer,
+                    }],
+                    to: None,
+                    modifiers: crate::v2::ir::EntryModifiers::default(),
+                    except: None,
+                    count: Some(crate::v2::ir::CountSpec {
+                        count: ValueExpr::Add(
+                            Box::new(ValueExpr::PriorActionCount(
+                                crate::v2::ir::PriorActionKind::ThatMany,
+                            )),
+                            Box::new(extra),
+                        ),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                }],
+            });
+        }
+        ts.restore(cp);
+    }
+
+    // 1a0f4. `If <player> would draw one or more cards, <player> draw(s) that many cards plus <N> instead.`
+    {
+        let cp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["would", "draw", "one", "or", "more", "cards"])
+            && ts.eat_comma()
+            && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
+            && (ts.eat_word("draw") || ts.eat_word("draws"))
+            && ts.eat_phrase(&["that", "many", "cards", "plus"])
+            && let Ok(extra) = try_parse(ts, parse_value_expr)
+            && ts.eat_word("instead")
+            && eat_period_eof(ts)
+        {
+            return Ok(Replacement::EventInstead {
+                event: TriggerEvent::PlayerAction {
+                    player,
+                    action: crate::v2::ir::PlayerTriggerKind::CardDrawn,
+                },
+                instead: vec![crate::v2::ir::Effect::ZoneOp {
+                    actor: player,
+                    op: crate::v2::ir::ZoneOpKind::Draw,
                     subject: SubjectRef::Player(player),
                     from: vec![crate::v2::ir::ZoneRef {
                         zone: ZoneKind::Library,
@@ -2240,6 +2286,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 kind,
                                 add,
                                 factor,
+                                effect_only: false,
                             });
                         }
                     }
@@ -2304,6 +2351,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 kind: None,
                 add: 0,
                 factor,
+                effect_only: true,
             });
         }
         return Err(ts.err("unsupported counter-doubling replacement clause"));
@@ -2431,6 +2479,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 kind,
                                 add: 0,
                                 factor: 2,
+                                effect_only: false,
                             });
                         }
                     } else if ts.eat_phrase(&["that", "many"]) {
@@ -2489,6 +2538,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                     kind,
                                     add: sign * i16::try_from(n).unwrap_or(1),
                                     factor: 1,
+                                    effect_only: false,
                                 });
                             }
                         }

@@ -4490,7 +4490,13 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
     }
     const ANAPHORA_TAIL_2: &[(&[&[&str]], AnaphoraRef)] = &[
         (
-            &[&["that", "spell"], &["that", "ability"]],
+            &[
+                &["that", "spell"],
+                &["that", "ability"],
+                &["the", "spell", "you", "cast"],
+                &["the", "spell", "they", "cast"],
+                &["the", "spell", "that", "player", "cast"],
+            ],
             AnaphoraRef::ThatSpell,
         ),
         (&[&["that", "token"]], AnaphoraRef::ThatToken),

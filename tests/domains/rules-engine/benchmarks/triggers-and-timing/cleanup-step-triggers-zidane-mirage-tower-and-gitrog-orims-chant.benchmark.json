@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/cleanup-step-triggers-zidane-mirage-tower-and-gitrog-orims-chant",
   "title": "Cleanup step priority via Zidane control reversion, Mirage Mirror Reliquary Tower under CR 514.1 vs 514.3a, Gitrog discard expiring Orim's Chant, and Sundial plus Reins of Power on temporary tokens",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {
@@ -1168,21 +1168,21 @@
         {
           "step": 1,
           "action": {
-            "kind": "activate-ability",
+            "kind": "cast-spell",
             "actor": "A",
-            "source": "kiki",
+            "source": "elec1",
             "target": "bear_a",
-            "description": "Turn 5 Main: Player A activates Kiki-Jiki targeting bear_a to create a Kiki-Jiki Bear token."
+            "description": "Turn 5 Main: Player A taps three Mountains to cast elec1 (Sorcery, empty stack per CR 307.1) targeting bear_a."
           }
         },
         {
           "step": 2,
           "action": {
-            "kind": "cast-spell",
+            "kind": "activate-ability",
             "actor": "A",
-            "source": "elec1",
+            "source": "kiki",
             "target": "bear_a",
-            "description": "Player A taps three Mountains to cast elec1 targeting bear_a."
+            "description": "In response, Player A activates Kiki-Jiki targeting bear_a to create a Kiki-Jiki Bear token."
           }
         },
         {
@@ -1226,11 +1226,49 @@
           "action": {
             "kind": "advance-to-next-turn",
             "actor": "game",
-            "description": "Turn 7 (Player A untaps all Mountains and draws lib_a1): Player A creates a new Kiki-Jiki token and taps three Mountains to cast elec2 on bear_a (2 tokens), then advances to Turn 7 End Step so both triggers stack."
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Turn 7 (Player A untaps all Mountains and draws lib_a1)."
           }
         },
         {
           "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "elec2",
+            "target": "bear_a",
+            "description": "Player A taps three Mountains to cast elec2 targeting bear_a."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki",
+            "target": "bear_a",
+            "description": "In response, Player A activates Kiki-Jiki targeting bear_a."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Turn 7 temporary Bear tokens enter the battlefield (2 tokens)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Turn 7 End Step so both sacrifice triggers stack."
+          }
+        },
+        {
+          "step": 11,
           "action": {
             "kind": "activate-ability",
             "actor": "A",
@@ -1239,7 +1277,7 @@
           }
         },
         {
-          "step": 8,
+          "step": 12,
           "action": {
             "kind": "advance-to-next-turn",
             "actor": "game",
@@ -1258,15 +1296,81 @@
           }
         },
         {
-          "step": 9,
+          "step": 13,
           "action": {
             "kind": "advance-to-next-turn",
             "actor": "game",
-            "description": "Turn 9 (Player A untaps all 8 Mountains and draws lib_a2): Player A makes a new Kiki-Jiki token, taps four Mountains to cast elec2 via Flashback, and taps four Mountains to cast Hate Mirage targeting bear_b (creating 3 fresh temporary tokens plus 1 permanent token = 4 tokens total). Player B taps four Islands to cast Reins of Power stealing all of A's creatures until end of turn."
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 9 Precombat Main (Player A untaps all 8 Mountains and draws lib_a2)."
           }
         },
         {
-          "step": 10,
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "elec2",
+            "from_zone": "GRAVEYARD",
+            "target": "bear_a",
+            "description": "Player A taps four Mountains to cast elec2 via Flashback targeting bear_a."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flashback elec2 resolves creating a temporary Bear token with quoted sacrifice trigger."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hate_mirage",
+            "target": "bear_b",
+            "description": "Player A taps four Mountains to cast Hate Mirage targeting bear_b."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kiki",
+            "target": "bear_a",
+            "description": "Player A activates Kiki-Jiki targeting bear_a."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both fresh temporary tokens enter (3 fresh temporary tokens plus 1 permanent token = 4 tokens total)."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reins",
+            "target": "A",
+            "description": "Player B taps four Islands to cast Reins of Power stealing all of A's creatures until end of turn."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reins of Power resolves swapping control of all creatures between Player A and Player B until end of turn."
+          }
+        },
+        {
+          "step": 21,
           "action": {
             "kind": "advance-phase",
             "actor": "game",
@@ -1298,7 +1402,7 @@
           }
         },
         {
-          "step": 11,
+          "step": 22,
           "action": {
             "kind": "advance-phase",
             "actor": "game",

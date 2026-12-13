@@ -581,13 +581,13 @@ pub struct TextBoxSnapshot {
 }
 
 impl TextBoxSnapshot {
-    /// Capture the current Layer-3 text box from evaluated characteristics.
+    /// Capture the current Layer-3 text box from evaluated characteristics (excluding Layer-6 grants).
     #[must_use]
     pub fn from_characteristics(ch: &ObjectCharacteristics) -> Self {
         Self {
             printed_text: ch.printed_text.clone(),
-            keywords: ch.keywords.clone(),
-            toxic_value: ch.toxic_value.clone(),
+            keywords: ch.printed_text.printed_keywords.clone(),
+            toxic_value: ch.printed_text.printed_toxic.clone(),
             abilities: ch.abilities.clone(),
         }
     }
@@ -3699,6 +3699,8 @@ pub struct DefinedCharacteristics {
     pub mana_value: RulesInteger,
     /// Colored symbols in the copiable mana cost, independent of color indicators and color effects.
     pub colored_mana_symbols: BTreeMap<Color, RulesInteger>,
+    /// Total colored mana symbols counting each hybrid symbol once (CR 107.4e) and combining split faces (CR 709.4b).
+    pub total_colored_mana_symbols: RulesInteger,
     /// Copiable printed loyalty used by the battlefield entry replacement.
     pub printed_loyalty: Option<RulesInteger>,
     /// Whether this planeswalker's printed loyalty is `{X}` (enters with `chosen_x` loyalty counters, CR 306.5b).
@@ -3758,6 +3760,10 @@ pub struct PrintedAbilityRoster {
     /// Whether printed non-activated cast/zone abilities (flashback, escape, disturb, aftermath,
     /// mayhem, harmonize, foretell, graveyard self-cast) were removed in Layer 6 (CR 613.1f).
     pub cast_abilities_removed: bool,
+    /// True when a Layer 6 ability-removing effect (e.g. Dress Down / Humility) removed all
+    /// abilities, including intrinsic subtype abilities like Saga CR 714.3a (distinguished from
+    /// CR 305.7 Layer 4 basic land type overwrites like Blood Moon which only strip rules text).
+    pub layer6_all_removed: bool,
     pub source: ObjectId,
     pub card: Option<CardId>,
     pub mana: Vec<ManaAbilityId>,
@@ -3777,6 +3783,7 @@ impl PrintedAbilityRoster {
             face_up: Vec::new(),
             zone_replacements: Vec::new(),
             cast_abilities_removed: false,
+            layer6_all_removed: false,
             source,
             card: None,
             mana: Vec::new(),
@@ -4201,6 +4208,9 @@ pub struct ObjectCharacteristics {
     pub exerted: bool,
     /// True if this permanent is a combined/augmented creature (`Grusilda, Monster Masher`).
     pub is_combined: bool,
+    /// True if this object currently has an outlaw creature subtype (CR 700.12: Assassin,
+    /// Mercenary, Pirate, Rogue, or Warlock).
+    pub is_outlaw: bool,
     /// Persistent Alchemy intensity value for this object (defaults to printed starting intensity).
     pub intensity: u32,
     /// Optional printed/physical metadata projected from this object's base program.
@@ -4659,7 +4669,7 @@ impl ObjectCharacteristics {
         true
     }
 
-    /// Highest chapter number among this Saga's current chapter abilities.
+    /// Highest chapter number among this Saga's current chapter abilities (None if it has none, CR 714.4).
     pub(crate) fn final_saga_chapter(&self) -> Option<u8> {
         if !self
             .current_enchantment_subtypes

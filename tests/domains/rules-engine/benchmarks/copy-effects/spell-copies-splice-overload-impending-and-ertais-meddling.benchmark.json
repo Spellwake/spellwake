@@ -3,7 +3,7 @@
   "id": "copy-effects/spell-copies-splice-overload-impending-and-ertais-meddling",
   "title": "Stack spell copies preserving Splice, Overload, Fling costs, Impending (CR 702.176a), and Ertai's Meddling choices while excluding Boseiju and Glamerdye",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

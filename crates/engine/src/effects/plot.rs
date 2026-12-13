@@ -622,4 +622,227 @@ impl EffectWindow {
         )?;
         Ok(RulesTransition::new(next, (), append))
     }
+
+    /// CR 103.2b / 702.139a / 727.5: Reveal a companion card from outside the game / command zone
+    /// if the actor's starting deck (library + hand + commanders, excluding Karn-exempted exiled or
+    /// battlefield permanents under CR 727.5) satisfies its companion constraint.
+    pub(crate) fn reveal_companion(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        card: ObjectId,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        self.ensure_resolution_or_idle()?;
+        let obj = self
+            .window
+            .cards()
+            .get(card)
+            .ok_or(EffectError::UnknownObject)?;
+        if obj.owner() != actor
+            || !(obj.zone() == ObjectZone::Command
+                || matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if owner == actor))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let prog = self
+            .copiable_program(card)
+            .ok_or(EffectError::InvalidCastResource)?;
+        let constraint = prog
+            .continuous
+            .iter()
+            .chain(&prog.additional_battlefield_abilities)
+            .find_map(|ab| match ab {
+                crate::characteristics::StaticContinuousAbility::Companion {
+                    constraint, ..
+                } => Some(constraint),
+                _ => None,
+            })
+            .ok_or(EffectError::InvalidCastResource)?;
+
+        let evaluated = self.evaluated_characteristics()?;
+        // Build actor's starting deck summary: cards in Library(actor), Hand(actor), and
+        // designated commanders in Command (never counting the companion itself or cards exempted
+        // in Exile / Battlefield after a CR 727.5 Karn Liberated restart).
+        let mut deck: Vec<crate::characteristics::CompanionDeckCard> = Vec::new();
+        for o in self.window.cards().physical_objects() {
+            if o.id() == card || o.owner() != actor {
+                continue;
+            }
+            let is_commander = evaluated
+                .get(o.id())
+                .is_some_and(|v| v.commander_owner == Some(actor));
+            let in_starting_deck = o.zone() == ObjectZone::Library(actor)
+                || o.zone() == ObjectZone::Hand(actor)
+                || (o.zone() == ObjectZone::Command && is_commander);
+            if !in_starting_deck {
+                continue;
+            }
+            let Some(p) = self.copiable_program(o.id()) else {
+                continue;
+            };
+            let has_basic_land_mana = p.land_subtypes.iter().any(|lt| {
+                matches!(
+                    lt,
+                    crate::land::LandType::Plains
+                        | crate::land::LandType::Island
+                        | crate::land::LandType::Swamp
+                        | crate::land::LandType::Mountain
+                        | crate::land::LandType::Forest
+                )
+            });
+            let has_activated_ability = !p.activated.is_empty()
+                || !p.mana.is_empty()
+                || !p.face_up_abilities.is_empty()
+                || has_basic_land_mana;
+            let mana_value = p
+                .printed_mana_cost()
+                .map(|c| c.total().to_usize().unwrap_or(0) as u16)
+                .unwrap_or(0);
+            let max_duplicate_mana_symbol = p
+                .printed_mana_cost()
+                .map(|c| {
+                    c.required
+                        .values()
+                        .map(|n| n.to_usize().unwrap_or(0).min(usize::from(u8::MAX)) as u8)
+                        .max()
+                        .unwrap_or(0)
+                })
+                .unwrap_or(0);
+            deck.push(crate::characteristics::CompanionDeckCard {
+                name: p
+                    .names
+                    .iter()
+                    .next()
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+                mana_value,
+                card_types: p.card_types.clone(),
+                creature_types: p.creature_subtypes.clone(),
+                has_activated_ability,
+                max_duplicate_mana_symbol,
+                has_non_common_expansion_symbol: false,
+            });
+        }
+        if !constraint.satisfies_starting_deck(&deck, 0) {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let mut next = Self {
+            revision,
+            ..self.clone()
+        };
+        next.revealed_companions.insert(actor, card);
+        Ok(RulesTransition::new(next, (), RulesJournal::default()))
+    }
+
+    /// CR 116.2g / 702.139a / 702.139d / 903.11a: Pay `{3}` at sorcery speed once per game to
+    /// put a revealed companion from outside the game / command zone into its owner's hand.
+    pub(crate) fn companion_put_into_hand(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        card: ObjectId,
+        payment: Option<&ManaPayment>,
+        turn: &TurnScheduler,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        self.ensure_resolution_or_idle()?;
+        validate_main_phase(&self.window, Some(turn), actor)?;
+        if self.used_companion_action.contains(&actor) {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let comp = evaluated.get(card).ok_or(EffectError::UnknownObject)?;
+        if comp.owner != actor
+            || !(comp.zone == ObjectZone::Command
+                || matches!(comp.zone, ObjectZone::OutsideTheGame(owner) if owner == actor))
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if let Some(&revealed) = self.revealed_companions.get(&actor)
+            && revealed != card
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let has_companion = comp
+            .printed_text
+            .continuous
+            .iter()
+            .chain(&comp.printed_text.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::Companion { .. }
+                )
+            });
+        if !has_companion {
+            return Err(EffectError::InvalidCastResource);
+        }
+
+        // CR 903.11a & CR 108.2: In Commander, a companion cannot be brought into the game if
+        // its owner currently owns any object in the game with the same current evaluated name
+        // (respecting Layer 1a copy renames under CR 707.2).
+        let is_commander_game = evaluated
+            .objects
+            .values()
+            .any(|v| v.commander_owner.is_some());
+        if is_commander_game {
+            let companion_names = &comp.current_names;
+            let has_name_collision = evaluated.objects.values().any(|other| {
+                if other.object == card || other.owner != actor {
+                    return false;
+                }
+                if matches!(other.zone, ObjectZone::OutsideTheGame(_)) {
+                    return false;
+                }
+                if other.zone == ObjectZone::Command && other.commander_owner != Some(actor) {
+                    return false;
+                }
+                companion_names
+                    .iter()
+                    .any(|n| self.name_rules.has_name(&other.current_names, n))
+            });
+            if has_name_collision {
+                return Err(EffectError::InvalidCastResource);
+            }
+        }
+
+        let price = ManaCost::generic(3.into());
+        let spend = self.prepare_mana_payment(&price, payment, actor)?;
+        let previous = self.rules_snapshot(Some(turn))?;
+        let (window, moved) = self.window.companion_to_hand_special_action(actor, card)?;
+        let mut next = Self {
+            revision,
+            window,
+            ..self.clone()
+        };
+        let payment = ManaPayment {
+            from_lots: payment.map_or_else(Default::default, |p| p.from_lots.clone()),
+            spend,
+        };
+        next.spend_mana_lots(actor, &payment.spend, &[], Some(&payment.from_lots))?;
+        next.debit_mana(actor, &payment.spend);
+        next.used_companion_action.insert(actor);
+        let mut append = RulesJournal::default();
+        next.emit_from(
+            crate::occurrence::EventCause::CompanionToHand {
+                actor,
+                source: card,
+                payment,
+            },
+            &previous,
+            Some(turn),
+            &mut append,
+            |old, new, controllers| {
+                Ok(vec![zone_occurrence_at(
+                    old,
+                    new,
+                    &moved,
+                    crate::occurrence::ZoneReason::Companion,
+                    controllers,
+                )?])
+            },
+        )?;
+        Ok(RulesTransition::new(next, (), append))
+    }
 }

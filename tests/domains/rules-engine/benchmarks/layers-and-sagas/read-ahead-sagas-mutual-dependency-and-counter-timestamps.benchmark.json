@@ -3,7 +3,7 @@
   "id": "layers-and-sagas/read-ahead-sagas-mutual-dependency-and-counter-timestamps",
   "title": "Read Ahead Sagas with Doubling Season and Dress Down (CR 702.155, 714.3b, 614.12), mutual Layer 4 dependency loops (Life and Limb + Blood Moon, CR 613.8b), counter timestamp refresh (CR 613.7c), and relative timestamp preservation (CR 613.7a/e)",
   "category": "layers-and-sagas",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

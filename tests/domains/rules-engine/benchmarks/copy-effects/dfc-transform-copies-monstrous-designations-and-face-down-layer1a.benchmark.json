@@ -3,7 +3,7 @@
   "id": "copy-effects/dfc-transform-copies-monstrous-designations-and-face-down-layer1a",
   "title": "MDFC transforming under Moonmist (CR 701.27d, 712.10), The Scarab God double-faced tokens (CR 707.8a, 707.9b, 712.18), monstrous designations persisting across copy effects (CR 109.3, 701.37b), and True Polymorph Layer 1a under Layer 1b morph and status boundaries (CR 110.5, 708.10)",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

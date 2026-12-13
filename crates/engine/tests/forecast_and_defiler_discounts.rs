@@ -91,6 +91,7 @@ fn defiler_program(color: Color, mana_type: ManaType, life: u8) -> Program {
             filter: Box::new(ObjectFilter::from_clause(clause)),
             life,
             color: mana_type,
+            only_reduce_color: None,
         },
     });
     prog

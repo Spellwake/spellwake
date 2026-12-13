@@ -2605,9 +2605,9 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         ts.restore(scp);
     }
     if ts.eat_phrase(&["do", "this", "only", "once", "each", "turn"]) {
-        return Ok(vec![Effect::Restriction(vec![
-            ActivationRestriction::OnceEachTurn,
-        ])]);
+        return Ok(vec![Effect::RestrictionNote(
+            crate::v2::ir::EffectRestrictionNote::DoThisOnlyOnceEachTurn,
+        )]);
     }
     if ts.eat_phrase(&[
         "the",

@@ -1023,7 +1023,14 @@ fn lower_match_object_ref(
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject) => {
-                if ctx.has_object_target || ctx.has_spell_target {
+                if matches!(
+                    anaph,
+                    v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::Them
+                ) && ctx.last_reveal_binding.is_some()
+                    && ctx.last_reveal_binding == ctx.last_moved_binding
+                {
+                    Ok(MatchObjectRef::LastAffected)
+                } else if ctx.has_object_target || ctx.has_spell_target {
                     Ok(MatchObjectRef::TargetObject)
                 } else if ctx.last_moved_binding.is_some() {
                     Ok(MatchObjectRef::LastAffected)
@@ -2191,6 +2198,23 @@ pub(crate) fn lower_condition_expr(
         v2::ConditionExpr::Not(inner) => Ok(EngineConditionExpr::Not(Box::new(
             lower_condition_expr(inner, ctx)?,
         ))),
+        v2::ConditionExpr::EventCheck(v2::EventCheckKind::PriorObjectEvent(
+            v2::PriorActionKind::RevealedThisWay,
+        )) if ctx.last_reveal_binding.is_some() || ctx.last_succeeded_binding.is_some() => {
+            if let Some(rev) = ctx.last_reveal_binding {
+                Ok(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Bound(
+                        rev,
+                    )))),
+                    op: spellwake_engine::program::Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                })
+            } else if let Some(binding) = ctx.last_succeeded_binding {
+                Ok(EngineConditionExpr::BoundBool(binding))
+            } else {
+                Err(LoweringError::Unsupported("v2:stage4c:cond"))
+            }
+        }
         v2::ConditionExpr::EachCouldExchangeBlockers {
             subject,
             as_attackers,
@@ -11425,6 +11449,26 @@ pub(super) struct BranchThenScope {
         Option<spellwake_engine::toolbox::BindingId>,
         spellwake_engine::toolbox::BindingId,
     )>,
+    prev_in_mana_spent_branch: bool,
+}
+
+fn cond_checks_mana_spent(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+            matches!(
+                lhs.as_ref(),
+                v2::ValueExpr::ManaPaidThisWay | v2::ValueExpr::ManaGroupSpentToCast { .. }
+            ) || matches!(
+                rhs.as_ref(),
+                v2::ValueExpr::ManaPaidThisWay | v2::ValueExpr::ManaGroupSpentToCast { .. }
+            )
+        }
+        v2::ConditionExpr::EventCheck(v2::EventCheckKind::ManaCostSpent { .. }) => true,
+        v2::ConditionExpr::And(lhs, rhs) => {
+            cond_checks_mana_spent(lhs) || cond_checks_mana_spent(rhs)
+        }
+        _ => false,
+    }
 }
 
 fn cond_checks_not_put_onto_battlefield(cond: &v2::ConditionExpr) -> bool {
@@ -11447,7 +11491,11 @@ pub(super) fn push_branch_then_scope(
         prev_excess_filter: ctx.excess_damage_filter,
         prev_that_player_selector: ctx.bindings.that_player_selector.clone(),
         prev_last_moved_override: None,
+        prev_in_mana_spent_branch: ctx.in_mana_spent_branch,
     };
+    if cond_checks_mana_spent(cond) {
+        ctx.in_mana_spent_branch = true;
+    }
     if cond_checks_not_put_onto_battlefield(cond)
         && let Some(rev_slot) = ctx.last_reveal_binding
         && ctx.last_moved_binding != Some(rev_slot)
@@ -11493,6 +11541,7 @@ pub(super) fn pop_branch_then_scope(saved: BranchThenScope, ctx: &mut LowerCtx<'
     ctx.paired_partner_antecedent = saved.prev_paired;
     ctx.excess_damage_filter = saved.prev_excess_filter;
     ctx.bindings.that_player_selector = saved.prev_that_player_selector;
+    ctx.in_mana_spent_branch = saved.prev_in_mana_spent_branch;
     if let Some((prev_moved, overridden)) = saved.prev_last_moved_override
         && ctx.last_moved_binding == Some(overridden)
     {

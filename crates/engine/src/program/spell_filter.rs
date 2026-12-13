@@ -331,6 +331,9 @@ pub struct SpellFilter {
     pub target_shape: SpellTargetShape,
     pub ordinal_this_turn: Option<NonZeroU32>,
     pub special: SpellSpecialFilter,
+    /// CR 707.12: Matches only physical cards cast as spells ("casts a card"),
+    /// excluding cast copies of cards (`StackKind::SpellCopy`).
+    pub card_only: bool,
 }
 
 impl SpellFilter {
@@ -343,6 +346,7 @@ impl SpellFilter {
             target_shape: SpellTargetShape::Any,
             ordinal_this_turn: None,
             special: SpellSpecialFilter::None,
+            card_only: false,
         }
     }
 

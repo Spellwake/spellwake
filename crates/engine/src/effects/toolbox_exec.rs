@@ -731,6 +731,8 @@ impl EffectWindow {
                 any_type,
                 impulse_duration,
                 exile_if_would_go_to_graveyard,
+                cost_reduction,
+                owner_only,
             } => {
                 let resolved_grantees = self.eval_player_selector_at(
                     controller,
@@ -779,6 +781,11 @@ impl EffectWindow {
                         if card.card_id().is_none() {
                             continue;
                         }
+                        if *owner_only
+                            && self.face_down_exile_viewer(obj).unwrap_or(card.owner()) != grantee
+                        {
+                            continue;
+                        }
                         let zone = match card.zone() {
                             ObjectZone::Exile => CardPlayZone::Exile,
                             ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
@@ -818,6 +825,7 @@ impl EffectWindow {
                                 one_shot_group,
                                 alt_cost: None,
                                 exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
+                                cost_reduction: cost_reduction.clone(),
                             });
                             if *free && zone == CardPlayZone::Exile {
                                 self.free_exiled_cards.insert(permission);
@@ -835,6 +843,7 @@ impl EffectWindow {
                                 one_shot_group,
                                 alt_cost: None,
                                 exile_if_would_go_to_graveyard: *exile_if_would_go_to_graveyard,
+                                cost_reduction: cost_reduction.clone(),
                             });
                             if *free && zone == CardPlayZone::Exile {
                                 self.free_exiled_cards.insert(permission);
@@ -1310,7 +1319,7 @@ impl EffectWindow {
                 };
                 if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
                     && let Some(donor_id) = donor_id
-                    && let Some(base) = self.copiable_program(donor_id).cloned()
+                    && let Some(base) = self.copiable_program_for_copy(donor_id).cloned()
                 {
                     let receivers: Vec<ObjectId> = locked_objects
                         .unwrap_or_default()
@@ -1333,7 +1342,15 @@ impl EffectWindow {
                                 self.copiable_program(recv_id),
                                 Some(entry),
                             );
-                            let cond_obj = (resolved_dur.is_target_bound() && recv_id != donor_id)
+                            let cond_obj = (resolved_dur.is_target_bound()
+                                && !matches!(
+                                    resolved_dur,
+                                    crate::characteristics::ResolvedDuration::WhileBound(
+                                        crate::characteristics::ResolvedBoundDuration::WhileAttached { .. }
+                                            | crate::characteristics::ResolvedBoundDuration::WhileSourceAttached { .. }
+                                    )
+                                )
+                                && recv_id != donor_id)
                                 .then_some(donor_id);
                             let effect = self.characteristics.add_effect_with_condition(
                                 entry.id(),
@@ -1344,6 +1361,11 @@ impl EffectWindow {
                                 ]),
                                 resolved_dur.clone(),
                             )?;
+                            // CR 607.5 & CR 707.7: When an object becomes a copy of another
+                            // object, any copied linked abilities form a fresh linked pair that
+                            // has no cards exiled with it (cannot see either the recipient's old
+                            // linked exiles or the donor's linked exiles).
+                            self.characteristics.linked_exiles.remove(&recv_id);
                             created.push(effect);
                         }
                         self.emit_from(
@@ -3346,7 +3368,24 @@ impl EffectWindow {
             {
                 Ok(StepOutcome::Next(Instruction::ZoneOp(spec)))
             }
-            Instruction::ZoneOp(spec) => self.execute_zone_op(ctx, entry, index, &spec),
+            Instruction::ZoneOp(spec) => {
+                if let Some(frame) = self.graveyard_aura_entry_frame()? {
+                    if frame.domain.is_empty() {
+                        self.settled_entry_destinations.remove(&frame.object);
+                        self.prospective_entry_copies.remove(&frame.object);
+                        self.prospective_entry_controllers.remove(&frame.object);
+                        self.prospective_devour_counters.remove(&frame.object);
+                        self.prospective_amplify_counters.remove(&frame.object);
+                        self.prospective_as_enters_counters.remove(&frame.object);
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::LinkedAuraChoice(
+                        frame,
+                    )));
+                }
+                self.execute_zone_op(ctx, entry, index, &spec)
+            }
             Instruction::ApplyContinuous(spec) => {
                 self.execute_apply_continuous(ctx, entry, index, &spec)
             }
@@ -3538,16 +3577,31 @@ impl EffectWindow {
                 .card_types
                 .extend(exceptions.extra_types.iter().copied());
         }
+        let has_creature_subtypes = copied.card_types.contains(&CardType::Creature)
+            || copied.card_types.contains(&CardType::Kindred);
+        let has_artifact_subtypes = copied.card_types.contains(&CardType::Artifact);
         if exceptions.replace_subtypes {
-            copied.creature_subtypes = exceptions.extra_creature_subtypes.clone();
-            copied.artifact_subtypes = exceptions.extra_artifact_subtypes.clone();
+            if has_creature_subtypes {
+                copied.creature_subtypes = exceptions.extra_creature_subtypes.clone();
+            } else {
+                copied.creature_subtypes.clear();
+            }
+            if has_artifact_subtypes {
+                copied.artifact_subtypes = exceptions.extra_artifact_subtypes.clone();
+            } else {
+                copied.artifact_subtypes.clear();
+            }
         } else {
-            copied
-                .artifact_subtypes
-                .extend(exceptions.extra_artifact_subtypes.iter().copied());
-            copied
-                .creature_subtypes
-                .extend(exceptions.extra_creature_subtypes.iter().copied());
+            if has_artifact_subtypes {
+                copied
+                    .artifact_subtypes
+                    .extend(exceptions.extra_artifact_subtypes.iter().copied());
+            }
+            if has_creature_subtypes {
+                copied
+                    .creature_subtypes
+                    .extend(exceptions.extra_creature_subtypes.iter().copied());
+            }
         }
         copied
             .printed_keywords
@@ -3620,6 +3674,23 @@ impl EffectWindow {
                 );
                 next_stat = next_stat.saturating_add(1);
             }
+        }
+        // CR 707.8a / 707.9b: When creating a double-faced token copy, copy exceptions also
+        // modify the back face's copiable values (for permanent back faces).
+        if let Some(back) = copied.transform_back.as_deref_mut()
+            && back.permanent().is_some()
+        {
+            self.apply_copy_exceptions_with_entry(back, exceptions, None, resolving_entry);
+        }
+        if let Some(back) = copied.nightbound_back.as_deref_mut()
+            && back.permanent().is_some()
+        {
+            self.apply_copy_exceptions_with_entry(back, exceptions, None, resolving_entry);
+        }
+        if let Some(back) = copied.modal_back.as_deref_mut()
+            && back.permanent().is_some()
+        {
+            self.apply_copy_exceptions_with_entry(back, exceptions, None, resolving_entry);
         }
     }
 

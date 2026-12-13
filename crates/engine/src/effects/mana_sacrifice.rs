@@ -51,10 +51,18 @@ impl EffectWindow {
             (ManaParent::Priority, false) => next
                 .window
                 .record_mana_action(next.window.revision(), actor)?,
-            (ManaParent::Casting(entry) | ManaParent::Recovery(_, entry), true) => next
+            (ManaParent::Recovery(_, None), true) => next.window.record_recovery_multi_tap_action(
+                next.window.revision(),
+                actor,
+                &[source.id()],
+            )?,
+            (ManaParent::Recovery(_, None), false) => next
+                .window
+                .record_recovery_mana_action(next.window.revision())?,
+            (ManaParent::Casting(entry) | ManaParent::Recovery(_, Some(entry)), true) => next
                 .window
                 .record_resolution_tap(next.window.revision(), *entry, actor, source.id())?,
-            (ManaParent::Casting(entry) | ManaParent::Recovery(_, entry), false) => next
+            (ManaParent::Casting(entry) | ManaParent::Recovery(_, Some(entry)), false) => next
                 .window
                 .record_resolution_mana_action(next.window.revision(), *entry)?,
             (ManaParent::Payment(work), true) => next.window.record_resolution_tap(
@@ -64,6 +72,15 @@ impl EffectWindow {
                 source.id(),
             )?,
             (ManaParent::Payment(work), false) => next
+                .window
+                .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
+            (ManaParent::LibraryTop(work), true) => next.window.record_resolution_tap(
+                next.window.revision(),
+                work.cursor.entry,
+                actor,
+                source.id(),
+            )?,
+            (ManaParent::LibraryTop(work), false) => next
                 .window
                 .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
         };
@@ -354,6 +371,7 @@ impl EffectWindow {
                     ManaParent::Payment(parent) => {
                         Some(PendingWork::ResolutionPayment(Box::new(parent)))
                     }
+                    ManaParent::LibraryTop(work) => Some(PendingWork::LibraryTop(work)),
                 };
                 Ok(ManaActivationResult::Complete { production })
             }

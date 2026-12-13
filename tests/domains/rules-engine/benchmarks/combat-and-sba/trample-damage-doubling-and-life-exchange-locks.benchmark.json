@@ -3,7 +3,7 @@
   "id": "combat-and-sba/trample-damage-doubling-and-life-exchange-locks",
   "title": "Trample assignment under damage doublers (Overblaze + Body of Knowledge) and life-total exchanges under can't-gain-life locks",
   "category": "combat-and-sba",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

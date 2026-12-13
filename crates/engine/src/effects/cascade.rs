@@ -19,10 +19,9 @@ impl CascadeBatch {
     }
 }
 impl EffectWindow {
-    pub(super) fn stack_spell_mana_value(
-        &self,
-        object: ObjectId,
-    ) -> Result<RulesInteger, EffectError> {
+    /// Return the CR 202.3e mana value of a spell object currently on the stack,
+    /// including chosen X values and face-down/transformed adjustments.
+    pub fn stack_spell_mana_value(&self, object: ObjectId) -> Result<RulesInteger, EffectError> {
         let card = self
             .window
             .cards()
@@ -35,7 +34,11 @@ impl EffectWindow {
             let program = self
                 .copiable_program(object)
                 .ok_or(EffectError::InconsistentProgram)?;
-            let fixed = if card.transformed() {
+            let fixed = if card.transformed()
+                && card
+                    .front_program(&self.programs)
+                    .is_some_and(|front| front.modal_back.is_none())
+            {
                 card.front_program(&self.programs)
                     .map(Program::mana_value)
                     .ok_or(EffectError::InconsistentProgram)?

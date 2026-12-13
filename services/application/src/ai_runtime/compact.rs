@@ -1279,7 +1279,7 @@ fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMo
             PlayerPromptDomain::Text { .. }
             | PlayerPromptDomain::Artist
             | PlayerPromptDomain::ArtistExcluding { .. } => SchemaMode::DecisionPromptText,
-            PlayerPromptDomain::Targets { .. } => SchemaMode::DecisionOnly,
+            PlayerPromptDomain::Targets { .. } => SchemaMode::DecisionPromptTargets,
         },
     }
 }
@@ -1339,6 +1339,7 @@ enum SchemaMode {
     DecisionPromptPartition,
     DecisionPromptDistribution,
     DecisionPromptText,
+    DecisionPromptTargets,
     PriorityOnly,
 }
 
@@ -1638,6 +1639,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         )],
     );
     let prompt_reply_text = variant("text", vec![("value", s())]);
+    let prompt_reply_targets = variant("targets", vec![("targets", arr(target.clone(), 1000))]);
     let prompt_reply_all = json!({
         "anyOf": [
             prompt_reply_objects.clone(),
@@ -1648,6 +1650,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             prompt_reply_partition.clone(),
             prompt_reply_distribution.clone(),
             prompt_reply_text.clone(),
+            prompt_reply_targets.clone(),
         ]
     });
     let choice_prompt = |reply: Value| variant("prompt-choice", vec![("reply", reply)]);
@@ -2075,6 +2078,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             choose_with(choice_prompt(prompt_reply_distribution))
         }
         SchemaMode::DecisionPromptText => choose_with(choice_prompt(prompt_reply_text)),
+        SchemaMode::DecisionPromptTargets => choose_with(choice_prompt(prompt_reply_targets)),
         SchemaMode::PriorityOnly => json!({ "anyOf": priority_variants }),
         SchemaMode::All => {
             let mut all = priority_variants;

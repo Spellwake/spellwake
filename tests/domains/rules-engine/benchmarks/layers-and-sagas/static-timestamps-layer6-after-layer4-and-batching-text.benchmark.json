@@ -3,7 +3,7 @@
   "id": "layers-and-sagas/static-timestamps-layer6-after-layer4-and-batching-text",
   "title": "Static vs triggered Layer 6 timestamps (Kenrith's Transformation), Layer 4 surviving Layer 6 removal (Dryad + Curious Colossus vs Song of the Dryads), and batching reminder text",
   "category": "layers-and-sagas",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

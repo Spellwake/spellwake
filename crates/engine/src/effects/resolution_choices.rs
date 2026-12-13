@@ -202,9 +202,10 @@ impl ResolutionPaymentWork {
 pub(super) enum ManaParent {
     CombatPayment(Box<crate::combat::CombatCursor>),
     Casting(StackEntryId),
-    Recovery(CastRecoveryFrame, StackEntryId),
+    Recovery(CastRecoveryFrame, Option<StackEntryId>),
     Priority,
     Payment(ResolutionPaymentWork),
+    LibraryTop(Box<LibraryTopWork>),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ManaColorWork {
@@ -313,7 +314,10 @@ impl EffectWindow {
             return Some(frame);
         }
         match self.pending_work.as_ref() {
-            Some(PendingWork::Combat(cursor)) if cursor.attack_payment.is_some() => {
+            Some(PendingWork::Combat(cursor))
+                if cursor.attack_payment.is_some()
+                    || matches!(cursor.frame, CombatDecision::Attackers(_)) =>
+            {
                 match &cursor.frame {
                     CombatDecision::Attackers(frame) => Some(EffectDecision::Combat(
                         CombatDecision::Attackers(frame.at_revision(self.revision)),
@@ -419,7 +423,8 @@ impl EffectWindow {
                 ManaParent::Priority
                 | ManaParent::CombatPayment(_)
                 | ManaParent::Casting(_)
-                | ManaParent::Recovery(_, _) => return None,
+                | ManaParent::Recovery(_, _)
+                | ManaParent::LibraryTop(_) => return None,
             },
             None
             | Some(
@@ -924,19 +929,23 @@ impl EffectWindow {
                     .ok_or(EffectError::InvalidResolvingPlayer)?
             }
             ResolvingPlayer::DefendingPlayer => {
-                let combat = self
-                    .combat
-                    .as_ref()
-                    .ok_or(EffectError::InvalidResolvingPlayer)?;
                 let src_opt = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
                     | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
                     _ => None,
                 };
-                src_opt
-                    .and_then(|src| combat.attacker(src).map(|a| a.defender()))
-                    .or_else(|| combat.attackers().next().map(|a| a.defender()))
-                    .ok_or(EffectError::InvalidResolvingPlayer)?
+                if let Some(combat) = self.combat.as_ref()
+                    && let Some(defender) = src_opt
+                        .and_then(|src| combat.attacker(src).map(|a| a.defender()))
+                        .or_else(|| combat.attackers().next().map(|a| a.defender()))
+                {
+                    defender
+                } else {
+                    self.resolving_player_identity_at(
+                        ResolvingPlayer::UniqueRelatedPlayer,
+                        selection_cursor,
+                    )?
+                }
             }
             ResolvingPlayer::ChosenPlayer => selection_cursor
                 .or_else(|| self.resolution_cursor())
@@ -1508,8 +1517,28 @@ impl EffectWindow {
                 }
                 _ => Ok(true),
             },
-            Instruction::DrawCards(_)
-            | Instruction::BranchCondition { .. }
+            Instruction::DrawCards(spec) => {
+                let Some(entry) = self.window.resolving() else {
+                    return Ok(true);
+                };
+                let players = self.eval_player_selector_at(
+                    entry.controller(),
+                    Some(entry),
+                    &spec.players,
+                    self.resolution_cursor(),
+                )?;
+                if players.is_empty() {
+                    return Ok(true);
+                }
+                for player in players {
+                    let (_, _, prohibited) = self.draw_replacers(player, &1.into())?;
+                    if prohibited {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            Instruction::BranchCondition { .. }
             | Instruction::ForEach { .. }
             | Instruction::ForEachPlayerQuery { .. }
             | Instruction::BindEnv { .. }
@@ -2069,10 +2098,18 @@ impl EffectWindow {
             })));
             return Ok(self.pending_resolution_decision());
         }
-        if !entry.bought_back()
-            || (!entry.exiles_if_put_into_graveyard() && !entry.cast_from_controllers_hand())
+        let via_flashback = entry.cast_with_flashback() || entry.exiles_if_put_into_graveyard();
+        let flashback_vs_adventure = via_flashback
+            && self
+                .stack_copiable_spell_subtypes(entry.id())
+                .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Adventure));
+        // CR 702.34a: Flashback's "exile instead of putting anywhere else" always overrides Buyback
+        // (unlike Buyback + Rebound or Buyback + non-Flashback graveyard-exile permissions).
+        let buyback_competes = entry.bought_back() && !entry.cast_with_flashback();
+        if (!buyback_competes && !flashback_vs_adventure)
+            || (!via_flashback && !entry.cast_from_controllers_hand())
             || !matches!(self.payloads.get(&entry.id()),Some(StackPayload::Instructions(payload)) if payload.rebound_over_buyback.is_none() && !payload.exile_on_resolve)
-            || (!entry.exiles_if_put_into_graveyard() && {
+            || (!via_flashback && {
                 let eval = self.evaluated_characteristics()?;
                 !eval.get(*object).is_some_and(|c| {
                     c.has_keyword(KeywordAbility::Rebound)
@@ -2375,16 +2412,24 @@ impl EffectWindow {
 
     pub(super) fn mana_activation_parent(&self, actor: SeatId) -> Result<ManaParent, EffectError> {
         if let Some(PendingWork::Combat(cursor)) = &self.pending_work
-            && (cursor.attack_payment.is_some() || cursor.block_payment.is_some())
+            && (cursor.attack_payment.is_some()
+                || cursor.block_payment.is_some()
+                || matches!(cursor.frame, crate::combat::CombatDecision::Attackers(_)))
         {
             if cursor.frame.chooser() != actor {
                 return Err(EffectError::WrongChooser);
             }
             return Ok(ManaParent::CombatPayment(Box::new(cursor.clone())));
         }
+        if let Some(PendingWork::LibraryTop(work)) = &self.pending_work {
+            if !work.allows_mana_actor(actor, self.revision) {
+                return Err(EffectError::WrongChooser);
+            }
+            return Ok(ManaParent::LibraryTop(work.clone()));
+        }
 
         if let Some(PendingWork::CastRecovery(frame)) = &self.pending_work {
-            if frame.chooser != actor {
+            if frame.caster() != actor {
                 return Err(EffectError::WrongChooser);
             }
             let parent = self
@@ -2682,31 +2727,122 @@ impl EffectWindow {
                         }) {
                             return Err(EffectError::IllegalTarget);
                         }
-                        let (cast, _, journal) = next
-                            .cast_in_context(
-                                next.revision,
-                                actor,
-                                offer.spell,
-                                target,
-                                payment,
+                        let play_suspended_land = offer.ability
+                            == crate::effects::ExileCastAbility::Suspend
+                            && next.copiable_program(offer.spell).is_some_and(|program| {
+                                program.has_type(CardType::Land)
+                                    || (payment.modal_back
+                                        && program
+                                            .modal_back
+                                            .as_deref()
+                                            .is_some_and(|b| b.has_type(CardType::Land)))
+                            });
+                        if play_suspended_land {
+                            // CR 702.62a / CR 305.2 / CR 305.3 / CR 305.9 / CR 712.12:
+                            // A suspended land (or MDFC land back face) is played as a land
+                            // during resolution of the suspend trigger, consuming a land play
+                            // for the turn and never gaining suspend's haste.
+                            if actor != next.window.active_player() {
+                                return Err(EffectError::IllegalOptionalEffect);
+                            }
+                            let allowance = next.land_play_allowance(actor)?;
+                            if let Some(t) = turn {
+                                t.record_land_play(&allowance)
+                                    .map_err(|_| EffectError::IllegalOptionalEffect)?;
+                            } else {
+                                let played = next
+                                    .characteristics
+                                    .lands_played_this_turn
+                                    .get(&actor)
+                                    .copied()
+                                    .unwrap_or(0);
+                                if RulesInteger::from(i64::from(played)) >= allowance {
+                                    return Err(EffectError::IllegalOptionalEffect);
+                                }
+                            }
+                            let before_land = next.rules_snapshot(turn)?;
+                            let (window, mut record) =
+                                next.window.record_land_play_during_resolution(
+                                    next.window.revision(),
+                                    actor,
+                                    offer.spell,
+                                    ObjectDestination::Battlefield { controller: actor },
+                                )?;
+                            next.window = window;
+                            let is_mdfc_land_back = payment.modal_back
+                                && next.copiable_program(record.after.id()).is_some_and(|p| {
+                                    p.modal_back
+                                        .as_deref()
+                                        .is_some_and(|b| b.has_type(CardType::Land))
+                                });
+                            if is_mdfc_land_back {
+                                let _ =
+                                    next.window.set_transformed_in_zone(record.after.id(), true);
+                                if let Some(updated) =
+                                    next.window.cards().get(record.after.id()).cloned()
+                                {
+                                    record.after = updated;
+                                }
+                            }
+                            let count = next
+                                .characteristics
+                                .lands_played_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *count = count.saturating_add(1);
+                            next.resolution_land_plays_consumed.push(actor);
+                            let movement = crate::object_identity::ObjectMovement {
+                                before: record.before.clone(),
+                                after: record.after.clone(),
+                            };
+                            next.characteristics
+                                .register_battlefield_entry(record.after.id())?;
+                            next.emit_from(
+                                crate::occurrence::EventCause::Instruction {
+                                    entry: frame.entry,
+                                    instruction: frame.instruction,
+                                },
+                                &before_land,
                                 turn,
-                                Some(ResolvingCast {
-                                    parent: frame.entry,
-                                    kind: offer.ability,
-                                    mana_abilities: &mana_abilities,
-                                    immediate_override: None,
-                                }),
-                            )?
-                            .into_parts();
-                        let cast_entry_id = cast.window.entries().last().map(|e| e.id());
-                        next = cast;
-                        if let Some(cast_entry_id) = cast_entry_id {
-                            work.cursor
-                                .results
-                                .cast_stack_entries_this_resolution
-                                .push(cast_entry_id);
+                                &mut append,
+                                |previous, current, controllers| {
+                                    Ok(vec![zone_occurrence_at(
+                                        previous,
+                                        current,
+                                        &movement,
+                                        crate::occurrence::ZoneReason::LandPlay,
+                                        controllers,
+                                    )?])
+                                },
+                            )?;
+                        } else {
+                            let (cast, _, journal) = next
+                                .cast_in_context(
+                                    next.revision,
+                                    actor,
+                                    offer.spell,
+                                    target,
+                                    payment,
+                                    turn,
+                                    Some(ResolvingCast {
+                                        parent: frame.entry,
+                                        kind: offer.ability,
+                                        mana_abilities: &mana_abilities,
+                                        immediate_override: None,
+                                        chooser_override: None,
+                                    }),
+                                )?
+                                .into_parts();
+                            let cast_entry_id = cast.window.entries().last().map(|e| e.id());
+                            next = cast;
+                            if let Some(cast_entry_id) = cast_entry_id {
+                                work.cursor
+                                    .results
+                                    .cast_stack_entries_this_resolution
+                                    .push(cast_entry_id);
+                            }
+                            append.append(journal);
                         }
-                        append.append(journal);
                     } else if is_madness {
                         next.finish_declined_madness(&work.cursor, &mut append)?;
                     }

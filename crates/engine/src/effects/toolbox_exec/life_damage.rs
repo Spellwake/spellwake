@@ -295,9 +295,17 @@ impl EffectWindow {
                         (self.life.get(p1).cloned(), self.life.get(p2).cloned())
                 {
                     let evaluated = self.evaluated_characteristics()?;
-                    let prohibited = self.life_gain_prohibitions(&evaluated)?;
-                    let blocked = (l2 > l1 && prohibited.contains(&p1))
-                        || (l1 > l2 && prohibited.contains(&p2));
+                    let gain_prohibited = self.life_gain_prohibitions(&evaluated)?;
+                    let loss_prohibited = self.life_loss_prohibitions();
+                    let cant_change = self.life_total_cant_change_players(&evaluated);
+                    // CR 119.7 / 701.12a: An exchange is atomic; if either player cannot gain,
+                    // lose, or change their life total as required, neither life total changes.
+                    let blocked = (l1 != l2
+                        && (cant_change.contains(&p1) || cant_change.contains(&p2)))
+                        || (l2 > l1
+                            && (gain_prohibited.contains(&p1) || loss_prohibited.contains(&p2)))
+                        || (l1 > l2
+                            && (gain_prohibited.contains(&p2) || loss_prohibited.contains(&p1)));
                     if !blocked {
                         self.adjust_players_at_cut(
                             entry.id(),
@@ -3101,6 +3109,7 @@ impl EffectWindow {
 
                 // Clear all transient/game-scoped state for the restarted game.
                 let preserve_damage_track = self.characteristics.track_damage_dealt_by;
+                let preserve_commander_cards = self.characteristics.commander_cards.clone();
                 let preserve_commander_colors =
                     self.characteristics.commander_chosen_colors.clone();
                 let preserve_nonlegendary_creature_names = self
@@ -3109,6 +3118,7 @@ impl EffectWindow {
                     .clone();
                 *self.characteristics = crate::characteristics::CharacteristicState::default();
                 self.characteristics.track_damage_dealt_by = preserve_damage_track;
+                self.characteristics.commander_cards = preserve_commander_cards;
                 self.characteristics.commander_chosen_colors = preserve_commander_colors;
                 self.characteristics.nonlegendary_creature_card_names =
                     preserve_nonlegendary_creature_names;
@@ -3142,6 +3152,7 @@ impl EffectWindow {
                 self.triggers.clear_waiting_at_end_turn();
                 self.current_turn_number = 1;
                 self.cards_drawn_this_turn.clear();
+                self.characteristics.objects_drawn_this_turn.clear();
                 self.extra_draws_this_turn.clear();
                 self.creatures_died_this_turn = 0.into();
                 self.token_creators_this_turn.clear();
@@ -3156,6 +3167,8 @@ impl EffectWindow {
                 self.state_tracks = Default::default();
                 self.contraption_sprockets.clear();
                 self.crank_counters.clear();
+                self.revealed_companions.clear();
+                self.used_companion_action.clear();
                 self.characteristics.turns_started_by_seat.clear();
                 self.characteristics
                     .turns_started_by_seat
@@ -4191,7 +4204,9 @@ impl EffectWindow {
             }
             PlayerMutation::LibraryTop(_)
             | PlayerMutation::Designation(
-                PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou,
+                PlayerDesignationOp::TakeInitiative
+                | PlayerDesignationOp::CompleteDungeon(_)
+                | PlayerDesignationOp::RingTemptsYou,
             )
             | PlayerMutation::VentureIntoDungeon { .. }
             | PlayerMutation::ChooseOneLastMoved
@@ -4767,6 +4782,7 @@ impl EffectWindow {
                                 one_shot_group: None,
                                 alt_cost: None,
                                 exile_if_would_go_to_graveyard: false,
+                                cost_reduction: None,
                             });
                             granted_ids.push(new_id);
                         }

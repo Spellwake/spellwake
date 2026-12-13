@@ -299,7 +299,12 @@ impl EffectWindow {
             .modes
             .get(&selected.id)
         {
-            let ActivationOrigin::Modal(chosen_modes) = &origin else {
+            let (ActivationOrigin::Modal(chosen_modes)
+            | ActivationOrigin::ModalWithCostObjects {
+                modes: chosen_modes,
+                ..
+            }) = &origin
+            else {
                 return Err(EffectError::InvalidCastResource);
             };
             let used_modes: Option<&BTreeSet<u8>> = match spec.uniqueness {
@@ -420,7 +425,10 @@ impl EffectWindow {
             }
             Some((body, segments, choices, extra_cost, mode_multi))
         } else {
-            if matches!(origin, ActivationOrigin::Modal(_)) {
+            if matches!(
+                origin,
+                ActivationOrigin::Modal(_) | ActivationOrigin::ModalWithCostObjects { .. }
+            ) {
                 return Err(EffectError::InvalidCastResource);
             }
             None
@@ -439,6 +447,7 @@ impl EffectWindow {
                 ActivationOrigin::Untargeted => &empty,
                 ActivationOrigin::Targeted(target) => std::slice::from_ref(target),
                 ActivationOrigin::Modal(_)
+                | ActivationOrigin::ModalWithCostObjects { .. }
                 | ActivationOrigin::SlotTargets { .. }
                 | ActivationOrigin::SelectedCost { .. }
                 | ActivationOrigin::Contributors(_)
@@ -1925,7 +1934,8 @@ impl EffectWindow {
                         }
                     }
                 }
-                (ActivationOrigin::Modal(_), _) if modal_activation.is_some() => {}
+                (ActivationOrigin::Modal(_) | ActivationOrigin::ModalWithCostObjects { .. }, _)
+                    if modal_activation.is_some() => {}
                 (ActivationOrigin::SlotTargets { .. } | ActivationOrigin::Untargeted, _)
                     if multi_target_activation.is_some() => {}
                 (
@@ -2412,7 +2422,8 @@ impl EffectWindow {
                         }
                     }
                 }
-                ActivationOrigin::Modal(modes) => {
+                ActivationOrigin::Modal(modes)
+                | ActivationOrigin::ModalWithCostObjects { modes, .. } => {
                     for mode in modes {
                         if let Some(TargetRef::Object(id)) = mode.target {
                             targeted_objects.insert(id);
@@ -2575,7 +2586,8 @@ impl EffectWindow {
                             } => {
                                 targeted_objects.push(*id);
                             }
-                            ActivationOrigin::Modal(modes) => {
+                            ActivationOrigin::Modal(modes)
+                            | ActivationOrigin::ModalWithCostObjects { modes, .. } => {
                                 for mode in modes {
                                     if let Some(crate::targets::TargetRef::Object(id)) = mode.target
                                     {
@@ -3612,7 +3624,11 @@ impl EffectWindow {
             .activation_tables
             .modes
             .get(&selected.id)
-            && let ActivationOrigin::Modal(chosen_modes) = &origin
+            && let ActivationOrigin::Modal(chosen_modes)
+            | ActivationOrigin::ModalWithCostObjects {
+                modes: chosen_modes,
+                ..
+            } = &origin
         {
             match spec.uniqueness {
                 crate::program::ModalUniqueness::OncePerTurn => {
@@ -3859,6 +3875,7 @@ impl EffectWindow {
         if !extra_activation_costs.is_empty() {
             let extra_selected: &[ObjectId] = match &origin {
                 ActivationOrigin::SelectedCost { objects, .. }
+                | ActivationOrigin::ModalWithCostObjects { objects, .. }
                     if !selected.source_cost.uses_selected_cost_origin() =>
                 {
                     objects.as_slice()
@@ -3934,6 +3951,7 @@ impl EffectWindow {
         if !put_zone_costs.is_empty() {
             let mut sel_cursor: &[ObjectId] = match &origin {
                 ActivationOrigin::SelectedCost { objects, .. }
+                | ActivationOrigin::ModalWithCostObjects { objects, .. }
                     if !selected.source_cost.uses_selected_cost_origin() =>
                 {
                     objects.as_slice()
@@ -4220,8 +4238,17 @@ impl EffectWindow {
                     }
                     if after.is_positive() {
                         counters.insert(source, after.clone());
+                        if kind.keyword_counter_ability().is_some() {
+                            let _ = next
+                                .characteristics
+                                .refresh_keyword_counter_grant(entry, source, kind);
+                        }
                     } else {
                         counters.remove(&source);
+                        if kind.keyword_counter_ability().is_some() {
+                            next.characteristics
+                                .clear_keyword_counter_grant(source, kind);
+                        }
                     }
                     let occurrence = match kind {
                         CounterKind::Charge => {
@@ -4373,6 +4400,7 @@ impl EffectWindow {
             ActivationOrigin::SelectedCost { objects, .. }
             | ActivationOrigin::SelectedCostWithTargets { objects, .. }
             | ActivationOrigin::SlotTargets { objects, .. }
+            | ActivationOrigin::ModalWithCostObjects { objects, .. }
                 if !matches!(selected.source_cost, SourceCost::TapPermanents { .. })
                     && (selected.source_cost.uses_selected_cost_origin()
                         || matches!(
@@ -4635,7 +4663,8 @@ impl EffectWindow {
         let cost_taps = if let ActivationOrigin::Contributors(mut objects)
         | ActivationOrigin::SelectedCost { mut objects, .. }
         | ActivationOrigin::SelectedCostWithTargets { mut objects, .. }
-        | ActivationOrigin::SlotTargets { mut objects, .. } = origin
+        | ActivationOrigin::SlotTargets { mut objects, .. }
+        | ActivationOrigin::ModalWithCostObjects { mut objects, .. } = origin
             && (selected.source_cost.power_cost().is_some()
                 || matches!(selected.source_cost, SourceCost::TapPermanents { .. })
                 || (restriction
@@ -4696,8 +4725,19 @@ impl EffectWindow {
                     let after = cur.minus(&remove_amt).max(0.into());
                     if after.is_positive() {
                         map.insert(target, after);
+                        if counter_kind.keyword_counter_ability().is_some() {
+                            let _ = next.characteristics.refresh_keyword_counter_grant(
+                                entry,
+                                target,
+                                counter_kind,
+                            );
+                        }
                     } else {
                         map.remove(&target);
+                        if counter_kind.keyword_counter_ability().is_some() {
+                            next.characteristics
+                                .clear_keyword_counter_grant(target, counter_kind);
+                        }
                     }
                 }
                 Vec::new()

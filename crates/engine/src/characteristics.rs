@@ -285,6 +285,11 @@ pub(crate) struct ExtendedCharacteristicState {
     pub(crate) tabletop_hidden_objects: BTreeSet<ObjectId>,
     /// Dynamic back-face programs grafted onto transforming permanents (`Werewhat`).
     pub(crate) dynamic_back_faces: BTreeMap<ObjectId, std::sync::Arc<crate::program::Program>>,
+    /// CR 613.2b / 708.2: Custom Layer 1b face-down characteristic overrides (e.g. Cyber Conversion's
+    /// 2/2 colorless nameless Cyberman artifact creature) that are part of copiable values while face down.
+    pub(crate) face_down_overrides: BTreeMap<ObjectId, Box<crate::program::Program>>,
+    /// CR 722.3c: Prepared permanent -> exile spell-copy object exempt from CR 704.5e while prepared.
+    pub(crate) prepared_exile_copies: BTreeMap<ObjectId, ObjectId>,
     /// Active off-battlefield owned-card characteristic transforms (`Bombardment`).
     pub(crate) off_battlefield_transforms: Vec<OffBattlefieldCardTransform>,
     /// Seats whose hands have been converted into ordered revealed programs (`The Grand Calcutron`).
@@ -397,6 +402,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) cards_cycled_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_sacrificed_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_drawn_this_turn_counts: BTreeMap<SeatId, u16>,
+    /// Physical `ObjectId`s currently in hand that were drawn this turn (e.g. Sylvan Library).
+    pub(crate) objects_drawn_this_turn: BTreeSet<ObjectId>,
     pub(crate) descended_this_turn: BTreeSet<SeatId>,
     pub(crate) committed_crime_this_turn: BTreeSet<SeatId>,
     pub(crate) crimes_committed_this_turn: BTreeMap<SeatId, u32>,
@@ -654,6 +661,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) creatures_left_bf_this_turn: BTreeMap<SeatId, u16>,
     /// Number of opponents' creatures exiled by each seat this turn.
     pub(crate) opponents_creatures_exiled_this_turn: BTreeMap<SeatId, u16>,
+    /// Total mana spent by each seat to cast spells this turn (CR 700.13 Expend).
+    pub(crate) spell_mana_spent_this_turn: BTreeMap<SeatId, u64>,
     /// Amount of energy counters paid or lost by each seat this turn.
     pub(crate) energy_paid_or_lost_this_turn: BTreeMap<SeatId, u16>,
     /// Total damage dealt to each player this turn.
@@ -885,6 +894,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
     pub(crate) entry_color_masks: BTreeMap<ObjectId, crate::program::ColorMask>,
+    /// Stack spell objects cast using a `FlashSacrificeAtCleanup` permission at instant speed
+    /// (e.g. Necromancy); when they enter the battlefield, register a one-shot cleanup sacrifice trigger.
+    pub(crate) flash_sac_cleanup_spells: BTreeSet<ObjectId>,
+    /// Last-known evaluated P/T of permanents immediately before leaving the battlefield
+    /// (CR 608.2h LKI for resolving ETB/death triggers whose subject already left play).
+    pub(crate) last_known_battlefield_pt: BTreeMap<ObjectId, PowerToughness>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
     pub(crate) entry_chosen_card_types: BTreeMap<ObjectId, CardType>,
     pub(crate) entry_player_option_choices: BTreeMap<(ObjectId, SeatId), u8>,
@@ -892,7 +907,8 @@ pub(crate) struct CharacteristicState {
     /// When `ArchenemyState` is present, tracks which ongoing scheme objects are currently
     /// face-up and active in the command zone (CR 904.9). `None` when no `ArchenemyState` is configured.
     pub(crate) active_ongoing_schemes: Option<BTreeSet<ObjectId>>,
-    pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
+    /// CR 123.6b: Name stickers placed on objects as `(word, optional_word_index)`.
+    pub(crate) name_stickers: BTreeMap<ObjectId, Vec<(String, Option<usize>)>>,
     /// CR 123.5b: Typed ability stickers placed on objects with CR 613.7 placement timestamps.
     pub(crate) ability_stickers:
         BTreeMap<ObjectId, Vec<(CharacteristicTimestamp, crate::program::StickerAbilityRow)>>,
@@ -1101,6 +1117,7 @@ impl Default for CharacteristicState {
             cards_cycled_this_turn: BTreeMap::new(),
             permanents_sacrificed_this_turn: BTreeMap::new(),
             cards_drawn_this_turn_counts: BTreeMap::new(),
+            objects_drawn_this_turn: BTreeSet::new(),
             descended_this_turn: BTreeSet::new(),
             committed_crime_this_turn: BTreeSet::new(),
             crimes_committed_this_turn: BTreeMap::new(),
@@ -1237,6 +1254,7 @@ impl Default for CharacteristicState {
             dealt_damage_by_source_this_game: BTreeMap::new(),
             creatures_left_bf_this_turn: BTreeMap::new(),
             opponents_creatures_exiled_this_turn: BTreeMap::new(),
+            spell_mana_spent_this_turn: BTreeMap::new(),
             energy_paid_or_lost_this_turn: BTreeMap::new(),
             damage_dealt_to_player_this_turn: BTreeMap::new(),
             noncombat_damage_dealt_to_opponents_this_turn: BTreeMap::new(),
@@ -1355,6 +1373,8 @@ impl Default for CharacteristicState {
             chosen_entry_players: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
             entry_color_masks: BTreeMap::new(),
+            flash_sac_cleanup_spells: BTreeSet::new(),
+            last_known_battlefield_pt: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
             entry_chosen_card_types: BTreeMap::new(),
             entry_player_option_choices: BTreeMap::new(),
@@ -1536,13 +1556,13 @@ impl CharacteristicState {
                     .any(|t| t.trim().eq_ignore_ascii_case("hat"))
             });
             let sticker_hat = candidate_id.is_some_and(|id| {
-                self.name_stickers
-                    .get(&id)
-                    .is_some_and(|v| v.iter().any(|s| s.to_ascii_lowercase().contains("hat")))
-                    || self
-                        .object_state_track_ints
-                        .get(&(id, "hat_sticker".to_owned()))
-                        .is_some_and(RulesInteger::is_positive)
+                self.name_stickers.get(&id).is_some_and(|v| {
+                    v.iter()
+                        .any(|(s, _)| s.to_ascii_lowercase().contains("hat"))
+                }) || self
+                    .object_state_track_ints
+                    .get(&(id, "hat_sticker".to_owned()))
+                    .is_some_and(RulesInteger::is_positive)
             });
             let has_hat = art_hat || sticker_hat;
             return Some(if negated { !has_hat } else { has_hat });
@@ -2231,6 +2251,9 @@ impl CharacteristicState {
         }
 
         if let Some(kind) = physical.face_down() {
+            if let Some(override_prog) = self.ext.face_down_overrides.get(&physical.id()) {
+                return Some((override_prog.as_ref(), None));
+            }
             return Some((kind.definition(), None));
         }
 
@@ -2316,6 +2339,9 @@ impl CharacteristicState {
         }
 
         if let Some(kind) = physical.face_down() {
+            if let Some(override_prog) = self.ext.face_down_overrides.get(&physical.id()) {
+                return Some((override_prog.as_ref(), None));
+            }
             return Some((kind.definition(), None));
         }
 
@@ -3178,6 +3204,30 @@ impl CharacteristicState {
     pub(crate) fn effect(&self, id: ContinuousEffectId) -> Option<&ResolvedContinuousEffect> {
         self.resolved.get(&id)
     }
+    /// CR 702.26d / 702.26f / 514.2: Compute the current Layer 2 controller of a phased-out
+    /// permanent from active resolved control-changing effects (falling back to its default
+    /// controller when temporary control effects like Threaten expire during cleanup).
+    pub(crate) fn resolved_controller_for_phased_out(
+        &self,
+        object: ObjectId,
+        default_controller: SeatId,
+    ) -> SeatId {
+        let mut latest: Option<(CharacteristicTimestamp, SeatId)> = None;
+        for effect in self.resolved.values() {
+            if !effect.affected.contains(&object) {
+                continue;
+            }
+            for part in &effect.parts.0 {
+                if let ResolvedPart::Control(seat) = part
+                    && latest.is_none_or(|(ts, _)| effect.timestamp >= ts)
+                {
+                    latest = Some((effect.timestamp, *seat));
+                }
+            }
+        }
+        latest.map_or(default_controller, |(_, seat)| seat)
+    }
+
     pub(crate) fn expire_departed_player_control(&mut self, players: &BTreeSet<SeatId>) {
         self.players_who_lost_game.extend(players.iter().copied());
         self.resolved.retain(|_, effect| {
@@ -3342,6 +3392,7 @@ impl CharacteristicState {
         self.dealt_combat_damage_this_turn.clear();
         self.creatures_left_bf_this_turn.clear();
         self.opponents_creatures_exiled_this_turn.clear();
+        self.spell_mana_spent_this_turn.clear();
         self.energy_paid_or_lost_this_turn.clear();
         self.damage_dealt_to_player_this_turn.clear();
         self.noncombat_damage_dealt_to_opponents_this_turn.clear();
@@ -4222,8 +4273,13 @@ impl CharacteristicState {
             .retain(|object, _| keep_entry_state(object));
         self.entry_sacrificed_counts
             .retain(|object, _| keep_entry_state(object));
-        self.entry_chosen_permanents
-            .retain(|source, chosen| keep_entry_state(source) && live.contains(chosen));
+        self.entry_chosen_permanents.retain(|source, chosen| {
+            keep_entry_state(source)
+                && (live.contains(chosen)
+                    || cards
+                        .get(*chosen)
+                        .is_some_and(|c| c.zone() == ObjectZone::Exile))
+        });
         self.phased_out_by_source
             .retain(|source, _| live.contains(source));
         self.entry_chosen_permanent_snapshots
@@ -4411,6 +4467,17 @@ impl CharacteristicState {
             !effect.affected.is_empty()
         });
         out
+    }
+
+    /// Remap resolved continuous effects targeting `from` onto `to` in-place (preserving
+    /// timestamps and ordering) when an as-enters permanent moves from stack to battlefield
+    /// so Layer 3/4/6/7 as-enters effects are already active before ETB triggers fire (CR 614.1c).
+    pub(crate) fn remap_resolved_effects_object(&mut self, from: ObjectId, to: ObjectId) {
+        for effect in self.resolved.values_mut() {
+            if effect.affected.remove(&from) {
+                effect.affected.insert(to);
+            }
+        }
     }
 
     #[must_use]

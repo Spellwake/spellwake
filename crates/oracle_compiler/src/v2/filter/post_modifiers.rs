@@ -4010,6 +4010,15 @@ pub(crate) fn parse_filter_post_modifiers(
         }
 
         // Trailing prior-action participles
+        if ts.eat_phrase(&["they", "exiled", "this", "way"])
+            || ts.eat_phrase(&["that", "player", "exiled", "this", "way"])
+        {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::ExiledThisWay,
+            ));
+            flt.flags = flt.flags.union(FilterFlags::EXILED_BY_ACTING_PLAYER);
+            continue;
+        }
         if let Some(kind) = eat_phrase_table(ts, PRIOR_ACTION_TAIL) {
             flt.predicates
                 .push(FilterPredicate::AffectedByPriorAction(kind));

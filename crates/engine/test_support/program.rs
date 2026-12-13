@@ -9862,6 +9862,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     filter,
                     life,
                     color,
+                    ..
                 } => json!({
                     "kind": "OptionalPayLifeColorDiscount",
                     "filter": format!("{filter:?}"),
@@ -10453,8 +10454,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     counter_kind,
                     add,
                     multiply,
+                    effect_only,
                 } => {
-                    json!({"tag":"ModifyCounters","id":id.0,"selector":format!("{selector:?}"),"counter_kind":format!("{counter_kind:?}"),"add":add,"multiply":multiply})
+                    json!({"tag":"ModifyCounters","id":id.0,"selector":format!("{selector:?}"),"counter_kind":format!("{counter_kind:?}"),"add":add,"multiply":multiply,"effect_only":effect_only})
                 }
                 StaticModifierRule::ModifyTokens {
                     controller,

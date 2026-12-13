@@ -101,6 +101,19 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             }]);
         }
         ts.restore(cp);
+        // `(When|Whenever) you sacrifice (a|an|one or more) <flt> this way, <body>` (CR 603.12 reflexive trigger)
+        if ts.eat_any_phrase(&[
+            &["when", "you", "sacrifice"],
+            &["whenever", "you", "sacrifice"],
+        ]) && (ts.eat_phrase(&["one", "or", "more"]) || ts.eat_any_word(&["a", "an"]))
+            && let Ok(_flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["this", "way"])
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+        {
+            return Ok(vec![Effect::ReflexiveTrigger(body)]);
+        }
+        ts.restore(cp);
         // Leading delayed step trigger inside an effect sentence:
         // `At the beginning of combat this turn, <body>`
         if ts.eat_phrase(&["at", "the", "beginning", "of", "combat", "this", "turn"])
@@ -1415,7 +1428,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     // 8. Extended `It's` / `They're` type/color/PT/ability assertions
     {
         let cp = ts.checkpoint();
-        let subj_opt = if ts.eat_word("they're") {
+        let subj_opt = if ts.eat_word("they're") || ts.eat_phrase(&["each", "of", "them", "is"]) {
             Some(SubjectRef::Anaphora(AnaphoraRef::Them))
         } else if ts.eat_word("it's") {
             Some(SubjectRef::Anaphora(AnaphoraRef::It))
@@ -1520,14 +1533,19 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 let (add_types, colors, subtypes) =
                     eat_type_color_subtype_run(ts, true, true, true);
                 if base_pt.is_some() || !add_types.is_empty() || !subtypes.is_empty() {
+                    let mut set_name: Option<String> = None;
                     if ts.eat_word("named") {
-                        let mut nwords = 0usize;
-                        while nwords < 4
+                        let mut words_acc: Vec<String> = Vec::new();
+                        while words_acc.len() < 4
                             && let Some(w) = ts.peek_word()
                             && w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
                         {
-                            ts.next_word();
-                            nwords += 1;
+                            if let Some(word) = ts.next_word() {
+                                words_acc.push(word.to_owned());
+                            }
+                        }
+                        if !words_acc.is_empty() {
+                            set_name = Some(words_acc.join(" "));
                         }
                     }
                     let mut inline_kws = Vec::new();
@@ -1645,6 +1663,15 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                         },
                         duration.clone(),
                     ));
+                    if let Some(name) = set_name {
+                        out.push(apply_continuous(
+                            StaticAbility::SetNameStatic {
+                                subject: subj.clone(),
+                                name,
+                            },
+                            duration.clone(),
+                        ));
+                    }
                     for ab in inline_abilities {
                         out.push(mutate_obj(
                             subj.clone(),
@@ -5998,7 +6025,7 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
                     return false;
                 }
             }
-            Fp::MatchesDeckChoiceSlot(_) => {}
+            Fp::MatchesDeckChoiceSlot(_) | Fp::IsAttachedHost => {}
         }
     }
     true

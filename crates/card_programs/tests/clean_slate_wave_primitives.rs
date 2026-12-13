@@ -22512,6 +22512,21 @@ fn sticker_put_kind_filtering_triggers_only_matching_sticker_kind() {
                         ),
                     );
                 }
+                RuleFrame::PromptChoice(f)
+                    if matches!(
+                        &f.domain,
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Text { .. }
+                    ) =>
+                {
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Text(
+                                "Mind Goblin".to_owned(),
+                            ),
+                        ),
+                    );
+                }
                 other => panic!("unexpected decision after name sticker: {other:?}"),
             }
         } else {
@@ -25049,12 +25064,10 @@ fn wicker_picker_sticker_kicker_adds_cost_gives_ticket_puts_sticker_and_fails_cl
                 RuleFrame::OptionIndex(_) => {
                     game = reply(&game, DecisionReply::OptionIndex(0));
                 }
-                RuleFrame::PromptChoice(f) => {
-                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
-                        candidates,
-                        ..
-                    } = &f.domain
-                    {
+                RuleFrame::PromptChoice(f) => match &f.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, ..
+                    } => {
                         game = reply(
                             &game,
                             DecisionReply::PromptChoice(
@@ -25063,10 +25076,19 @@ fn wicker_picker_sticker_kicker_adds_cost_gives_ticket_puts_sticker_and_fails_cl
                                 ),
                             ),
                         );
-                    } else {
-                        panic!("unexpected prompt domain: {:?}", f.domain);
                     }
-                }
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Text { .. } => {
+                        game = reply(
+                            &game,
+                            DecisionReply::PromptChoice(
+                                spellwake_engine::toolbox::PromptChoiceReply::Text(
+                                    "Mind Goblin".to_owned(),
+                                ),
+                            ),
+                        );
+                    }
+                    other => panic!("unexpected prompt domain: {other:?}"),
+                },
                 _ => {
                     game = pass(&game);
                 }
@@ -31478,6 +31500,7 @@ fn imprison_this_insolent_wretch_chosen_player_selector_lowers_and_enforces() {
                                     counter_kind: None,
                                     add: 1,
                                     multiply: 1,
+                                    effect_only: false,
                                 },
                             },
                         ),

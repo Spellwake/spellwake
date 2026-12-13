@@ -1053,7 +1053,13 @@ impl EffectWindow {
 
         // A player never has to pay to satisfy a requirement. Voluntary paid declarations
         // can satisfy at least as many requirements as the best unrestricted free one.
-        if !frame.capped_defenders.is_empty() {
+        // When defender caps OR player-level "must attack with at least one" requirements
+        // coexist with per-creature requirements (e.g. Goad + Trove of Temptation, CR 508.1d),
+        // defer to global requirement maximization instead of independent per-creature pruning.
+        if !frame.capped_defenders.is_empty()
+            || (!frame.must_attack_with_at_least_one.is_empty()
+                && scores.values().flatten().any(|(_, score)| *score > 0))
+        {
             if single_attacker {
                 frame.limit_to_one_attacker(&BTreeSet::new());
             }

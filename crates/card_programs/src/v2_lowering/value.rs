@@ -343,6 +343,24 @@ pub(crate) fn lower_value_object_ref(
                     && ctx.last_moved_binding.is_none()
                 {
                     Ok(ValueObjectRef::LastAmassedArmy)
+                } else if ctx.last_sacrificed_selected_cost
+                    && !ctx.has_object_target
+                    && ctx.last_moved_binding.is_none()
+                    && matches!(
+                        anaph,
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::It
+                    )
+                {
+                    if matches!(anaph, v2::AnaphoraRef::ThatCreature) {
+                        Ok(ValueObjectRef::SacrificedCreature)
+                    } else {
+                        Ok(ValueObjectRef::SacrificedPermanent)
+                    }
                 } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
                 } else if let Some(slot) = ctx.last_moved_binding {
@@ -3219,6 +3237,13 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
+            if ctx.in_mana_spent_branch {
+                return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellManaSpent
+                } else {
+                    EventValueKind::ManaSpentToCast
+                }));
+            }
             if ctx.had_counters_target {
                 return Ok(EngineValueExpr::CounterCount {
                     subject: CounterSubjectRef::TargetObject,
@@ -3254,7 +3279,11 @@ fn lower_prior_action_count(
                     Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
                 } else if matches!(
                     ctx.trigger_event_kind,
-                    Some(TriggerEventKind::Counter | TriggerEventKind::SpellCast)
+                    Some(
+                        TriggerEventKind::Counter
+                            | TriggerEventKind::SpellCast
+                            | TriggerEventKind::StatusChange
+                    )
                 ) {
                     Ok(EngineValueExpr::EventValue(
                         EventValueKind::TriggerEventCount,
@@ -3301,7 +3330,13 @@ fn lower_prior_action_count(
             EventValueKind::DamagePreventedThisWay,
         )),
         v2::PriorActionKind::DealtDamageThisWay => {
-            if ctx.last_damage_was_self {
+            if ctx.in_mana_spent_branch {
+                Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellManaSpent
+                } else {
+                    EventValueKind::ManaSpentToCast
+                }))
+            } else if ctx.last_damage_was_self {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::DamageDealtThisResolution,
                 ))

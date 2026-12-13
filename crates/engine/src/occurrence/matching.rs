@@ -675,6 +675,30 @@ fn check_intervening_if_with_ctx(
         return true;
     };
     let (trigger_subject, related_player, defending_player) = event_ctx;
+    // CR 603.10a / 122.8: Leaves-the-battlefield intervening-if conditions like The Ozolith's
+    // "if it had counters on it" must observe the departing permanent's pre-departure counters
+    // before `retain_live` clears battlefield counter maps.
+    let lki_state = match occurrence_value {
+        RulesOccurrence::ZoneChange(change)
+            if trigger_subject == Some(change.before.object.id())
+                || trigger_subject == Some(change.after.object.id()) =>
+        {
+            change
+                .before
+                .battlefield_all_counters
+                .as_ref()
+                .filter(|m| !m.is_empty())
+                .map(|counters| {
+                    let mut st = after.characteristics.clone();
+                    st.last_departed_counters
+                        .insert(change.before.object.id(), counters.clone());
+                    st.last_departed_counters
+                        .insert(change.after.object.id(), counters.clone());
+                    st
+                })
+        }
+        _ => None,
+    };
     let ctx = crate::characteristics::WorldEvalCtx {
         active_player: after.window.active_player(),
         step: after.step,
@@ -683,7 +707,7 @@ fn check_intervening_if_with_ctx(
         combat: after.combat,
         cards: after.cards,
         programs: after.programs,
-        state: after.characteristics,
+        state: lki_state.as_ref().unwrap_or(after.characteristics),
         objects: &after.evaluated.objects,
         source: source.object.id(),
         controller,
@@ -4749,11 +4773,7 @@ fn match_single_trigger_event(
         } => {
             let cause_ok = !*by_controller_spell_or_ability
                 || match event_cause {
-                    EventCause::Instruction { entry, .. }
-                    | EventCause::ActivatedAbilityCost { entry, .. }
-                    | EventCause::ActivatedAbilityCompleted { entry, .. }
-                    | EventCause::CastObjectPayment { entry, .. }
-                    | EventCause::EscapePayment { entry } => after
+                    EventCause::Instruction { entry, .. } => after
                         .window
                         .entries()
                         .iter()
@@ -5140,7 +5160,10 @@ fn match_single_trigger_event(
             {
                 return Ok(());
             }
+            // CR 603.6c / 113.6k: Dies-trigger suppression (e.g. Hushbringer) only suppresses
+            // leaves-the-battlefield triggers on permanents, not graveyard triggers ("from anywhere").
             if change.before.object.zone() == ObjectZone::Battlefield
+                && source.object.zone() == ObjectZone::Battlefield
                 && dies_trigger_suppressed(before, change.before.object.id(), source.object.id())
             {
                 return Ok(());
@@ -6333,10 +6356,14 @@ fn match_single_trigger_event(
                         }
                         crate::targets::TargetRef::Stack(_) => None,
                     };
+                    let related_obj = match host_ref {
+                        crate::targets::TargetRef::Object(hid) => *hid,
+                        _ => *att_id,
+                    };
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
                         related_player: host_player.or(Some(controller)),
-                        related: TriggerRelated::ManaSource(*att_id),
+                        related: TriggerRelated::ManaSource(related_obj),
                     });
                 }
             }
@@ -7207,7 +7234,12 @@ fn match_single_trigger_event(
                             player_matches(*relation, controller, player, after)
                         }
                         PlayerTriggerAction::DiscardedMatching(filter) => {
-                            player_matches(*relation, controller, player, after)
+                            // CR 701.9c: If a discarded card moves to a hidden zone (e.g. top of
+                            // library via Library of Leng) without being revealed as part of the
+                            // discard, its characteristics are undefined and cannot satisfy a
+                            // characteristic-filtered discard trigger (e.g. Hashaton).
+                            !matches!(change.after.object.zone(), ObjectZone::Library(_))
+                                && player_matches(*relation, controller, player, after)
                                 && filter.matches_appearance_with_names(
                                     source,
                                     controller,
@@ -7229,12 +7261,13 @@ fn match_single_trigger_event(
                             player_matches(*relation, controller, player, after)
                                 && cause_controller.is_some_and(|actor| actor != player)
                                 && opt_filter.is_none_or(|filter| {
-                                    filter.matches_appearance_with_names(
-                                        source,
-                                        controller,
-                                        &change.after,
-                                        after,
-                                    )
+                                    !matches!(change.after.object.zone(), ObjectZone::Library(_))
+                                        && filter.matches_appearance_with_names(
+                                            source,
+                                            controller,
+                                            &change.after,
+                                            after,
+                                        )
                                 })
                         }
                         _ => false,
@@ -8443,10 +8476,8 @@ fn match_single_trigger_event(
             } = value
                 && (!*fully_unlocked_only || *fully_unlocked)
                 && door.is_none_or(|required| required == *half)
-                && after.evaluated.get(*object).is_some_and(|view| {
-                    subject.matches_static_characteristics(view, &BTreeSet::new(), || {
-                        Some(view.defined.mana_value.clone())
-                    })
+                && after.appearance(*object).is_some_and(|appearance| {
+                    subject.matches_appearance_with_names(source, controller, &appearance, after)
                 })
             {
                 members.push(TriggerCauseMember {
@@ -8918,6 +8949,21 @@ fn matches_cast_spell_filter(
         }
     };
     if !zone_ok {
+        return false;
+    }
+    if filter.card_only
+        && after
+            .window
+            .entries()
+            .iter()
+            .find(|entry| entry.id() == cast.entry())
+            .is_some_and(|entry| {
+                matches!(
+                    entry.kind(),
+                    crate::stack_window::StackKind::SpellCopy { .. }
+                )
+            })
+    {
         return false;
     }
     let target_shape_ok = match filter.target_shape {

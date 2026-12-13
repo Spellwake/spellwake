@@ -3,7 +3,7 @@
   "id": "casting-and-costs/villainous-choice-unless-costs-exotic-orchard-and-put-cast-play",
   "title": "Villainous choice with empty hand vs Rottenmouth Viper unless-costs, Tamiyo blocking unless-costs, Exotic Orchard CR 106.7 resolution checks, and Put vs Cast vs Play timing and land prohibitions",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {
@@ -1014,6 +1014,55 @@
           },
           {
             "alias": "swamp7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp8",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp9",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp10",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp11",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp12",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp13",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp14",
             "card": "swamp",
             "owner": "A",
             "controller": "A",

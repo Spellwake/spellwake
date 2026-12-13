@@ -79,7 +79,10 @@ pub enum ManaColorDomain {
     Among(Box<ObjectFilter>),
     ExiledWithSelf,
     OpponentsLandCouldProduce,
-    ProducedBySubject(Box<SubjectRef>),
+    ProducedBySubject {
+        subject: Box<SubjectRef>,
+        include_colorless: bool,
+    },
     /// Un-set (`The Big Top`): any color that appears on `player`'s specified garment.
     OnPlayerClothing {
         player: PlayerRef,
@@ -1251,6 +1254,7 @@ pub enum ChoiceCount {
 pub enum CharacteristicKind {
     CreatureType,
     CardType,
+    CardTypeFrom(crate::ast::CardTypeMask),
     Color,
     CardName,
     NonlandCardName,
@@ -3030,6 +3034,8 @@ pub enum EffectRestrictionNote {
     DamageCantBePreventedOrRedirected(SubjectRef),
     LandManaAbilitiesOnlyForChosenCard,
     TriggerOnceEachTurn,
+    /// CR 603.2h: `"Do this only once each turn."` limits performing the action (not triggering).
+    DoThisOnlyOnceEachTurn,
     PreventDamageInsteadThisWay {
         amount: ValueExpr,
     },
@@ -4813,6 +4819,10 @@ pub enum Replacement {
         kind: Option<CounterKind>,
         add: i16,
         factor: u8,
+        /// CR 609.1 / 614.16: `true` when the clause restricts to `"If an effect would put..."`
+        /// (e.g., Doubling Season), so non-effect turn-based actions and costs are only modified
+        /// if another effect has already modified the event.
+        effect_only: bool,
     },
     /// Playtest (`Halving Season`): if `actor` would put one or more counters on a permanent (or player), put half that many instead.
     HalveCounters {

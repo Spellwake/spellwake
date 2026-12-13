@@ -300,8 +300,13 @@ impl EffectWindow {
             let avail: Vec<u8> = (0..bodies.len())
                 .filter_map(|i| u8::try_from(i).ok())
                 .collect();
-            let picked_indices =
-                self.pick_random_mode_indices(want, &avail, spec.allow_repeat, actor);
+            let picked_indices = self.pick_random_mode_indices(
+                want,
+                &avail,
+                spec.allow_repeat,
+                actor,
+                source.object.raw(),
+            );
             let prot = super::protection::ProtectionSource::from(source).with_controller(actor);
             let mut built = Vec::with_capacity(picked_indices.len());
             for mode_idx in picked_indices {
@@ -404,6 +409,21 @@ impl EffectWindow {
                 }
             }
         }
+        // CR 115.9 / 601.2c: Enforce Flagbearer-style must-target rules for every chosen mode.
+        for m in &modes {
+            if let Some(mode_body) = bodies.get(usize::from(m.printed))
+                && !matches!(mode_body.target, crate::program::BodyTarget::None)
+            {
+                let chosen_refs: Vec<TargetRef> = targets.iter().map(|c| c.target).collect();
+                self.enforce_must_target_rules(
+                    actor,
+                    &chosen_refs,
+                    &mode_body.target,
+                    &multi_ctx.protection,
+                    current,
+                )?;
+            }
+        }
         Ok((body, modes, targets, multi_targets))
     }
 
@@ -415,6 +435,7 @@ impl EffectWindow {
         available: &[u8],
         allow_repeat: bool,
         actor: SeatId,
+        salt: u64,
     ) -> Vec<u8> {
         if available.is_empty() || count == 0 {
             return Vec::new();
@@ -426,7 +447,9 @@ impl EffectWindow {
             count.min(pool.len())
         };
         let mut out = Vec::with_capacity(target_len);
-        let mut seed = self.revision ^ u64::from(actor.0).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut seed = self.revision
+            ^ u64::from(actor.0).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ salt.wrapping_mul(0x517C_C1B7_2722_0A95);
         for _ in 0..target_len {
             if pool.is_empty() {
                 break;
@@ -521,7 +544,7 @@ impl EffectWindow {
         let effective_choices: &[CastMode] = if spec.random && !available_indices.is_empty() {
             let want = bounds.0.max(1).min(bounds.1.max(1));
             let picked =
-                self.pick_random_mode_indices(want, available_indices, spec.allow_repeat, actor);
+                self.pick_random_mode_indices(want, available_indices, spec.allow_repeat, actor, 0);
             random_choices_owned = picked
                 .into_iter()
                 .map(|mode_idx| {
@@ -875,6 +898,57 @@ impl EffectWindow {
                         target,
                     });
                     bound.push((id, body.target.clone()));
+                }
+                // CR 601.2d: Record cast-time target division for modal modes that divide counters
+                // or damage across a single non-MultiTarget target clause (e.g. Abzan Charm).
+                if let Some(ctx) = multi_ctx {
+                    let division_total: Option<u16> = body.target_division_total().or_else(|| {
+                        let expr = body.target_division_expr()?;
+                        let val = if expr.is_chosen_x() {
+                            ctx.chosen_x.cloned().unwrap_or_else(|| 0.into())
+                        } else {
+                            let wctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &ctx.evaluated.objects,
+                                source: ctx.source_ctx.id?,
+                                controller: ctx.actor,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: ctx.source_ctx.related_player,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            crate::characteristics::eval_world_value_expr(&wctx, expr)
+                        };
+                        Some(
+                            u16::try_from(val.max(0.into()).to_usize().unwrap_or(0))
+                                .unwrap_or(u16::MAX),
+                        )
+                    });
+                    if let Some(total) = division_total {
+                        let shares = ctx.target_division;
+                        if shares.is_empty() && bound.len() == 1 && total > 0 {
+                            multi_targets.target_division.insert(bound[0].0, total);
+                        } else {
+                            if shares.len() != bound.len()
+                                || shares.contains(&0)
+                                || shares.iter().map(|&share| u32::from(share)).sum::<u32>()
+                                    != u32::from(total)
+                            {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                            for ((id, _), &share) in bound.iter().zip(shares.iter()) {
+                                multi_targets.target_division.insert(*id, share);
+                            }
+                        }
+                    }
                 }
             }
             let mut bound = bound.into_iter();

@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/name-stickers-across-public-zones-and-karn-restart-companions",
   "title": "Name stickers persisting across public zones on face-down and split cards, and Karn Liberated CR 727.5 restart exemptions with Mirror Box and Loki bypassing CR 903.11a",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

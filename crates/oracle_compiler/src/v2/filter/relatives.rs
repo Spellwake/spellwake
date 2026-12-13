@@ -717,6 +717,7 @@ pub(super) fn try_parse_extended_post_modifier(
         flt.predicates.push(FilterPredicate::AffectedByPriorAction(
             PriorActionKind::ExiledThisWay,
         ));
+        flt.flags = flt.flags.union(FilterFlags::EXILED_BY_ACTING_PLAYER);
         return Ok(true);
     }
     const CTRL_BY_PHRASES: &[(&[&[&str]], ControllerRelation)] = &[

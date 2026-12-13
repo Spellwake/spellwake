@@ -157,6 +157,26 @@ pub(crate) fn lower_zone_op(
         ctx.last_player_target = Some(ResolvingPlayer::DefendingPlayer);
         ctx.bindings.that_player_selector =
             Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer));
+    } else if !ctx.in_loop_player
+        && !matches!(acc.target, BodyTarget::MultiTarget(_))
+        && (acc.target_set || matches!(subject, v2::SubjectRef::TargetObject { .. }))
+    {
+        match actor {
+            v2::PlayerRef::ItsOwner => {
+                ctx.bindings.that_player_selector =
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::TargetOwner));
+            }
+            v2::PlayerRef::ItsController => {
+                ctx.bindings.that_player_selector =
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::TargetController));
+            }
+            v2::PlayerRef::ThatSpellController => {
+                ctx.bindings.that_player_selector = Some(PlayerSelector::Resolving(
+                    ResolvingPlayer::TargetSpellController,
+                ));
+            }
+            _ => {}
+        }
     }
     if actor == v2::PlayerRef::AnyOpponent {
         effect::emit_choose_any_opponent(acc, ctx)?;
@@ -617,6 +637,13 @@ pub(crate) fn lower_zone_op(
         if sub_acc.target_set {
             return Err(LoweringError::Unsupported("v2:zone-op-loop-player-target"));
         }
+        // Accumulate moved/exiled bindings across all loop iterations so subsequent clauses
+        // ("puts all cards they exiled this way onto the battlefield") see every player's cards.
+        for ins in &mut sub_acc.instructions {
+            if let Instruction::ZoneOp(spec) = ins {
+                spec.append_bindings = true;
+            }
+        }
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(selector),
             bind_player: BindingId::LOOP_PLAYER,
@@ -1011,6 +1038,13 @@ fn lower_move(
             && let ZoneSelection::Prompt { ref chooser, .. } = built.selection
         {
             *controller = ZoneController::Player(Box::new(chooser.clone()));
+        } else if matches!(
+            actor,
+            v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::EachOtherPlayer
+        ) {
+            *controller = ZoneController::Owner;
         } else if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
             *controller = ZoneController::Player(Box::new(PlayerSelector::Resolving(rp)));
         }
@@ -4099,9 +4133,17 @@ fn build_source_and_selection(
                     v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)
                 )
             });
+        let has_exiled_this_way = f2.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        });
         let (f3, prior_action_bound) = strip_prior_action_for_binding(
             &f2,
-            ctx.last_moved_binding.is_some() && (from.is_empty() || single_hand_chosen_from),
+            (ctx.last_moved_binding.is_some()
+                || (has_exiled_this_way && ctx.last_exiled_pool_binding.is_some()))
+                && (from.is_empty() || single_hand_chosen_from),
         );
         if prior_action_bound
             && let Some(cp) = chosen_player
@@ -4378,6 +4420,8 @@ fn build_source_and_selection(
                     && ctx.last_unchosen_binding.is_some()
                 {
                     ctx.last_unchosen_binding
+                } else if has_exiled_this_way && ctx.last_exiled_pool_binding.is_some() {
+                    ctx.last_exiled_pool_binding
                 } else {
                     ctx.last_moved_binding
                 }

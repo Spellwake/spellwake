@@ -3,7 +3,7 @@
   "id": "casting-and-costs/lier-adventures-flashback-x-mv-and-life-payment-locks",
   "title": "Lier + Adventure Flashback exile choice, X mana value on stack vs Prohibit, life-cost vs life-loss under Flare of Fortitude, and Kinnan non-mana taps",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

@@ -394,7 +394,12 @@ impl EffectWindow {
         cursor: Option<&crate::effects::ResolutionCursor>,
     ) -> Result<Vec<u8>, EffectError> {
         let avail = self.available_option_indices(source_id, labels, exclude_used_on_source);
-        if spec.option_branches.len() != labels.len() || avail.len() < 2 {
+        // CR 701.55b: A player facing a villainous choice may choose an impossible option
+        // (e.g., discarding when their hand is empty), explicitly overriding CR 608.2d.
+        if spec.category == crate::toolbox::ChoiceCategory::VillainousChoice
+            || spec.option_branches.len() != labels.len()
+            || avail.len() < 2
+        {
             return Ok(avail);
         }
         let mut feasible = Vec::with_capacity(avail.len());
@@ -1087,7 +1092,11 @@ impl EffectWindow {
                 if spec.category == crate::toolbox::ChoiceCategory::SourceChosenPermanent
                     && let [chosen_id] = chosen.as_slice()
                     && self.window.cards().get(*chosen_id).is_some_and(|card| {
-                        card.zone() == crate::object_identity::ObjectZone::Battlefield
+                        matches!(
+                            card.zone(),
+                            crate::object_identity::ObjectZone::Battlefield
+                                | crate::object_identity::ObjectZone::Exile
+                        )
                     })
                     && let crate::stack_window::StackKind::ActivatedAbility { source }
                     | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()

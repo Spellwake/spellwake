@@ -328,6 +328,12 @@ impl StateTrackStore {
         self.tracks
             .retain(|key, _| !matches!(key, StateTrackKey::Object(_, k) if k == name));
     }
+
+    /// Remove all per-object track entries whose key starts with `prefix`.
+    pub fn clear_object_key_prefix(&mut self, prefix: &str) {
+        self.tracks
+            .retain(|key, _| !matches!(key, StateTrackKey::Object(_, k) if k.starts_with(prefix)));
+    }
 }
 
 /// Category of supplemental side-deck.

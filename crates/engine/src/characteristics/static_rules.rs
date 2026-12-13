@@ -621,10 +621,15 @@ pub enum SpellCostModifier {
         scale: Box<crate::program::ValueExpr>,
     },
     /// Controller may pay `life` life instead of one `color` mana while casting spells matching `filter`.
+    /// When `only_reduce_color` is `Some(c)` (e.g., after a Layer 3 color-word text change such as
+    /// Swirl the Mists rewrites `"reduces only the amount of white mana you pay"` to `"blue"` while
+    /// keeping the `{W}` mana symbol intact per CR 612.2), the reduction only reduces mana of color `c`
+    /// (reducing 0 mana when `c` does not match `color`, CR 118.7c).
     OptionalPayLifeColorDiscount {
         filter: Box<crate::program::ObjectFilter>,
         life: u8,
         color: ManaType,
+        only_reduce_color: Option<super::Color>,
     },
     /// Spells or activated/mana abilities matching `filter` require an additional non-mana cost.
     AdditionalExtraCost {
@@ -917,6 +922,9 @@ pub struct ZoneCastPermissionSpec {
     pub alt_cost: CastPermissionAltCost,
     pub enters_with_counter: Option<crate::effects::CounterKind>,
     pub exile_on_gy: bool,
+    /// When true, a permanent entering from a spell cast with this permission gains
+    /// "If this permanent would leave the battlefield, exile it instead" (e.g. The Eighth Doctor).
+    pub exile_on_leave_battlefield: bool,
     pub any_type: bool,
     /// When true on a temporary rule, target zone belongs to the bound player (e.g. Xanathar).
     pub bound_zone_owner: bool,
@@ -956,6 +964,7 @@ impl ZoneCastPermissionSpec {
             && matches!(self.alt_cost, CastPermissionAltCost::None)
             && self.enters_with_counter.is_none()
             && !self.exile_on_gy
+            && !self.exile_on_leave_battlefield
             && !self.any_type
             && !self.bound_zone_owner
             && !self.any_zone_owner
@@ -1933,12 +1942,15 @@ pub enum StaticModifierRule {
     OthersEnterWithCopyOfEachCounterKindOnSelf {
         selector: Box<PermanentSelector>,
     },
-    /// Modify counters placed on matching permanents (Hardened Scales, Benevolent Hydra, Branching Evolution).
+    /// Modify counters placed on matching permanents (Hardened Scales, Benevolent Hydra, Branching Evolution, Doubling Season).
     ModifyCounters {
         selector: Box<PermanentSelector>,
         counter_kind: Option<crate::effects::CounterKind>,
         add: u8,
         multiply: u8,
+        /// CR 609.1 / 614.16: `true` for `"If an effect would put..."` rules (e.g., Doubling Season),
+        /// which do not apply to costs or turn-based actions unless another effect already modified them.
+        effect_only: bool,
     },
     /// Modify the number of tokens created by players matching `controller` (Anointed Procession, Ojer Taq, Primal Vigor).
     ModifyTokens {
@@ -2841,6 +2853,17 @@ impl StaticContinuousAbility {
                 rule: StaticModifierRule::TabletopHonorStaticRule { .. },
                 ..
             } => false,
+            Self::Battlefield {
+                selector, parts, ..
+            } if selector.controller == super::ControllerSelector::SourceItself
+                && !parts.0.is_empty()
+                && parts
+                    .0
+                    .iter()
+                    .all(|part| matches!(part, StaticPart::Abilities(_))) =>
+            {
+                false
+            }
             Self::Battlefield { .. }
             | Self::DynamicCardCopy { .. }
             | Self::UntapRule { .. }
@@ -3160,6 +3183,146 @@ impl StaticContinuousAbility {
                     ..
                 }
         )
+    }
+
+    /// Rewrite printed color words in this static ability (CR 612.2 / Layer 3).
+    /// Colored mana symbols (`ManaCost` / `ManaType`) are NOT changed by color-word text effects.
+    pub(crate) fn rewrite_color_word_in_rule(
+        &mut self,
+        from: Option<super::Color>,
+        to: super::Color,
+    ) {
+        let rewrite_color_set = |set: &mut BTreeSet<super::Color>| match from {
+            Some(f) => {
+                if set.remove(&f) {
+                    set.insert(to);
+                }
+            }
+            None => {
+                if !set.is_empty() {
+                    set.clear();
+                    set.insert(to);
+                }
+            }
+        };
+        let rewrite_color = |c: &mut super::Color| match from {
+            Some(f) => {
+                if *c == f {
+                    *c = to;
+                }
+            }
+            None => *c = to,
+        };
+        let mana_type_to_color = |mt: ManaType| match mt {
+            ManaType::White => Some(super::Color::White),
+            ManaType::Blue => Some(super::Color::Blue),
+            ManaType::Black => Some(super::Color::Black),
+            ManaType::Red => Some(super::Color::Red),
+            ManaType::Green => Some(super::Color::Green),
+            ManaType::Colourless => None,
+        };
+        match self {
+            Self::CostModifier { modifier, .. } => match modifier {
+                SpellCostModifier::Discount { matching, .. }
+                | SpellCostModifier::Increase { matching, .. }
+                | SpellCostModifier::IncreaseMana { matching, .. }
+                | SpellCostModifier::DiscountMana { matching, .. }
+                | SpellCostModifier::DiscountHalfGeneric { matching, .. } => {
+                    matching.object.rewrite_color_word(from, to);
+                }
+                SpellCostModifier::FirstSpellRule { filter, .. }
+                | SpellCostModifier::AlternativeForMatching { filter, .. }
+                | SpellCostModifier::AlternativeForMatchingWithRider { filter, .. } => {
+                    filter.object.rewrite_color_word(from, to);
+                }
+                SpellCostModifier::OptionalPayLifeColorDiscount {
+                    filter,
+                    color,
+                    only_reduce_color,
+                    ..
+                } => {
+                    filter.rewrite_color_word(from, to);
+                    if let Some(base_color) =
+                        only_reduce_color.or_else(|| mana_type_to_color(*color))
+                    {
+                        let mut rewritten = base_color;
+                        rewrite_color(&mut rewritten);
+                        *only_reduce_color = Some(rewritten);
+                    }
+                }
+                SpellCostModifier::AdditionalExtraCost { filter, .. }
+                | SpellCostModifier::OptionalVariableManaForCounters { filter, .. } => {
+                    filter.rewrite_color_word(from, to);
+                }
+                _ => {}
+            },
+            Self::CastPermission { permission, .. } => match permission {
+                CastPermissionRule::Flash { matching, .. }
+                | CastPermissionRule::GrantSpellKeyword { matching, .. }
+                | CastPermissionRule::GrantSpellCascade { matching, .. } => {
+                    matching.object.rewrite_color_word(from, to);
+                }
+                CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(matching)
+                | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(matching) => {
+                    matching.object.rewrite_color_word(from, to);
+                }
+                CastPermissionRule::PlayLibraryTopMatching { filter, .. }
+                | CastPermissionRule::PlayLibraryTopFiltered { filter, .. }
+                | CastPermissionRule::GraveyardMatching { filter, .. }
+                | CastPermissionRule::GraveyardMatchingOwnTurn { filter, .. }
+                | CastPermissionRule::ExileMatching { filter, .. }
+                | CastPermissionRule::ExileMatchingExt { filter, .. } => {
+                    filter.rewrite_color_word(from, to);
+                }
+                _ => {}
+            },
+            Self::Battlefield { parts, .. } => {
+                for part in &mut parts.0 {
+                    if let StaticPart::Color(
+                        super::ColorOperation::Add(super::StaticColorOperand::Literal(colors))
+                        | super::ColorOperation::Remove(super::StaticColorOperand::Literal(colors))
+                        | super::ColorOperation::Set(super::StaticColorOperand::Literal(colors)),
+                    ) = part
+                    {
+                        rewrite_color_set(colors);
+                    }
+                }
+            }
+            Self::DamageRule { rule, .. } => match rule {
+                StaticDamageRule::ModifyDamage {
+                    source, recipient, ..
+                } => {
+                    if let Some(filter) = source {
+                        filter.rewrite_color_word(from, to);
+                    }
+                    if let StaticDamageRecipient::MatchingPermanent(filter)
+                    | StaticDamageRecipient::MatchingPermanentOrPlayer {
+                        permanent: filter,
+                        ..
+                    } = recipient
+                    {
+                        filter.rewrite_color_word(from, to);
+                    }
+                }
+                StaticDamageRule::RedirectDamage {
+                    source, from: rec, ..
+                } => {
+                    if let Some(filter) = source {
+                        filter.rewrite_color_word(from, to);
+                    }
+                    if let StaticDamageRecipient::MatchingPermanent(filter)
+                    | StaticDamageRecipient::MatchingPermanentOrPlayer {
+                        permanent: filter,
+                        ..
+                    } = rec
+                    {
+                        filter.rewrite_color_word(from, to);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
     }
 
     /// Rewrite printed creature-type words when a text-changing effect applies.
@@ -4319,6 +4482,7 @@ impl StaticContinuousAbility {
                         counter_kind,
                         add,
                         multiply,
+                        effect_only: _,
                     } => {
                         if *multiply == 0
                             || (*add == 0 && *multiply == 1)

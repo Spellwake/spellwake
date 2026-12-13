@@ -1903,6 +1903,13 @@ fn matches_world_extended_clause_predicates(
     }
     if clause
         .extra_flags
+        .contains(crate::program::ExtraObjectFlags::IS_OUTLAW)
+        && !p.is_outlaw
+    {
+        return false;
+    }
+    if clause
+        .extra_flags
         .contains(crate::program::ExtraObjectFlags::ON_OTHER_SIDE_OF_SOURCE)
     {
         let side_p = ctx
@@ -4866,12 +4873,7 @@ fn eval_world_object_stat(
         ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
             ctx.state.entry_chosen_number(o.object).unwrap_or(0),
         ))),
-        ObjectStatKind::ColoredManaSymbols => Some(
-            o.defined
-                .colored_mana_symbols
-                .values()
-                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
-        ),
+        ObjectStatKind::ColoredManaSymbols => Some(o.defined.total_colored_mana_symbols.clone()),
         ObjectStatKind::ManaSymbolsOfColor(color) => Some(
             o.defined
                 .colored_mana_symbols
@@ -5839,9 +5841,23 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             },
             CounterSubjectRef::TriggerSubject => ctx
                 .trigger_subject
-                .map(|id| match kind {
-                    Some(k) => ctx.state.permanent_counter_count(id, *k),
-                    None => ctx.state.total_permanent_counters(id),
+                .map(|id| {
+                    let live = match kind {
+                        Some(k) => ctx.state.permanent_counter_count(id, *k),
+                        None => ctx.state.total_permanent_counters(id),
+                    };
+                    if live.is_positive() {
+                        live
+                    } else if let Some(departed) = ctx.state.last_departed_counters.get(&id) {
+                        match kind {
+                            Some(k) => departed.get(k).cloned().unwrap_or_else(|| 0.into()),
+                            None => departed
+                                .values()
+                                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+                        }
+                    } else {
+                        live
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             CounterSubjectRef::AttachedHost => ctx
@@ -10319,7 +10335,7 @@ fn eval_world_query_aggregate_op(
                 let Some(names) = ctx.state.name_stickers.get(&id) else {
                     continue;
                 };
-                for name in names {
+                for (name, _) in names {
                     match query {
                         crate::program::StickerMetadataQuery::UniqueVowels => {
                             let mut seen = BTreeSet::new();

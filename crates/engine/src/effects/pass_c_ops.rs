@@ -3348,11 +3348,13 @@ impl EffectWindow {
                         let room_ops = room.body.instructions.clone();
                         self.characteristics.record_venture_this_turn(actor);
                         let progress = self.characteristics.dungeons.entry(actor).or_default();
-                        if is_bottom {
+                        if is_bottom && room_ops.is_empty() {
                             progress.active = None;
                             progress.completed = progress.completed.saturating_add(1);
                             progress.completed_mask |= dungeon.completed_bit();
                         } else {
+                            // CR 309.6 / CR 704.5t: Keep the dungeon active while its bottommost
+                            // room trigger is on the stack; complete it once that trigger resolves.
                             progress.active = Some((dungeon, next_room));
                         }
                         self.emit_keyword_action_event(
@@ -3362,7 +3364,7 @@ impl EffectWindow {
                             PlayerTriggerAction::Ventured,
                             ctx.append,
                         )?;
-                        if is_bottom {
+                        if is_bottom && room_ops.is_empty() {
                             self.emit_keyword_action_event(
                                 entry.id(),
                                 index,
@@ -3426,17 +3428,21 @@ impl EffectWindow {
                                     extra
                                 })
                                 .unwrap_or(0);
-                            if extra_room_triggers == 0 {
-                                self.splice_replacing_current(entry.id(), index, &room_ops)?;
-                            } else {
-                                let repeat_count = 1usize.saturating_add(extra_room_triggers);
-                                let mut expanded =
-                                    Vec::with_capacity(room_ops.len().saturating_mul(repeat_count));
-                                for _ in 0..repeat_count {
-                                    expanded.extend(room_ops.iter().cloned());
-                                }
-                                self.splice_replacing_current(entry.id(), index, &expanded)?;
+                            let repeat_count = 1usize.saturating_add(extra_room_triggers);
+                            for idx in 0..repeat_count {
+                                // CR 309.4c: Each room ability triggers onto the stack.
+                                // Complete the dungeon when the final bottommost room trigger resolves.
+                                let complete = (is_bottom && idx == 0).then_some(dungeon);
+                                self.triggers.queue_immediate_delayed_copy(
+                                    actor,
+                                    entry.id(),
+                                    crate::occurrence::DelayedCopyAction::DungeonRoom {
+                                        ops: room_ops.clone(),
+                                        complete_dungeon: complete,
+                                    },
+                                )?;
                             }
+                            self.advance_instruction()?;
                         } else {
                             self.advance_instruction()?;
                         }
@@ -3463,15 +3469,40 @@ impl EffectWindow {
                             ctx.append,
                             |_, _, _| Ok(vec![RulesOccurrence::TookInitiative { player: actor }]),
                         )?;
-                        self.splice_replacing_current(
+                        // CR 726.2: Taking the initiative triggers an inherent venture-into-Undercity
+                        // ability that uses the stack.
+                        self.triggers.queue_immediate_delayed_copy(
+                            actor,
                             entry.id(),
-                            index,
-                            &[Instruction::MutatePlayer(Box::new(
-                                crate::toolbox::MutatePlayerSpec::venture_into_dungeon(
-                                    player, true,
-                                ),
-                            ))],
+                            crate::occurrence::DelayedCopyAction::InitiativeVenture,
                         )?;
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::Designation(
+                        crate::toolbox::PlayerDesignationOp::CompleteDungeon(dungeon),
+                    ) => {
+                        let dungeon = *dungeon;
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let actor =
+                            self.resolving_player_identity_at(player, Some(&cursor_snap))?;
+                        let progress = self.characteristics.dungeons.entry(actor).or_default();
+                        if progress.active.is_some_and(|(d, _)| d == dungeon) {
+                            progress.active = None;
+                            progress.completed = progress.completed.saturating_add(1);
+                            progress.completed_mask |= dungeon.completed_bit();
+                            self.emit_keyword_action_event(
+                                entry.id(),
+                                index,
+                                actor,
+                                PlayerTriggerAction::CompletedDungeon,
+                                ctx.append,
+                            )?;
+                        }
+                        self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::ChooseOneLastMoved => {
@@ -3578,6 +3609,80 @@ impl EffectWindow {
                         let beheld = usize::from(idx) < candidates.len();
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.last_action_succeeded = beheld;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::LibraryTop(
+                        crate::toolbox::LibraryTopAction::ManifestTop(amount),
+                    ) => {
+                        let controller = entry.controller();
+                        let players = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            self.resolution_cursor(),
+                        )?;
+                        let count = self
+                            .resolve_value_expr(controller, amount)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        if players.is_empty() || count == 0 {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        if players.len() > 1 {
+                            let expanded: Vec<Instruction> = players
+                                .into_iter()
+                                .map(|seat| {
+                                    Instruction::MutatePlayer(Box::new(
+                                        crate::toolbox::MutatePlayerSpec::new(
+                                            crate::toolbox::PlayerSelector::Fixed(seat),
+                                            crate::toolbox::PlayerMutation::LibraryTop(
+                                                crate::toolbox::LibraryTopAction::ManifestTop(
+                                                    crate::program::ValueExpr::Literal(
+                                                        RulesInteger::from_usize(count),
+                                                    ),
+                                                ),
+                                            ),
+                                        ),
+                                    ))
+                                })
+                                .collect();
+                            self.splice_replacing_current_op(entry.id(), index, &expanded)?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let manifest_player = players[0];
+                        let top_cards: Vec<ObjectId> = self
+                            .window
+                            .cards()
+                            .library(manifest_player)
+                            .iter()
+                            .take(count)
+                            .copied()
+                            .collect();
+                        if top_cards.is_empty() {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        self.linked_return_work = Some(LinkedReturnWork {
+                            origin: LinkedReturnOrigin::Manifest {
+                                player: manifest_player,
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            objects: top_cards,
+                            wake_entry: None,
+                            orders: BTreeMap::new(),
+                            graveyard_orders: BTreeMap::new(),
+                            choices: BTreeMap::new(),
+                            auras: BTreeMap::new(),
+                            replacements: None,
+                        });
+                        self.finish_linked_return_if_ready(ctx.append)?;
+                        if let Some(frame) = self.pending_resolution_decision() {
+                            return Ok(StepOutcome::Pending(frame));
                         }
                         self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
@@ -3785,6 +3890,7 @@ impl EffectWindow {
                                     one_shot_group: None,
                                     alt_cost: None,
                                     exile_if_would_go_to_graveyard: false,
+                                    cost_reduction: None,
                                 });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
@@ -4835,6 +4941,7 @@ impl EffectWindow {
                                             face_down_creature: false,
                                             bonus_max_modes: 0,
                                             allow_multiple: false,
+                                            required_mana_value: None,
                                         },
                                     ),
                                 ))

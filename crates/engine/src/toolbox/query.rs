@@ -521,6 +521,10 @@ pub enum ObjectQuery {
     GrantingSource,
     /// Triggering subject object(s) of the resolving triggered ability.
     TriggerSubject,
+    /// Object targets of the spell whose cast caused the resolving `SpellCast` trigger
+    /// (e.g., Orvar: "Whenever you cast an instant or sorcery spell, if it targets one or more
+    /// other permanents you control, create a token that's a copy of one of those permanents").
+    TriggeringSpellTargets { filter: Option<Box<ObjectFilter>> },
     /// Permanent or player-attached host of the resolving source.
     AttachedHost,
     /// Objects moved by the preceding instruction in this resolution.
@@ -656,6 +660,7 @@ impl ObjectQuery {
             | Self::Source
             | Self::GrantingSource
             | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
             | Self::AttachedHost
             | Self::LastMoved
             | Self::LastFought
@@ -788,6 +793,7 @@ impl ObjectQuery {
             | Self::Source
             | Self::GrantingSource
             | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
             | Self::AttachedHost
             | Self::LastMoved
             | Self::LastFought
@@ -946,6 +952,7 @@ impl ObjectQuery {
             | Self::Source
             | Self::GrantingSource
             | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
             | Self::AttachedHost
             | Self::LastMoved
             | Self::LastFought

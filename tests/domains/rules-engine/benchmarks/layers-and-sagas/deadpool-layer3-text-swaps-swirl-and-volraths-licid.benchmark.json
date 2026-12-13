@@ -3,7 +3,7 @@
   "id": "layers-and-sagas/deadpool-layer3-text-swaps-swirl-and-volraths-licid",
   "title": "Deadpool Layer 3 text-box swaps (ETB, Myriad, True Polymorph, Sarkhan, Mutate, Morph, DFC, Dawnsire Station), Swirl the Mists + Aragorn + Defiler of Faith, and Volrath's Shapeshifter + Dominating Licid",
   "category": "layers-and-sagas",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

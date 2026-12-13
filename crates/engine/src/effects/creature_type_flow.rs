@@ -63,12 +63,9 @@ impl EffectWindow {
             ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
                 self.characteristics.entry_chosen_number(id).unwrap_or(0),
             ))),
-            ObjectStatKind::ColoredManaSymbols => Some(
-                live.defined
-                    .colored_mana_symbols
-                    .values()
-                    .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
-            ),
+            ObjectStatKind::ColoredManaSymbols => {
+                Some(live.defined.total_colored_mana_symbols.clone())
+            }
             ObjectStatKind::ManaSymbolsOfColor(color) => Some(
                 live.defined
                     .colored_mana_symbols
@@ -169,12 +166,9 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(lki.current_colors.len())),
-            ObjectStatKind::ColoredManaSymbols => Some(
-                lki.defined
-                    .colored_mana_symbols
-                    .values()
-                    .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
-            ),
+            ObjectStatKind::ColoredManaSymbols => {
+                Some(lki.defined.total_colored_mana_symbols.clone())
+            }
             ObjectStatKind::ManaSymbolsOfColor(color) => Some(
                 lki.defined
                     .colored_mana_symbols
@@ -328,11 +322,7 @@ impl EffectWindow {
             ))),
             ObjectStatKind::ColoredManaSymbols => Some(
                 self.copiable_program(app.object.id())
-                    .map(|prog| {
-                        prog.colored_mana_symbols()
-                            .into_values()
-                            .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
-                    })
+                    .map(Program::total_colored_mana_symbols)
                     .unwrap_or_else(|| 0.into()),
             ),
             ObjectStatKind::ManaSymbolsOfColor(color) => Some(
@@ -1592,11 +1582,12 @@ impl EffectWindow {
                             bound_filter = bound_filter.of_player(seat);
                         }
                         let evaluated = self.evaluated_characteristics()?;
+                        let any_zone_last_moved = bound_filter.requires_in_last_moved();
                         let count = evaluated
                             .objects
                             .values()
                             .filter(|object| {
-                                object.zone == ObjectZone::Battlefield
+                                (any_zone_last_moved || object.zone == ObjectZone::Battlefield)
                                     && self.matches_object_filter(
                                         bound_filter,
                                         object,
@@ -2299,11 +2290,7 @@ impl EffectWindow {
                             )),
                             ObjectStatKind::ColoredManaSymbols => self
                                 .copiable_program(source_id)
-                                .map(|prog| {
-                                    prog.colored_mana_symbols()
-                                        .into_values()
-                                        .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
-                                })
+                                .map(Program::total_colored_mana_symbols)
                                 .unwrap_or_else(|| 0.into()),
                             ObjectStatKind::ManaSymbolsOfColor(color) => self
                                 .copiable_program(source_id)
@@ -2532,8 +2519,13 @@ impl EffectWindow {
                     }
                     match stat {
                         ObjectStatKind::Power | ObjectStatKind::BasePower => {
-                            if let crate::occurrence::TriggerRelated::ZoneChange {
-                                before, ..
+                            if let Some(lki_pt) =
+                                self.characteristics.last_known_battlefield_pt.get(&id)
+                            {
+                                Ok(lki_pt.power.clone())
+                            } else if let crate::occurrence::TriggerRelated::ZoneChange {
+                                before,
+                                ..
                             } = &member.related
                             {
                                 Ok(before
@@ -2545,8 +2537,13 @@ impl EffectWindow {
                             }
                         }
                         ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => {
-                            if let crate::occurrence::TriggerRelated::ZoneChange {
-                                before, ..
+                            if let Some(lki_pt) =
+                                self.characteristics.last_known_battlefield_pt.get(&id)
+                            {
+                                Ok(lki_pt.toughness.clone())
+                            } else if let crate::occurrence::TriggerRelated::ZoneChange {
+                                before,
+                                ..
                             } = &member.related
                             {
                                 Ok(before
@@ -2594,11 +2591,7 @@ impl EffectWindow {
                         ))),
                         ObjectStatKind::ColoredManaSymbols => Ok(self
                             .copiable_program(id)
-                            .map(|prog| {
-                                prog.colored_mana_symbols()
-                                    .into_values()
-                                    .fold(RulesInteger::from(0), |acc, v| acc.plus(&v))
-                            })
+                            .map(Program::total_colored_mana_symbols)
                             .unwrap_or_else(|| 0.into())),
                         ObjectStatKind::ManaSymbolsOfColor(color) => Ok(self
                             .copiable_program(id)
@@ -4008,7 +4001,11 @@ impl EffectWindow {
                     Ok(i64::from(attacked).into())
                 }
                 PlayerStatExpr::StartingLife(role) => {
-                    let seat = self.resolving_player_at(*role, cursor)?;
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
                     self.life
                         .starting_total(seat)
                         .cloned()

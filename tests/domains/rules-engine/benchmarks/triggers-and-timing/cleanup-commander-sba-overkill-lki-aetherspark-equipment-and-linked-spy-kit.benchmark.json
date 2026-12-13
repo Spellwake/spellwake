@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/cleanup-commander-sba-overkill-lki-aetherspark-equipment-and-linked-spy-kit",
   "title": "Cleanup Commander SBA opening priority after Silence expires, Overkill negative-toughness LKI with Jaws of Defeat, Aetherspark/Slicer Equipment control triggers, and Arcane Savant + Spy Kit linked abilities",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

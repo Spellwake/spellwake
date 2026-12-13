@@ -21,10 +21,14 @@ impl EffectWindow {
         } = choices;
         let restricted = restricted.unwrap_or(&[]);
         let revision = self.next_revision(expected)?;
-        if !self.is_paying_attack_cost()
+        if !self.has_combat_mana_ability_window()
             && !matches!(
                 self.pending_work,
-                Some(PendingWork::ResolutionPayment(_) | PendingWork::CastRecovery(_))
+                Some(
+                    PendingWork::ResolutionPayment(_)
+                        | PendingWork::CastRecovery(_)
+                        | PendingWork::LibraryTop(_)
+                )
             )
         {
             self.ensure_resolution_or_idle()?;
@@ -197,6 +201,7 @@ impl EffectWindow {
         let mut mana_cost: Option<ManaCost> = None;
         let mut sacrifice: Option<ManaSacrificeCost> = None;
         let mut tap_controlled_artifact = false;
+        let mut tap_controlled_permanents: Option<(crate::program::ObjectFilter, u8, bool)> = None;
         let mut discard_hand = false;
         let mut pay_life: Option<RulesInteger> = None;
         let mut remove_self_counters: Vec<(crate::effects::CounterKind, u32)> = Vec::new();
@@ -231,6 +236,14 @@ impl EffectWindow {
                 }
                 ManaOutputModifier::TapControlledArtifact => {
                     tap_controlled_artifact = true;
+                    cursor = *output;
+                }
+                ManaOutputModifier::TapControlledPermanents {
+                    filter,
+                    count,
+                    tap_source,
+                } => {
+                    tap_controlled_permanents = Some((*filter, count, tap_source));
                     cursor = *output;
                 }
                 ManaOutputModifier::DiscardHand => {
@@ -298,6 +311,15 @@ impl EffectWindow {
                     pending_restrictions.extend(items.iter());
                 }
                 crate::activated::ActivationRestriction::Instant => {
+                    // CR 605.3a: "Activate only as an instant" forbids activating during
+                    // casting (601.2g), attack-cost payment, or resolution payment prompts.
+                    if authorized_parent.is_some()
+                        || self.pending_work.is_some()
+                        || self.deferred_mana_cast.is_some()
+                        || self.is_paying_attack_cost()
+                    {
+                        return Err(EffectError::ManaActivationConditionNotMet);
+                    }
                     self.window
                         .validate_action_actor(actor)
                         .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
@@ -750,7 +772,7 @@ impl EffectWindow {
                 append,
             ));
         }
-        let paid_object = if tap_controlled_artifact {
+        let paid_objects: Vec<&GameObject> = if tap_controlled_artifact {
             let Some([object]) = cost_objects else {
                 return Err(EffectError::InvalidCastResource);
             };
@@ -764,10 +786,62 @@ impl EffectWindow {
             {
                 return Err(EffectError::InvalidCastResource);
             }
-            self.window
-                .cards()
-                .get(*object)
-                .ok_or(EffectError::InvalidCastResource)?
+            vec![
+                self.window
+                    .cards()
+                    .get(*object)
+                    .ok_or(EffectError::InvalidCastResource)?,
+            ]
+        } else if let Some((ref filter, count, tap_source)) = tap_controlled_permanents {
+            let Some(objects) = cost_objects else {
+                return Err(EffectError::InvalidCastResource);
+            };
+            if objects.len() != usize::from(count) {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let mut seen = BTreeSet::new();
+            let mut to_tap = Vec::with_capacity(objects.len() + usize::from(tap_source));
+            if tap_source {
+                if current.cant_become_tapped_except_attacking {
+                    return Err(EffectError::CreatureTapRestricted);
+                }
+                Self::validate_creature_tap_history(card, current)?;
+                seen.insert(source);
+                to_tap.push(card);
+            }
+            let empty_subtypes = BTreeSet::new();
+            for &object in objects {
+                if !seen.insert(object) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let target = evaluated
+                    .get(object)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                if target.zone != ObjectZone::Battlefield
+                    || target.controller != Some(actor)
+                    || target.cant_become_tapped_except_attacking
+                    || !self.matches_object_filter(
+                        *filter,
+                        target,
+                        actor,
+                        Some(source),
+                        &empty_subtypes,
+                        &evaluated,
+                    )
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let obj_card = self
+                    .window
+                    .cards()
+                    .get(object)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                if obj_card.tapped() != Some(false) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                to_tap.push(obj_card);
+            }
+            to_tap
         } else {
             if cost_objects.is_some_and(|objects| !objects.is_empty()) {
                 return Err(EffectError::InvalidCastResource);
@@ -778,7 +852,7 @@ impl EffectWindow {
                 }
                 Self::validate_creature_tap_history(card, current)?;
             }
-            card
+            vec![card]
         };
         let mut consumed_first_each_turn: Vec<(ObjectId, crate::characteristics::StaticAbilityId)> =
             Vec::new();
@@ -1086,76 +1160,104 @@ impl EffectWindow {
         next.revision = revision;
         let mut pre_turn_up_append = RulesJournal::default();
         if !skip_source_tap {
-            next.turn_face_up_if_pending_before_event(
-                paid_object.id(),
-                crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
-                crate::occurrence::EventCause::MechanismUnit,
-                &mut pre_turn_up_append,
-            )?;
+            for paid_object in &paid_objects {
+                next.turn_face_up_if_pending_before_event(
+                    paid_object.id(),
+                    crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                    crate::occurrence::EventCause::MechanismUnit,
+                    &mut pre_turn_up_append,
+                )?;
+            }
         }
         let window = if skip_source_tap {
             match &parent {
                 ManaParent::Priority => next
                     .window
                     .record_mana_action(next.window.revision(), actor)?,
+                ManaParent::Recovery(_, None) => next
+                    .window
+                    .record_recovery_mana_action(next.window.revision())?,
                 ManaParent::CombatPayment(_) => {
                     next.window
                         .record_declaration_taps(next.window.revision(), actor, &[])?
                         .0
                 }
-                ManaParent::Casting(entry) | ManaParent::Recovery(_, entry) => next
+                ManaParent::Casting(entry) | ManaParent::Recovery(_, Some(entry)) => next
                     .window
                     .record_resolution_mana_action(next.window.revision(), *entry)?,
                 ManaParent::Payment(work) => next
                     .window
                     .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
+                ManaParent::LibraryTop(work) => next
+                    .window
+                    .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
             }
         } else {
+            let tap_ids: Vec<ObjectId> = paid_objects.iter().map(|o| o.id()).collect();
             match &parent {
                 ManaParent::Priority => {
                     if external_tap_mana {
-                        let source_ctrl = paid_object.controller().unwrap_or(actor);
-                        next.window.record_external_tap_action(
-                            next.window.revision(),
-                            actor,
-                            source_ctrl,
-                            paid_object.id(),
-                        )?
+                        let mut w = next.window.clone();
+                        for &tid in &tap_ids {
+                            let source_ctrl = w
+                                .cards()
+                                .get(tid)
+                                .and_then(GameObject::controller)
+                                .unwrap_or(actor);
+                            w = w.record_external_tap_action(
+                                w.revision(),
+                                actor,
+                                source_ctrl,
+                                tid,
+                            )?;
+                        }
+                        w
                     } else {
-                        next.window.record_tap_action(
+                        next.window.record_multi_tap_action(
                             next.window.revision(),
                             actor,
-                            paid_object.id(),
+                            &tap_ids,
                         )?
                     }
                 }
+                ManaParent::Recovery(_, None) => next.window.record_recovery_multi_tap_action(
+                    next.window.revision(),
+                    actor,
+                    &tap_ids,
+                )?,
                 ManaParent::CombatPayment(_) => {
                     next.window
-                        .record_declaration_taps(
-                            next.window.revision(),
-                            actor,
-                            &[paid_object.id()],
-                        )?
+                        .record_declaration_taps(next.window.revision(), actor, &tap_ids)?
                         .0
                 }
-                ManaParent::Casting(entry) => next.window.record_resolution_tap(
-                    next.window.revision(),
-                    *entry,
-                    actor,
-                    paid_object.id(),
-                )?,
-                ManaParent::Recovery(_, entry) => next.window.record_resolution_tap(
-                    next.window.revision(),
-                    *entry,
-                    actor,
-                    paid_object.id(),
-                )?,
-                ManaParent::Payment(work) => next.window.record_resolution_tap(
-                    next.window.revision(),
-                    work.cursor.entry,
-                    actor,
-                    paid_object.id(),
-                )?,
+                ManaParent::Casting(entry) => {
+                    let mut w = next.window.clone();
+                    for &tid in &tap_ids {
+                        w = w.record_resolution_tap(w.revision(), *entry, actor, tid)?;
+                    }
+                    w
+                }
+                ManaParent::Recovery(_, Some(entry)) => {
+                    let mut w = next.window.clone();
+                    for &tid in &tap_ids {
+                        w = w.record_resolution_tap(w.revision(), *entry, actor, tid)?;
+                    }
+                    w
+                }
+                ManaParent::Payment(work) => {
+                    let mut w = next.window.clone();
+                    for &tid in &tap_ids {
+                        w = w.record_resolution_tap(w.revision(), work.cursor.entry, actor, tid)?;
+                    }
+                    w
+                }
+                ManaParent::LibraryTop(work) => {
+                    let mut w = next.window.clone();
+                    for &tid in &tap_ids {
+                        w = w.record_resolution_tap(w.revision(), work.cursor.entry, actor, tid)?;
+                    }
+                    w
+                }
             }
         };
         next.window = window;
@@ -1246,12 +1348,19 @@ impl EffectWindow {
             }
         }
         let before = self.rules_snapshot(None)?;
-        let after = next
-            .window
-            .cards()
-            .get(paid_object.id())
-            .ok_or(EffectError::InconsistentProgram)?
-            .clone();
+        let mut status_changes = Vec::with_capacity(paid_objects.len());
+        for paid_object in &paid_objects {
+            let after = next
+                .window
+                .cards()
+                .get(paid_object.id())
+                .ok_or(EffectError::InconsistentProgram)?
+                .clone();
+            status_changes.push(crate::object_identity::ObjectStatusChange {
+                before: (*paid_object).clone(),
+                after,
+            });
+        }
         next.emit_from(
             crate::occurrence::EventCause::ManaAbilityCost { source, ability },
             &before,
@@ -1259,10 +1368,7 @@ impl EffectWindow {
             &mut append,
             |_, _, _| {
                 Ok(occurrence_flow::status_occurrences(
-                    vec![crate::object_identity::ObjectStatusChange {
-                        before: paid_object.clone(),
-                        after: after.clone(),
-                    }],
+                    status_changes.clone(),
                     crate::occurrence::StatusReason::ManaAbilityCost,
                 ))
             },
@@ -1377,31 +1483,23 @@ impl EffectWindow {
             }
         }
         if let Some(cost_life) = pay_life {
-            if !next
-                .life
-                .get(actor)
-                .is_some_and(|current_life| *current_life >= cost_life)
-            {
-                return Err(EffectError::InvalidCastResource);
-            }
-            next.life
-                .apply_adjustments(&BTreeMap::from([(
-                    actor,
-                    crate::life::LifeAdjustment::Lose(cost_life.clone()),
-                )]))
-                .map_err(|_| EffectError::InvalidCastResource)?;
-            let lost = next
-                .characteristics
-                .life_lost_this_turn
-                .entry(actor)
-                .or_insert_with(|| 0.into());
-            *lost = lost.plus(&cost_life);
+            next.pay_life_at_cut(
+                actor,
+                cost_life,
+                crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                None,
+                &mut append,
+            )?;
         }
         let mut life_gain = None;
         let mut controller_damage = None;
+        let mut sacrifice_if_no_counters = None;
         match side_effect {
             Some(ManaSideEffect::GainLife(life)) => life_gain = Some(life),
             Some(ManaSideEffect::DamageController(damage)) => controller_damage = Some(damage),
+            Some(ManaSideEffect::SacrificeIfNoCounters(kind)) => {
+                sacrifice_if_no_counters = Some(kind);
+            }
             Some(ManaSideEffect::SkipNextUntap) => {
                 next.skip_next_controller_untap.insert(source);
             }
@@ -1489,6 +1587,40 @@ impl EffectWindow {
                     None,
                     &mut append,
                 )?;
+                if let Some(kind) = sacrifice_if_no_counters
+                    && next.counters_of_kind(source, kind) <= 0.into()
+                    && let Some(current_obj) = next.window.cards().get(source).cloned()
+                    && current_obj.zone() == ObjectZone::Battlefield
+                {
+                    let before_sac = next.rules_snapshot(None)?;
+                    let (window_after, after_obj) = next.window.sacrifice_mana_source(
+                        actor,
+                        source,
+                        ObjectDestination::Graveyard,
+                    )?;
+                    next.window = window_after;
+                    let movement = crate::object_identity::ObjectMovement {
+                        before: current_obj,
+                        after: after_obj,
+                    };
+                    let sac_cause =
+                        crate::occurrence::EventCause::ManaAbilityActivated { source, ability };
+                    next.emit_from(
+                        sac_cause,
+                        &before_sac,
+                        None,
+                        &mut append,
+                        |old, new, controllers| {
+                            Ok(vec![zone_occurrence_at(
+                                old,
+                                new,
+                                &movement,
+                                crate::occurrence::ZoneReason::Sacrifice { player: actor },
+                                controllers,
+                            )?])
+                        },
+                    )?;
+                }
                 if let Some(life) = life_gain {
                     next.gain_life_from_mana(source, ability, actor, &life, &mut append)?;
                 }

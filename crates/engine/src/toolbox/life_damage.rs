@@ -813,8 +813,11 @@ pub enum PlayerDesignationOp {
         floor: u8,
     },
     SetDayNight(DayNight),
-    /// Take the initiative and venture into Undercity (CR 725).
+    /// Take the initiative and queue the CR 726.2 venture-into-Undercity trigger.
     TakeInitiative,
+    /// CR 309.6 / CR 704.5t: Complete and remove a player's active dungeon after its bottommost
+    /// room trigger finishes resolving.
+    CompleteDungeon(crate::characteristics::DungeonId),
     /// Claim the active Commander Bounty (`Wanted!`), resetting reward level to 1 and marking
     /// the bounty as claimed this turn.
     ClaimBounty,
@@ -1730,11 +1733,15 @@ impl MutatePlayerSpec {
         matches!(
             self.op,
             PlayerMutation::Designation(
-                PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou
+                PlayerDesignationOp::TakeInitiative
+                    | PlayerDesignationOp::CompleteDungeon(_)
+                    | PlayerDesignationOp::RingTemptsYou
             ) | PlayerMutation::VentureIntoDungeon { .. }
                 | PlayerMutation::ChooseOneLastMoved
                 | PlayerMutation::Behold { .. }
-                | PlayerMutation::LibraryTop(LibraryTopAction::ManifestDread)
+                | PlayerMutation::LibraryTop(
+                    LibraryTopAction::ManifestDread | LibraryTopAction::ManifestTop(_),
+                )
                 | PlayerMutation::Vote { .. }
                 | PlayerMutation::KeywordAction(
                     PlayerKeywordAction::Incubate { .. }

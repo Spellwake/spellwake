@@ -1365,8 +1365,23 @@ pub(super) fn parse_player_static_ability(
                         ],
                     ])
                 {
+                    let resolved_subj = if matches!(
+                        player,
+                        PlayerRef::EnchantedPlayer | PlayerRef::ItsController
+                    ) && matches!(
+                        subj,
+                        SubjectRef::Anaphora(
+                            crate::v2::ir::AnaphoraRef::It
+                                | crate::v2::ir::AnaphoraRef::ThatCreature
+                                | crate::v2::ir::AnaphoraRef::ThatPermanent
+                        )
+                    ) {
+                        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::EnchantedCreature)
+                    } else {
+                        subj
+                    };
                     return Ok(StaticAbility::SubjectRule {
-                        subject: subj,
+                        subject: resolved_subj,
                         rule: SubjectStaticRule::AssignDamageAsUnblocked,
                         condition,
                     });

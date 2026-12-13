@@ -144,6 +144,11 @@ pub enum CounterKind {
     Deathtouch,
     Haste,
     Hexproof,
+    HexproofFromWhite,
+    HexproofFromBlue,
+    HexproofFromBlack,
+    HexproofFromRed,
+    HexproofFromGreen,
     Lifelink,
     Menace,
     Reach,
@@ -182,7 +187,7 @@ pub enum CounterKind {
 
 impl CounterKind {
     /// The counter kinds representable on battlefield permanents.
-    pub const PERMANENT: [Self; 113] = {
+    pub const PERMANENT: [Self; 118] = {
         use CounterKind::*;
         [
             PlusOne,
@@ -285,6 +290,11 @@ impl CounterKind {
             Deathtouch,
             Haste,
             Hexproof,
+            HexproofFromWhite,
+            HexproofFromBlue,
+            HexproofFromBlack,
+            HexproofFromRed,
+            HexproofFromGreen,
             Lifelink,
             Menace,
             Reach,
@@ -313,6 +323,27 @@ impl CounterKind {
             Self::Deathtouch => KeywordAbility::Deathtouch,
             Self::Haste => KeywordAbility::Haste,
             Self::Hexproof => KeywordAbility::Hexproof,
+            Self::HexproofFromWhite => {
+                KeywordAbility::HexproofFrom(crate::characteristics::HexproofQuality::Color(
+                    crate::characteristics::Color::White,
+                ))
+            }
+            Self::HexproofFromBlue => KeywordAbility::HexproofFrom(
+                crate::characteristics::HexproofQuality::Color(crate::characteristics::Color::Blue),
+            ),
+            Self::HexproofFromBlack => {
+                KeywordAbility::HexproofFrom(crate::characteristics::HexproofQuality::Color(
+                    crate::characteristics::Color::Black,
+                ))
+            }
+            Self::HexproofFromRed => KeywordAbility::HexproofFrom(
+                crate::characteristics::HexproofQuality::Color(crate::characteristics::Color::Red),
+            ),
+            Self::HexproofFromGreen => {
+                KeywordAbility::HexproofFrom(crate::characteristics::HexproofQuality::Color(
+                    crate::characteristics::Color::Green,
+                ))
+            }
             Self::Lifelink => KeywordAbility::Lifelink,
             Self::Menace => KeywordAbility::Menace,
             Self::Reach => KeywordAbility::Reach,
@@ -459,6 +490,11 @@ impl CounterKind {
             Self::Deathtouch => Cow::Borrowed("deathtouch"),
             Self::Haste => Cow::Borrowed("haste"),
             Self::Hexproof => Cow::Borrowed("hexproof"),
+            Self::HexproofFromWhite => Cow::Borrowed("hexproof from white"),
+            Self::HexproofFromBlue => Cow::Borrowed("hexproof from blue"),
+            Self::HexproofFromBlack => Cow::Borrowed("hexproof from black"),
+            Self::HexproofFromRed => Cow::Borrowed("hexproof from red"),
+            Self::HexproofFromGreen => Cow::Borrowed("hexproof from green"),
             Self::Lifelink => Cow::Borrowed("lifelink"),
             Self::Menace => Cow::Borrowed("menace"),
             Self::Reach => Cow::Borrowed("reach"),
@@ -588,6 +624,11 @@ impl CounterKind {
             "deathtouch" => Self::Deathtouch,
             "haste" => Self::Haste,
             "hexproof" => Self::Hexproof,
+            "hexproof from white" | "hexproof-from-white" => Self::HexproofFromWhite,
+            "hexproof from blue" | "hexproof-from-blue" => Self::HexproofFromBlue,
+            "hexproof from black" | "hexproof-from-black" => Self::HexproofFromBlack,
+            "hexproof from red" | "hexproof-from-red" => Self::HexproofFromRed,
+            "hexproof from green" | "hexproof-from-green" => Self::HexproofFromGreen,
             "lifelink" => Self::Lifelink,
             "menace" => Self::Menace,
             "reach" => Self::Reach,

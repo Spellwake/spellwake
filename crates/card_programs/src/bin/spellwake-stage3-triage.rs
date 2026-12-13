@@ -18,13 +18,17 @@ use std::time::Instant;
 
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
-use spellwake_card_programs::catalog_support::SUPPORT_COMPILER_REVISION;
-use spellwake_card_programs::v2_lowering::compile_v2_with_reason;
+use spellwake_card_programs::catalog_support::{
+    SUPPORT_COMPILER_REVISION, compile_card_program_for_audit,
+};
 use spellwake_content::refresh::card_semantic_sha256;
 use spellwake_content::{BulkMetadata, InventoryCard, Legality, inventory as build_inventory};
 use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
-use spellwake_engine::program::{Program, ProgramKind, TriggerGrouping};
+use spellwake_engine::program::{
+    AttackTriggerMode, Instruction, PlayerRelation, Program, ProgramKind, TriggerEvent,
+    TriggerGrouping,
+};
 
 const TRACKED_FORMATS: &[&str] = &[
     "standard",
@@ -509,15 +513,21 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
     // Lint 1 (Galvanic Relay class): retired in v31 (toolbox_exec uses impulse_duration directly;
     // verified by stage3_wave1_e2e_audit and wave4_batch_07).
 
-    // Lint 2 (Ambitious Augmenter class): Counters(Move) using EventValue(ChosenX) without an X mana cost.
+    // Lint 2 (Ambitious Augmenter class): Counters(Move) using EventValue(ChosenX) without an X binder
+    // (spell `{X}` cost, activated `SourceCost::GenericX`, variable `ManaPayment`, or `BindResolutionX`).
     let has_x_mana_cost = card
         .faces
         .iter()
         .filter_map(|f| f.mana_cost.as_deref())
         .any(|mc| mc.contains("{X}"));
+    let has_activated_x_cost = dbg.contains("GenericX {");
+    let has_variable_mana_payment_x =
+        dbg.contains("ManaPayment {") && dbg.contains("extra_generic: EventValue(ChosenX)");
     if dbg.contains("Move {")
         && dbg.contains("EventValue(ChosenX)")
         && !has_x_mana_cost
+        && !has_activated_x_cost
+        && !has_variable_mana_payment_x
         && !dbg.contains("BindResolutionX")
     {
         hits.push(LintHit {
@@ -559,12 +569,23 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
     }
 
     // Lint 5 (Fang, Fearless l'Cie class): LeavesGraveyard uses AnyParticipant when Oracle says "your graveyard".
-    // Inspect each TriggeredAbility individually so AnyParticipant on an unrelated arm (e.g. Syr Konrad)
-    // does not false-positive against a properly scoped LeavesGraveyard { player: Controller }.
-    let has_unscoped_leaves_gy = program.triggered.iter().any(|tr| {
-        let tr_dbg = format!("{:?}", tr.condition.event);
-        tr_dbg.contains("LeavesGraveyard") && tr_dbg.contains("player: AnyParticipant")
-    });
+    // Inspect each TriggerEvent structurally (unwrapping AnyOf) so AnyParticipant on an unrelated
+    // sibling arm (e.g. Syr Konrad's PutIntoGraveyard arm) does not false-positive against a
+    // properly scoped LeavesGraveyard { player: Controller }.
+    fn event_has_unscoped_leaves_gy(ev: &TriggerEvent) -> bool {
+        match ev {
+            TriggerEvent::LeavesGraveyard {
+                player: PlayerRelation::AnyParticipant,
+                ..
+            } => true,
+            TriggerEvent::AnyOf(events) => events.iter().any(event_has_unscoped_leaves_gy),
+            _ => false,
+        }
+    }
+    let has_unscoped_leaves_gy = program
+        .triggered
+        .iter()
+        .any(|tr| event_has_unscoped_leaves_gy(&tr.condition.event));
     if has_unscoped_leaves_gy
         && (oracle_lower.contains("leave your graveyard")
             || oracle_lower.contains("leaves your graveyard"))
@@ -604,28 +625,106 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
     }
 
     // Lint 10 (CR 603.2c): "Whenever one or more ..." trigger lowered without batched grouping.
-    // Self-object CountersChanged triggers already emit a single occurrence per placement batch.
+    // Walk front face, attached sub-face programs, and delayed event triggers; accept batched
+    // TriggerGrouping, CountersChanged, CR 603.8 StateThreshold, and batched AttackTriggerMode.
+    fn event_is_inherently_batched(ev: &TriggerEvent) -> bool {
+        match ev {
+            TriggerEvent::CountersChanged { .. } | TriggerEvent::StateThreshold(_) => true,
+            TriggerEvent::Attacks { mode, .. } => matches!(
+                mode,
+                AttackTriggerMode::GroupSubtype(_)
+                    | AttackTriggerMode::GroupTotalPowerAtLeast(_)
+                    | AttackTriggerMode::OpponentsAtController { .. }
+                    | AttackTriggerMode::AtOpponentOrPlaneswalker
+                    | AttackTriggerMode::EquippedAtPlayer
+                    | AttackTriggerMode::GroupAtLeast(_)
+                    | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                    | AttackTriggerMode::GroupAtLeastAtController(_)
+            ),
+            TriggerEvent::AnyOf(events) => events.iter().any(event_is_inherently_batched),
+            _ => false,
+        }
+    }
+    fn instructions_have_batched_delayed_trigger(insns: &[Instruction]) -> bool {
+        insns.iter().any(|ins| match ins {
+            Instruction::ScheduleDelayedEventTrigger {
+                trigger,
+                extra_triggers,
+                grouping,
+                ..
+            } => {
+                matches!(
+                    grouping,
+                    TriggerGrouping::OneOrMoreTogether
+                        | TriggerGrouping::OneOrMoreOnceEachTurn
+                        | TriggerGrouping::OneOrMoreByPlayer
+                ) || event_is_inherently_batched(&trigger.event)
+                    || extra_triggers
+                        .iter()
+                        .any(|t| event_is_inherently_batched(&t.event))
+            }
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                instructions_have_batched_delayed_trigger(&body.instructions)
+            }
+            Instruction::RepeatLoop(spec) => {
+                instructions_have_batched_delayed_trigger(&spec.body.instructions)
+            }
+            _ => false,
+        })
+    }
+    fn collect_sub_programs<'a>(prog: &'a Program, out: &mut Vec<&'a Program>) {
+        out.push(prog);
+        for sub in [
+            prog.transform_back.as_deref(),
+            prog.nightbound_back.as_deref(),
+            prog.modal_back.as_deref(),
+            prog.flip_back.as_deref(),
+            prog.auxiliary_back.as_deref(),
+            prog.siege_back.as_deref(),
+            prog.disturb.as_deref().map(|d| &d.back),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            collect_sub_programs(sub, out);
+        }
+    }
     let has_one_or_more_trigger_text = oracle_clean_lower.lines().any(|line| {
         let l = line.trim();
         l.starts_with("whenever one or more ")
             || l.contains(", whenever one or more ")
             || l.contains("\u{2014} whenever one or more ")
     });
-    if has_one_or_more_trigger_text && !program.triggered.is_empty() {
-        let any_batched_or_single_batch_counter = program.triggered.iter().any(|tr| {
-            matches!(
-                tr.grouping,
-                TriggerGrouping::OneOrMoreTogether
-                    | TriggerGrouping::OneOrMoreOnceEachTurn
-                    | TriggerGrouping::OneOrMoreByPlayer
-            ) || format!("{:?}", tr.condition.event).contains("CountersChanged {")
-        });
-        if !any_batched_or_single_batch_counter {
-            hits.push(LintHit {
-                bug_tag: "one_or_more_trigger_not_batched",
-                summary: "Oracle text has a 'Whenever one or more ...' trigger, but every lowered TriggeredAbility uses unbatched grouping (EachOccurrence).".to_owned(),
-                ir_clue: "Program.triggered has no OneOrMoreTogether/OneOrMoreByPlayer grouping".to_owned(),
-            });
+    if has_one_or_more_trigger_text {
+        let mut all_progs = Vec::new();
+        collect_sub_programs(program, &mut all_progs);
+        let any_triggered_present = all_progs.iter().any(|p| !p.triggered.is_empty());
+        if any_triggered_present {
+            let any_batched = all_progs.iter().any(|p| {
+                p.triggered.iter().any(|tr| {
+                    matches!(
+                        tr.grouping,
+                        TriggerGrouping::OneOrMoreTogether
+                            | TriggerGrouping::OneOrMoreOnceEachTurn
+                            | TriggerGrouping::OneOrMoreByPlayer
+                    ) || event_is_inherently_batched(&tr.condition.event)
+                        || instructions_have_batched_delayed_trigger(&tr.body.instructions)
+                }) || p
+                    .activated
+                    .iter()
+                    .any(|ab| instructions_have_batched_delayed_trigger(&ab.body.instructions))
+                    || matches!(&p.kind, ProgramKind::Spell(sp) if instructions_have_batched_delayed_trigger(&sp.body.instructions))
+            }) || dbg.contains("ScheduleDelayedEventTrigger")
+                && (dbg.contains("grouping: OneOrMoreTogether")
+                    || dbg.contains("grouping: OneOrMoreByPlayer")
+                    || dbg.contains("grouping: OneOrMoreOnceEachTurn"));
+            if !any_batched {
+                hits.push(LintHit {
+                    bug_tag: "one_or_more_trigger_not_batched",
+                    summary: "Oracle text has a 'Whenever one or more ...' trigger, but every lowered TriggeredAbility uses unbatched grouping (EachOccurrence).".to_owned(),
+                    ir_clue: "Program.triggered has no OneOrMoreTogether/OneOrMoreByPlayer grouping".to_owned(),
+                });
+            }
         }
     }
 
@@ -773,8 +872,14 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         || oracle_clean_lower.contains("cast this spell from your graveyard")
         || oracle_clean_lower.contains(&format!("cast {card_name_lower} from your graveyard"))
         || oracle_clean_lower.contains("play this card from your graveyard");
+    let has_sticker_graveyard_self_cast = program.sticker_sheet.as_deref().is_some_and(|s| {
+        s.ability_rows
+            .iter()
+            .any(|r| r.graveyard_self_cast.is_some())
+    });
     if mentions_self_graveyard_cast
         && program.graveyard_self_cast.is_none()
+        && !has_sticker_graveyard_self_cast
         && program.flashback.is_none()
         && program.disturb.is_none()
         && !dbg.contains("GraveyardSelfCast")
@@ -883,6 +988,67 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
             bug_tag: "silent_drop_empty_non_vanilla_program",
             summary: "Card has non-empty printed Oracle text, but compiled Program has no keywords, abilities, replacements, continuous effects, or spell instructions.".to_owned(),
             ir_clue: "Program has zero executable behavior despite non-empty oracle_text".to_owned(),
+        });
+    }
+
+    // Lint 27 (Ratchet: Unexpanded tilde self-reference in TokenCopySpec.override_name):
+    // Catches copy-override names like "~'s Warform" that forgot to expand `~` to the card's face name.
+    if dbg.contains("override_name: Some(\"~")
+        || dbg.contains("override_name: Some(EnglishCardName(\"~")
+    {
+        hits.push(LintHit {
+            bug_tag: "token_copy_unexpanded_tilde_name",
+            summary: "TokenCopySpec.override_name contains an unexpanded '~' self-reference instead of the card's face name.".to_owned(),
+            ir_clue: "TokenCopySpec { override_name: Some(\"~...\") }".to_owned(),
+        });
+    }
+
+    // Lint 28 (Ratchet: Triggered modal ability with unconditional "at random" dropped `random: true`):
+    // Catches triggered "choose one at random" abilities (e.g. Cult of Skaro) where lowering
+    // hardcoded `TriggeredModes { random: false }`. Skips conditional overrides like
+    // "choose one at random. If ..., you choose one instead." (e.g. Typhoid Mary, Fractured).
+    if (oracle_lower.contains("choose one at random")
+        || oracle_lower.contains("choose two at random")
+        || oracle_lower.contains("chosen at random"))
+        && !oracle_lower.contains("choose one instead")
+        && !oracle_lower.contains("choose two instead")
+        && dbg.contains("TriggeredModes {")
+        && program
+            .triggered
+            .iter()
+            .any(|t| t.body.triggered_modes().is_some_and(|m| !m.random))
+    {
+        hits.push(LintHit {
+            bug_tag: "random_modal_trigger_flag_lost",
+            summary: "Triggered modal ability says 'at random' in Oracle text, but TriggeredModes.random is false.".to_owned(),
+            ir_clue: "TriggeredModes { random: false }".to_owned(),
+        });
+    }
+
+    // Lint 29 (Ratchet: "enchanted/equipped <type>" activation-cost modifier inverted to ATTACHED_TO_SOURCE):
+    // Catches Aura/Equipment cost modifiers (e.g. Strong Back) that used ATTACHED_TO_SOURCE
+    // (checking p.attached_to == src) instead of SourceRelation::AttachedToSelf.
+    if (oracle_lower.contains("targeting enchanted creature")
+        || oracle_lower.contains("enchanted creature's activated abilities")
+        || oracle_lower.contains("equipped creature's activated abilities"))
+        && dbg.contains("ActivationCostModifier")
+        && dbg.contains("ATTACHED_TO_SOURCE")
+    {
+        hits.push(LintHit {
+            bug_tag: "enchanted_host_filter_inverted",
+            summary: "Aura/Equipment activation-cost modifier targets/scopes enchanted/equipped host, but lowered with ATTACHED_TO_SOURCE instead of SourceRelation::AttachedToSelf.".to_owned(),
+            ir_clue: "ActivationCostModifier with ATTACHED_TO_SOURCE".to_owned(),
+        });
+    }
+
+    // Lint 30 (Ratchet: CR 106.1b "mana of any type" lowered with include_colorless: false):
+    // Catches mana abilities/effects saying "mana of any type that ..." (e.g. Horizon of Progress)
+    // that accidentally erased colorless mana support.
+    if oracle_lower.contains("mana of any type that") && dbg.contains("include_colorless: false") {
+        hits.push(LintHit {
+            bug_tag: "any_type_mana_dropped_colorless",
+            summary: "Oracle text specifies 'mana of any type that ...' (CR 106.1b includes colorless), but compiled IR has include_colorless: false.".to_owned(),
+            ir_clue: "ProducibleByFilter/FilterProducible { include_colorless: false }".to_owned(),
         });
     }
 
@@ -1013,6 +1179,8 @@ fn run_triage(
         ..TriageSummary::default()
     };
 
+    let mut nonland_names = None;
+
     for (idx, card) in inventory.cards.iter().enumerate() {
         let oracle_id = card_oracle_key(card);
         let semantic_sha256 = card_semantic_sha256(&inventory, idx)
@@ -1022,14 +1190,8 @@ fn run_triage(
             *summary.by_format.entry(fmt.clone()).or_insert(0) += 1;
         }
 
-        let compile_res: Result<Program, String> = compile_v2_with_reason(card, &vocabulary)
-            .map_err(|e| format!("{e:?}"))
-            .and_then(|program| {
-                program
-                    .validate(&vocabulary)
-                    .map(|()| program)
-                    .map_err(|e| format!("validate: {e:?}"))
-            });
+        let compile_res: Result<Box<Program>, String> =
+            compile_card_program_for_audit(card, &inventory, &vocabulary, &mut nonland_names);
 
         let mut static_lints: BTreeSet<String> = BTreeSet::new();
         let (stage2_ok, stage2_error, tier, lint_hits) = match compile_res {

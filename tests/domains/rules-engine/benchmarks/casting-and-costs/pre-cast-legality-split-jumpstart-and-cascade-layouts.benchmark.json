@@ -3,7 +3,7 @@
   "id": "casting-and-costs/pre-cast-legality-split-jumpstart-and-cascade-layouts",
   "title": "CR 601.3 pre-cast legality (Master of Keys + Secret Arcade vs Glarb X-spells), Niv-Mizzet Supreme split jump-start, Cascade layout mana values, and Taigam copying/suspending Omens",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

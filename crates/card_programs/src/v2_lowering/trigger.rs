@@ -161,6 +161,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Vec<TriggeredAbility>> {
     let mut inline_grouping_cap: Option<TriggerGrouping> = None;
+    let mut do_this_only_once_each_turn = false;
     let mut extra_conds: Vec<v2::ConditionExpr> = Vec::new();
     let mut extra_engine_conds: Vec<ResolutionCondition> = inherited_engine_conds.to_vec();
     let mut exec_effects: Vec<v2::Effect> = Vec::with_capacity(body.len());
@@ -199,6 +200,11 @@ fn lower_triggered_ability_with_engine_guards(
             v2::Effect::RestrictionNote(v2::EffectRestrictionNote::TriggerOnceEachTurn)
         ) {
             inline_grouping_cap = Some(TriggerGrouping::OneOrMoreOnceEachTurn);
+        } else if matches!(
+            eff,
+            v2::Effect::RestrictionNote(v2::EffectRestrictionNote::DoThisOnlyOnceEachTurn)
+        ) {
+            do_this_only_once_each_turn = true;
         } else {
             exec_effects.push(eff.clone());
         }
@@ -933,6 +939,72 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
     ctx.attached_host_antecedent = prev_attached_host_antecedent;
     let mut exec_body = exec_body_res?;
+    if do_this_only_once_each_turn && !exec_body.instructions.is_empty() {
+        let once_slot = ctx.alloc_binding()?;
+        let once_key = spellwake_engine::toolbox::StateTrackKeySpec {
+            scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                spellwake_engine::toolbox::ObjectQuery::Source,
+            )),
+            name: format!("v2:do_this_once:{}", once_slot.0),
+        };
+        let not_done_cond = EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::StateTrackInt(Box::new(once_key.clone()))),
+            op: spellwake_engine::program::Comparison::Equal,
+            right: Box::new(EngineValueExpr::literal(0)),
+        };
+        let mark_done = Instruction::UpdateStateTrack {
+            key: Box::new(once_key),
+            op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                EngineValueExpr::literal(1),
+            )),
+        };
+        let opt_pos = exec_body
+            .instructions
+            .iter()
+            .position(|ins| matches!(ins, Instruction::OptionalSequence { .. }));
+        if let Some(opt_idx) = opt_pos {
+            let orig_len = match exec_body.instructions[opt_idx] {
+                Instruction::OptionalSequence { instructions, .. } => instructions,
+                _ => 0,
+            };
+            let insert_at = opt_idx + 1 + orig_len;
+            if insert_at <= exec_body.instructions.len() {
+                for ins in &mut exec_body.instructions {
+                    ins.shift_jumps(1, insert_at);
+                }
+                if let Instruction::OptionalSequence { instructions, .. } =
+                    &mut exec_body.instructions[opt_idx]
+                {
+                    *instructions += 1;
+                }
+                exec_body.instructions.insert(insert_at, mark_done);
+            }
+            let end_dest = exec_body.instructions.len() + 1;
+            for ins in &mut exec_body.instructions {
+                ins.shift_jumps(1, 0);
+            }
+            exec_body.instructions.insert(
+                0,
+                Instruction::BranchCondition {
+                    condition: Box::new(not_done_cond),
+                    destination: end_dest,
+                },
+            );
+        } else {
+            let end_dest = exec_body.instructions.len() + 2;
+            for ins in &mut exec_body.instructions {
+                ins.shift_jumps(2, 0);
+            }
+            exec_body.instructions.insert(0, mark_done);
+            exec_body.instructions.insert(
+                0,
+                Instruction::BranchCondition {
+                    condition: Box::new(not_done_cond),
+                    destination: end_dest,
+                },
+            );
+        }
+    }
     if put_on_stack_single_target {
         if exec_body.instructions.is_empty() {
             return Err(LoweringError::Unsupported(
@@ -1459,8 +1531,8 @@ fn lower_triggered_body_inner(
             prefix,
             suffix,
             options,
-            up_to_x: false,
-            random: false,
+            up_to_x: triggered_up_to_x,
+            random: triggered_random,
             dynamic_max: bound_dynamic_max,
             optional: modal_optional,
             conditional_maximum: modal_spec.conditional_maximum,
@@ -1703,6 +1775,37 @@ fn lower_trigger_events_inner(
                 CondAntecedent::None | CondAntecedent::Ambiguous => {}
             }
         }
+        let prev_intervening_subtypes = ctx.intervening_if_non_self_subject_subtypes.take();
+        if ctx.trigger_has_object_subject && !ctx.self_antecedent {
+            let mut ev_subtypes: Vec<String> = Vec::new();
+            for ev in &spec.events {
+                let flt_opt = match ev {
+                    v2::TriggerEvent::ZoneChange { subject, .. }
+                    | v2::TriggerEvent::Dies { subject }
+                    | v2::TriggerEvent::Attacks {
+                        subject: Some(subject),
+                        ..
+                    } => match subject {
+                        v2::SubjectRef::Group(f)
+                        | v2::SubjectRef::All(f)
+                        | v2::SubjectRef::Each(f)
+                        | v2::SubjectRef::Counted { filter: f, .. } => Some(f),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(f) = flt_opt {
+                    for st in &f.subtypes {
+                        if !ev_subtypes.iter().any(|s| s.eq_ignore_ascii_case(st)) {
+                            ev_subtypes.push(st.clone());
+                        }
+                    }
+                }
+            }
+            if !ev_subtypes.is_empty() {
+                ctx.intervening_if_non_self_subject_subtypes = Some(ev_subtypes);
+            }
+        }
         let intervening_res = remaining_cond.map(|cond| {
             let res = lower_resolution_condition(cond, ctx);
             let expr_check = if res.is_err() {
@@ -1729,6 +1832,7 @@ fn lower_trigger_events_inner(
                 ))
             }
         });
+        ctx.intervening_if_non_self_subject_subtypes = prev_intervening_subtypes;
         ctx.in_trigger = prev;
         ctx.trigger_is_spell_cast = prev_is_spell_cast;
         ctx.trigger_is_self_spell_countered_or_fizzled = prev_is_self_spell_countered_or_fizzled;
@@ -3272,6 +3376,7 @@ fn classify_trigger_event(ev: &v2::TriggerEvent) -> TriggerEventKind {
         v2::TriggerEvent::CounterPlaced { .. }
         | v2::TriggerEvent::CounterEvent { .. }
         | v2::TriggerEvent::LastCounterRemoved { .. } => TriggerEventKind::Counter,
+        v2::TriggerEvent::SubjectState { .. } => TriggerEventKind::StatusChange,
         _ => TriggerEventKind::Other,
     }
 }
@@ -7177,7 +7282,13 @@ fn lower_counter_placed_trigger(
             TriggerGrouping::EachOccurrence,
         ));
     }
-    let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+    let (filters, mut grouping) = lower_trigger_subject_list(subject, ctx)?;
+    // CR 603.2c: "Whenever you put one or more counters on a creature you control" triggers
+    // once per creature (each `CountersPlaced` occurrence already batches simultaneous counters
+    // placed on a single permanent), whereas plural "one or more creatures" (`Counted`) stays batched.
+    if matches!(subject, v2::SubjectRef::Group(_)) {
+        grouping = TriggerGrouping::EachOccurrence;
+    }
     let engine_kind = match kind {
         None | Some(v2::CounterKind::Any) => None,
         Some(k) => {
@@ -8320,7 +8431,9 @@ fn lower_player_object_trigger(
                 && f.subtypes
                     .iter()
                     .all(|s| LowerCtx::lookup_land_type(s).is_some());
-            if (types == AstCardTypeMask::LAND && f.zones.is_empty()) || is_land_subtype_only {
+            if (types == AstCardTypeMask::LAND && f.zones.is_empty() && f.predicates.is_empty())
+                || is_land_subtype_only
+            {
                 let ef = lower_object_filter(f, ctx)?;
                 Ok((
                     vec![player_action_spec(
@@ -8328,6 +8441,41 @@ fn lower_player_object_trigger(
                         PlayerTriggerAction::LandPlayedFiltered {
                             filter: ef,
                             from_zone: TriggerFromZone::Any,
+                        },
+                    )],
+                    TriggerGrouping::EachOccurrence,
+                ))
+            } else if types == AstCardTypeMask::LAND
+                && f.zones.len() == 1
+                && f.zones[0].zone == v2::ZoneKind::Exile
+                && f.predicates.is_empty()
+            {
+                let mut bare = f.clone();
+                bare.zones.clear();
+                let ef = lower_object_filter(&bare, ctx)?;
+                Ok((
+                    vec![player_action_spec(
+                        scope,
+                        PlayerTriggerAction::LandPlayedFiltered {
+                            filter: ef,
+                            from_zone: TriggerFromZone::Exile,
+                        },
+                    )],
+                    TriggerGrouping::EachOccurrence,
+                ))
+            } else if types == AstCardTypeMask::LAND
+                && f.zones.is_empty()
+                && f.predicates == [v2::FilterPredicate::NotInZone(v2::ZoneKind::Hand)]
+            {
+                let mut bare = f.clone();
+                bare.predicates.clear();
+                let ef = lower_object_filter(&bare, ctx)?;
+                Ok((
+                    vec![player_action_spec(
+                        scope,
+                        PlayerTriggerAction::LandPlayedFiltered {
+                            filter: ef,
+                            from_zone: TriggerFromZone::NotHand,
                         },
                     )],
                     TriggerGrouping::EachOccurrence,
@@ -9051,6 +9199,9 @@ fn extract_intervening_if_battlefield_filter(
                 v2::PlayerRef::EachOtherOpponent => lowered.other_opposing(),
                 _ => lowered,
             })
+        }
+        v2::ConditionExpr::TargetsFilter { filter, .. } => {
+            super::filter::lower_object_filter(filter, ctx).ok()
         }
         v2::ConditionExpr::SubjectAttachedTo { subject, target }
             if is_implicit_or_battlefield_zone(&target.zones)

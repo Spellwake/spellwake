@@ -993,6 +993,7 @@ pub(crate) fn lower_granted_keywords(
     let mut out = GrantedKeywordParts::default();
     for kw in keywords {
         if let Ok(kas) = lower_keyword_abilities(kw, ctx) {
+            let mut needs_extra_dispatch = false;
             for ka in kas {
                 out.ability_change.granted_keywords.insert(ka);
                 if ka == KeywordAbility::Decayed {
@@ -1007,9 +1008,13 @@ pub(crate) fn lower_granted_keywords(
                     out.ability_change
                         .granted_combat_keywords
                         .push(CombatTriggerKeyword::Ingest);
+                } else if matches!(ka, KeywordAbility::Myriad | KeywordAbility::Dethrone) {
+                    needs_extra_dispatch = true;
                 }
             }
-            continue;
+            if !needs_extra_dispatch {
+                continue;
+            }
         }
         match (kw.kind, &kw.param) {
             (v2::KeywordKind::Enchant, param) => {
@@ -3232,6 +3237,7 @@ pub(crate) fn apply_face_keyword(
                             as_shields: false,
                             with_counter: None,
                             attached_to: None,
+                            blocking: None,
                         },
                     },
                     v2::Effect::DelayedTrigger {

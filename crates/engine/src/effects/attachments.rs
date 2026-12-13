@@ -279,7 +279,11 @@ impl EffectWindow {
             return Ok(None);
         }
         let reconfigure = current.get(source).is_some_and(Self::has_reconfigure)
-            && self.attachment_kind(source) == Some(AttachmentKind::Equipment);
+            && current
+                .get(source)
+                .and_then(|v| v.attachment_kind)
+                .or_else(|| self.attachment_kind(source))
+                == Some(AttachmentKind::Equipment);
         if !self.characteristics.bestowed_auras.contains_key(&source) {
             self.characteristics.detach(source);
         }
@@ -852,7 +856,43 @@ impl EffectWindow {
                 let Some(view) = evaluated.get(object) else {
                     return false;
                 };
-                if view.zone != ObjectZone::Battlefield || !view.has_type(target) {
+                let host_type_ok = view.has_type(target)
+                    || (kind == AttachmentKind::Equipment
+                        && !is_already_attached
+                        && view.has_type(CardType::Planeswalker)
+                        && attachment.printed_text.activated.iter().any(|ab| {
+                            attachment.abilities.activated.contains(&ab.id)
+                                && ab.body.instructions.iter().any(|op| {
+                                    matches!(
+                                        op,
+                                        crate::program::Instruction::MutateObject(spec)
+                                            if matches!(
+                                                spec.op,
+                                                crate::toolbox::ObjectMutation::Attach(
+                                                    crate::toolbox::AttachOp::ToObject {
+                                                        ability: Some(crate::attachment::AttachAbility::Equip),
+                                                        ..
+                                                    }
+                                                )
+                                            )
+                                    )
+                                })
+                                && matches!(
+                                    ab.body.target,
+                                    crate::program::BodyTarget::Object { filter, .. }
+                                        if attachment.controller.is_some_and(|ctrl| {
+                                            self.matches_object_filter(
+                                                filter,
+                                                view,
+                                                ctrl,
+                                                Some(attachment.object),
+                                                &BTreeSet::new(),
+                                                evaluated,
+                                            )
+                                        })
+                                )
+                        }));
+                if view.zone != ObjectZone::Battlefield || !host_type_ok {
                     return false;
                 }
                 let excluded = BTreeSet::new();

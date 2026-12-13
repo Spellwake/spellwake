@@ -1512,7 +1512,10 @@ native!(GameInput, self, {
         | GameCommand::CycleWithX { .. }
         | GameCommand::Ninjutsu { .. }
         | GameCommand::Transmute { .. }
-        | GameCommand::Augment { .. } => Err(ApplicabilityError),
+        | GameCommand::Augment { .. }
+        | GameCommand::PayToIgnoreStatic { .. }
+        | GameCommand::RevealCompanion { .. }
+        | GameCommand::CompanionPutIntoHand { .. } => Err(ApplicabilityError),
         GameCommand::Reply { choice, .. } => choice.check_current10(),
         GameCommand::CastUntargeted { .. }
         | GameCommand::PlayLand { .. }
@@ -1762,7 +1765,8 @@ native!(RulesOccurrence, self, {
                 | ZoneReason::Destroyed
                 | ZoneReason::Surveil { .. }
                 | ZoneReason::Mill { .. }
-                | ZoneReason::Sacrifice { .. } => return Err(ApplicabilityError),
+                | ZoneReason::Sacrifice { .. }
+                | ZoneReason::Companion => return Err(ApplicabilityError),
                 ZoneReason::Opening(_)
                 | ZoneReason::LandPlay
                 | ZoneReason::CastAnnouncement

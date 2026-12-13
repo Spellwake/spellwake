@@ -799,6 +799,8 @@ impl EffectWindow {
             self.floating_mana.end_turn_effects();
             self.state_tracks
                 .clear_player_key_prefix("rolled_die_this_turn:");
+            self.state_tracks
+                .clear_object_key_prefix("v2:do_this_once:");
             self.state_tracks.clear_object_key("noted_number_this_turn");
             self.characteristics
                 .clear_object_state_track_key("noted_number_this_turn");
@@ -1481,6 +1483,18 @@ impl EffectWindow {
             };
             (spec.minimum, maximum, spec.allow_repeat)
         };
+        if let Some(locked) = self.pending_random_trigger_modes.get(&instance) {
+            modes.retain(|m| locked.contains(&m.index));
+            let count = u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?;
+            return Ok(crate::occurrence::TriggerModesChoice {
+                minimum: count,
+                maximum: count,
+                distinct_targets: spec.distinct_targets,
+                allow_repeat: spec.allow_repeat,
+                optional: false,
+                modes,
+            });
+        }
         Ok(crate::occurrence::TriggerModesChoice {
             minimum: effective_min,
             maximum: effective_max,
@@ -2382,6 +2396,33 @@ impl EffectWindow {
                             crate::toolbox::StackOpSpec::copy_captured_ability(),
                         )),
                     ],
+                    DelayedCopyAction::InitiativeVenture => vec![Instruction::MutatePlayer(
+                        Box::new(crate::toolbox::MutatePlayerSpec::venture_into_dungeon(
+                            crate::program::ResolvingPlayer::Controller,
+                            true,
+                        )),
+                    )],
+                    DelayedCopyAction::DungeonRoom {
+                        ops,
+                        complete_dungeon,
+                    } => {
+                        let mut body = ops.clone();
+                        if let Some(dungeon) = complete_dungeon {
+                            body.push(Instruction::MutatePlayer(Box::new(
+                                crate::toolbox::MutatePlayerSpec::new(
+                                    crate::toolbox::PlayerSelector::Resolving(
+                                        crate::program::ResolvingPlayer::Controller,
+                                    ),
+                                    crate::toolbox::PlayerMutation::Designation(
+                                        crate::toolbox::PlayerDesignationOp::CompleteDungeon(
+                                            *dungeon,
+                                        ),
+                                    ),
+                                ),
+                            )));
+                        }
+                        body
+                    }
                 };
                 let mut payload = StackPayload::from_body(
                     ExecutableBody::new(BodyTarget::None, instructions),
@@ -2479,6 +2520,8 @@ impl EffectWindow {
                 return Err(EffectError::InconsistentProgram);
             }
             let waiting = waiting.pop().ok_or(EffectError::InconsistentProgram)?;
+            self.pending_random_trigger_modes
+                .remove(&placement.instance);
             let triggering_cause = self.triggers.take_triggering_cause(placement.instance);
             if let Some(reason) = removed {
                 append
@@ -2700,7 +2743,84 @@ impl EffectWindow {
                 Some(waiting.definition),
                 Some(placement.entry),
             )?;
-            domain.optional || domain.maximum >= domain.minimum
+            let legal = domain.optional || domain.maximum >= domain.minimum;
+            // CR 700.2a / 700.2g: For "choose one at random" triggered abilities whose randomly
+            // selected mode(s) need no targets (e.g. Cult of Skaro), resolve the random mode
+            // selection automatically at trigger placement time without prompting a player.
+            if spec.random && legal && !domain.modes.is_empty() {
+                let avail: Vec<u8> = domain.modes.iter().map(|m| m.index).collect();
+                let want = usize::from(domain.minimum)
+                    .max(1)
+                    .min(usize::from(domain.maximum).max(1));
+                let salt = placement.instance.sequence()
+                    ^ placement.entry.raw().wrapping_mul(0x517C_C1B7_2722_0A95);
+                let picked = self.pick_random_mode_indices(
+                    want,
+                    &avail,
+                    spec.allow_repeat,
+                    placement.controller,
+                    salt,
+                );
+                let any_targets_needed = picked.iter().any(|idx| {
+                    domain
+                        .modes
+                        .iter()
+                        .find(|m| m.index == *idx)
+                        .is_none_or(|m| m.target_required)
+                });
+                if !picked.is_empty() && !any_targets_needed {
+                    let cast_modes: Vec<crate::mana::CastMode> = picked
+                        .iter()
+                        .map(|&mode| crate::mana::CastMode {
+                            mode,
+                            target: None,
+                            targets: Vec::new(),
+                        })
+                        .collect();
+                    let spec_clone = spec.clone();
+                    let waiting_source_id = waiting.source.object.id();
+                    let waiting_def = waiting.definition;
+                    let bodies: Vec<&ExecutableBody> = spec_clone.options.iter().collect();
+                    let (composed_body, selected, _, _) = self.compose_modes_with_wrap(
+                        &bodies,
+                        &cast_modes,
+                        (want, want),
+                        spec_clone.allow_repeat,
+                        spec_clone.prefix.as_deref(),
+                        spec_clone.suffix.as_deref(),
+                        None,
+                        |_, _, _| false,
+                    )?;
+                    if spec_clone.uniqueness != crate::program::ModalUniqueness::None {
+                        let key = (waiting_source_id, waiting_def);
+                        let map = match spec_clone.uniqueness {
+                            crate::program::ModalUniqueness::OncePerTurn => {
+                                &mut self.chosen_modal_modes_turn
+                            }
+                            crate::program::ModalUniqueness::OncePerGame => {
+                                &mut self.chosen_modal_modes_ever
+                            }
+                            crate::program::ModalUniqueness::None => unreachable!(),
+                        };
+                        let used = map.entry(key).or_default();
+                        for &mode in &picked {
+                            used.insert(mode);
+                        }
+                    }
+                    return self.finish_trigger_with_modes(
+                        placement,
+                        None,
+                        Some((composed_body, selected)),
+                        append,
+                    );
+                } else if !picked.is_empty() {
+                    // CR 700.2a / 700.2g: Lock the randomly selected targeted mode(s) so the
+                    // controller chooses targets only and cannot override the random mode roll.
+                    self.pending_random_trigger_modes
+                        .insert(placement.instance, picked);
+                }
+            }
+            legal
         } else if has_fixed {
             let bound_body = self.bound_trigger_fixed_clause_body(
                 &waiting.body,
@@ -3200,6 +3320,7 @@ impl EffectWindow {
                 }
             }
             if view.zone == ObjectZone::Battlefield
+                && !view.cannot_be_sacrificed
                 && let Some(chapter) = view.final_saga_chapter()
                 && self
                     .characteristics
@@ -3471,7 +3592,9 @@ impl EffectWindow {
                     (object.is_token()
                         && object.zone() != ObjectZone::Battlefield
                         && !self.tokens_persist_for_owner(&current, object.owner()))
-                        || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
+                        || (object.is_spell_copy()
+                            && object.zone() != ObjectZone::Stack
+                            && !self.is_active_prepared_exile_copy(object.id()))
                 })
                 .map(GameObject::id)
                 .collect(),
@@ -3564,10 +3687,36 @@ impl EffectWindow {
                         if process.boundary == CheckBoundary::Priority
                             && !self.ending_turn
                             && !self.ending_combat_phase
-                            && self.triggers.waiting_count() != 0
                         {
-                            self.start_placement()?;
-                            continue;
+                            // CR 603.8: Evaluate state triggers on priority check even when no
+                            // prior game event ran (e.g. turn start or seeded battlefield state).
+                            let evaluated = self.evaluated_characteristics()?;
+                            let has_state_trigger_source = evaluated.objects.values().any(|obj| {
+                                obj.zone == ObjectZone::Battlefield
+                                    && obj.printed_text.triggered.iter().any(|ab| {
+                                        matches!(
+                                            ab.condition.event,
+                                            crate::program::TriggerEvent::StateThreshold(_)
+                                        )
+                                    })
+                            });
+                            if has_state_trigger_source {
+                                let before = self.rules_snapshot(None)?;
+                                self.emit_from(
+                                    EventCause::StateBasedActions {
+                                        event: process.event,
+                                        boundary: process.boundary,
+                                    },
+                                    &before,
+                                    None,
+                                    &mut append,
+                                    |_, _, _| Ok(Vec::new()),
+                                )?;
+                            }
+                            if self.triggers.waiting_count() != 0 {
+                                self.start_placement()?;
+                                continue;
+                            }
                         }
                         return self.complete_checks(
                             process.boundary,
@@ -3762,6 +3911,12 @@ impl EffectWindow {
                             .window
                             .cease_tokens(self.window.revision(), &actions.departed_tokens)?;
                         self.window = window;
+                        if !self.characteristics.ext.prepared_exile_copies.is_empty() {
+                            self.characteristics
+                                .ext
+                                .prepared_exile_copies
+                                .retain(|_, copy_id| !actions.departed_tokens.contains(copy_id));
+                        }
                         occurrences.extend(
                             ceased
                                 .into_iter()

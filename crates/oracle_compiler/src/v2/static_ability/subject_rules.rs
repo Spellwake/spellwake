@@ -1543,7 +1543,8 @@ pub(super) fn parse_subject_static_ability(
                         }
                     }
                 }
-                let keep_existing = ts.eat_in_addition_to_other_types();
+                let mut keep_existing = ts.eat_in_addition_to_other_types();
+                let mut explicit_loses_types = false;
                 // Trailing `and has <kws>`, `, and [it] loses all other abilities[, card types, and creature types]`
                 loop {
                     let tcp = ts.checkpoint();
@@ -1570,10 +1571,17 @@ pub(super) fn parse_subject_static_ability(
                         &["and", "lose", "all"],
                     ]) {
                         let mut ate_any = false;
-                        while ts.eat_any_word(&["abilities", "types"])
-                            || ts.eat_any_phrase(&[&["card", "types"], &["creature", "types"]])
-                        {
-                            ate_any = true;
+                        loop {
+                            if ts.eat_word("abilities") {
+                                ate_any = true;
+                            } else if ts.eat_word("types")
+                                || ts.eat_any_phrase(&[&["card", "types"], &["creature", "types"]])
+                            {
+                                ate_any = true;
+                                explicit_loses_types = true;
+                            } else {
+                                break;
+                            }
                             let _ = ts.eat_comma();
                             let _ = ts.eat_word("and");
                         }
@@ -1589,6 +1597,14 @@ pub(super) fn parse_subject_static_ability(
                     }
                     ts.restore(tcp);
                     break;
+                }
+                // CR 205.1b: An effect stating an object is an "artifact creature" retains its
+                // prior card types, supertypes, and subtypes unless it explicitly removes them.
+                if !explicit_loses_types
+                    && (card_types.0 & crate::ast::CardTypeMask::ARTIFACT.0) != 0
+                    && (card_types.0 & crate::ast::CardTypeMask::CREATURE.0) != 0
+                {
+                    keep_existing = true;
                 }
                 if has_rich_tail {
                     if !card_types.is_empty() {

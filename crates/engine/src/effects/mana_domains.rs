@@ -505,12 +505,60 @@ impl EffectWindow {
                 DynamicManaYield::ScaledExpr { mana_type, .. } => BTreeSet::from([*mana_type]),
                 DynamicManaYield::ChosenColorScaledExpr(_) => colored_mana(),
                 DynamicManaYield::ConditionalBundle {
-                    normal, fulfilled, ..
-                } => normal.keys().chain(fulfilled.keys()).copied().collect(),
-                DynamicManaYield::ConditionalAnyColor { normal, .. } => {
-                    let mut types: BTreeSet<ManaType> = normal.keys().copied().collect();
-                    types.extend(colored_mana());
-                    types
+                    condition,
+                    normal,
+                    fulfilled,
+                } => {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &world.objects,
+                        source,
+                        controller,
+                        trigger_subject: None,
+                        name_rules: &self.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    if crate::characteristics::eval_world_condition_expr(&ctx, condition) {
+                        fulfilled.keys().copied().collect()
+                    } else {
+                        normal.keys().copied().collect()
+                    }
+                }
+                DynamicManaYield::ConditionalAnyColor {
+                    condition, normal, ..
+                } => {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &world.objects,
+                        source,
+                        controller,
+                        trigger_subject: None,
+                        name_rules: &self.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    if crate::characteristics::eval_world_condition_expr(&ctx, condition) {
+                        colored_mana()
+                    } else {
+                        normal.keys().copied().collect()
+                    }
                 }
                 DynamicManaYield::DoubleUnspentMana => self
                     .mana

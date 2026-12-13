@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/exile-ownership-re-exile-multiplayer-leave-and-aura-protection",
   "title": "Shared exile ownership without controllers, Pull from Eternity + Rest in Peace re-exile, multiplayer leave-game control cleanup, and Aura non-targeting vs Protection",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

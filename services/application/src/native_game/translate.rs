@@ -1829,6 +1829,8 @@ impl NativeScope<'_> {
             disturb: false,
             modal_back: false,
             static_optional_mana: std::collections::BTreeMap::new(),
+            static_optional_life: std::collections::BTreeSet::new(),
+            open_mana_window: false,
             prototype: false,
             prepare: false,
             sticker_kicker: false,
@@ -2504,14 +2506,20 @@ impl NativeScope<'_> {
                 })
             }
             (RuleFrame::DrawReplacement(frame), PlayerChoice::Target { target }) => {
-                let TargetRef::Player(seat) = self.target(target)? else {
-                    return Err(NativeBridgeError::WrongReferenceKind);
-                };
-                DecisionReply::DrawReplacement(match frame.domain {
-                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
-                        spellwake_engine::effects::DrawReplacementChoice::OpponentLibrary(seat)
+                use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
+                DecisionReply::DrawReplacement(match (&frame.domain, self.target(target)?) {
+                    (DrawReplacementDomain::OrderSources(sources), TargetRef::Object(id))
+                        if sources.contains(&id) =>
+                    {
+                        DrawReplacementChoice::Source(id)
                     }
-                    _ => spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
+                    (DrawReplacementDomain::OpponentLibrary(_), TargetRef::Player(seat)) => {
+                        DrawReplacementChoice::OpponentLibrary(seat)
+                    }
+                    (DrawReplacementDomain::Collector(_), TargetRef::Player(seat)) => {
+                        DrawReplacementChoice::Collector(seat)
+                    }
+                    _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
             (RuleFrame::DrawReplacement(_), PlayerChoice::Ordering { ordered }) => {
@@ -2884,6 +2892,7 @@ impl NativeScope<'_> {
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
                         | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
+                        | spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2893,6 +2902,18 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Reveal(
                     values.first().copied(),
                 ))
+            }
+            (
+                RuleFrame::EntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseText(_)
+            ) =>
+            {
+                DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Text(value.clone()))
             }
             (
                 RuleFrame::Checks(CheckDecision::BattleProtector(_)),
@@ -2965,6 +2986,7 @@ impl NativeScope<'_> {
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
                         | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
+                        | spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2973,6 +2995,20 @@ impl NativeScope<'_> {
                 }
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Reveal(
                     values.first().copied(),
+                ))
+            }
+            (
+                RuleFrame::TokenEntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseText(_)
+            ) =>
+            {
+                DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Text(
+                    value.clone(),
                 ))
             }
             (RuleFrame::EntryChoice(frame), PlayerChoice::TargetList { targets, .. })
@@ -2994,6 +3030,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::ChooseCardName
                         | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                        | spellwake_engine::land::EntryTap::ChooseCreatureCardName
                 ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {
@@ -3006,6 +3043,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::ChooseCardName
                         | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                        | spellwake_engine::land::EntryTap::ChooseCreatureCardName
                 ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {

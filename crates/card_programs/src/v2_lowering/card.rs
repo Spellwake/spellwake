@@ -691,8 +691,9 @@ fn replacement_chooses_card_type(rep: &v2::Replacement) -> bool {
             matches!(
                 eff,
                 v2::Effect::PromptChoice {
-                    kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::CardType)
-                        | v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. },
+                    kind: v2::ChoiceKind::ChooseCharacteristic(
+                        v2::CharacteristicKind::CardType | v2::CharacteristicKind::CardTypeFrom(_),
+                    ) | v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. },
                     ..
                 }
             )
@@ -827,7 +828,19 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     || subject_reads_exiled(target)
                     || value_reads_exiled(amount)
             }
-            v2::Effect::CreateToken { count, .. } => value_reads_exiled(count),
+            v2::Effect::CreateToken { count, spec, .. } => {
+                value_reads_exiled(count)
+                    || match spec {
+                        v2::TokenSpec::CopyOf { source, .. } => subject_reads_exiled(source),
+                        v2::TokenSpec::Creature {
+                            power, toughness, ..
+                        } => {
+                            power.as_ref().is_some_and(value_reads_exiled)
+                                || toughness.as_ref().is_some_and(value_reads_exiled)
+                        }
+                        _ => false,
+                    }
+            }
             v2::Effect::Optional { body, .. }
             | v2::Effect::ScopedDuration { body, .. }
             | v2::Effect::IfPrevious { body, .. }
@@ -3147,6 +3160,11 @@ fn lower_face_v2_inner(
         && let Ok(parsed_tl) = parse_type_line(tl, vocab)
     {
         ctx.source_is_aura = parsed_tl.is_aura;
+        ctx.source_is_multi_host_aura = parsed_tl.is_aura
+            && compiled.keywords.iter().any(|k| {
+                k.kind == v2::KeywordKind::Enchant
+                    && matches!(k.param, Some(v2::KeywordParam::EnchantMultiple { .. }))
+            });
         ctx.source_is_equipment = parsed_tl.is_equipment;
     }
     ctx.meld_partner_name = layout_flags
@@ -3356,6 +3374,77 @@ fn lower_face_v2_inner(
                 }
             ) {
                 program.cannot_be_copied = true;
+            } else if let v2::Effect::BranchCondition {
+                condition: v2::ConditionExpr::Flag(v2::ConditionFlag::WasKicked),
+                then_body,
+                else_body,
+            } = eff
+                && else_body.is_empty()
+                && let Some(kws) = {
+                    let inner: &[v2::Effect] = match then_body.as_slice() {
+                        [v2::Effect::ScopedDuration { body, .. }] => body.as_slice(),
+                        other => other,
+                    };
+                    match inner {
+                        [
+                            v2::Effect::MutateObject {
+                                subject:
+                                    v2::SubjectRef::SelfObject
+                                    | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                                mutation: v2::ObjectMutation::GrantKeywords(kws),
+                                ..
+                            },
+                        ] => Some(kws.as_slice()),
+                        [v2::Effect::ApplyContinuous { effect, .. }] => match effect.as_ref() {
+                            v2::StaticAbility::GrantKeywords {
+                                subject:
+                                    v2::SubjectRef::SelfObject
+                                    | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                                keywords,
+                                condition: None,
+                            } => Some(keywords.as_slice()),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                }
+            {
+                let mut kw_set = BTreeSet::new();
+                for kw in kws {
+                    if let Ok(ek) = super::atoms::lower_keyword_ability(kw, &ctx) {
+                        kw_set.insert(ek);
+                    }
+                }
+                if !kw_set.is_empty() {
+                    let sid = ctx.alloc_static_id();
+                    program.additional_battlefield_abilities.push(
+                        StaticContinuousAbility::Battlefield {
+                            id: sid,
+                            selector: spellwake_engine::characteristics::PermanentSelector {
+                                controller:
+                                    spellwake_engine::characteristics::ControllerSelector::SourceItself,
+                                ..Default::default()
+                            },
+                            parts: spellwake_engine::characteristics::StaticParts(vec![
+                                spellwake_engine::characteristics::StaticPart::Abilities(
+                                    spellwake_engine::characteristics::AbilityChange::grant_keywords(
+                                        kw_set,
+                                    ),
+                                ),
+                            ]),
+                        },
+                    );
+                    program.static_conditions.insert(
+                        sid,
+                        spellwake_engine::toolbox::ConditionExpr::Compare {
+                            left: Box::new(spellwake_engine::program::ValueExpr::EventValue(
+                                spellwake_engine::program::EventValueKind::KickerCount(0),
+                            )),
+                            op: spellwake_engine::program::Comparison::GreaterOrEqual,
+                            right: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                        },
+                    );
+                }
             } else if let v2::Effect::BranchCondition {
                 condition,
                 then_body,
@@ -4329,9 +4418,15 @@ fn lower_face_v2_inner(
                 return Err(LoweringError::Unsupported("v2:kw:overload"));
             }
             let prev_is_spell = ctx.is_spell_body;
+            let prev_has_obj_target = ctx.has_object_target;
+            let prev_last_moved = ctx.last_moved_binding;
             ctx.is_spell_body = true;
+            ctx.has_object_target = false;
+            ctx.last_moved_binding = None;
             let each_res = crate::v2_lowering::effect::lower_effect_body(&rewritten, &mut ctx);
             ctx.is_spell_body = prev_is_spell;
+            ctx.has_object_target = prev_has_obj_target;
+            ctx.last_moved_binding = prev_last_moved;
             let each_body = each_res?;
             if each_body.target != BodyTarget::None
                 || each_body
@@ -7091,6 +7186,11 @@ fn lower_loyalty_ability(
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             inline_restrictions.extend(rs.iter().cloned());
+        } else if matches!(
+            eff,
+            v2::Effect::RestrictionNote(v2::EffectRestrictionNote::DoThisOnlyOnceEachTurn)
+        ) {
+            inline_restrictions.push(v2::ActivationRestriction::OnceEachTurn);
         } else {
             exec_effects.push(eff.clone());
         }
@@ -9477,7 +9577,7 @@ fn try_lower_triggered_mana_rule(
     let bonus = match spec {
         v2::ManaSpec::ColorFromDomain {
             amount: v2::ValueExpr::Const(1),
-            domain: v2::ManaColorDomain::ProducedBySubject(_),
+            domain: v2::ManaColorDomain::ProducedBySubject { .. },
         }
         | v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1)) => None,
         v2::ManaSpec::Exact(mc) => {

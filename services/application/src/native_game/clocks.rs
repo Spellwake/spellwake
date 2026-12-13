@@ -24,14 +24,29 @@ pub(super) fn supported_wait(source: &GameState) -> Result<(), NativeBridgeError
                 | RuleFrame::ResolutionGraveyardOrder(_)
                 | RuleFrame::ZoneReplacement(_)
                 | RuleFrame::EntryChoice(_)
+                | RuleFrame::TokenEntryChoice(_)
                 | RuleFrame::PromptChoice(_)
                 | RuleFrame::OptionalEffect(_)
                 | RuleFrame::TimestampOrder(_)
+                | RuleFrame::DrawReplacement(_)
+                | RuleFrame::Triggers(_)
+                | RuleFrame::TriggerTarget(_)
         )
     );
     let check_supported = matches!(
         source.pending_decision().map(|decision| decision.frame()),
-        Some(RuleFrame::Checks(_) | RuleFrame::ZoneReplacement(_) | RuleFrame::OptionalEffect(_))
+        Some(
+            RuleFrame::Checks(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::OptionalEffect(_)
+                | RuleFrame::TimestampOrder(_)
+                | RuleFrame::EntryChoice(_)
+                | RuleFrame::TokenEntryChoice(_)
+                | RuleFrame::PromptChoice(_)
+                | RuleFrame::DrawReplacement(_)
+                | RuleFrame::Triggers(_)
+                | RuleFrame::TriggerTarget(_)
+        )
     );
     if (source.execution().pending_work_kind() == Some(PendingWorkKind::LibraryTop)
         && !library_supported)

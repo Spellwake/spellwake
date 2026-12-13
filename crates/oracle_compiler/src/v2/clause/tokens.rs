@@ -68,7 +68,9 @@ fn parse_token_combat_mods(ts: &mut TokenStream<'_>, mods: &mut EntryModifiers) 
         &["that's", "blocking"],
         &["blocking"],
     ]) {
-        let _ = crate::v2::parser::try_parse(ts, parse_subject_ref);
+        if let Ok(attacker) = crate::v2::parser::try_parse(ts, parse_subject_ref) {
+            mods.blocking = Some(Box::new(attacker));
+        }
     } else if ts.eat_any_phrase(&[
         &["that's", "attacking"],
         &["that", "are", "attacking"],
