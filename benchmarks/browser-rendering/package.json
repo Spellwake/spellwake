@@ -33,6 +33,8 @@
                     "./play-area":  "./src/play-area.ts",
                     "./play-setup":  "./src/play-setup.ts",
                     "./playmats":  "./src/playmats.ts",
+                    "./surface-detail":  "./src/surface-detail.ts",
+                    "./playmat-geometry":  "./src/playmat-geometry.ts",
                     "./playmat-effects":  "./src/playmat-effects.ts",
                     "./wear-effects":  "./src/wear-effects.ts"
                 }

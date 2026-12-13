@@ -24,6 +24,16 @@ describe("playmats catalogue", () => {
     expect(PLAYMAT_ART_ASSET_PATHS).toHaveLength(21);
   });
 
+  test("matches physical edges to surface maps across the whole catalogue", () => {
+    const counts = { merrowed: 0, none: 0, saddle: 0 };
+    for (const mat of ALL_PLAYMATS) {
+      const edge = mat.edge.kind;
+      counts[edge]++;
+      expect(resolvePlaymatPbrProfile(mat).edge).toBe(edge === "none" ? null : `pm_edge_${edge}`);
+    }
+    expect(counts).toEqual({ merrowed: 45, none: 12, saddle: 3 });
+  });
+
   test("has unique slugs, canonical UUIDs, preview IDs, and asset refs", () => {
     const slugs = new Set(ALL_PLAYMATS.map((m) => m.slug));
     const ids = new Set(ALL_PLAYMATS.map((m) => m.canonicalId));
@@ -104,11 +114,17 @@ describe("playmats catalogue", () => {
   });
 
   test("generates official Spellwake SVG markup without wordmarks for all 18 brand playmats", () => {
+    const designs = new Set<string>();
     for (const brand of BRAND_PLAYMATS) {
       const svg = buildBrandPlaymatSvg(brand.slug);
       expect(svg).not.toBeNull();
       expect(svg).toContain("<svg");
       expect(svg).not.toMatch(/SPELLWAKE/i);
+      if (svg) designs.add(svg);
+    }
+    expect(designs.size).toBe(18);
+    for (const other of ALL_PLAYMATS.filter((mat) => mat.group !== "brand")) {
+      expect(buildBrandPlaymatSvg(other.slug)).toBeNull();
     }
   });
 

@@ -65,7 +65,9 @@ test("opaque layers retain exact card transforms, distinct hand spaces and visib
   expect(first.instanceMatrix.version).toBe(version);
   const expected = new THREE.Matrix4();
   first.getMatrixAt(10, expected);
-  expect(expected.elements).toEqual(cards[11]!.group.matrix.elements.map(Math.fround));
+  expect(Array.from(expected.elements)).toEqual(
+    cards[11]!.group.matrix.elements.map(Math.fround),
+  );
   cards[1]!.group.visible = false;
   hand.add(cards[2]!.group);
   cards[3]!.layers[0]!.material = new THREE.MeshStandardMaterial();

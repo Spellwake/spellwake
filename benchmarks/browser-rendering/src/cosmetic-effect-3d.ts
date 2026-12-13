@@ -15,6 +15,8 @@ import {
   createMappedFaceGeometry,
 } from "./card-geometry";
 import { playmatEffectSpec, type PlaymatEffectId } from "./playmat-effects";
+import { createPlaymatBackingMaterial, createPlaymatGeometry } from "./playmat-geometry";
+import { createNeopreneRubberNormalMap } from "./surface-detail";
 import { paintPlaymatCanvas, resolvePlaymat, resolvePlaymatPbrProfile, type PlaymatSpec } from "./playmats";
 import {
   cardWearTierSpec,
@@ -412,44 +414,27 @@ function buildSubdividedCardFace(
 const PLAYMAT_WIDTH = 4.55;
 const PLAYMAT_DEPTH = 2.84;
 
-/** Build a 3D beveled rectangular neoprene playmat with UV-mapped top face. */
-function buildPlaymatMesh(
-  width: number,
-  depth: number,
-  thickness: number,
-  radius: number,
-  topMat: THREE.Material,
-  edgeMat: THREE.Material,
-): { group: THREE.Group; dispose: () => void } {
+/** Center the same two-layer mat used by the table for studio rotation. */
+function buildPlaymatMesh(spec: PlaymatSpec, topMat: THREE.Material) {
+  const height = PLAYMAT_WIDTH * 0.012;
+  const { face, backing } = createPlaymatGeometry(
+    PLAYMAT_WIDTH, PLAYMAT_DEPTH, height, spec.edge.kind,
+  );
+  const normal = createNeopreneRubberNormalMap();
+  const rubber = createPlaymatBackingMaterial(normal);
   const group = new THREE.Group();
-  const shape = createCardSilhouette(width, depth, radius);
-
-  const slabGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: thickness,
-    bevelEnabled: true,
-    bevelSize: 0.018,
-    bevelThickness: 0.016,
-    bevelSegments: 3,
-    curveSegments: 16,
-    steps: 1,
-  });
-  slabGeo.translate(0, 0, -thickness * 0.5);
-  slabGeo.rotateX(-Math.PI / 2);
-
-  const slabMesh = new THREE.Mesh(slabGeo, edgeMat);
-  group.add(slabMesh);
-
-  const topGeo = createMappedFaceGeometry(shape, width, depth, 16);
-  topGeo.rotateX(-Math.PI / 2);
-  topGeo.translate(0, thickness * 0.5 + 0.0175, 0);
-  const topMesh = new THREE.Mesh(topGeo, topMat);
-  group.add(topMesh);
-
+  group.rotation.x = -Math.PI / 2;
+  const base = new THREE.Mesh(backing, rubber);
+  const print = new THREE.Mesh(face, topMat);
+  base.position.z = print.position.z = -height / 2;
+  group.add(base, print);
   return {
     group,
     dispose: () => {
-      slabGeo.dispose();
-      topGeo.dispose();
+      face.dispose();
+      backing.dispose();
+      rubber.dispose();
+      normal.dispose();
     },
   };
 }
@@ -585,20 +570,13 @@ export function mountCosmeticEffect3D(
     }
 
     const topMat = playmatPreviewMaterial(playmatSpec, texture);
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: 0x161920,
-      roughness: 0.92,
-      metalness: 0.04,
-    });
-
-    const playmat = buildPlaymatMesh(PLAYMAT_WIDTH, PLAYMAT_DEPTH, 0.075, 0.14, topMat, edgeMat);
+    const playmat = buildPlaymatMesh(playmatSpec, topMat);
     pivot.add(playmat.group);
 
     disposers.push(() => {
       playmat.dispose();
       texture.dispose();
       topMat.dispose();
-      edgeMat.dispose();
     });
   }
 
@@ -910,8 +888,8 @@ export async function renderCosmeticPlaymatTile3D(
     if (!playmatSpec) return null;
 
     const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 320;
+    canvas.width = width > 512 ? 1024 : 512;
+    canvas.height = canvas.width * 5 / 8;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
@@ -940,7 +918,7 @@ export async function renderCosmeticPlaymatTile3D(
         cancelPaint?.();
         finish(false);
       }, 10000);
-      cancelPaint = paintPlaymatCanvas(ctx, 512, 320, playmatSpec, {
+      cancelPaint = paintPlaymatCanvas(ctx, canvas.width, canvas.height, playmatSpec, {
         assetBaseUrl: spec.assetBaseUrl,
         ...(spec.effectId
           ? {
@@ -986,7 +964,6 @@ export async function renderCosmeticPlaymatTile3D(
         let playmat: ReturnType<typeof buildPlaymatMesh> | null = null;
         let texture: THREE.CanvasTexture | null = null;
         let topMat: THREE.MeshPhysicalMaterial | null = null;
-        let edgeMat: THREE.MeshStandardMaterial | null = null;
         try {
           const vp = sharedWebGLStudio.prepareViewport(width, height);
           if (!vp) {
@@ -1022,13 +999,7 @@ export async function renderCosmeticPlaymatTile3D(
           scene.add(rimLight);
 
           topMat = playmatPreviewMaterial(playmatSpec, texture);
-          edgeMat = new THREE.MeshStandardMaterial({
-            color: 0x161920,
-            roughness: 0.92,
-            metalness: 0.04,
-          });
-
-          playmat = buildPlaymatMesh(PLAYMAT_WIDTH, PLAYMAT_DEPTH, 0.075, 0.14, topMat, edgeMat);
+          playmat = buildPlaymatMesh(playmatSpec, topMat);
           const pivot = new THREE.Group();
           pivot.rotation.set(0.62, -0.18, 0);
           pivot.add(playmat.group);
@@ -1048,7 +1019,6 @@ export async function renderCosmeticPlaymatTile3D(
           playmat?.dispose();
           texture?.dispose();
           topMat?.dispose();
-          edgeMat?.dispose();
         }
       });
     });

@@ -27,11 +27,17 @@ import {
   SLEEVE_HEIGHT,
   SLEEVE_WIDTH,
 } from "spellwake-renderer-benchmark/card-geometry";
+import {
+  createPlaymatBackingMaterial,
+  createPlaymatGeometry,
+  type PlaymatGeometry,
+} from "spellwake-renderer-benchmark/playmat-geometry";
 import { createSceneLifecycle } from "spellwake-renderer-benchmark/scene-lifecycle";
 import {
   createPlaymatThreeTexture,
   resolvePlaymat,
   resolvePlaymatPbrProfile,
+  type PlaymatEdgeStyle,
   type PlaymatPbrEdgeFamily,
   type PlaymatPbrProfile,
   type PlaymatPbrSurfaceFamily,
@@ -1136,53 +1142,19 @@ export function mountLiveMatchScene(
   scene.add(seatPlaymatGroup);
   const PLAYMAT_UNIT_W = 24 / 14;
   const PLAYMAT_UNIT_H = 1;
-  const PLAYMAT_CORNER_R = 0.036;
-  const seatMatShape = new THREE.Shape();
-  {
-    const hx = PLAYMAT_UNIT_W / 2;
-    const hy = PLAYMAT_UNIT_H / 2;
-    const r = PLAYMAT_CORNER_R;
-    seatMatShape.moveTo(-hx + r, -hy);
-    seatMatShape.lineTo(hx - r, -hy);
-    seatMatShape.quadraticCurveTo(hx, -hy, hx, -hy + r);
-    seatMatShape.lineTo(hx, hy - r);
-    seatMatShape.quadraticCurveTo(hx, hy, hx - r, hy);
-    seatMatShape.lineTo(-hx + r, hy);
-    seatMatShape.quadraticCurveTo(-hx, hy, -hx, hy - r);
-    seatMatShape.lineTo(-hx, -hy + r);
-    seatMatShape.quadraticCurveTo(-hx, -hy, -hx + r, -hy);
+  // Preserve the contact plane used by the cards, pets and seat props.
+  const seatShapes = new Map<PlaymatEdgeStyle["kind"], PlaymatGeometry>();
+  function seatShape(kind: PlaymatEdgeStyle["kind"]): PlaymatGeometry {
+    const cached = seatShapes.get(kind);
+    if (cached) return cached;
+    const shape = createPlaymatGeometry(PLAYMAT_UNIT_W, PLAYMAT_UNIT_H, 0.076, kind);
+    ownGeo(shape.face);
+    ownGeo(shape.backing);
+    seatShapes.set(kind, shape);
+    return shape;
   }
-  const seatMatTopGeo = ownGeo(
-    createMappedFaceGeometry(seatMatShape, PLAYMAT_UNIT_W, PLAYMAT_UNIT_H),
-  );
-  const seatMatUv = seatMatTopGeo.getAttribute("uv");
-  if (seatMatUv) {
-    seatMatTopGeo.setAttribute(
-      "uv2",
-      new THREE.BufferAttribute(new Float32Array(seatMatUv.array), 2),
-    );
-  }
-  const seatMatBaseGeo = ownGeo(
-    new THREE.ExtrudeGeometry(seatMatShape, {
-      depth: 0.06,
-      bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.004,
-      bevelSegments: 3,
-      curveSegments: 12,
-    }),
-  );
   const seatMatBaseMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x0e1116,
-      roughness: 0.92,
-      metalness: 0.02,
-      normalMap: microDetail.neopreneRubberNormal,
-      normalScale: new THREE.Vector2(0.32, 0.32),
-      polygonOffset: true,
-      polygonOffsetFactor: 4,
-      polygonOffsetUnits: 4,
-    }),
+    createPlaymatBackingMaterial(microDetail.neopreneRubberNormal),
   );
   const playmatGlintTime = { value: 0 };
   const playmatPbrLoader = new THREE.TextureLoader();
@@ -2486,15 +2458,14 @@ export function mountLiveMatchScene(
             scheduleRender();
           });
         }
-        // True physical 3D rounded-corner neoprene playmat: beveled rubber base + UV-mapped rounded top.
-        const baseMesh = new THREE.Mesh(seatMatBaseGeo, seatMatBaseMat);
+        const { face, backing } = seatShape(resolvedSpec.edge.kind);
+        const baseMesh = new THREE.Mesh(backing, seatMatBaseMat);
         baseMesh.rotation.x = -Math.PI / 2;
-        baseMesh.position.y = 0.002;
         baseMesh.castShadow = true;
         baseMesh.receiveShadow = true;
-        const topMesh = new THREE.Mesh(seatMatTopGeo, mat);
+        const topMesh = new THREE.Mesh(face, mat);
         topMesh.rotation.x = -Math.PI / 2;
-        topMesh.position.y = 0.076;
+        topMesh.castShadow = true;
         topMesh.receiveShadow = true;
         group.add(baseMesh, topMesh);
         seatPlaymatGroup.add(group);
