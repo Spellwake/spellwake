@@ -586,7 +586,7 @@ mod tests {
         let rev = Uuid::new_v4();
         let starter = mk_deck("standard", AiDeckTier::Starter, None, None, rev);
         let post_welcome = select_hidden_system_pool_deck(
-            &[starter.clone()],
+            std::slice::from_ref(&starter),
             &AiDeckSelectionRequest {
                 mode: AiSelectionMode::Collection,
                 format_key: "standard",
