@@ -1571,9 +1571,11 @@ pub(super) fn parse_subject_static_ability(
                         &["and", "lose", "all"],
                     ]) {
                         let mut ate_any = false;
+                        let mut ate_abilities = false;
                         loop {
                             if ts.eat_word("abilities") {
                                 ate_any = true;
+                                ate_abilities = true;
                             } else if ts.eat_word("types")
                                 || ts.eat_any_phrase(&[&["card", "types"], &["creature", "types"]])
                             {
@@ -1587,11 +1589,13 @@ pub(super) fn parse_subject_static_ability(
                         }
                         if ate_any {
                             has_rich_tail = true;
-                            let except_mana = super::eat_except_mana_abilities(ts);
-                            parts.push(StaticAbility::RemoveAllAbilities {
-                                subject: subject.clone(),
-                                except_mana,
-                            });
+                            if ate_abilities {
+                                let except_mana = super::eat_except_mana_abilities(ts);
+                                parts.push(StaticAbility::RemoveAllAbilities {
+                                    subject: subject.clone(),
+                                    except_mana,
+                                });
+                            }
                             continue;
                         }
                     }

@@ -203,6 +203,9 @@ pub(super) enum ManaParent {
     CombatPayment(Box<crate::combat::CombatCursor>),
     Casting(StackEntryId),
     Recovery(CastRecoveryFrame, Option<StackEntryId>),
+    /// CR 602.2b / 601.2g: Mana ability activated inline during activated ability activation,
+    /// before costs are paid and without transitioning priority to `ChecksRequired`.
+    AbilityActivation,
     Priority,
     Payment(ResolutionPaymentWork),
     LibraryTop(Box<LibraryTopWork>),
@@ -421,6 +424,7 @@ impl EffectWindow {
             Some(PendingWork::ManaColor(work)) => match &work.parent {
                 ManaParent::Payment(parent) => (parent, true),
                 ManaParent::Priority
+                | ManaParent::AbilityActivation
                 | ManaParent::CombatPayment(_)
                 | ManaParent::Casting(_)
                 | ManaParent::Recovery(_, _)

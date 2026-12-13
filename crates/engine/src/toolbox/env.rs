@@ -110,6 +110,11 @@ pub enum ExecValue {
 pub struct ExecEnv {
     slots: BTreeMap<BindingId, ExecValue>,
     snapshots: BTreeMap<BindingId, Vec<ObjectSnapshot>>,
+    /// CR 401.2 / 701.24a: Tracks bindings holding cards merely looked at inside a
+    /// player's library (`ZoneDest::LookOnly`). If that library is shuffled mid-resolution
+    /// (for example via a Darksteel Colossus replacement effect), those cards are no longer
+    /// a known subset of the library and the bindings are cleared.
+    look_only_library_bindings: BTreeMap<BindingId, BTreeSet<SeatId>>,
 }
 
 impl ExecEnv {
@@ -119,18 +124,52 @@ impl ExecEnv {
         Self {
             slots: BTreeMap::new(),
             snapshots: BTreeMap::new(),
+            look_only_library_bindings: BTreeMap::new(),
         }
     }
 
     /// Bind `value` into `id`, overwriting any previous binding in that slot.
     pub fn bind(&mut self, id: BindingId, value: ExecValue) {
         self.slots.insert(id, value);
+        self.look_only_library_bindings.remove(&id);
     }
 
     /// Remove any value and snapshot binding stored at `id`.
     pub fn unbind(&mut self, id: BindingId) {
         self.slots.remove(&id);
         self.snapshots.remove(&id);
+        self.look_only_library_bindings.remove(&id);
+    }
+
+    /// Record that `id` holds looked-at cards still residing in `owners`' libraries.
+    pub fn mark_look_only_library(&mut self, id: BindingId, owners: BTreeSet<SeatId>) {
+        if owners.is_empty() {
+            self.look_only_library_bindings.remove(&id);
+        } else {
+            self.look_only_library_bindings.insert(id, owners);
+        }
+    }
+
+    /// Propagate looked-at library provenance when copying/differencing `src` into `dst`.
+    pub fn propagate_look_only_library(&mut self, src: BindingId, dst: BindingId) {
+        if let Some(owners) = self.look_only_library_bindings.get(&src).cloned() {
+            self.look_only_library_bindings.insert(dst, owners);
+        }
+    }
+
+    /// CR 401.2 / 701.24a: Invalidate any in-library `LookOnly` bindings for `owner`
+    /// after `owner`'s library is shuffled mid-resolution.
+    pub fn invalidate_look_only_library(&mut self, owner: SeatId) {
+        let affected: Vec<BindingId> = self
+            .look_only_library_bindings
+            .iter()
+            .filter_map(|(&slot, owners)| owners.contains(&owner).then_some(slot))
+            .collect();
+        for slot in affected {
+            self.slots.insert(slot, ExecValue::Objects(Vec::new()));
+            self.snapshots.remove(&slot);
+            self.look_only_library_bindings.remove(&slot);
+        }
     }
 
     /// Bind pre-move LKI snapshots into the companion ledger for `id` without overwriting `slots`.

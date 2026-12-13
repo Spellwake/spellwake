@@ -2197,12 +2197,25 @@ impl EffectWindow {
             }
         }
         let mut before_evaluated = context.evaluated.clone();
-        let mut batch = context.window.begin_draw_batch_from_library(
-            context.window.revision(),
-            player,
-            library_owner,
-            amount,
-        )?;
+        let mut batch = if matches!(origin, DrawOrigin::Instruction { .. })
+            && matches!(
+                context.window.phase(),
+                WindowPhase::Priority(PriorityPhase::RequiresChecks { .. })
+            ) {
+            context.window.begin_draw_batch_from_library_in_checks(
+                context.window.revision(),
+                player,
+                library_owner,
+                amount,
+            )?
+        } else {
+            context.window.begin_draw_batch_from_library(
+                context.window.revision(),
+                player,
+                library_owner,
+                amount,
+            )?
+        };
         loop {
             let draw_from_anywhere = before_evaluated.controlled_rules(player, |rule| {
                 matches!(

@@ -1200,7 +1200,11 @@ impl EffectWindow {
             PlayerSelector::Group(AffectedPlayers::EachOpponent) => {
                 out.extend(
                     self.combat_rules
-                        .opponents(self.window.participants(), controller)?,
+                        .opponents(self.window.participants(), controller)?
+                        .into_iter()
+                        .filter(|&s| {
+                            !crate::variants::are_teammates(&self.seat_teams, controller, s)
+                        }),
                 );
             }
             PlayerSelector::Group(AffectedPlayers::YourTeam) => {
@@ -1223,7 +1227,9 @@ impl EffectWindow {
                 let base = self.resolving_player_at(*role, cursor)?;
                 out.extend(
                     self.combat_rules
-                        .opponents(self.window.participants(), base)?,
+                        .opponents(self.window.participants(), base)?
+                        .into_iter()
+                        .filter(|&s| !crate::variants::are_teammates(&self.seat_teams, base, s)),
                 );
             }
             PlayerSelector::Group(AffectedPlayers::EachPlayerExcept(role)) => {
@@ -1353,7 +1359,9 @@ impl EffectWindow {
                     .combat_rules
                     .opponents(self.window.participants(), controller)?
                 {
-                    if Some(opp) != excluded {
+                    if Some(opp) != excluded
+                        && !crate::variants::are_teammates(&self.seat_teams, controller, opp)
+                    {
                         out.push(opp);
                     }
                 }

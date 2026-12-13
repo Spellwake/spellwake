@@ -129,8 +129,13 @@ pub enum GraveyardSemantics {
     Destroy { allow_regenerate: bool },
     /// Sacrifice (bypasses indestructible/regeneration; emits sacrifice occurrence).
     Sacrifice,
-    /// Discard from hand (emits discard occurrence).
+    /// Discard from hand as an effect (emits discard occurrence).
     Discard,
+    /// CR 118.12 / 118.12a: Discard from hand paid as a resolution-time cost
+    /// ("unless you discard ...", "you may discard ... If you do, ...").
+    /// Effects that only replace effect-caused discards (such as Library of Leng)
+    /// do not apply.
+    DiscardCost,
     /// Mill from library (emits mill occurrence).
     Mill,
 }

@@ -2888,6 +2888,7 @@ fn lower_reveal(
 
         ctx.last_moved_binding = Some(moved_id);
         ctx.last_reveal_binding = Some(moved_id);
+        ctx.last_look_or_reveal_binding = Some(moved_id);
         ctx.last_succeeded_binding = Some(ok_id);
         ctx.last_unchosen_binding = Some(rest_slot);
         return Ok(());
@@ -3762,6 +3763,7 @@ fn lower_exile_until_reveal(
     ctx.last_moved_binding = Some(matched_slot);
     if !scan_in_exile {
         ctx.last_reveal_binding = Some(matched_slot);
+        ctx.last_look_or_reveal_binding = Some(matched_slot);
     }
     ctx.last_scanned_binding = Some(scanned_slot);
     ctx.last_scanned_in_exile = scan_in_exile;
@@ -4415,6 +4417,22 @@ fn build_source_and_selection(
             }
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
             let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
+            let moved_was_bf_sacrifice_or_destroy = ctx.last_moved_binding.is_some_and(|b| {
+                acc.instructions.iter().rev().any(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::ZoneOp(spec)
+                            if spec.bind_moved == Some(b)
+                                && matches!(
+                                    spec.destination,
+                                    EngineZoneDest::Graveyard {
+                                        semantics: GraveyardSemantics::Sacrifice
+                                            | GraveyardSemantics::Destroy { .. }
+                                    }
+                                )
+                    )
+                })
+            });
             let prior_source_binding = if from_prior && f_clean.zones.is_empty() {
                 if f.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
                     && ctx.last_unchosen_binding.is_some()
@@ -4422,6 +4440,11 @@ fn build_source_and_selection(
                     ctx.last_unchosen_binding
                 } else if has_exiled_this_way && ctx.last_exiled_pool_binding.is_some() {
                     ctx.last_exiled_pool_binding
+                } else if among_prior
+                    && moved_was_bf_sacrifice_or_destroy
+                    && ctx.last_look_or_reveal_binding.is_some()
+                {
+                    ctx.last_look_or_reveal_binding
                 } else {
                     ctx.last_moved_binding
                 }
@@ -4783,6 +4806,10 @@ fn emit_zone_op_with_prior(
 
             let dest_zone = engine_dest_zone_kind(&destination);
             let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+            let is_look_or_reveal = matches!(
+                destination,
+                EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+            );
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(chosen_slot), destination);
@@ -4806,6 +4833,9 @@ fn emit_zone_op_with_prior(
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
             }
+            if is_look_or_reveal {
+                ctx.last_look_or_reveal_binding = Some(moved_id);
+            }
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
             if let Some(zk) = dest_zone {
@@ -4828,6 +4858,10 @@ fn emit_zone_op_with_prior(
 
             let dest_zone = engine_dest_zone_kind(&destination);
             let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+            let is_look_or_reveal = matches!(
+                destination,
+                EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+            );
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(matched_slot), destination);
@@ -4850,6 +4884,9 @@ fn emit_zone_op_with_prior(
             ctx.last_moved_binding = Some(moved_id);
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
+            }
+            if is_look_or_reveal {
+                ctx.last_look_or_reveal_binding = Some(moved_id);
             }
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
@@ -4877,6 +4914,10 @@ fn emit_zone_op_with_prior(
 
             let dest_zone = engine_dest_zone_kind(&destination);
             let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+            let is_look_or_reveal = matches!(
+                destination,
+                EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+            );
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(picked_slot), destination);
@@ -4899,6 +4940,9 @@ fn emit_zone_op_with_prior(
             ctx.last_moved_binding = Some(moved_id);
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
+            }
+            if is_look_or_reveal {
+                ctx.last_look_or_reveal_binding = Some(moved_id);
             }
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
@@ -5385,6 +5429,10 @@ fn emit_zone_op(
 ) -> LowerResult<()> {
     let dest_zone = engine_dest_zone_kind(&destination);
     let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+    let is_look_or_reveal = matches!(
+        destination,
+        EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+    );
     let moved_id = ctx.alloc_binding()?;
     let ok_id = ctx.alloc_binding()?;
     let unchosen_id = if matches!(
@@ -5405,6 +5453,9 @@ fn emit_zone_op(
     ctx.last_moved_binding = Some(moved_id);
     if is_reveal_only {
         ctx.last_reveal_binding = Some(moved_id);
+    }
+    if is_look_or_reveal {
+        ctx.last_look_or_reveal_binding = Some(moved_id);
     }
     if let Some(zk) = dest_zone {
         if zk == v2::ZoneKind::Hand {
@@ -7794,6 +7845,7 @@ pub(crate) fn lower_exile_or_reveal_until(
     }
     if reveal_only {
         ctx.last_reveal_binding = ctx.last_moved_binding;
+        ctx.last_look_or_reveal_binding = ctx.last_moved_binding;
     }
     Ok(())
 }

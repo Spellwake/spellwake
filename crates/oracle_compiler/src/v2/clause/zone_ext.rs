@@ -2855,7 +2855,10 @@ pub(super) fn try_parse_shuffle_ext(
     let cp = ts.checkpoint();
     if ts.eat_any_phrase(&[&["their", "hand"], &["your", "hand"]])
         && ts.eat_comma()
-        && ts.eat_word("graveyard")
+        && {
+            let _ = ts.eat_any_word(&["your", "their"]);
+            ts.eat_word("graveyard")
+        }
         && ts.eat_comma()
         && ts.eat_word("and")
         && let Ok(subj) = try_parse(ts, parse_subject_ref)

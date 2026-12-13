@@ -1174,7 +1174,7 @@ impl EffectWindow {
                 ManaParent::Priority => next
                     .window
                     .record_mana_action(next.window.revision(), actor)?,
-                ManaParent::Recovery(_, None) => next
+                ManaParent::Recovery(_, None) | ManaParent::AbilityActivation => next
                     .window
                     .record_recovery_mana_action(next.window.revision())?,
                 ManaParent::CombatPayment(_) => {
@@ -1220,11 +1220,9 @@ impl EffectWindow {
                         )?
                     }
                 }
-                ManaParent::Recovery(_, None) => next.window.record_recovery_multi_tap_action(
-                    next.window.revision(),
-                    actor,
-                    &tap_ids,
-                )?,
+                ManaParent::Recovery(_, None) | ManaParent::AbilityActivation => next
+                    .window
+                    .record_recovery_multi_tap_action(next.window.revision(), actor, &tap_ids)?,
                 ManaParent::CombatPayment(_) => {
                     next.window
                         .record_declaration_taps(next.window.revision(), actor, &tap_ids)?

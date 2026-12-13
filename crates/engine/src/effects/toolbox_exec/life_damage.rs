@@ -1638,6 +1638,13 @@ impl EffectWindow {
                                 .combat_rules
                                 .opponents(self.window.participants(), src_controller)?
                                 .into_iter()
+                                .filter(|&p| {
+                                    !crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        src_controller,
+                                        p,
+                                    )
+                                })
                                 .map(DamageRecipient::Player)
                                 .collect(),
                             DamageRecipientsRef::EachSourceToItself => current
@@ -2014,7 +2021,14 @@ impl EffectWindow {
                                             ..
                                         } if match rel {
                                             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
-                                            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                            AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                            AffectedPlayers::EachOpponent => {
+                                                !crate::variants::are_teammates(
+                                                    &self.seat_teams,
+                                                    ctrl,
+                                                    player,
+                                                )
+                                            }
                                             AffectedPlayers::YourTeam => crate::variants::are_teammates(&self.seat_teams, ctrl, player),
                                             AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
                                             AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,

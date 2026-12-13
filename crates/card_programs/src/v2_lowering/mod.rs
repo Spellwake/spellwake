@@ -3043,6 +3043,17 @@ mod tests {
                 .contains_key(&act.id)
                 && act.body.target == BodyTarget::None
                 && act.body.triggered_modes().is_none()
+                && !act.source_cost.moves_library_cards()
+                && !act.body.moves_library_cards()
+                && !program
+                    .activation_tables
+                    .extra_costs
+                    .get(&act.id)
+                    .is_some_and(|costs| {
+                        costs.iter().any(
+                            spellwake_engine::activated::ExtraActivationCost::moves_library_cards,
+                        )
+                    })
                 && instructions_produce_mana(&act.body.instructions)
             {
                 findings.push("cr-605.1a:mana-ability-in-activated");

@@ -345,7 +345,9 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::LastAmassedArmy)
                 } else if ctx.last_sacrificed_selected_cost
                     && !ctx.has_object_target
-                    && ctx.last_moved_binding.is_none()
+                    && (ctx.last_moved_binding.is_none()
+                        || (ctx.last_moved_binding == ctx.bindings.last_drawn_binding
+                            && !matches!(anaph, v2::AnaphoraRef::ThatCard)))
                     && matches!(
                         anaph,
                         v2::AnaphoraRef::ThatCreature
@@ -730,7 +732,9 @@ pub(crate) fn lower_value_expr(
                 subject.as_ref(),
                 v2::SubjectRef::Anaphora(v2::AnaphoraRef::SacrificedObject)
             ) {
-                if let Some(binding) = ctx.last_moved_binding {
+                if let Some(binding) = ctx.last_moved_binding
+                    && Some(binding) != ctx.bindings.last_drawn_binding
+                {
                     return Ok(EngineValueExpr::BoundStat {
                         binding,
                         stat: stat_kind,
@@ -841,7 +845,44 @@ pub(crate) fn lower_value_expr(
                     op: StatAggregate::Sum,
                 });
             }
-            if let Some(binding) = ctx.last_moved_binding
+            if ctx.last_moved_binding.is_some()
+                && ctx.last_moved_binding == ctx.bindings.last_drawn_binding
+                && let Some(rev_b) = ctx.last_reveal_binding
+                && Some(rev_b) != ctx.bindings.last_drawn_binding
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::RevealedCard
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
+            {
+                return Ok(EngineValueExpr::BoundStat {
+                    binding: rev_b,
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
+            let drawn_hijacks_sacrificed = ctx.last_sacrificed_selected_cost
+                && !ctx.has_object_target
+                && ctx.last_moved_binding.is_some()
+                && ctx.last_moved_binding == ctx.bindings.last_drawn_binding
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                );
+            if !drawn_hijacks_sacrificed
+                && let Some(binding) = ctx.last_moved_binding
                 && ((!ctx.in_trigger
                     && !ctx.has_object_target
                     && matches!(

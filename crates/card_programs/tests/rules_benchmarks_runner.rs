@@ -1121,6 +1121,7 @@ impl BenchmarkSession {
             resolved_chapter_grants: Vec<String>,
         }
         let mut post_seeds = Vec::new();
+        let mut sticker_decks: BTreeMap<SeatId, Vec<CardId>> = BTreeMap::new();
 
         for (idx, obj) in objs_arr.iter().enumerate() {
             let alias = obj
@@ -1239,6 +1240,18 @@ impl BenchmarkSession {
                     .to_owned(),
             );
             programs.insert(cid, program.clone());
+            if zone_str == "STICKER_DECK" || program.sticker_sheet.is_some() {
+                sticker_decks.entry(owner).or_default().push(cid);
+                if zone_str == "STICKER_DECK" {
+                    seed_cards.push(SeedCard {
+                        card: cid,
+                        owner,
+                        destination: ObjectDestination::OutsideTheGame,
+                        program,
+                    });
+                    continue;
+                }
+            }
 
             let alias_low = alias.to_ascii_lowercase();
             let card_name_low = card_spec
@@ -1999,9 +2012,16 @@ impl BenchmarkSession {
                 *init_triggers_fired.entry(cid).or_insert(0) += 1;
             }
         }
-        let game = cand
+        let mut game = cand
             .into_state()
             .with_entropy(EntropyTape::new(vec![0x1234_5678_9abc_def0; 256]));
+        for (owner, cards) in sticker_decks {
+            game = game.with_side_deck(
+                Some(owner),
+                spellwake_engine::toolbox::SideDeckKind::Sticker,
+                cards,
+            );
+        }
 
         let mut seen_object_cards = BTreeMap::new();
         for o in game.execution().window().cards().iter() {
@@ -4281,8 +4301,20 @@ impl BenchmarkSession {
                             .unwrap_or(applications[0]);
                         DecisionReply::ZoneReplacement(ZoneReplacementReply::Select(picked))
                     }
-                    ZoneReplacementRequest::ConfirmOptional { .. } => {
-                        let ans = if desc_low.contains("decline") || desc_low.contains("not apply")
+                    ZoneReplacementRequest::ConfirmOptional { application } => {
+                        let moving_from_command = self
+                            .game
+                            .execution()
+                            .window()
+                            .cards()
+                            .get(application.effect.source)
+                            .is_some_and(|o| o.zone() == ObjectZone::Command);
+                        let ans = if moving_from_command
+                            || desc_low.contains("decline")
+                            || desc_low.contains("not apply")
+                            || desc_low.contains("into hand")
+                            || desc_low.contains("to hand")
+                            || desc_low.contains("p1's hand")
                         {
                             ZoneOptionalAnswer::Decline
                         } else {
@@ -10470,25 +10502,31 @@ impl BenchmarkSession {
                             }
                         }
                     }
-                    self.auto_tap_mana_sources_if_needed(actor, &eff_cost);
+                    if action.get("mana_abilities").is_none() {
+                        self.auto_tap_mana_sources_if_needed(actor, &eff_cost);
+                    }
                 }
                 let pool_before = self.mana_pool_snapshot(actor);
                 let mut restricted_spend: Vec<spellwake_engine::mana::RestrictedManaSpend> =
                     Vec::new();
-                let mut pay_opt = match self.build_mana_payment(actor, &eff_cost) {
-                    Ok(p) => {
-                        if p.spend.is_empty() {
-                            None
-                        } else {
-                            Some(p)
+                let mut pay_opt = if action.get("mana_abilities").is_some() {
+                    None
+                } else {
+                    match self.build_mana_payment(actor, &eff_cost) {
+                        Ok(p) => {
+                            if p.spend.is_empty() {
+                                None
+                            } else {
+                                Some(p)
+                            }
                         }
-                    }
-                    Err(e) => {
-                        if kind == "attempt-illegal-activation" {
-                            self.last_action_rejected = Some(e);
-                            return Ok(());
+                        Err(e) => {
+                            if kind == "attempt-illegal-activation" {
+                                self.last_action_rejected = Some(e);
+                                return Ok(());
+                            }
+                            return Err(e);
                         }
-                        return Err(e);
                     }
                 };
                 // Prefer spending eligible restricted mana first (e.g. Shang-Chi creature-ability
@@ -11064,6 +11102,49 @@ impl BenchmarkSession {
                             creatures,
                         }
                     }
+                    sc if sc.is_ninjutsu() => {
+                        let unblocked: Vec<ObjectId> = self
+                            .game
+                            .execution()
+                            .combat()
+                            .map(|c| {
+                                c.attackers()
+                                    .filter(|a| {
+                                        matches!(
+                                            a.block_status(),
+                                            spellwake_engine::combat::BlockStatus::Unblocked
+                                        ) && self
+                                            .game
+                                            .execution()
+                                            .window()
+                                            .cards()
+                                            .get(a.combatant().object())
+                                            .is_some_and(|o| o.controller() == Some(actor))
+                                    })
+                                    .map(|a| a.combatant().object())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let attacker = cost_objs
+                            .first()
+                            .copied()
+                            .or(match target_opt {
+                                Some(TargetRef::Object(id)) => Some(id),
+                                _ => None,
+                            })
+                            .or_else(|| self.pick_object_from_hint(&unblocked, Some(&hint)))
+                            .or_else(|| unblocked.first().copied())
+                            .ok_or_else(|| "ninjutsu requires an unblocked attacker".to_owned())?;
+                        GameCommand::ActivateWithRestrictedMana {
+                            source: src_id,
+                            ability: chosen_ab.id,
+                            granting_effect: None,
+                            origin: ActivationOrigin::Ninjutsu(attacker),
+                            chosen_x: chosen_x.map(RulesInteger::from),
+                            payment: pay_opt,
+                            restricted_mana: restricted_spend,
+                        }
+                    }
                     _ if modal_choices_opt.is_some() => {
                         let modes = modal_choices_opt.unwrap_or_default();
                         if !cost_objs.is_empty() || chosen_x.is_some() {
@@ -11166,6 +11247,121 @@ impl BenchmarkSession {
                         },
                     },
                 };
+                let cmd =
+                    if let Some(ma_arr) = action.get("mana_abilities").and_then(Value::as_array) {
+                        let mut inline_mana = Vec::new();
+                        let mut expected_added: BTreeMap<ManaType, i64> = BTreeMap::new();
+                        for mv in ma_arr {
+                            if let Some(m_alias) = mv.as_str() {
+                                let m_obj = self.object_of(m_alias)?;
+                                let m_id = m_obj.id();
+                                let eval = self
+                                    .game
+                                    .execution()
+                                    .evaluated_characteristics()
+                                    .map_err(|e| format!("{e:?}"))?;
+                                let view = eval
+                                    .get(m_id)
+                                    .ok_or_else(|| format!("unknown mana source '{m_alias}'"))?;
+                                if let Some(ma) = view.printed_text.mana.first() {
+                                    let mut out = &ma.output;
+                                    while let ManaOutput::Modified { output, .. } = out {
+                                        out = output;
+                                    }
+                                    if let ManaOutput::Fixed(map) = out {
+                                        for (&mt, amt) in map {
+                                            *expected_added.entry(mt).or_default() += ri_i64(amt);
+                                        }
+                                    }
+                                    inline_mana.push(spellwake_engine::mana::CastManaActivation {
+                                        source: m_id,
+                                        ability: ManaAbilityRef::Printed(ma.id),
+                                        payment: None,
+                                        bundle: None,
+                                        color: None,
+                                        cost_objects: Vec::new(),
+                                        recipient: None,
+                                        restricted_mana: Vec::new(),
+                                    });
+                                }
+                            }
+                        }
+                        let inner_origin = match cmd {
+                            GameCommand::ActivateWithRestrictedMana { origin, .. } => origin,
+                            GameCommand::ActivateWithCostObjects {
+                                target, objects, ..
+                            } => ActivationOrigin::SelectedCost { target, objects },
+                            GameCommand::ActivateAbility { target, .. } => {
+                                ActivationOrigin::Targeted(target)
+                            }
+                            GameCommand::ActivateUntargetedAbility { .. } => {
+                                ActivationOrigin::Untargeted
+                            }
+                            _ => ActivationOrigin::Untargeted,
+                        };
+                        // Build payment accounting for the mana produced by inline CR 601.2g mana abilities.
+                        let mut pool = self.mana_pool_snapshot(actor);
+                        for (mt, amt) in expected_added {
+                            *pool.entry(mt).or_default() += amt;
+                        }
+                        let mut spend_map: BTreeMap<ManaType, i64> = BTreeMap::new();
+                        for (&mt, req) in &chosen_ab.mana_cost.required {
+                            let r = ri_i64(req);
+                            if r > 0 {
+                                *spend_map.entry(mt).or_default() += r;
+                                *pool.entry(mt).or_default() -= r;
+                            }
+                        }
+                        let mut gen_rem = ri_i64(&chosen_ab.mana_cost.generic);
+                        for mt in [
+                            ManaType::Colourless,
+                            ManaType::White,
+                            ManaType::Blue,
+                            ManaType::Black,
+                            ManaType::Red,
+                            ManaType::Green,
+                        ] {
+                            if gen_rem <= 0 {
+                                break;
+                            }
+                            let avail = pool.get(&mt).copied().unwrap_or(0);
+                            let take = avail.min(gen_rem);
+                            if take > 0 {
+                                *spend_map.entry(mt).or_default() += take;
+                                gen_rem -= take;
+                            }
+                        }
+                        let spend: Vec<ManaSpend> = spend_map
+                            .into_iter()
+                            .filter(|(_, a)| *a > 0)
+                            .map(|(mana_type, a)| ManaSpend {
+                                mana_type,
+                                amount: a.into(),
+                            })
+                            .collect();
+                        let full_pay = if spend.is_empty() {
+                            None
+                        } else {
+                            Some(ManaPayment {
+                                spend,
+                                from_lots: BTreeMap::new(),
+                            })
+                        };
+                        GameCommand::ActivateWithRestrictedMana {
+                            source: src_id,
+                            ability: chosen_ab.id,
+                            granting_effect: None,
+                            origin: ActivationOrigin::WithManaAbilities {
+                                inner: Box::new(inner_origin),
+                                mana_abilities: inline_mana,
+                            },
+                            chosen_x: chosen_x.map(RulesInteger::from),
+                            payment: full_pay,
+                            restricted_mana: Vec::new(),
+                        }
+                    } else {
+                        cmd
+                    };
                 let mut res = self.try_advance(actor, cmd);
                 if let Err(ref e) = res
                     && e.contains("InvalidPowerContributors")
@@ -11252,6 +11448,8 @@ impl BenchmarkSession {
                         card: src_id,
                         payment: pay,
                     }
+                } else if ab_or_desc.contains("discard") {
+                    GameCommand::DiscardSpecialAction { source: src_id }
                 } else if ab_or_desc.contains("foretell") {
                     let cost = ManaCost {
                         generic: 2.into(),
@@ -11795,6 +11993,26 @@ impl BenchmarkSession {
                 if let Some(s) = action.get("source").and_then(Value::as_str) {
                     attacker_aliases.push(s.to_owned());
                 }
+                if let Some(atts) = action.get("attackers").and_then(Value::as_array) {
+                    for av in atts {
+                        if let Some(s) = av.as_str() {
+                            if !attacker_aliases.iter().any(|a| a == s) {
+                                attacker_aliases.push(s.to_owned());
+                            }
+                        } else if let Some(obj) = av.as_object() {
+                            if let Some(s) = obj.get("attacker").and_then(Value::as_str)
+                                && !attacker_aliases.iter().any(|a| a == s)
+                            {
+                                attacker_aliases.push(s.to_owned());
+                            }
+                            if inferred_defender_str.is_none()
+                                && let Some(t) = obj.get("target").and_then(Value::as_str)
+                            {
+                                inferred_defender_str = Some(t.to_owned());
+                            }
+                        }
+                    }
+                }
                 if let Some(ts) = action.get("targets").and_then(Value::as_array) {
                     for tv in ts {
                         if let Some(s) = tv.as_str() {
@@ -12016,6 +12234,10 @@ impl BenchmarkSession {
                     && action
                         .get("targets")
                         .and_then(Value::as_array)
+                        .is_none_or(|a| a.is_empty())
+                    && action
+                        .get("blockers")
+                        .and_then(Value::as_array)
                         .is_none_or(|a| a.is_empty());
                 for _ in 0..48 {
                     if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
@@ -12064,7 +12286,30 @@ impl BenchmarkSession {
                     return Err("expected DeclareBlockers prompt".to_owned());
                 };
                 let mut decls = Vec::new();
-                if let (Some(blk), Some(att)) = (
+                if let Some(blks) = action.get("blockers").and_then(Value::as_array) {
+                    for bv in blks {
+                        if let (Some(blk), Some(att)) = (
+                            bv.get("blocker").and_then(Value::as_str),
+                            bv.get("attacker").and_then(Value::as_str),
+                        ) {
+                            let (blk_id, blk_card) = {
+                                let o = self.object_of(blk)?;
+                                (o.id(), o.card_id())
+                            };
+                            let (att_id, att_card) = {
+                                let o = self.object_of(att)?;
+                                (o.id(), o.card_id())
+                            };
+                            if let (Some(att_c), Some(blk_c)) = (att_card, blk_card) {
+                                self.blocked_attackers.entry(att_c).or_default().push(blk_c);
+                            }
+                            decls.push(BlockDeclaration {
+                                blocker: blk_id,
+                                attacker: att_id,
+                            });
+                        }
+                    }
+                } else if let (Some(blk), Some(att)) = (
                     action.get("source").and_then(Value::as_str),
                     action.get("target").and_then(Value::as_str),
                 ) {

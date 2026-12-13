@@ -139,7 +139,13 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if !*any_player && p_ctrl != actor {
+                // CR 611.3 / Shaman's Trance ruling: A static ability granting flashback to
+                // cards "in your graveyard" applies strictly to cards in the ability
+                // controller's own graveyard. Shaman's Trance lets `actor` cast from other
+                // graveyards (checked via `in_own_or_shared_graveyard` above) using flashback
+                // already present on those cards, without extending `actor`'s own static grants
+                // into opponents' graveyards.
+                if !*any_player && cand.zone != ObjectZone::Graveyard(p_ctrl) {
                     continue;
                 }
                 if matching.cast_zone != crate::program::SpellCastZoneFilter::Any
@@ -185,7 +191,7 @@ impl EffectWindow {
             else {
                 continue;
             };
-            if !*any_player && active.controller != actor {
+            if !*any_player && cand.zone != ObjectZone::Graveyard(active.controller) {
                 continue;
             }
             if matching.cast_zone != crate::program::SpellCastZoneFilter::Any
@@ -258,7 +264,13 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                if !*any_player && p_ctrl != actor {
+                // CR 611.3 / Shaman's Trance ruling: A static ability granting flashback to
+                // cards "in your graveyard" applies strictly to cards in the ability
+                // controller's own graveyard. Shaman's Trance lets `actor` cast from other
+                // graveyards (checked via `in_own_or_shared_graveyard` above) using flashback
+                // already present on those cards, without extending `actor`'s own static grants
+                // into opponents' graveyards.
+                if !*any_player && cand.zone != ObjectZone::Graveyard(p_ctrl) {
                     continue;
                 }
                 if matching.cast_zone != crate::program::SpellCastZoneFilter::Any
@@ -1002,6 +1014,10 @@ impl EffectWindow {
                             ExileCastAbility::FoundSpell
                                 | ExileCastAbility::Siege
                                 | ExileCastAbility::Miracle
+                                | ExileCastAbility::Rebound
+                                | ExileCastAbility::Suspend
+                                | ExileCastAbility::Madness
+                                | ExileCastAbility::Cascade
                         )
                     }))
                 || (payment.use_alternative

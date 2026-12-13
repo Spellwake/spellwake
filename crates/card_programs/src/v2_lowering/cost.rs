@@ -4340,6 +4340,7 @@ fn try_lower_pure_mana_abilities(
     let mut discard_hand = false;
     let mut pay_life: Option<RulesInteger> = None;
     let mut remove_self_counters: Option<(spellwake_engine::effects::CounterKind, u32)> = None;
+    let mut put_self_counters: Option<(spellwake_engine::effects::CounterKind, u8)> = None;
 
     for atom in cost {
         match atom {
@@ -4416,17 +4417,6 @@ fn try_lower_pure_mana_abilities(
                     });
                 } else if filter.subtypes.len() == 1
                     && !filter.subtypes_match_any
-                    && filter.all_types.is_empty()
-                    && filter.any_types.is_empty()
-                    && filter.forbidden_types.is_empty()
-                    && let Some(ct) = ctx.lookup_creature_type(&filter.subtypes[0])
-                {
-                    sac_cost = Some(ManaSacrificeCost::ControlledSubtype {
-                        subtype: ct,
-                        tap: false,
-                    });
-                } else if filter.subtypes.len() == 1
-                    && !filter.subtypes_match_any
                     && (filter.all_types.is_empty() || filter.all_types == AstCardTypeMask::LAND)
                     && filter.any_types.is_empty()
                     && filter.forbidden_types.is_empty()
@@ -4451,6 +4441,17 @@ fn try_lower_pure_mana_abilities(
                 {
                     sac_cost = Some(ManaSacrificeCost::ControlledLandType {
                         land_type,
+                        tap: false,
+                    });
+                } else if filter.subtypes.len() == 1
+                    && !filter.subtypes_match_any
+                    && filter.all_types.is_empty()
+                    && filter.any_types.is_empty()
+                    && filter.forbidden_types.is_empty()
+                    && let Some(ct) = ctx.lookup_creature_type(&filter.subtypes[0])
+                {
+                    sac_cost = Some(ManaSacrificeCost::ControlledSubtype {
+                        subtype: ct,
                         tap: false,
                     });
                 } else {
@@ -4498,6 +4499,19 @@ fn try_lower_pure_mana_abilities(
                     return Ok(None);
                 };
                 remove_self_counters = Some((ek, cnt));
+            }
+            v2::Cost::PutCounters {
+                kind,
+                count: v2::ValueExpr::Const(n),
+                subject: v2::SubjectRef::SelfObject,
+            } if *n > 0 && put_self_counters.is_none() && side_effect.is_none() => {
+                let Ok(ek) = super::atoms::lower_counter_kind(kind) else {
+                    return Ok(None);
+                };
+                let Ok(cnt) = u8::try_from(*n) else {
+                    return Ok(None);
+                };
+                put_self_counters = Some((ek, cnt));
             }
             v2::Cost::DiscardHand if !discard_hand => {
                 discard_hand = true;
@@ -4552,6 +4566,7 @@ fn try_lower_pure_mana_abilities(
         && tap_controlled_permanents.is_none()
         && !remove_one_charge
         && remove_self_counters.is_none()
+        && put_self_counters.is_none()
         && has_paid_mana;
     if !tap_self
         && sac_cost.is_none()
@@ -4559,6 +4574,7 @@ fn try_lower_pure_mana_abilities(
         && tap_controlled_permanents.is_none()
         && !remove_one_charge
         && remove_self_counters.is_none()
+        && put_self_counters.is_none()
         && pay_life.is_none()
         && !discard_hand
         && !pure_mana_filter
@@ -4661,6 +4677,12 @@ fn try_lower_pure_mana_abilities(
                 out = out.skip_source_tap();
             }
         }
+        if let Some((kind, count)) = put_self_counters {
+            side_effect = Some(ManaSideEffect::AddCounter { kind, count });
+            if !tap_self {
+                out = out.skip_source_tap();
+            }
+        }
         if pure_mana_filter
             || (!tap_self
                 && (pay_life.is_some() || discard_hand)
@@ -4668,7 +4690,8 @@ fn try_lower_pure_mana_abilities(
                 && !tap_controlled_artifact
                 && tap_controlled_permanents.is_none()
                 && !remove_one_charge
-                && remove_self_counters.is_none())
+                && remove_self_counters.is_none()
+                && put_self_counters.is_none())
         {
             out = out.skip_source_tap();
         }

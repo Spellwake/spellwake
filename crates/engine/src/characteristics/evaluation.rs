@@ -1074,10 +1074,22 @@ pub(crate) fn evaluate(
         );
     }
     let mut emblem_rules: Vec<(SeatId, StaticContinuousAbility)> = Vec::new();
-    // CR 123.5b/c, CR 613.7: Register placed ability and P/T stickers as timestamped
-    // Layer 6 / Layer 7b continuous effects so they order accurately against all other effects.
+    // CR 123.5b/c, CR 123.8, CR 613.7: Register placed ability and P/T stickers as timestamped
+    // Layer 6 / Layer 7b continuous effects across all public zones (stickers remain on objects
+    // moving between public zones and modify P/T and abilities in the graveyard, exile, stack,
+    // command zone, and battlefield).
+    let is_public_zone = |zone: ObjectZone| {
+        matches!(
+            zone,
+            ObjectZone::Battlefield
+                | ObjectZone::Graveyard(_)
+                | ObjectZone::Exile
+                | ObjectZone::Stack
+                | ObjectZone::Command
+        )
+    };
     for (&id, rows) in &world.state.ability_stickers {
-        if !battlefield.contains(&id) {
+        if !objects.get(&id).is_some_and(|o| is_public_zone(o.zone)) {
             continue;
         }
         for (ordinal, (ts, row)) in rows.iter().enumerate() {
@@ -1100,7 +1112,7 @@ pub(crate) fn evaluate(
         }
     }
     for (&id, rows) in &world.state.pt_stickers {
-        if !battlefield.contains(&id) {
+        if !objects.get(&id).is_some_and(|o| is_public_zone(o.zone)) {
             continue;
         }
         for (ordinal, (ts, row)) in rows.iter().enumerate() {
@@ -1951,6 +1963,7 @@ pub(crate) fn evaluate(
                                 | super::types::WordTextChange::AddTextBox(_)
                                 | super::types::WordTextChange::Color { .. }
                                 | super::types::WordTextChange::AllColorsTo(_)
+                                | super::types::WordTextChange::BasicLandType { .. }
                                 | super::types::WordTextChange::SwapPlusMinus
                                 | super::types::WordTextChange::AdjustNumber { .. }
                         )
@@ -5073,7 +5086,16 @@ fn generate(
             ordinal,
             row,
         } => {
-            let affected = if battlefield.contains(&object) {
+            let affected = if objects.get(&object).is_some_and(|o| {
+                matches!(
+                    o.zone,
+                    ObjectZone::Battlefield
+                        | ObjectZone::Graveyard(_)
+                        | ObjectZone::Exile
+                        | ObjectZone::Stack
+                        | ObjectZone::Command
+                )
+            }) {
                 BTreeSet::from([object])
             } else {
                 BTreeSet::new()
@@ -5109,11 +5131,16 @@ fn generate(
             (affected, operation)
         }
         InstanceOrigin::PtSticker { object, row } => {
-            let affected = if battlefield.contains(&object)
-                && objects
-                    .get(&object)
-                    .is_some_and(ObjectCharacteristics::is_creature)
-            {
+            let affected = if objects.get(&object).is_some_and(|o| {
+                matches!(
+                    o.zone,
+                    ObjectZone::Battlefield
+                        | ObjectZone::Graveyard(_)
+                        | ObjectZone::Exile
+                        | ObjectZone::Stack
+                        | ObjectZone::Command
+                ) && o.is_creature()
+            }) {
                 BTreeSet::from([object])
             } else {
                 BTreeSet::new()

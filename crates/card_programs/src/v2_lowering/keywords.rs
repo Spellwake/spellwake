@@ -7190,9 +7190,6 @@ fn resolve_protection_single_subtype(
     {
         return Some(SingleSubtype::Creature(ct));
     }
-    if let Some(ct) = ctx.lookup_creature_type(raw) {
-        return Some(SingleSubtype::Creature(ct));
-    }
     if let Some(lt) = LowerCtx::lookup_land_type(raw) {
         return Some(SingleSubtype::Land(lt));
     }
@@ -7205,7 +7202,10 @@ fn resolve_protection_single_subtype(
     if let Some(pw) = LowerCtx::lookup_planeswalker_subtype(raw) {
         return Some(SingleSubtype::Planeswalker(pw));
     }
-    LowerCtx::lookup_spell_subtype(raw).map(SingleSubtype::Spell)
+    if let Some(sp) = LowerCtx::lookup_spell_subtype(raw) {
+        return Some(SingleSubtype::Spell(sp));
+    }
+    ctx.lookup_creature_type(raw).map(SingleSubtype::Creature)
 }
 
 fn is_commander_color_reference(subj: &v2::SubjectRef) -> bool {

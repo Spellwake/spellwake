@@ -539,10 +539,10 @@
     },
     {
       "id": "chromatic-sphere-empty-library-lab-maniac-wins",
-      "name": "Chromatic Sphere drawing from empty library with Laboratory Maniac wins immediately",
-      "summary": "Activating Chromatic Sphere resolves immediately as a mana ability and triggers Laboratory Maniacs draw replacement.",
+      "name": "Chromatic Sphere uses the stack under CR 2026-09-25 605.1a and wins via Laboratory Maniac on resolution",
+      "summary": "Under CR 2026-09-25 605.1a, Chromatic Sphere's activated ability moves a card from a library (Draw a card), so it is NOT a mana ability and uses the stack; once it resolves, Laboratory Maniac replaces the empty-library draw with winning the game.",
       "rules": [
-        "605.3b",
+        "605.1a",
         "614.1a"
       ],
       "initial_state": {
@@ -597,10 +597,28 @@
         {
           "step": 1,
           "action": {
-            "kind": "activate-mana-ability",
+            "kind": "activate-ability",
             "actor": "p1",
             "source": "sphere",
-            "description": "P1 activates Chromatic Sphere for {R}, drawing from an empty library with Laboratory Maniac."
+            "description": "P1 activates Chromatic Sphere (uses the stack under CR 2026-09-25 605.1a because its effect draws a card)."
+          },
+          "checkpoint": {
+            "id": "sphere-on-stack-under-605-1a",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "sphere"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Both players pass priority; Chromatic Sphere resolves, adding mana and drawing from an empty library with Laboratory Maniac."
           },
           "checkpoint": {
             "id": "p1-wins-via-lab-maniac",

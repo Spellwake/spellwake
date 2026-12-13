@@ -560,6 +560,24 @@ impl EffectWindow {
                     LifeAdjustment::Lose(_) => true,
                 }
         });
+        // CR 119.5: Setting a player's life total to a specific number means that player
+        // gains or loses the necessary amount of life to end up with the new total, so
+        // life-gain / life-loss replacement effects (e.g. Sulfuric Vortex, Tainted Remedy,
+        // Boon Reflection) apply to that delta.
+        adjustments.retain(|player, adjustment| {
+            if let LifeAdjustment::Set(target) = adjustment
+                && let Some(cur) = self.life.get(*player)
+            {
+                if &*target > cur {
+                    *adjustment = LifeAdjustment::Gain(target.minus(cur));
+                } else if &*target < cur {
+                    *adjustment = LifeAdjustment::Lose(cur.minus(target));
+                } else {
+                    return false;
+                }
+            }
+            true
+        });
         for (&player, adjustment) in adjustments.iter_mut() {
             let is_gain = matches!(adjustment, LifeAdjustment::Gain(_));
             let is_loss = matches!(adjustment, LifeAdjustment::Lose(_));
