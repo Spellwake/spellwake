@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import {
+  BUILTIN_SET_ICONS,
+  PICKER_BUILTIN_SET_ICONS,
+  buildSpellwakeSetSymbolPath,
   createDefaultPrinting,
   nextAvailableCollectorNumber,
+  resolveBuiltinSetIconId,
 } from "./card-printing";
 
 describe("nextAvailableCollectorNumber", () => {
@@ -87,5 +91,28 @@ describe("nextAvailableCollectorNumber", () => {
         excludePrintingId: active.id,
       }),
     ).toBe("002");
+  });
+});
+
+describe("Spellwake built-in set symbol", () => {
+  it("scales 60x70 upper and lower ribbon paths into centered 24x24 coordinates", () => {
+    const result = buildSpellwakeSetSymbolPath([
+      "M30,0 C60,35 30,70 0,35z",
+      "M0,0z",
+      "M30,35 L30,70z",
+      "M0,0z",
+    ]);
+    expect(result).toBe("M12,0 C22.29,12 12,24 1.71,12z M12,12 L12,24z");
+  });
+
+  it("returns null when packaged logo paths are unavailable", () => {
+    expect(buildSpellwakeSetSymbolPath(null)).toBeNull();
+  });
+
+  it("exposes 9 picker icons and resolves the spellwake icon id", () => {
+    expect(PICKER_BUILTIN_SET_ICONS).toHaveLength(9);
+    expect(resolveBuiltinSetIconId("spellwake")).toBe("spellwake");
+    expect(BUILTIN_SET_ICONS.some((icon) => icon.id === "spellwake")).toBe(true);
+    expect(BUILTIN_SET_ICONS.some((icon) => icon.id === "gem")).toBe(true);
   });
 });

@@ -98,6 +98,7 @@ import {
   CUSTOM_SECURITY_STAMPS,
   CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
+  DEFAULT_PICKER_BUILTIN_ICON_ID,
   bakeAndSaveCustomCardFaces,
   buildCustomCardFrameInput,
   countCardsInCustomSet,
@@ -339,7 +340,7 @@ export function CustomCardBuilderPage({
     "builtin",
   );
   const [newSetBuiltinIcon, setNewSetBuiltinIcon] =
-    useState<BuiltinSetIconId>("gem");
+    useState<BuiltinSetIconId>(DEFAULT_PICKER_BUILTIN_ICON_ID);
   const [newSetUploadedIcon, setNewSetUploadedIcon] = useState<string | null>(
     null,
   );
@@ -766,7 +767,7 @@ export function CustomCardBuilderPage({
     setNewSetName("");
     setNewSetCode("");
     setNewSetIconKind("builtin");
-    setNewSetBuiltinIcon("gem");
+    setNewSetBuiltinIcon(DEFAULT_PICKER_BUILTIN_ICON_ID);
     setNewSetUploadedIcon(null);
     setNewSetCreatureTypes([]);
     setNewSetCustomSubtypes([]);

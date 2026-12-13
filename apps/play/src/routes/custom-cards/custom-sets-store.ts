@@ -17,6 +17,7 @@ import {
 import {
   BUILTIN_SET_ICONS,
   DEFAULT_CUSTOM_SET,
+  PICKER_BUILTIN_SET_ICONS,
   buildCustomCardFrameInput,
   type CustomCardPrinting,
   type CustomSet,
@@ -43,6 +44,8 @@ export {
   CUSTOM_SECURITY_STAMPS,
   CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
+  DEFAULT_PICKER_BUILTIN_ICON_ID,
+  PICKER_BUILTIN_SET_ICONS,
   buildCustomCardFrameInput,
   clonePrintingsForDuplication,
   countCardsInCustomSet,
@@ -56,6 +59,7 @@ export {
   resolveBuiltinSetIconId,
   resolvePrintingFaceAccent,
   type BuiltinSetIconId,
+  type BuiltinSetIconOption,
   type CustomCardPrinting,
   type CustomSet,
   type ImportedPrintingSeed,
@@ -69,7 +73,10 @@ export function customSetIconDataUrl(set: CustomSet): string {
   }
   const icon =
     BUILTIN_SET_ICONS.find((entry) => entry.id === set.builtinIconId) ??
-    BUILTIN_SET_ICONS[0]!;
+    PICKER_BUILTIN_SET_ICONS[0]!;
+  if (!icon.svgPath) {
+    return `${import.meta.env.BASE_URL}logo.svg`;
+  }
   const cached = BUILTIN_SET_ICON_URL_CACHE.get(icon.id);
   if (cached) return cached;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#e8dcc4"><path d="${icon.svgPath}" fill-rule="evenodd"/></svg>`;

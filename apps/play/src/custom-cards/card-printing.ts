@@ -17,7 +17,13 @@ import type {
 import type { StudioDraftFace } from "./studio-draft";
 import { normalizeTypeLine } from "./type-line";
 
+declare const __SPELLWAKE_PATHS__:
+  | readonly [string, string, string, string]
+  | null
+  | undefined;
+
 export type BuiltinSetIconId =
+  | "spellwake"
   | "crown"
   | "flame"
   | "compass"
@@ -29,11 +35,66 @@ export type BuiltinSetIconId =
   | "sun"
   | "star";
 
-export const BUILTIN_SET_ICONS: readonly {
+const SPELLWAKE_LOGO_VIEWBOX_CENTER_X = 30;
+const SPELLWAKE_LOGO_VIEWBOX_CENTER_Y = 35;
+const SPELLWAKE_LOGO_TO_24_SCALE = 24 / 70;
+
+function formatSvgCoord(value: number): string {
+  return String(Number(value.toFixed(2)));
+}
+
+function scaleSpellwakeLogoPathTo24(rawPath: string): string | null {
+  const trimmed = rawPath.trim();
+  if (!trimmed || !/^[MCLZz0-9.,\s-]+$/.test(trimmed)) return null;
+  let replacedAny = false;
+  const scaled = trimmed.replace(
+    /(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g,
+    (_match, rawX: string, rawY: string) => {
+      replacedAny = true;
+      const x =
+        (Number.parseFloat(rawX) - SPELLWAKE_LOGO_VIEWBOX_CENTER_X) *
+          SPELLWAKE_LOGO_TO_24_SCALE +
+        12;
+      const y =
+        (Number.parseFloat(rawY) - SPELLWAKE_LOGO_VIEWBOX_CENTER_Y) *
+          SPELLWAKE_LOGO_TO_24_SCALE +
+        12;
+      return `${formatSvgCoord(x)},${formatSvgCoord(y)}`;
+    },
+  );
+  return replacedAny ? scaled : null;
+}
+
+/**
+ * Converts the packaged 60x70 Spellwake logo ribbon paths (`__SPELLWAKE_PATHS__`)
+ * into a centered 24x24 SVG path for set symbols without embedding private
+ * artwork vectors in public source files.
+ */
+export function buildSpellwakeSetSymbolPath(
+  paths: readonly [string, string, string, string] | null | undefined =
+    typeof __SPELLWAKE_PATHS__ !== "undefined" ? __SPELLWAKE_PATHS__ : null,
+): string | null {
+  if (!paths) return null;
+  const upper = scaleSpellwakeLogoPathTo24(paths[0]);
+  const lower = scaleSpellwakeLogoPathTo24(paths[2]);
+  if (!upper || !lower) return null;
+  return `${upper} ${lower}`;
+}
+
+const SPELLWAKE_SET_SYMBOL_PATH = buildSpellwakeSetSymbolPath();
+
+export interface BuiltinSetIconOption {
   id: BuiltinSetIconId;
   label: string;
   svgPath: string;
-}[] = [
+}
+
+export const BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] = [
+  {
+    id: "spellwake",
+    label: "Spellwake",
+    svgPath: SPELLWAKE_SET_SYMBOL_PATH ?? "",
+  },
   {
     id: "sparkles",
     label: "Arcane Crest",
@@ -95,6 +156,41 @@ export const BUILTIN_SET_ICONS: readonly {
       "M1.5 12C4.2 7.2 7.8 4.8 12 4.8C16.2 4.8 19.8 7.2 22.5 12C19.8 16.8 16.2 19.2 12 19.2C7.8 19.2 4.2 16.8 1.5 12ZM12 7.6A4.4 4.4 0 1 0 12 16.4A4.4 4.4 0 1 0 12 7.6ZM12 9.2L13.4 12L12 14.8L10.6 12L12 9.2Z",
   },
 ];
+
+const PICKER_BUILTIN_SET_ICON_IDS: readonly BuiltinSetIconId[] =
+  SPELLWAKE_SET_SYMBOL_PATH
+    ? [
+        "spellwake",
+        "moon",
+        "flame",
+        "crown",
+        "shield",
+        "swords",
+        "compass",
+        "sun",
+        "star",
+      ]
+    : [
+        "gem",
+        "moon",
+        "flame",
+        "crown",
+        "shield",
+        "swords",
+        "compass",
+        "sun",
+        "star",
+      ];
+
+/** The 9 built-in example symbols shown beside the upload slot in the 5x2 set symbol picker. */
+export const PICKER_BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] =
+  PICKER_BUILTIN_SET_ICON_IDS.map(
+    (id) => BUILTIN_SET_ICONS.find((entry) => entry.id === id)!,
+  );
+
+/** Default built-in example symbol selected when creating a new custom set. */
+export const DEFAULT_PICKER_BUILTIN_ICON_ID: BuiltinSetIconId =
+  PICKER_BUILTIN_SET_ICONS[0]!.id;
 
 export const CUSTOM_FOIL_FINISHES = [
   { value: "Nonfoil", label: "Nonfoil" },
@@ -258,7 +354,7 @@ export const DEFAULT_CUSTOM_SET: CustomSet = {
   name: "Custom Set",
   code: "CST",
   iconKind: "builtin",
-  builtinIconId: "sparkles",
+  builtinIconId: SPELLWAKE_SET_SYMBOL_PATH ? "spellwake" : "sparkles",
   uploadedIconDataUrl: null,
 };
 
@@ -361,9 +457,12 @@ export interface ImportedPrintingSeed {
 export function resolveBuiltinSetIconId(
   iconId: string | null | undefined,
 ): BuiltinSetIconId {
-  if (!iconId) return "sparkles";
+  const fallback: BuiltinSetIconId = SPELLWAKE_SET_SYMBOL_PATH
+    ? "spellwake"
+    : "sparkles";
+  if (!iconId) return fallback;
   const matched = BUILTIN_SET_ICONS.find((entry) => entry.id === iconId);
-  return matched ? matched.id : "sparkles";
+  return matched ? matched.id : fallback;
 }
 
 /**
@@ -597,11 +696,13 @@ export function buildCustomCardFrameInput(params: {
     effectiveSetCode ? effectiveSetCode.toUpperCase() : null,
     collectorNumber ? `#${collectorNumber}` : null,
   ].filter(Boolean);
-  const setSymbolPath =
+  const builtinIcon =
     params.customSet && params.customSet.iconKind === "builtin"
-      ? (BUILTIN_SET_ICONS.find((i) => i.id === params.customSet?.builtinIconId)
-          ?.svgPath ?? null)
+      ? (BUILTIN_SET_ICONS.find(
+          (i) => i.id === params.customSet?.builtinIconId,
+        ) ?? null)
       : null;
+  const setSymbolPath = builtinIcon?.svgPath || null;
   const setSymbolUrl =
     params.customSet && params.customSet.iconKind === "upload"
       ? params.customSet.uploadedIconDataUrl
