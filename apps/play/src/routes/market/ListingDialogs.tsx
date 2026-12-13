@@ -122,6 +122,8 @@ export function ListingArt({
       url={item.faceUrl}
       name={item.name}
       finish={item.finish}
+      setCode={item.setCode}
+      collectorNumber={item.number}
       promoTypes={item.promoTypes ?? null}
       interactiveFoil={interactiveFoil}
       hideFinishTag={hideFinishTag}

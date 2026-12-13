@@ -23,6 +23,31 @@ import {
 import { createEmptyDraftFace } from "./studio-draft";
 
 describe("unified 300-DPI SVG card frame engine", () => {
+  test("retro rules stay inside each master and clear the footer with or without stats", () => {
+    for (const [manaCost, left] of [
+      ["{W}", 118], ["{U}", 108], ["{B}", 122], ["{R}", 132], ["{G}", 122], ["{U}{R}", 108],
+    ] as const) {
+      const input = {
+        kind: "card_face", layout: "normal", rarity: "rare", frameStyle: "retro",
+        face: { name: "Warden", manaCost, typeLine: "Creature", oracleText: "Flying" },
+      } as const;
+      const { geometry } = resolveCardFrameSpec(input);
+      const [x, y, width, height] = geometry.rulesRect;
+      expect(x).toBe(left);
+      expect(x + width).toBe(1062 - left);
+      expect(y + height).toBeLessThan(geometry.ptRect[1]);
+      const baseline = (stats: boolean) => {
+        const svg = renderCardFrameSvg({
+          ...input, compositedFrameGeometry: geometry, compositedFrameUrl: "data:image/png;base64,AA==",
+          face: { ...input.face, ...(stats ? { power: "2", toughness: "2" } : {}) },
+        });
+        return svg.match(/<text [^>]*y="([0-9.]+)"[^>]*><tspan>Flying</)?.[1];
+      };
+      expect(baseline(true)).toBeDefined();
+      expect(baseline(true)).toBe(baseline(false));
+    }
+  });
+
   test("bundles all 84 clean Scryfall vector symbols", () => {
     expect(Object.keys(SCRYFALL_SYMBOL_SVGS).length).toBe(84);
     expect(lookupManaSymbolSvg("{U}")).toContain("<svg");

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+  CUSTOM_FOIL_FINISHES,
+  hydrateImportedPrintingAndSet,
+  updatePrintingStyle,
   BUILTIN_SET_ICONS,
   PICKER_BUILTIN_SET_ICONS,
   buildSpellwakeSetSymbolPath,
@@ -7,6 +10,31 @@ import {
   nextAvailableCollectorNumber,
   resolveBuiltinSetIconId,
 } from "./card-printing";
+
+import { FOIL_FINISH_SPECS, ORIGINAL_FRAME_FOIL, parseCardTreatment } from "../cosmetics/card-foils";
+
+describe("studio foil printing", () => {
+  it("offers every material and resolves each label to its own shader", () => {
+    for (const spec of Object.values(FOIL_FINISH_SPECS)) {
+      expect(CUSTOM_FOIL_FINISHES.some(({ value }) => value === spec.label)).toBe(true);
+      expect(parseCardTreatment(spec.label).finish).toBe(spec.id);
+    }
+  });
+
+  it("selects the retro frame, survives import, and never stamps the wrong layout", () => {
+    const original = updatePrintingStyle(createDefaultPrinting(), { finish: ORIGINAL_FRAME_FOIL }, "normal");
+    expect(original.frameStyle).toBe("retro");
+    expect(parseCardTreatment(original.finish).originalFrame).toBe("custom-star");
+    const { printing } = hydrateImportedPrintingAndSet({
+      cardId: "a", existingSets: [], imported: { finish: original.finish, faces: [{}] },
+    });
+    expect(printing.frameStyle).toBe("retro");
+    expect(printing.finish).toBe(original.finish);
+    expect(updatePrintingStyle(original, {}, "split").finish).toBe("Traditional Foil");
+    expect(updatePrintingStyle(original, { frameStyle: "modern" }, "normal").finish).toBe("Traditional Foil");
+    expect(updatePrintingStyle(original, { finish: "Nonfoil" }, "normal").frameStyle).toBe("retro");
+  });
+});
 
 describe("nextAvailableCollectorNumber", () => {
   it("starts at 001 for an empty set", () => {

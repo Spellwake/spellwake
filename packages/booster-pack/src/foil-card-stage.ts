@@ -662,6 +662,13 @@ const BORDER_TINT_VEC: Readonly<
   borderless: [0.92, 0.95, 1.0],
 };
 
+export type OriginalFoilFrame = "add-star" | "printed-star" | "custom-star" | null;
+
+function frameIndex(frame: OriginalFoilFrame | undefined) {
+  if (frame === "custom-star") return 3;
+  return frame === "add-star" ? 1 : frame === "printed-star" ? 2 : 0;
+}
+
 function createUniforms() {
   return {
     uCardTex: { value: null as THREE.Texture | null },
@@ -680,6 +687,7 @@ function createUniforms() {
     uPatternKind: { value: 0 },
     uBorderTint: { value: new THREE.Vector3() },
     uHasSerial: { value: 0 },
+    uOriginalFrame: { value: 0 },
     uFrameConfidence: { value: new THREE.Vector2() },
     uFocalPoint: { value: new THREE.Vector2() },
   };
@@ -740,7 +748,7 @@ function loadFinish(finish: FoilFinishId, pattern: PatternFoilKind) {
 /** Match print metadata uses the same treatment vocabulary as the card inspector. */
 export type TablePrint = Pick<
   FoilCardStillOptions,
-  "finish" | "neonColor" | "patternKind" | "borderColor"
+  "finish" | "neonColor" | "patternKind" | "borderColor" | "originalFrame"
 >;
 
 // Cards with the same front share the CPU mask calculation and GPU textures
@@ -760,6 +768,7 @@ export async function acquireTablePrint(
     // The pile may already have changed while the finish was loading.
     signal.throwIfAborted();
     const uniforms = createUniforms();
+    uniforms.uOriginalFrame.value = frameIndex(print.originalFrame);
     bindFinish(uniforms, maps, print.finish, print.neonColor ?? "pink", pattern);
     // The stage faces +Z. Table cards lie flat with their fronts facing +Y.
     uniforms.uLight1.value.set(1.5, 2.8, -2.2);
@@ -803,6 +812,7 @@ export function mountFoilCardStage(
   options: {
     url: string;
     finish: FoilFinishId;
+    originalFrame?: OriginalFoilFrame;
     neonColor?: NeonInkColor;
     patternKind?: PatternFoilKind;
     borderColor?: CardBorderColor;
@@ -862,6 +872,7 @@ export function mountFoilCardStage(
 
   const geometry = createCardGeometry(Boolean(options.squareCorners));
   const uniforms = createUniforms();
+  uniforms.uOriginalFrame.value = frameIndex(options.originalFrame);
   const material = new THREE.ShaderMaterial({
     vertexShader: FOIL_VERTEX_SHADER,
     fragmentShader: FOIL_FRAGMENT_SHADER,
@@ -1141,8 +1152,11 @@ export function mountFoilCardStage(
 }
 
 export type FoilCardStillOptions = {
+  /** Uncached, full-resolution studio PNG. */
+  printSize?: boolean;
   url: string;
   finish: FoilFinishId;
+  originalFrame?: OriginalFoilFrame;
   neonColor?: NeonInkColor;
   patternKind?: PatternFoilKind;
   borderColor?: CardBorderColor;
@@ -1255,7 +1269,9 @@ function loadImageCors(url: string): Promise<HTMLImageElement | null> {
 function stillCacheKey(options: FoilCardStillOptions): string {
   return [
     options.url,
+    options.printSize ? "print" : "preview",
     options.finish,
+    options.originalFrame ?? "",
     options.neonColor ?? "",
     options.patternKind ?? "",
     options.borderColor ?? "black",
@@ -1315,13 +1331,16 @@ export function renderFoilCardStill(
               ctx.renderer.capabilities.getMaxAnisotropy(),
               border,
               options.serialNumber,
-              cpuCacheKey,
+              options.printSize ? undefined : cpuCacheKey,
             );
             bindCard(ctx.uniforms, baked, border, options.serialNumber);
+            ctx.uniforms.uOriginalFrame.value = frameIndex(options.originalFrame);
             bindFinish(ctx.uniforms, maps, options.finish, neon, pattern);
             ctx.roundMesh.visible = !options.squareCorners;
             ctx.squareMesh.visible = Boolean(options.squareCorners);
-            const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
+            const vp = options.printSize
+              ? sharedWebGLStudio.prepareViewport(1062, 1482)
+              : sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
             if (!vp) {
               resolve(null);
               return;
@@ -1337,6 +1356,10 @@ export function renderFoilCardStill(
             );
             if (!dataUrl) {
               resolve(null);
+              return;
+            }
+            if (options.printSize) {
+              resolve(dataUrl);
               return;
             }
             if (stillCache.size >= STILL_CACHE_MAX) {

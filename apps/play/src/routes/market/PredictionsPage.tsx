@@ -228,6 +228,8 @@ function PredictionInspector({
             url={prediction.card.faceUrl}
             name={prediction.card.name}
             finish={prediction.card.finish}
+            setCode={prediction.card.setCode}
+            collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
             hideFinishTag
           />
@@ -744,6 +746,8 @@ export function PredictionsPage({
                             url={prediction.card.faceUrl}
                             name={prediction.card.name}
                             finish={prediction.card.finish}
+                            setCode={prediction.card.setCode}
+                            collectorNumber={prediction.card.collectorNumber}
                             promoTypes={prediction.card.promoTypes}
                             hideFinishTag
                             loading={index < 12 ? "eager" : "lazy"}

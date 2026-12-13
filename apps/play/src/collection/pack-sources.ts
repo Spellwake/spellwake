@@ -45,6 +45,9 @@ export type PackCard = {
   /** The printed face, or null where no artwork is available. */
   faceUrl: string | null;
   finish: string;
+  setCode?: string | null;
+  layout?: string | null;
+  collectorNumber?: string | null;
   /** "known" starts face-up immediately (precons, buy-a-box promos, bundle lands); "mystery" starts face-down. */
   reveal?: "mystery" | "known";
   promoTypes?: readonly string[] | null;

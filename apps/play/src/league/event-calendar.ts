@@ -106,7 +106,8 @@ export const SET_DISPLAY_NAMES: Record<string, string> = {
   LRW: "Lorwyn",
   "2X2": "Double Masters 2022",
   CMM: "Commander Masters",
-  CHAOS: "Chaos Draft",
+  CHAOS: "Chaos Mix",
+  MYSTERY: "Set revealed at start",
 };
 
 export function setDisplayName(setCode: string | null): string | null {

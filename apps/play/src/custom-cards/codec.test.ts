@@ -106,7 +106,8 @@ describe("PNG iTXt codec", () => {
     const basePng = makeMinimalPng();
     const styledCard: CustomCardFileV1 = {
       ...SAMPLE_CARD,
-      frameStyle: "showcase",
+      finish: "Original Frame Foil",
+      frameStyle: "retro",
       borderColor: "gold",
       watermark: "dragon",
       setCode: "QZH",
@@ -117,7 +118,8 @@ describe("PNG iTXt codec", () => {
     const extracted = extractMetadataFromPng(embedded);
     expect(extracted.kind).toBe("embedded");
     if (extracted.kind === "embedded") {
-      expect(extracted.card.frameStyle).toBe("showcase");
+      expect(extracted.card.finish).toBe("Original Frame Foil");
+      expect(extracted.card.frameStyle).toBe("retro");
       expect(extracted.card.borderColor).toBe("gold");
       expect(extracted.card.watermark).toBe("dragon");
       expect(extracted.card.setCode).toBe("QZH");

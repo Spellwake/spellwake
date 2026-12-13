@@ -14,6 +14,7 @@ import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
 import { loadFoilCardStage } from "@spellwake/booster-pack";
 import {
+  originalFoilFrame,
   parseCardTreatment,
   type CardBorderColor,
   type NeonInkColor,
@@ -92,6 +93,9 @@ export function CardFace({
   url,
   name,
   finish,
+  setCode,
+  layout,
+  collectorNumber,
   promoTypes,
   neonColor,
   patternKind,
@@ -110,6 +114,9 @@ export function CardFace({
   name: string;
   /** Optional card finish label covering all 18 WebGL2 foil treatments. */
   finish?: string | null | undefined;
+  setCode?: string | null | undefined;
+  layout?: string | null | undefined;
+  collectorNumber?: string | null | undefined;
   /** Optional Scryfall/MTGJSON promoTypes (neonink*, stepandcompleat, manafoil, serialized, etc.). */
   promoTypes?: readonly string[] | null | undefined;
   /** Optional explicit Neon Ink color override. */
@@ -150,6 +157,7 @@ export function CardFace({
   const retryTimerRef = useRef<number | null>(null);
   const treatment = parseCardTreatment(finish, promoTypes, serialNumber);
   const foilId = treatment.finish;
+  const originalFrame = treatment.originalFrame ?? originalFoilFrame(foilId, setCode, layout, collectorNumber);
   const resolvedNeon = neonColor ?? treatment.neonColor;
   const resolvedPattern = patternKind ?? treatment.patternKind;
   const isFoil = foilId !== "nonfoil";
@@ -272,7 +280,7 @@ export function CardFace({
 
   const stillKey =
     source && isFoil
-      ? `${source}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}|${resolvedSerial ?? ""}|${borderColor ?? ""}|${squareCorners ? "1" : "0"}`
+      ? `${source}|${foilId}|${originalFrame ?? ""}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}|${resolvedSerial ?? ""}|${borderColor ?? ""}|${squareCorners ? "1" : "0"}`
       : null;
   const cachedStill = stillKey ? (FOIL_STILL_CACHE.get(stillKey) ?? null) : null;
   const activeStill =
@@ -300,6 +308,7 @@ export function CardFace({
         mod.renderFoilCardStill({
           url: source,
           finish: foilId,
+          originalFrame,
           ...(resolvedNeon ? { neonColor: resolvedNeon } : {}),
           ...(resolvedPattern ? { patternKind: resolvedPattern } : {}),
           ...(resolvedSerial ? { serialNumber: resolvedSerial } : {}),
@@ -324,6 +333,7 @@ export function CardFace({
     state,
     wantsInteractiveStage,
     foilId,
+    originalFrame,
     resolvedNeon,
     resolvedPattern,
     resolvedSerial,
@@ -449,6 +459,7 @@ export function CardFace({
           <FoilCardCanvas
             url={source}
             finish={foilId}
+            originalFrame={originalFrame}
             {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
             {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
             {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}

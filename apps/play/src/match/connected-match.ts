@@ -1,3 +1,4 @@
+import { customMatchPrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lobbyOpening } from "./opening-roll";
@@ -47,6 +48,7 @@ import {
   makeBakedCardKey,
   readBakedCustomCardUrl,
   readStoredPrintingAndSet,
+  createDefaultPrintingFromRevision,
 } from "../routes/custom-cards/custom-sets-store";
 import type { StudioDraftFace } from "../custom-cards/studio-draft";
 import type { CastOffer } from "./cast-draft";
@@ -819,7 +821,7 @@ export function useConnectedMatch(
     return out;
   }, [seatsQuery.data, owner?.accountId]);
 
-  const prints = useMatchPrints(snapshot?.visibleObjects);
+  const cataloguePrints = useMatchPrints(snapshot?.visibleObjects);
 
   // Resolve revealed Open Play custom cards into rendered 300-DPI PNG blob URLs for 2D & 3D meshes.
   const customRevisionIds = useMemo(() => {
@@ -836,6 +838,16 @@ export function useConnectedMatch(
     ReadonlyMap<string, string>
   >(() => new Map());
   const customFaceBlobsRef = useRef<Map<string, string>>(new Map());
+  const customFinishes = useRef(new Map<string, string>());
+  const prints = useMemo(() => {
+    if (!customFaceByRevisionId.size) return cataloguePrints;
+    const combined = new Map(cataloguePrints);
+    for (const [id, url] of customFaceByRevisionId) {
+      const finish = customFinishes.current.get(id);
+      if (finish) combined.set("custom:" + id, customMatchPrint(finish, url));
+    }
+    return combined;
+  }, [cataloguePrints, customFaceByRevisionId]);
   const customFaceLoadingRef = useRef<Set<string>>(new Set());
   const customSessionKeyRef = useRef<string>("");
 
@@ -848,6 +860,7 @@ export function useConnectedMatch(
       // Blob URLs are owned and cached persistently by baked-card-cache.ts;
       // drop match-local references without revoking shared cached URLs.
       customFaceBlobsRef.current.clear();
+      customFinishes.current.clear();
       customFaceLoadingRef.current.clear();
     };
   }, [target?.gameId, target?.contextId]);
@@ -887,8 +900,18 @@ export function useConnectedMatch(
           const hasFlippableBack = Boolean(
             backFace && isFlippableTwoFaceLayout(rev.layout),
           );
-          const { printing: storedPrinting, customSet: storedSet } =
-            readStoredPrintingAndSet(rev.customCardId);
+          const { printing: local, customSet: storedSet } = readStoredPrintingAndSet(rev.customCardId);
+          const storedPrinting = rev.primaryPrinting
+            ? {
+                ...(local ?? createDefaultPrintingFromRevision({
+                  cardId: rev.customCardId,
+                  visualFrameAccents: rev.visualFrameAccents,
+                  flavorTexts: rev.flavorTexts,
+                })),
+                ...rev.primaryPrinting,
+              }
+            : local;
+          if (storedPrinting) customFinishes.current.set(revId, storedPrinting.finish);
           const visualSignature = computePrintingVisualSignature(
             storedPrinting,
             storedSet,

@@ -29,6 +29,9 @@ export function CardPreviewStage({
   url,
   name,
   finish,
+  setCode,
+  layout,
+  collectorNumber,
   promoTypes,
   neonColor,
   patternKind,
@@ -48,6 +51,9 @@ export function CardPreviewStage({
   url: string | null;
   name: string;
   finish?: string | null | undefined;
+  setCode?: string | null | undefined;
+  layout?: string | null | undefined;
+  collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
   patternKind?: PatternFoilKind | undefined;
@@ -203,6 +209,9 @@ export function CardPreviewStage({
           url={displayedUrl}
           name={displayedName}
           finish={finish}
+          setCode={setCode}
+          layout={layout}
+          collectorNumber={collectorNumber}
           promoTypes={promoTypes}
           neonColor={neonColor}
           patternKind={patternKind}
@@ -224,6 +233,9 @@ export function CardPreviewStage({
                 url: displayedUrl,
                 name: displayedName,
                 finish,
+                setCode,
+                layout,
+                collectorNumber,
                 promoTypes,
                 neonColor,
                 patternKind,

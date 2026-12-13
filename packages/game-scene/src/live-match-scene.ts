@@ -2655,6 +2655,7 @@ export function mountLiveMatchScene(
         ? [
             card.faceUrl,
             card.print?.finish,
+            card.print?.originalFrame,
             card.print?.neonColor,
             card.print?.patternKind,
             card.print?.borderColor,

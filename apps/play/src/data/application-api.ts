@@ -4454,6 +4454,23 @@ export class ApplicationApi {
     return this.request("/v1/events", bearer, ackSchema, params, signal);
   }
 
+  submitPhantomAction(
+    bearer: string,
+    eventId: string,
+    itemIds: string[],
+    basics?: Record<string, number>,
+  ) {
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/phantom`,
+      bearer,
+      z.union([
+        z.object({ pickedCount: z.number() }),
+        z.object({ deckRevisionId: identifierSchema }),
+      ]),
+      { itemIds, basics },
+    );
+  }
+
   /** Read one unified event with participants, prize slots, lent decks, and chat messages. */
   readEventDetail(bearer: string, eventId: string, signal?: AbortSignal) {
     const detailSchema = z.strictObject({

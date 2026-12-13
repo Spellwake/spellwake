@@ -1097,10 +1097,16 @@ function buildGeometry(
   }
 
   if (isRetro) {
+    // Measured inner edges on the 1062 by 1482 masters, after registration.
+    // A red double keyline needs a little more clearance than the blue bevel.
+    const base = dualMode !== "none" ? "gold" : mapAssetColor(primaryColor, true, false);
+    const inset = base === "R" ? 132
+      : base === "B" || base === "G" ? 122
+      : base === "W" || base === "land" ? 118 : 108;
     const headerInk =
       dualMode === "none" && isLightRetroHeader ? "#191510" : "#f7f1e3";
     return {
-      artRect: [126, 149, 813, 655],
+      artRect: [105, 130, 852, 686],
       artClipRadius: 0,
       titleX: 108,
       titleBaselineY: 111,
@@ -1113,7 +1119,7 @@ function buildGeometry(
       rarityCenterY: 852,
       indicatorCenterX: 122,
       indicatorCenterY: 852,
-      rulesRect: [118, 892, 826, 434],
+      rulesRect: [inset, 895, 1062 - 2 * inset, 420],
       ptRect: [812, 1336, 174, 80],
       ptTextCenter: [972, 1384],
       loyaltyCenter: [914, 1372],
@@ -1624,7 +1630,14 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     }
   } else if (style === "retro") {
     const c1 = secondaryColor ? "gold" : mapAssetColor(primaryColor, true, false);
-    layers.push({ kind: "image", asset: `retro/base/${c1}.webp` });
+    // These three scans include extra border. Bring the bottom rules
+    // keyline up to the same scale as the other plates and the foil star.
+    const narrow = c1 === "R" || c1 === "G" || c1 === "B";
+    layers.push({
+      kind: "image",
+      asset: `retro/base/${c1}.webp`,
+      ...(narrow ? { rect: [-16, -3, 1094, 1500] as const } : {}),
+    });
   } else if (style === "modern_2003" || style === "future_sight" || style === "textless") {
     const c1 = mapAssetColor(primaryColor, false, false);
     if (secondaryColor) {

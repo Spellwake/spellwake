@@ -14,6 +14,7 @@ import type {
   CardSecurityStamp,
   CardWatermarkId,
 } from "@spellwake/card-renderer";
+import { FOIL_FINISH_SPECS, ORIGINAL_FRAME_FOIL } from "../cosmetics/card-foils";
 import type { StudioDraftFace } from "./studio-draft";
 import { normalizeTypeLine } from "./type-line";
 
@@ -192,21 +193,29 @@ export const PICKER_BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] =
 export const DEFAULT_PICKER_BUILTIN_ICON_ID: BuiltinSetIconId =
   PICKER_BUILTIN_SET_ICONS[0]!.id;
 
-export const CUSTOM_FOIL_FINISHES = [
-  { value: "Nonfoil", label: "Nonfoil" },
-  { value: "Traditional Foil", label: "Traditional Foil" },
-  { value: "Etched Foil", label: "Etched Foil" },
-  { value: "Surge Foil", label: "Surge Foil" },
-  { value: "Galaxy Foil", label: "Galaxy Foil" },
-  { value: "Textured Foil", label: "Textured Foil" },
-  { value: "Halo Foil", label: "Halo Foil" },
-  { value: "Gilded Foil", label: "Gilded Foil" },
-  { value: "Confetti Foil", label: "Confetti Foil" },
-  { value: "Raised Foil", label: "Raised Foil" },
-  { value: "Fractured Foil", label: "Fractured Foil" },
-  { value: "Double Rainbow Foil", label: "Double Rainbow Foil" },
-  { value: "Oil Slick Raised Foil", label: "Oil Slick Raised Foil" },
-] as const;
+export const CUSTOM_FOIL_FINISHES = Object.values(FOIL_FINISH_SPECS).flatMap(({ id, label }) =>
+  id === "traditional"
+    ? [{ value: label, label }, { value: ORIGINAL_FRAME_FOIL, label: "Original Frame Foil · Shooting Star" }]
+    : [{ value: label, label }],
+);
+
+export function supportsOriginalFoil(layout: CustomCardLayout): boolean {
+  return layout === "normal" || layout === "token" || layout === "transform" || layout === "modal_dfc";
+}
+
+/** A shooting star needs the portrait retro plate. Keep other printings independent. */
+export function updatePrintingStyle(
+  printing: CustomCardPrinting,
+  patch: Partial<CustomCardPrinting>,
+  layout: CustomCardLayout,
+): CustomCardPrinting {
+  const next = { ...printing, ...patch };
+  if (next.finish !== ORIGINAL_FRAME_FOIL) return next;
+  if (!supportsOriginalFoil(layout) || (patch.frameStyle && patch.frameStyle !== "retro")) {
+    return { ...next, finish: FOIL_FINISH_SPECS.traditional.label };
+  }
+  return { ...next, frameStyle: "retro" };
+}
 
 export interface CustomSet {
   id: string;
@@ -435,6 +444,8 @@ export function resolvePrintingFaceAccent(
 }
 
 export interface ImportedPrintingSeed {
+  finish?: string;
+  layout?: CustomCardLayout;
   frameStyle?: CardFrameStyle;
   borderColor?: CardFrameBorder;
   frameEffects?: CardFrameEffect[];
@@ -532,6 +543,9 @@ export function hydrateImportedPrintingAndSet(params: {
     ...(params.imported.collectorCopyright
       ? { collectorCopyright: params.imported.collectorCopyright }
       : {}),
+    ...(params.imported.finish && CUSTOM_FOIL_FINISHES.some((f) => f.value === params.imported.finish)
+      ? { finish: params.imported.finish }
+      : {}),
     ...(params.imported.frameStyle
       ? { frameStyle: params.imported.frameStyle }
       : {}),
@@ -560,7 +574,7 @@ export function hydrateImportedPrintingAndSet(params: {
     ],
   });
 
-  return { printing, createdSet };
+  return { printing: updatePrintingStyle(printing, {}, params.imported.layout ?? "normal"), createdSet };
 }
 
 /**
@@ -569,6 +583,7 @@ export function hydrateImportedPrintingAndSet(params: {
  */
 export function createDefaultPrintingFromRevision(params: {
   cardId: string;
+  primaryPrinting?: { finish: string; frameStyle: CardFrameStyle } | null | undefined;
   visualFrameAccents: readonly CustomCardFrameAccent[];
   flavorTexts: readonly (string | null | undefined)[];
   artist?: string | null;
@@ -576,6 +591,7 @@ export function createDefaultPrintingFromRevision(params: {
   const a0 = params.visualFrameAccents[0] ?? "auto";
   const a1 = params.visualFrameAccents[1] ?? "auto";
   return createDefaultPrinting({
+    ...params.primaryPrinting,
     id: `${params.cardId}-default`,
     label: "Original",
     frameAccent: a0,

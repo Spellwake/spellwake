@@ -30,6 +30,7 @@ import type { StudioDraftFace } from "../../custom-cards/studio-draft";
 import * as s from "../import/import.css";
 
 export interface ImportedStudioCardPayload {
+  finish?: string;
   sourceLabel: string;
   layout: CustomCardLayout;
   rarity: CustomCardRarity;
@@ -74,6 +75,7 @@ function fileToDraftPayload(
     layout: card.layout,
     rarity: card.rarity,
     collectorNote: card.collectorNote,
+    ...(card.finish ? { finish: card.finish } : {}),
     ...(card.frameStyle ? { frameStyle: card.frameStyle } : {}),
     ...(card.borderColor ? { borderColor: card.borderColor } : {}),
     ...(card.frameEffects && card.frameEffects.length > 0

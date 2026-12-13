@@ -19,6 +19,7 @@ import {
   toast,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
+import { phantomSeatView } from "./phantom";
 import { CardSearchPane, type CardSearchItem } from "../../components/CardSearchPane";
 import {
   PrintingPicker,
@@ -260,7 +261,7 @@ export function EventDeckbuildPage(): ReactElement {
       : null;
 
   const eventDetailQuery = useQuery({
-    queryKey: ["event-detail", eventId],
+    queryKey: ["event-detail", eventId, session?.accountId ?? "anon"],
     enabled: Boolean(eventId && services && session),
     refetchInterval: 3000,
     queryFn: async ({ signal }) => {
@@ -275,6 +276,7 @@ export function EventDeckbuildPage(): ReactElement {
     string,
     unknown
   > | null;
+  const phantom = useMemo(() => phantomSeatView(rawLiveEvent?.phantom), [rawLiveEvent]);
   const liveTable = useMemo(
     () => (rawLiveEvent ? parseTableSummary(rawLiveEvent) : null),
     [rawLiveEvent],
@@ -331,6 +333,17 @@ export function EventDeckbuildPage(): ReactElement {
   const [basicPrintings, setBasicPrintings] = useState<
     Partial<Record<BasicSymbol, PrintingChoice>>
   >({});
+
+  // Restore the authoritative pool on refresh or if navigation raced the last pick.
+  const loadedPool = useRef<string | null>(null);
+  useEffect(() => {
+    if (!phantom || !eventId || loadedPool.current === eventId || liveEventState !== "deckbuilding") return;
+    loadedPool.current = eventId;
+    const sideIds = new Set(draftedHandoff?.draftedSide?.map((c) => c.id));
+    setMainboard(phantom.pool.filter((c) => !sideIds.has(c.id)));
+    setSideboard(phantom.pool.filter((c) => sideIds.has(c.id)));
+    setBasics({ W: 0, U: 0, B: 0, R: 0, G: 0 });
+  }, [phantom, eventId, liveEventState, draftedHandoff]);
 
   const basicDefIdsQuery = useQuery({
     queryKey: ["limited-basic-land-defs", session?.accountId],
@@ -737,6 +750,23 @@ export function EventDeckbuildPage(): ReactElement {
           toast.error("No active event.");
           return false;
         }
+        if (phantom) {
+          if (!services || !session || isSubmitting) return false;
+          try {
+            const bearer = await ownerBearer(services, session);
+            const result = await services.api.submitPhantomAction(
+              bearer, eventId, mainboard.map((c) => c.id.split("/")[0]!),
+              Object.fromEntries(BASIC_LANDS.map((land) => [land.name, basics[land.symbol]])),
+            );
+            if (result.status !== "success") {
+              toast.error("Check your deck and available cards.");
+              return false;
+            }
+          } catch {
+            toast.error("Could not confirm your deck.");
+            return false;
+          }
+        }
         toast.success("Deck submitted");
         void navigate(`/events/${eventId}/hub`);
       }
@@ -914,7 +944,7 @@ export function EventDeckbuildPage(): ReactElement {
     mode === "bo3_sideboard"
       ? "Game 2 Sideboarding"
       : liveEventTitle
-        ? `${liveEventTitle} · Deckbuild`
+        ? [liveEventTitle, phantom?.label, "Deckbuild"].filter(Boolean).join(" · ")
         : isCommanderCube
           ? "Commander Limited Deckbuild"
           : "Limited Deckbuild";

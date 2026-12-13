@@ -1147,6 +1147,7 @@ function Room({
               url={zoomed.item.faceUrl}
               name={zoomed.item.name}
               finish={zoomed.item.finish}
+              setCode={zoomed.item.setCode}
               interactiveFoil
               hideFinishTag
               loading="eager"

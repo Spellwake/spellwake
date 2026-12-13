@@ -137,7 +137,7 @@ function useEventShowcaseMedia(event: DisplayEvent | null): EventShowcaseMedia {
   const resolvedSetCode =
     event && isLimitedOrSet ? backdropSetCode(event) : null;
   const scryfallSetCode =
-    resolvedSetCode === "CHAOS" ? "FDN" : resolvedSetCode;
+    resolvedSetCode === "MYSTERY" || resolvedSetCode === "CHAOS" ? null : resolvedSetCode;
   const setShowcase = useSetShowcaseArt(scryfallSetCode, isLimitedOrSet);
   const scryfallFormat =
     event && !isLimitedOrSet ? scryfallFormatForKey(event.formatKey) : null;
@@ -709,7 +709,7 @@ function EventShowcaseChamber({
   }, [event.id, media.faceUrl]);
 
   if (limited) {
-    const packSetCode = code === "CHAOS" ? "FDN" : code;
+    const packSetCode = code === "MYSTERY" || code === "CHAOS" ? null : code;
     const packSetName =
       event.setName ??
       setDisplayName(event.setCode) ??
@@ -1031,7 +1031,7 @@ export function EventsPage(): ReactElement {
   const joinTargetNeedsLiveQuote = Boolean(
     joinTargetNeedsPacks &&
       joinTargetSetCode &&
-      joinTargetSetCode !== "CHAOS",
+      joinTargetSetCode !== "CHAOS" && joinTargetSetCode !== "MYSTERY",
   );
 
   const liveUnitPackQuoteQuery = useQuery({
@@ -1817,6 +1817,10 @@ export function LeagueEventModal({
                                 .map(([code, n]) => `${n}× ${code}`)
                                 .join(" · ");
                             })()
+                          : actualSetCode === "MYSTERY"
+                            ? (isSealed ? "Same mystery kit for everyone, revealed at start" : "3 packs from one set, revealed at start")
+                          : actualSetCode === "CHAOS"
+                            ? "3 mixed packs per player"
                           : setName
                             ? `${hasPackEntry ? `${requiredPacks}× ` : isSealed ? "6× " : "3× "}${setName}`
                             : `${hasPackEntry ? `${requiredPacks}× ` : isSealed ? "6× " : "3× "}packs`}

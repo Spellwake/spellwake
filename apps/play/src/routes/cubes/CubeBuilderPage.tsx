@@ -1460,6 +1460,11 @@ function ReadyCubeBuilder({
             ? {
                 url: resolvedPrinting?.faceUrl || inspectedCard.faceUrl || null,
                 name: inspectedCard.name,
+                setCode: resolvedPrinting ? resolvedPrinting.setCode : inspectedCard.setCode ?? null,
+                collectorNumber: resolvedPrinting
+                  ? resolvedPrinting.collectorNumber
+                  : inspectedCard.collectorNumber ?? null,
+                layout: resolvedPrinting?.layout ?? null,
                 finish:
                   resolvedPrinting?.finish || inspectedCard.finish || "Nonfoil",
                 promoTypes:

@@ -431,6 +431,9 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                         url={shown.faceUrl}
                         name={card.name}
                         finish={shown.finish}
+                        setCode={shown.setCode}
+                        collectorNumber={shown.number}
+                        layout={shown.layout}
                         promoTypes={shown.promoTypes}
                         serialNumber={shown.serialNumber}
                         borderColor={shown.borderColor}

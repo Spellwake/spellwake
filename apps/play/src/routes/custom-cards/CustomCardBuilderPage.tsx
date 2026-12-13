@@ -22,7 +22,6 @@ import {
   Upload,
 } from "@spellwake/ui/icons";
 import {
-  renderCardFrameToPngBytes,
   type CardFrameBorder,
   type CardFrameEffect,
   type CardFrameStyle,
@@ -61,7 +60,9 @@ import {
 } from "@spellwake/application-contracts";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
-import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { exportPrintingPng } from "../../custom-cards/export-printing";
+import { supportsOriginalFoil, updatePrintingStyle } from "../../custom-cards/card-printing";
+import { ORIGINAL_FRAME_FOIL, visibleFinishLabel } from "../../cosmetics/card-foils";
 import { embedMetadataInPng } from "../../custom-cards/codec";
 import {
   hasActiveSetRulesPlugin,
@@ -246,6 +247,7 @@ export function CustomCardBuilderPage({
       return [
         createDefaultPrintingFromRevision({
           cardId: existingCard.id,
+          primaryPrinting: existingCard.currentRevision.primaryPrinting,
           visualFrameAccents: existingCard.currentRevision.visualFrameAccents,
           flavorTexts: existingCard.currentRevision.flavorTexts,
           artist: existingCard.currentRevision.art[0]?.artist ?? "",
@@ -298,6 +300,7 @@ export function CustomCardBuilderPage({
           : [
               createDefaultPrintingFromRevision({
                 cardId: existingCard.id,
+                primaryPrinting: existingCard.currentRevision.primaryPrinting,
                 visualFrameAccents:
                   existingCard.currentRevision.visualFrameAccents,
                 flavorTexts: existingCard.currentRevision.flavorTexts,
@@ -404,6 +407,7 @@ export function CustomCardBuilderPage({
     (nextLayout: CustomCardLayout) => {
       const nextIsTwoFaced = TWO_FACE_CUSTOM_CARD_LAYOUTS.has(nextLayout);
       setLayout(nextLayout);
+      setPrintings((prev) => prev.map((p) => updatePrintingStyle(p, {}, nextLayout)));
       setFaces((prev) => {
         const nextFace0 = applyLayoutDefaultsToFace0(
           prev[0] ?? createEmptyDraftFace("Untitled Card"),
@@ -441,11 +445,11 @@ export function CustomCardBuilderPage({
   const updateActivePrinting = useCallback(
     (patch: Partial<CustomCardPrinting>) => {
       setPrintings((prev) =>
-        prev.map((p) => (p.id === activePrinting.id ? { ...p, ...patch } : p)),
+        prev.map((p) => (p.id === activePrinting.id ? updatePrintingStyle(p, patch, layout) : p)),
       );
       setIsDirty(true);
     },
-    [activePrinting.id],
+    [activePrinting.id, layout],
   );
 
   // Live Stage 1 + Stage 2 compilation as rules or set plugin change
@@ -1064,6 +1068,7 @@ export function CustomCardBuilderPage({
         defense: f.defense,
         colorIndicator: f.colorIndicator,
       })),
+      primaryPrinting: { finish: primaryPrinting.finish, frameStyle: primaryPrinting.frameStyle ?? "modern" },
       visualFrameAccents: faces.map((f, idx) =>
         resolvePrintingFaceAccent(
           primaryPrinting,
@@ -1197,6 +1202,7 @@ export function CustomCardBuilderPage({
       collectorNote: activeSet
         ? `${activeSet.code.toUpperCase()} #${primaryPrinting.collectorNumber}`
         : null,
+      finish: primaryPrinting.finish,
       frameStyle: primaryPrinting.frameStyle ?? "modern",
       borderColor: primaryPrinting.borderColor ?? "black",
       ...(primaryPrinting.frameEffects && primaryPrinting.frameEffects.length > 0
@@ -1360,6 +1366,7 @@ export function CustomCardBuilderPage({
         defense: f.defense,
         colorIndicator: f.colorIndicator,
       })),
+      primaryPrinting: { finish: primaryPrinting.finish, frameStyle: primaryPrinting.frameStyle ?? "modern" },
       visualFrameAccents: faces.map((f, idx) =>
         resolvePrintingFaceAccent(
           primaryPrinting,
@@ -1432,9 +1439,7 @@ export function CustomCardBuilderPage({
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-");
     try {
-      const pngBytes = await renderCardFrameToPngBytes(frameInput, {
-        width: 1062,
-      });
+      const pngBytes = await exportPrintingPng(frameInput, effectiveActivePrinting.finish);
       const embedded = embedMetadataInPng(pngBytes, buildCardFile());
       const copy = new Uint8Array(embedded.byteLength);
       copy.set(embedded);
@@ -1531,7 +1536,7 @@ export function CustomCardBuilderPage({
   };
 
   return (
-    <section className={builderCss.page} aria-label="Custom card builder">
+    <section className={`${builderCss.page} ${s.studioPage}`} aria-label="Custom card builder">
       <TaskHeader
         back={{ label: "Custom Cards", onActivate: leave }}
         title={faces[0]?.name || "Untitled Card"}
@@ -1571,7 +1576,7 @@ export function CustomCardBuilderPage({
                 }
               >
                 <span className={s.headerPlayabilityDot} aria-hidden="true" />
-                <span>{statusLabel}</span>
+                <span className={s.headerPlayabilityText}>{statusLabel}</span>
               </span>
               {showCompileSpinner && (
                 <span
@@ -2471,10 +2476,9 @@ export function CustomCardBuilderPage({
                         searchable
                         searchPlaceholder="Search finishes…"
                         value={activePrinting.finish}
-                        options={CUSTOM_FOIL_FINISHES.map((item) => ({
-                          value: item.value,
-                          label: item.label,
-                        }))}
+                        options={CUSTOM_FOIL_FINISHES.filter(
+                          ({ value }) => value !== ORIGINAL_FRAME_FOIL || supportsOriginalFoil(layout),
+                        )}
                         onValueChange={(finish) =>
                           updateActivePrinting({ finish })
                         }

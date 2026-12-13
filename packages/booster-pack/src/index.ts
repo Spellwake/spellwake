@@ -11,6 +11,7 @@ export type {
   CardBorderColor,
   FoilCardHandle,
   FoilFinishId,
+  OriginalFoilFrame,
   NeonInkColor,
   PatternFoilKind,
 } from "./foil-card-stage";

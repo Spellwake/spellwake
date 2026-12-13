@@ -179,6 +179,9 @@ function PackCardSlot({
               url={card.faceUrl}
               name={card.name}
               finish={card.finish}
+              setCode={card.setCode}
+              collectorNumber={card.collectorNumber}
+              layout={card.layout}
               promoTypes={card.promoTypes}
               neonColor={card.neonColor}
               patternKind={card.patternKind}
@@ -869,6 +872,9 @@ export function PackOpening({
                 url: inspectedCard.faceUrl,
                 name: inspectedCard.name,
                 finish: inspectedCard.finish,
+                setCode: inspectedCard.setCode,
+                layout: inspectedCard.layout,
+                collectorNumber: inspectedCard.collectorNumber,
                 promoTypes: inspectedCard.promoTypes,
                 neonColor: inspectedCard.neonColor,
                 patternKind: inspectedCard.patternKind,

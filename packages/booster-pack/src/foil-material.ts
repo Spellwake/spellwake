@@ -160,6 +160,7 @@ export const FOIL_PRINT_GLSL = PRINT_INPUTS + /* glsl */ `
   // Packed linear microstructure and the visible spectrum LUT.
   uniform sampler2D uField;
   uniform sampler2D uSpectrum;
+  uniform int uOriginalFrame;
   uniform vec2 uFrameConfidence;
   uniform vec2 uFocalPoint;
 
@@ -221,20 +222,101 @@ export const FOIL_PRINT_GLSL = PRINT_INPUTS + /* glsl */ `
       return max(max(texture2D(uPatternTex,st+offset).a, texture2D(uPatternTex,st-offset).a),
                  max(texture2D(uPatternTex,st+offset.yx).a, texture2D(uPatternTex,st-offset.yx).a));
   }
-  vec3 foilPrint(vec2 uv) {
+
+  // The star and tapered arc sit on the lower rules keyline. Keep the mark
+  // in card space, antialiased even on the small table and grid meshes.
+  float shootingStar(vec2 uv) {
+      // The portrait reference centers the star just above the bottom
+      // keyline. The studio's retro frame has its rule at 1324 / 1482.
+      vec2 center = uOriginalFrame == 3 ? vec2(.205,1.-1319./1482.) : vec2(.205,.114);
+      vec2 s = (uv-center)*vec2(1.,1.396);
+      float aa = max(.00065,.55*fwidth(s.x));
+      vec2 a = abs(s);
+      vec2 b = abs(vec2(s.x+s.y,s.x-s.y))*.7071;
+      float rays = min(a.x+.052*a.y, a.y+.052*a.x);
+      rays = min(rays, min(b.x,b.y)+.058*max(b.x,b.y));
+      float star = (1.-smoothstep(.005-aa,.005+aa,rays))
+                   * (1.-smoothstep(.083-aa,.103+aa,length(s)));
+      float t = clamp(s.x/.306,0.,1.);
+      float path = t*(.167-.150*t);
+      float trail = (1.-smoothstep(-aa,aa,abs(s.y-path)-.010*(1.-t)))
+                    *interval(s.x,0.,.306,aa);
+      return max(star,trail);
+  }
+
+  // One broad diffraction band. Across a card width the response moves
+  // from green through yellow and orange to red. The violet return overlaps
+  // the red end, so the trailing edge turns purple without retracing the ramp.
+  vec3 originalOrder(vec2 s, vec2 angle) {
+      float rotation = .35 + .65*angle.x - .32*angle.y;
+      vec2 axis = vec2(cos(rotation),-sin(rotation));
+      float along = dot(s,vec2(-axis.y,axis.x));
+      float across = dot(s,axis) + .13*along*along;
+      float t = clamp(.48 + across*.93,0.,1.);
+      float nm = 517. + 124.*min(t,.86) + 9.*smoothstep(.57,.72,t);
+      vec3 hue = texture2D(uSpectrum,vec2((nm-330.)/450.,.22)).rgb;
+      hue = pow(hue,vec3(1.55));
+      hue = mix(hue,spectrum(-.94,.19),.85*smoothstep(.73,.96,t));
+      float edge = interval(across,-.54,.55,.18);
+      return hue*edge*pulse(along+.29,.65);
+  }
+
+  // Original portrait foils have opaque white underprint beneath the art
+  // and rules. The silver sheet shows through the surrounding colored ink.
+  vec3 originalFoil(vec2 uv, vec3 ink, float luma, vec2 angle) {
       vec2 p = (uv-.5)*vec2(1.,1.396);
-      vec3 base = texture2D(uCardTex,uv).rgb;
-      vec3 ink = sRGBTransferEOTF(vec4(base,1.)).rgb;
+      float y = 1.-uv.y;
+      float windows = interval(uv.x,.102,.898,.005) *
+          (interval(y,.092,.549,.005)+interval(y,.599,.893,.005));
+      // The custom frame has narrower borders and a separate art bevel.
+      if (uOriginalFrame == 3) {
+          windows = interval(uv.x,.105,.895,.004)*interval(y,.095,.546,.003)
+                  + interval(uv.x,.098,.907,.005)*interval(y,.597,.893,.003);
+      }
+      float d = uOriginalFrame == 3 ? min(.457-abs(p.x),.647-abs(p.y))
+                                     : min(.449-abs(p.x),.645-abs(p.y));
+      float frame = smoothstep(-.002,.003,d);
+      float labels = max(interval(y,.04,.091,.004),interval(y,.896,.959,.004));
+      labels = max(labels,interval(y,.549,.599,.004));
+      float letters = smoothstep(.64,.92,luma)*labels;
+      float plate = frame*(1.-windows)*(1.-letters);
+      vec3 grain = texture2D(uField,uv).rgb;
+
+      // Move the reflection across the plate as the card tilts. Grain
+      // perturbs the surface slightly without splitting the spectrum.
+      vec2 s = p + angle*vec2(1.18,1.55);
+      s += (grain.rg-.5)*vec2(.021,.014);
+      vec3 order = originalOrder(s,angle);
+      float polish = .74+.49*grain.g+.32*grain.b;
+      vec3 silver = vec3(1.,.96,.89);
+      float roll = pulse(s.x+.32*s.y-.25,.36);
+      vec3 light = order*polish;
+      // The silver ground is darker away from the reflection. Its image
+      // stays visible through translucent ink, including on dark frames.
+      vec3 through = sqrt(ink)*(.17+.83*luma);
+      float peak = min(1.,max(order.r,max(order.g,order.b)) + .40*order.b);
+      vec3 metal = ink*(.48+.32*roll)*(1.-.97*smoothstep(.07,.98,peak)) + silver*.055*roll*through;
+      metal += light*(through*1.55+.20);
+      metal = mix(metal,ink,.075*labels);
+      vec3 result = mix(ink,metal,plate);
+      // No colored diffraction on the black edge. A neutral surface
+      // reflection can cross the opaque windows without obscuring print.
+      result = mix(min(ink,vec3(.006)),result,frame);
+      vec2 glint = (s-vec2(.31,-.16))*vec2(6.,8.);
+      result += silver*exp2(-dot(glint,glint))*(.082-.064*windows)*polish;
+      // On shared scans, let the exposed star go dark between flashes.
+      // Dedicated foil scans already carry the printed mark.
+      vec3 stamp = silver*(.085+.24*roll)+light*1.58;
+      return mix(result,stamp,uOriginalFrame==2 ? 0. : shootingStar(uv));
+  }
+
+  vec3 fullFoil(vec2 uv, vec3 base, vec3 ink, float luma, vec2 angle, vec3 V, vec2 view) {
+      vec2 p = (uv-.5)*vec2(1.,1.396);
       vec3 features = texture2D(uNormalTex,uv).rgb;
       vec4 mask = texture2D(uMaskTex,uv);
-      float luma = dot(base,vec3(.2126,.7152,.0722));
       vec2 edge = min(uv,1.-uv)*vec2(1.,1.396);
       float d = min(edge.x,edge.y);
       float lip = pulse(d-.003,.0019);
-      vec3 V = normalize(cameraPosition-vWorldPos);
-      vec2 view = vec2(dot(V,vWorldTangent),dot(V,vWorldBitangent));
-      vec2 tilt = vec2(uTiltY,-uTiltX);
-      vec2 angle = tilt*.84 - view*.92;
       float shift = angle.x*.68 + angle.y*.41;
       float diagonal = dot(p,vec2(.86,-.57));
       float q = diagonal-.76*shift+.08;
@@ -670,6 +752,18 @@ export const FOIL_PRINT_GLSL = PRINT_INPUTS + /* glsl */ `
       }
 
       return result;
+  }
+
+  vec3 foilPrint(vec2 uv) {
+      vec3 base = texture2D(uCardTex,uv).rgb;
+      vec3 ink = sRGBTransferEOTF(vec4(base,1.)).rgb;
+      float luma = dot(base,vec3(.2126,.7152,.0722));
+      vec3 V = normalize(cameraPosition-vWorldPos);
+      vec2 view = vec2(dot(V,vWorldTangent),dot(V,vWorldBitangent));
+      vec2 angle = vec2(uTiltY,-uTiltX)*.84 - view*.92;
+      return uFinish == 1 && uOriginalFrame != 0
+          ? originalFoil(uv,ink,luma,angle)
+          : fullFoil(uv,base,ink,luma,angle,V,view);
   }
 `;
 

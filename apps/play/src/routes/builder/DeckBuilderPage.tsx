@@ -1404,6 +1404,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             ? {
                 url: inspectorCardUrl,
                 name: previewCard?.name ?? previewName ?? "",
+                setCode: matchedPrinting ? matchedPrinting.setCode : previewCard?.printing?.set ?? null,
+                collectorNumber: matchedPrinting
+                  ? matchedPrinting.collectorNumber
+                  : previewCard?.printing?.number ?? null,
+                layout: matchedPrinting?.layout ?? null,
                 finish:
                   matchedPrinting?.finish ?? previewCard?.finish ?? "Nonfoil",
                 promoTypes:

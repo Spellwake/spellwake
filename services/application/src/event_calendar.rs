@@ -72,19 +72,12 @@ pub const SYSTEM_EVENT_PUBLISH_LEAD_DAYS: i64 = 7;
 pub const SYSTEM_EVENT_MIN_BONUS_PER_WEEK: usize = 3;
 pub const SYSTEM_EVENT_MAX_BONUS_PER_WEEK: usize = 5;
 
-/// Default basis-points probability (40%) that a scheduled Chaos Draft allows
-/// players to bring their own packs (60% system-provided packs).
-pub const DEFAULT_CHAOS_BYOP_WEIGHT_BPS: u16 = 4_000;
-
-/// Whether a Chaos Draft allows players to bring their own packs to subsidize
-/// entry and draft from those packs, or uses system-provided packs only.
+/// Scheduled Chaos is phantom. An explicit player-hosted pack mix is separate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChaosDraftPackMode {
     /// System supplies the chaos packs; players cannot bring their own packs.
     SystemProvided,
-    /// Players may bring their own packs (or opt out) and draft the packs they bring.
-    BringYourOwnPacks,
 }
 
 /// Historical eras of Magic used by the scheduler to pick themed flashback drafts.
@@ -272,8 +265,7 @@ pub struct ScheduledCollectionOccurrence {
     pub format_key: String,
     pub commander_bracket: Option<u8>,
     pub set_code: Option<String>,
-    /// Populated for Chaos Drafts: whether players may bring their own packs (`BringYourOwnPacks`)
-    /// or must draft system-provided packs (`SystemProvided`).
+    /// Scheduled Chaos uses system-provided packs only.
     #[serde(default)]
     pub chaos_pack_mode: Option<ChaosDraftPackMode>,
     /// Historical Magic era when the occurrence was selected via era-based flashback scheduling.
@@ -1028,18 +1020,10 @@ pub struct WeeklySchedulerInput {
     pub supply_pool: Vec<SetSupplyCandidate>,
     /// Basis points (0..=10_000) probability of rolling a Chaos Draft on a Limited slot.
     pub chaos_draft_weight_bps: u16,
-    /// Basis points (0..=10_000) probability that a scheduled Chaos Draft allows
-    /// bringing your own packs (defaults to `4_000` = 40% BYOP / 60% system-provided).
-    #[serde(default = "default_chaos_byop_weight_bps")]
-    pub chaos_byop_weight_bps: u16,
     /// Optional Quarterly Supply Drop Prerelease window overlapping the target week.
     pub active_prerelease: Option<QuarterlyPrereleaseWindow>,
     /// Optional unreleased spoiler set eligible for a bonus Phantom Preview Draft.
     pub spoiler_preview: Option<SpoilerPreviewDraftCandidate>,
-}
-
-const fn default_chaos_byop_weight_bps() -> u16 {
-    DEFAULT_CHAOS_BYOP_WEIGHT_BPS
 }
 
 /// Minimal deterministic SplitMix64 generator for reproducible weekly schedule rolls.
@@ -1076,30 +1060,20 @@ struct PickedLimitedSet {
     magic_era: Option<MagicEra>,
 }
 
-fn roll_chaos_pack_mode(rng: &mut SplitMix64, byop_weight_bps: u16) -> ChaosDraftPackMode {
-    let clamped = u64::from(byop_weight_bps.min(10_000));
-    if clamped > 0 && (rng.next_u64() % 10_000) < clamped {
-        ChaosDraftPackMode::BringYourOwnPacks
-    } else {
-        ChaosDraftPackMode::SystemProvided
-    }
-}
-
 fn pick_supply_weighted_set(
     rng: &mut SplitMix64,
     pool: &[SetSupplyCandidate],
     prefer_historical_era: bool,
     chaos_weight_bps: u16,
-    chaos_byop_weight_bps: u16,
     excluded_sets: &BTreeSet<String>,
 ) -> PickedLimitedSet {
     let clamped_chaos = u64::from(chaos_weight_bps.min(10_000));
     if clamped_chaos > 0 && (rng.next_u64() % 10_000) < clamped_chaos {
         return PickedLimitedSet {
             set_code: CHAOS_DRAFT_SET_CODE.to_owned(),
-            set_name: "Chaos Draft".to_owned(),
+            set_name: "Chaos Phantom Draft".to_owned(),
             product_kind: "play_booster".to_owned(),
-            chaos_pack_mode: Some(roll_chaos_pack_mode(rng, chaos_byop_weight_bps)),
+            chaos_pack_mode: Some(ChaosDraftPackMode::SystemProvided),
             magic_era: None,
         };
     }
@@ -1250,24 +1224,14 @@ pub fn schedule_system_event_week(
                         &input.supply_pool,
                         prefer_historical,
                         chaos_bps,
-                        input.chaos_byop_weight_bps,
                         &used_week_sets,
                     );
                     if let Some(mode) = picked.chaos_pack_mode {
                         kind = ScheduledEventKind::ChaosDraft;
                         chaos_pack_mode = Some(mode);
-                        title = match mode {
-                            ChaosDraftPackMode::BringYourOwnPacks => {
-                                "Chaos Draft (Bring Your Own Packs)".to_owned()
-                            }
-                            ChaosDraftPackMode::SystemProvided => "Chaos Draft".to_owned(),
-                        };
-                        if mode == ChaosDraftPackMode::SystemProvided {
-                            entry.required_sealed_product_kind = None;
-                            entry.required_sealed_product_qty = 0;
-                        } else {
-                            entry.required_sealed_product_kind = Some(picked.product_kind);
-                        }
+                        title = "Chaos Phantom Draft".to_owned();
+                        entry.required_sealed_product_kind = None;
+                        entry.required_sealed_product_qty = 0;
                     } else {
                         if prefer_historical {
                             title = format!("{} Flashback Draft", picked.set_name);
@@ -1388,7 +1352,6 @@ pub fn schedule_system_event_week(
                 &input.supply_pool,
                 true,
                 input.chaos_draft_weight_bps.max(2_500),
-                input.chaos_byop_weight_bps,
                 &used_week_sets,
             );
             let set_lower = picked.set_code.to_ascii_lowercase();
@@ -1396,21 +1359,13 @@ pub fn schedule_system_event_week(
                 used_week_sets.insert(picked.set_code.clone());
             }
             if let Some(mode) = picked.chaos_pack_mode {
-                let (title, req_kind, req_qty) = match mode {
-                    ChaosDraftPackMode::BringYourOwnPacks => (
-                        "Bonus Chaos Draft (Bring Your Own Packs)".to_owned(),
-                        Some("play_booster".to_owned()),
-                        3,
-                    ),
-                    ChaosDraftPackMode::SystemProvided => ("Bonus Chaos Draft".to_owned(), None, 0),
-                };
                 ScheduledCollectionOccurrence {
                     idempotency_key: format!("bonus-chaos:{date_iso}:{utc_hour:02}"),
                     unix_day,
                     starts_at_unix_seconds,
                     flight_label: None,
                     kind: ScheduledEventKind::ChaosDraft,
-                    title,
+                    title: "Chaos Phantom Draft".to_owned(),
                     format_key: "draft".to_owned(),
                     commander_bracket: None,
                     set_code: Some(CHAOS_DRAFT_SET_CODE.to_owned()),
@@ -1420,8 +1375,8 @@ pub fn schedule_system_event_week(
                         entry_coins: 600,
                         burn_coins: 0,
                         house_bonus_coins: 200,
-                        required_sealed_product_kind: req_kind,
-                        required_sealed_product_qty: req_qty,
+                        required_sealed_product_kind: None,
+                        required_sealed_product_qty: 0,
                     },
                     min_players: 8,
                     max_players: 8,
@@ -1849,7 +1804,6 @@ mod tests {
                 },
             ],
             chaos_draft_weight_bps: 1_500,
-            chaos_byop_weight_bps: DEFAULT_CHAOS_BYOP_WEIGHT_BPS,
             active_prerelease: None,
             spoiler_preview: Some(SpoilerPreviewDraftCandidate {
                 set_code: "ECL".to_owned(),
@@ -1899,6 +1853,32 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_chaos_never_requires_ownership() {
+        let week = schedule_system_event_week(&WeeklySchedulerInput {
+            publish_monday_unix_day: 20_787,
+            seed: 42,
+            supply_pool: Vec::new(),
+            chaos_draft_weight_bps: 10_000,
+            active_prerelease: None,
+            spoiler_preview: None,
+        });
+        let chaos: Vec<_> = week
+            .iter()
+            .filter(|slot| slot.kind == ScheduledEventKind::ChaosDraft)
+            .collect();
+        assert!(!chaos.is_empty());
+        for slot in chaos {
+            assert_eq!(slot.title, "Chaos Phantom Draft");
+            assert_eq!(
+                slot.chaos_pack_mode,
+                Some(ChaosDraftPackMode::SystemProvided)
+            );
+            assert_eq!(slot.entry.required_sealed_product_kind, None);
+            assert_eq!(slot.entry.required_sealed_product_qty, 0);
+        }
+    }
+
+    #[test]
     fn monday_scheduler_picks_distinct_limited_sets_across_weekly_slots() {
         let publish_monday = 20_787;
         let recent_sets = [
@@ -1928,7 +1908,6 @@ mod tests {
                 })
                 .collect(),
             chaos_draft_weight_bps: 0,
-            chaos_byop_weight_bps: DEFAULT_CHAOS_BYOP_WEIGHT_BPS,
             active_prerelease: None,
             spoiler_preview: None,
         };

@@ -721,6 +721,8 @@ export function ListingsPage({
               url={selected.item.faceUrl}
               name={selected.item.name}
               finish={selected.item.finish}
+              setCode={selected.item.setCode}
+              collectorNumber={selected.item.number}
               promoTypes={selected.item.promoTypes ?? null}
               hideFinishTag
             />

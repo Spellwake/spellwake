@@ -26,7 +26,7 @@ export const CARD_HEIGHT = 1482;
  */
 const MTG_RULES_TYPOGRAPHY_PROFILES = {
   standard: { maxFontSize: 53, minFontSize: 22, padX: 3, padY: 14, lineHeightScale: 1.08 },
-  retro: { maxFontSize: 48, minFontSize: 22, padX: 12, padY: 16, lineHeightScale: 1.08 },
+  retro: { maxFontSize: 48, minFontSize: 22, padX: 24, padY: 22, lineHeightScale: 1.08 },
   verticalColumn: { maxFontSize: 48, minFontSize: 23, padX: 12, padY: 14, lineHeightScale: 1.07 },
   compactBand: { maxFontSize: 48, minFontSize: 22, padX: 14, padY: 10, lineHeightScale: 1.06 },
   compactStrip: { maxFontSize: 46, minFontSize: 22, padX: 10, padY: 6, lineHeightScale: 1.05 },
@@ -3819,7 +3819,8 @@ function renderCompositedCardFaceSvg(
   } else {
     const [rx, ry, rw, rh] = g.rulesRect;
     const hintShrink = face.reverseFaceHint ? 46 : 0;
-    const effectiveH = (g.isRetroTypography && ptPresent ? rh - 36 : rh) - hintShrink;
+    // Retro power/toughness is entirely below the printed text panel.
+    const effectiveH = rh - hintShrink;
     const boxProfile = g.isRetroTypography
       ? MTG_RULES_TYPOGRAPHY_PROFILES.retro
       : MTG_RULES_TYPOGRAPHY_PROFILES.standard;
@@ -3843,7 +3844,7 @@ function renderCompositedCardFaceSvg(
       statBadgeTextSvg = renderPtText(ptText, px, py, 66, g.ptInk, {
         anchor: "end",
         fontFamily: CARD_FONT_FAMILIES.retro,
-        shadow: { dx: 3, dy: 3, color: "rgba(0,0,0,0.85)" },
+        ...(g.hasHeaderShadow ? { shadow: { dx: 3, dy: 3, color: "rgba(0,0,0,0.85)" } } : {}),
       });
     } else if (input.frameStyle === "borderless") {
       // Translucent color-matched beveled P/T pill centered on ptTextCenter (e.g. Ragavan MH2)

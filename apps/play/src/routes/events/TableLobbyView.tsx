@@ -1802,6 +1802,7 @@ export function TableLobbyView({
                                         url: faceUrl,
                                         name: slot.label,
                                         finish: slot.finish,
+                                        setCode: slot.setCode,
                                         promoTypes: slot.promoTypes,
                                         borderColor:
                                           slot.borderColor as CardZoomCard["borderColor"],

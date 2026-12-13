@@ -11,6 +11,7 @@ import {
   type FoilCardHandle,
   type FoilFinishId,
   type NeonInkColor,
+  type OriginalFoilFrame,
   type PatternFoilKind,
 } from "@spellwake/booster-pack";
 import * as s from "./cards.css";
@@ -23,6 +24,7 @@ import * as s from "./cards.css";
 export function FoilCardCanvas({
   url,
   finish,
+  originalFrame,
   neonColor,
   patternKind,
   serialNumber,
@@ -34,6 +36,7 @@ export function FoilCardCanvas({
 }: {
   url: string;
   finish: FoilFinishId;
+  originalFrame: OriginalFoilFrame;
   neonColor?: NeonInkColor;
   patternKind?: PatternFoilKind;
   serialNumber?: string | null;
@@ -77,6 +80,7 @@ export function FoilCardCanvas({
             handleRef.current = mod.mountFoilCardStage(hostRef.current, {
               url: urlRef.current,
               finish: finishRef.current,
+              originalFrame,
               ...(neonRef.current ? { neonColor: neonRef.current } : {}),
               ...(patternRef.current ? { patternKind: patternRef.current } : {}),
               ...(serialNumber ? { serialNumber } : {}),
@@ -106,7 +110,7 @@ export function FoilCardCanvas({
       handleRef.current = null;
       setReady(false);
     };
-  }, [serialNumber, borderColor, squareCorners, idleMotion]);
+  }, [originalFrame, serialNumber, borderColor, squareCorners, idleMotion]);
 
   useEffect(() => {
     handleRef.current?.setUrl(url);

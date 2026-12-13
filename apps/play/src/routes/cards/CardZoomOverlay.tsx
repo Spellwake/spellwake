@@ -26,6 +26,9 @@ export type CardZoomCard = {
   url: string | null;
   name: string;
   finish?: string | null | undefined;
+  setCode?: string | null | undefined;
+  layout?: string | null | undefined;
+  collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
   patternKind?: PatternFoilKind | undefined;
@@ -319,6 +322,9 @@ export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
         url={card.url}
         name={card.name}
         finish={card.finish}
+        setCode={card.setCode}
+        collectorNumber={card.collectorNumber}
+        layout={card.layout}
         promoTypes={card.promoTypes}
         neonColor={card.neonColor}
         patternKind={card.patternKind}

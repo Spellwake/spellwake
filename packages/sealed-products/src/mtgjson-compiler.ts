@@ -208,6 +208,7 @@ function isFoilTreatmentToken(token: string): boolean {
     token.includes("gilded") ||
     token.includes("textured") ||
     token.includes("raised") ||
+    token.includes("first-place") ||
     token.includes("firstplace") ||
     token.includes("first_place") ||
     token.includes("first place") ||
@@ -393,6 +394,7 @@ export function resolveMtgjsonCardFinish(params: {
     return { finishKind: "halo" };
   }
   if (
+    combined.includes("first-place") ||
     combined.includes("firstplace") ||
     combined.includes("first_place") ||
     combined.includes("first place") ||

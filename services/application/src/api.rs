@@ -1310,6 +1310,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(event_routes::update_visibility),
         )
         .route("/v1/events/{event}/deck", post(event_routes::select_deck))
+        .route(
+            "/v1/events/{event}/phantom",
+            post(event_routes::submit_phantom),
+        )
         .route("/v1/events/{event}/ready", post(event_routes::set_ready))
         .route(
             "/v1/events/{event}/countdown",

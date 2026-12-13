@@ -330,6 +330,12 @@ pub(super) async fn detail(
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
             if let ApiResponse::Success { data: handle_data } = handle_resp {
+                if let (Some(row), Some(view)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("phantom").filter(|v| v.is_object()),
+                ) {
+                    row.insert("phantom".to_owned(), view.clone());
+                }
                 if let (Some(ev_obj), Some(host_name)) = (
                     event_row.as_object_mut(),
                     handle_data.get("hostUsername").cloned(),
@@ -1223,6 +1229,51 @@ pub(super) async fn update_visibility(
                         &json!({
                             "p_event_id": event_id,
                             "p_visibility": input.visibility,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PhantomAction {
+    #[serde(deserialize_with = "crate::identifiers::uuid_list")]
+    item_ids: Vec<Uuid>,
+    basics: Option<std::collections::BTreeMap<String, u8>>,
+}
+
+pub(super) async fn submit_phantom(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, PhantomAction) = match parse_event_body(request, 16384).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.item_ids.len() > 256 || (input.basics.is_none() && input.item_ids.len() != 1) {
+        return fail(StatusCode::BAD_REQUEST, "itemIds", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "submit_phantom_action",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_item_ids": input.item_ids,
+                            "p_basics": input.basics,
                         }),
                     )
                 }),

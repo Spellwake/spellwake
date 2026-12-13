@@ -23,6 +23,9 @@ export function MatchCardFace({
       url={url}
       name={name}
       finish={print.finish}
+      setCode={print.setCode}
+      collectorNumber={print.collectorNumber}
+      layout={print.layout}
       promoTypes={print.promoTypes}
       borderColor={print.treatment.borderColor}
       squareCorners={print.squareCorners}

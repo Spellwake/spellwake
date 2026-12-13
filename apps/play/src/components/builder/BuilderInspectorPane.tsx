@@ -19,6 +19,9 @@ export type InspectorCardPreview = {
   url: string | null;
   name: string;
   finish?: string | null;
+  setCode?: string | null;
+  layout?: string | null;
+  collectorNumber?: string | null;
   promoTypes?: readonly string[] | null;
   hideFinishTag?: boolean;
 };
@@ -99,6 +102,9 @@ export function BuilderInspectorPane({
               url={preview?.url ?? null}
               name={preview?.name ?? fallbackName ?? ""}
               finish={preview?.finish || "Nonfoil"}
+              setCode={preview?.setCode}
+              layout={preview?.layout}
+              collectorNumber={preview?.collectorNumber}
               promoTypes={preview?.promoTypes ?? null}
               hideFinishTag={preview ? (preview.hideFinishTag ?? false) : true}
               pending={!preview || !preview.url}

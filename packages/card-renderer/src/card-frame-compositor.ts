@@ -363,6 +363,12 @@ export function composeResolvedCardFrameCanvas(
     if (!canvas || !ctx) return null;
 
     ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
+    // Registration can push a scan's baked corners outside the card.
+    if (spec.geometry.isRetroTypography) {
+      ctx.beginPath();
+      ctx.roundRect(0, 0, CARD_WIDTH, CARD_HEIGHT, 50);
+      ctx.clip();
+    }
 
     for (const layer of spec.layers) {
       if (layer.kind === "image") {
