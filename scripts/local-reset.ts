@@ -120,8 +120,12 @@ export function buildCatalogDumpArgs(
   ];
 }
 
-export function buildCatalogTruncateSql(): string {
-  return `TRUNCATE TABLE ${CATALOG_SEED_TABLES.join(", ")} RESTART IDENTITY CASCADE;`;
+export function buildCatalogClearSql(): string {
+  const deletes = [...CATALOG_SEED_TABLES]
+    .reverse()
+    .map((table) => `DELETE FROM ${table};`)
+    .join(" ");
+  return `SET session_replication_role = replica; ${deletes}`;
 }
 
 export function planReconcileDomains(params: {
@@ -234,21 +238,21 @@ async function restoreCatalog(
   ]);
   if (copy.exitCode !== 0) return false;
 
-  const trunc = await runCmd([
+  const clear = await runCmd([
     "docker",
     "exec",
     container,
     "psql",
     "-U",
-    "postgres",
+    "supabase_admin",
     "-d",
     "postgres",
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    buildCatalogTruncateSql(),
+    buildCatalogClearSql(),
   ]);
-  if (trunc.exitCode !== 0) {
+  if (clear.exitCode !== 0) {
     await runCmd(["docker", "exec", container, "rm", "-f", containerDump], {
       quiet: true,
     });
@@ -261,7 +265,7 @@ async function restoreCatalog(
     container,
     "pg_restore",
     "-U",
-    "postgres",
+    "supabase_admin",
     "-d",
     "postgres",
     "--data-only",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildCatalogClearSql,
   buildCatalogDumpArgs,
-  buildCatalogTruncateSql,
   CATALOG_SEED_TABLES,
   isLoopbackUrl,
   parseResetCliOptions,
@@ -53,10 +53,10 @@ describe("local-reset CLI, safety checks, and catalog seed plan", () => {
     expect(args).toContain("--data-only");
     expect(args).toContain("app.qualified_release");
 
-    const sql = buildCatalogTruncateSql();
-    expect(sql).toContain("TRUNCATE TABLE");
-    expect(sql).toContain("app.format");
-    expect(sql).toContain("CASCADE;");
+    const sql = buildCatalogClearSql();
+    expect(sql).toContain("SET session_replication_role = replica;");
+    expect(sql).toContain("DELETE FROM app.format;");
+    expect(sql).not.toContain("CASCADE");
   });
 
   test("plans minimal reconcile domains when catalog is restored vs full sync on fresh catalog", () => {
