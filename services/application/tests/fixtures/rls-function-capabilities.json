@@ -1877,6 +1877,13 @@
     ]
   },
   {
+    "name": "read_match_appearances",
+    "arguments": "p_match uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_match_entropy_reveal",
     "arguments": "p_subject uuid, p_session uuid, p_game uuid",
     "roles": [
