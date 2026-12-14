@@ -416,14 +416,14 @@ await withPlayE2eRuntime(
     };
 
     await runtime.runCheck(
-      "Play with friends creates a room with the selected deck, Ready enters countdown, and Back closes the lobby",
+      "Create table opens a room with the selected deck, Ready enters countdown, and Back closes the lobby",
       async () => {
         await withLobbyScenario({}, async ({ page, sent, rooms }) => {
           await page.goto(`${runtime.origin}/collection/decks`);
           await page.getByRole("button", { name: "Play Goblins" }).click();
           await page
             .getByRole("dialog", { name: "Play Goblins" })
-            .getByRole("button", { name: /^Play with friends/ })
+            .getByRole("button", { name: "Create table", exact: true })
             .click();
           await page.waitForURL(/\/collection\/lobby\?.*room=/);
           await page

@@ -572,22 +572,19 @@ fn execute_leased_sync_domain(
     })
 }
 
-fn verify_reconcile_secret(
-    state: &ApiState,
-    headers: &axum::http::HeaderMap,
-) -> Result<(), Response> {
+fn reconcile_auth_failure(state: &ApiState, headers: &axum::http::HeaderMap) -> Option<Response> {
     let Some(expected_secret) = state.config.reconcile_secret.as_deref() else {
-        return Err(unavailable());
+        return Some(unavailable());
     };
     let mut values = headers.get_all("x-spellwake-reconcile").iter();
     let provided = values.next().and_then(|v| v.to_str().ok());
     if provided.is_none() || values.next().is_some() {
-        return Err(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
+        return Some(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
     }
     if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
-        return Err(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
+        return Some(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
     }
-    Ok(())
+    None
 }
 
 #[derive(Deserialize)]
@@ -614,7 +611,7 @@ pub(super) async fn list_crucible_releases(
     State(state): State<ApiState>,
     request: Request,
 ) -> Response {
-    if let Err(resp) = verify_reconcile_secret(&state, request.headers()) {
+    if let Some(resp) = reconcile_auth_failure(&state, request.headers()) {
         return resp;
     }
     let include_canceled = request
@@ -661,7 +658,7 @@ pub(super) async fn upsert_crucible_release(
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
-    if let Err(resp) = verify_reconcile_secret(&state, request.headers()) {
+    if let Some(resp) = reconcile_auth_failure(&state, request.headers()) {
         return resp;
     }
     if !is_json_content_type(request.headers()) {
@@ -779,7 +776,7 @@ pub(super) async fn cancel_crucible_release(
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
-    if let Err(resp) = verify_reconcile_secret(&state, request.headers()) {
+    if let Some(resp) = reconcile_auth_failure(&state, request.headers()) {
         return resp;
     }
 

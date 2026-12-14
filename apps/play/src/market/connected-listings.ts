@@ -709,6 +709,16 @@ export function useConnectedListings(): ListingsSource {
       ),
     [records, ownHistoryRecords],
   );
+  const availableFormats = useMemo(() => {
+    const merged = new Set<string>(CONSTRUCTED_FORMAT_NAMES);
+    for (const meta of listingMetadataList) {
+      for (const key of Object.keys(meta.legalities)) {
+        const display = formatDisplayNameFromSlug(key);
+        if (isConstructedFormat(display)) merged.add(display);
+      }
+    }
+    return [...merged].sort((a, b) => a.localeCompare(b));
+  }, [listingMetadataList]);
   const hydratedAccountRef = useRef<string | null>(null);
   const currentOwnerKey = session?.accountId ?? "__anon__";
   if (gap) {
@@ -739,16 +749,6 @@ export function useConnectedListings(): ListingsSource {
     (publicRead.isError && !publicRead.data) ||
     (ownRead.isError && !ownRead.data);
   const isUnread = readFailed && listings.length === 0;
-  const availableFormats = useMemo(() => {
-    const merged = new Set<string>(CONSTRUCTED_FORMAT_NAMES);
-    for (const meta of listingMetadataList) {
-      for (const key of Object.keys(meta.legalities)) {
-        const display = formatDisplayNameFromSlug(key);
-        if (isConstructedFormat(display)) merged.add(display);
-      }
-    }
-    return [...merged].sort((a, b) => a.localeCompare(b));
-  }, [listingMetadataList]);
 
   const balance = Number(summary.data?.wallet.available);
   return {

@@ -99,6 +99,9 @@ await withPlayE2eRuntime(
             wallet: { owned: "4500", held: "0", available: "4500" },
           });
         }
+        if (method === "GET" && path === "/v1/account/restrictions") {
+          return apiSuccess({ restrictions: [] });
+        }
         if (method === "GET" && path === "/v1/account/profile") {
           return apiSuccess({
             accountId: ACCOUNT,
@@ -520,9 +523,7 @@ await withPlayE2eRuntime(
             // Real Market Listings route (/market/listings)
             await page.goto(`${runtime.origin}/market/listings`);
             await page
-              .getByRole("heading", { name: /Listings|Market/i })
-              .or(page.getByText(/No listings|Nothing listed|Listings/i))
-              .first()
+              .getByRole("region", { name: "Market", exact: true })
               .waitFor({ state: "visible", timeout: 15_000 });
             assertCondition(
               page.url().includes("/market/listings"),
