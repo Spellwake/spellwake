@@ -4,7 +4,11 @@
   "title": "Layer 4 dependencies and type rules: Ephara vs Humility + typeless mutated permanent, March of the Machines + The Aetherspark (CR 205.1b), Valkyrie's Call + Sleek Schooner Crew dependency (CR 613.8a), Ashaya + Darksteel Mutation, and Magus of the Moon + Imprisoned in the Moon",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

@@ -4,6 +4,11 @@
   "title": "Wave 8 KIC Triggers: Mirrorwing 115.9c vs Specimen 115.9a, Mirrorhall+Grub+Cauldron, Rishkar+Helix, Flagstones/Sefris, Quandrix+Witherbloom 601.2h",
   "category": "triggers-and-timing",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -40,14 +45,15 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #16 Gcis4A-DOFQ-01, #23/#24 gNGnZFve2KY-01/02, #49 0MD2ckQeiJg-01, #13 00dGTTQEdbM-01 & #95 g9RJ26lwvcg-02, #41 Pfl9krC-Xs8-02)."
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #16 Gcis4A-DOFQ-01, #23/#24 gNGnZFve2KY-01/02, #49 0MD2ckQeiJg-01, #13 00dGTTQEdbM-01 & #95 g9RJ26lwvcg-02, #41 Pfl9krC-Xs8-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for mirrorwing-dragon-115-9c-triggers-on-seeds-of-strength-while-hydroelectric-specimen-115-9a-cannot, mirrorhall-mimic-copies-grub-legend-rule-etb-and-soul-cauldron-transform-loop, rishkars-expertise-casts-spellweaver-helix-imprints-resolved-expertise-and-slime, flagstones-under-rip-no-graveyard-trigger, sefris-no-lookback-vs-blood-artist-on-simultaneous-wrath, sacrificing-quandrix-and-witherbloom-in-601-2h-cascade-lost-affinity-locked."
   },
   "required_capabilities": [
-    "targeting.only-target-115-9c-vs-single-target-115-9a",
+    "casting.601-2f-affinity-locked-vs-601-2i-cascade-lost",
     "copy.tdfc-transform-retains-layer1-copy-face",
-    "triggers.imprint-sees-just-resolved-casting-spell",
+    "targeting.only-target-115-9c-vs-single-target-115-9a",
     "triggers.graveyard-replacement-and-from-anywhere-no-lookback",
-    "casting.601-2f-affinity-locked-vs-601-2i-cascade-lost"
+    "triggers.imprint-sees-just-resolved-casting-spell"
   ],
   "cards": {
     "mirrorwing": {
@@ -406,6 +412,16 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "mirrorwing-dragon-115-9c-triggers-on-seeds-of-strength-while-hydroelectric-specimen-115-9a-cannot",
+          "rules": [
+            "115.9a",
+            "115.9c"
+          ],
+          "description": "Casting Seeds of Strength with all three target instances pointing to Mirrorwing Dragon has 3 target instances (so Hydroelectric Specimen's 'single target' check fails under CR 115.9a) yet only 1 distinct target object (so Mirrorwing Dragon's 'targets only' trigger fires under CR 115.9c and copies Seeds of Strength for Grizzly Bears)."
+        }
       ]
     },
     {
@@ -637,6 +653,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mirrorhall-mimic-copies-grub-legend-rule-etb-and-soul-cauldron-transform-loop",
+          "rules": [
+            "704.5j",
+            "701.28a",
+            "707.8"
+          ],
+          "description": "Mirrorhall Mimic enters as a copy of Grub, Storied Matriarch. Legend Rule SBA puts original Grub in the graveyard BEFORE Mimic's ETB stacks, letting Mimic return Grub to hand. After Agatha's Soul Cauldron exiles Civilized Scholar and puts a +1/+1 counter on Mimic, activating the borrowed ability next turn and discarding Grub untaps and transforms physical TDFC Mirrorhall Mimic while retaining its Layer 1 Grub copy face (CR 701.28a, 707.8), triggering 'transforms into Grub, Storied Matriarch' to return Grub to hand again."
         }
       ]
     },
@@ -913,6 +940,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "rishkars-expertise-casts-spellweaver-helix-imprints-resolved-expertise-and-slime",
+          "rules": [
+            "608.2n",
+            "603.3b",
+            "607.2a"
+          ],
+          "description": "Rishkar's Expertise resolves, casting Spellweaver Helix from hand and finishing into the graveyard before Helix's ETB trigger chooses two sorcery cards to imprint. Helix exiles Rishkar's Expertise and Slime Against Humanity, and casting a second Slime triggers Helix to cast a copy of Rishkar's Expertise."
+        }
       ]
     },
     {
@@ -1025,6 +1063,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flagstones-under-rip-no-graveyard-trigger",
+          "rules": [
+            "614.6"
+          ],
+          "description": "Stone Rain destroys Flagstones of Trokair while Rest in Peace is on board; under CR 614.6 Flagstones is exiled instead of going to the graveyard, so its 'put into a graveyard from the battlefield' trigger never fires."
         }
       ]
     },
@@ -1149,6 +1196,15 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "sefris-no-lookback-vs-blood-artist-on-simultaneous-wrath",
+          "rules": [
+            "603.10a"
+          ],
+          "description": "Wrath of God destroys Sefris of the Hidden Ways and Blood Artist simultaneously. Under CR 603.10a, Blood Artist's leaves-the-battlefield ('dies') trigger looks back in time and triggers twice (draining Player B for 2 and healing Player A for 2), while Sefris's 'put into your graveyard from anywhere' trigger does not look back and does not fire."
+        }
       ]
     },
     {
@@ -1252,6 +1308,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sacrificing-quandrix-and-witherbloom-in-601-2h-cascade-lost-affinity-locked",
+          "rules": [
+            "601.2f",
+            "601.2h",
+            "601.2i",
+            "702.85a"
+          ],
+          "description": "Player A controls Witherbloom, the Balancer (grants Affinity for creatures to instants/sorceries) and Quandrix, the Proof (6/6, grants Cascade to instants/sorceries cast from hand), plus 1 Mountain. Casting Fling ({1}{R} + sac a creature) locks Affinity reduction ({1}{R} -> {R}) in CR 601.2f, then sacrifices Quandrix in CR 601.2h; Quandrix leaves before CR 601.2i so Cascade never triggers (Opt stays in library), while Fling resolves dealing 6 damage."
         }
       ]
     }

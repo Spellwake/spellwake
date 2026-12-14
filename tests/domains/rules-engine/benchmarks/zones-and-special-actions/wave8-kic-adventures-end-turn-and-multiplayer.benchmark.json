@@ -4,6 +4,11 @@
   "title": "Wave 8 KIC Zones & Combat: Bilbo+Burglar's Plot Adventure, Day's Undoing Self-Exile, Jumbo Cactuar Blocked, Multiplayer Phased-Out Leave, Threaten+Iroh",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -32,12 +37,13 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #80 wJcHm3yxkII-01, #91 d5Fe751Peow-01, #81 arcfhVXBxU8-01, #65 0LodbscgYQE-03, #111 VviNIViDS4Y-01)."
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #80 wJcHm3yxkII-01, #91 d5Fe751Peow-01, #81 arcfhVXBxU8-01, #65 0LodbscgYQE-03, #111 VviNIViDS4Y-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger, days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary, jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero, multiplayer-leaving-exiles-phased-out-reanimated-creature, threaten-plus-iroh-tea-master-expiration-and-recipient-elimination."
   },
   "required_capabilities": [
     "adventures.cast-during-trigger-resolution-715-4",
-    "end-turn.exiles-resolving-spell-from-stack-722-1a",
     "combat.blocked-with-sacrificed-blocker-deals-zero",
+    "end-turn.exiles-resolving-spell-from-stack-722-1a",
     "multiplayer.leave-exiles-phased-out-reanimated-800-4a",
     "multiplayer.overlapping-threaten-and-iroh-leave-returns-to-owner"
   ],
@@ -379,6 +385,18 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger",
+          "rules": [
+            "608.2g",
+            "715.3d",
+            "715.4",
+            "616.1"
+          ],
+          "description": "When Bilbo, Thief in the Night attacks, its trigger allows casting a sorcery from the graveyard during resolution (CR 608.2g). Evaluating alternative Adventure characteristics (CR 715.4, 601.3e), Player A casts Burglar's Plot ({4}{U} reduced by {1} to {3}{U}), exchanging control of the two Sol Rings, and exiles it on an Adventure (CR 715.3d, 616.1) so Bilbo, Luckwearer can be cast from exile."
+        }
       ]
     },
     {
@@ -627,6 +645,15 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary",
+          "rules": [
+            "722.1a"
+          ],
+          "description": "Under CR 722.1a, ending the turn exiles all objects on the stack including the resolving Day's Undoing itself. Consequently Day's Undoing ends up in exile rather than the graveyard, so Mystic Sanctuary played untapped on the following turn has no instant/sorcery in the graveyard to return."
+        }
       ]
     },
     {
@@ -743,6 +770,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero",
+          "rules": [
+            "509.1h",
+            "510.1c"
+          ],
+          "description": "Jumbo Cactuar attacks (gaining +9999/+0 to become 10000/7) and is blocked by Sakura-Tribe Elder. Player B sacrifices Sakura-Tribe Elder before combat damage. Under CR 509.1h and CR 510.1c, Jumbo Cactuar remains blocked and without trample deals 0 damage to Player B."
         }
       ]
     },
@@ -885,6 +922,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multiplayer-leaving-exiles-phased-out-reanimated-creature",
+          "rules": [
+            "800.4a",
+            "702.26b"
+          ],
+          "description": "In a 3-player game, Player B puts Player A's Grizzly Bears onto the battlefield via Reanimate (making B its default controller), then phases it out with Slip Out the Back. When Player B leaves the game, CR 800.4a exiles the phased-out permanent controlled by Player B, and it is no longer phased out in exile (CR 702.26b)."
         }
       ]
     },
@@ -1086,6 +1133,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "threaten-plus-iroh-tea-master-expiration-and-recipient-elimination",
+          "rules": [
+            "800.4a",
+            "613.1b",
+            "708.2"
+          ],
+          "description": "Player A controls a face-down manifested creature. On Player B's turn, Player B casts Threaten taking control until end of turn, then at Beginning of Combat gives it indefinitely to Player C via Iroh, Tea Master. At cleanup Threaten expires while Iroh's control effect persists. When Player C leaves the game next turn, CR 800.4a ends Iroh's control effect and the face-down creature returns to original default controller Player A."
         }
       ]
     }

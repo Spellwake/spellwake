@@ -4,7 +4,11 @@
   "title": "MDFC graveyard land lock under Weathered Runestone, Courser/Sun Titan/Flickerwisp MDFC faces, nameless Cybermen vs Maelstrom Pulse, Stifled cross-zone Animate Dead and Quintorius flicker, and Suspend indefinite haste",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

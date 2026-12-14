@@ -4,6 +4,11 @@
   "title": "Wave 7 Layers & Attachments: Tree of Perdition P/T Switch, Reconfigure under Dress Down, Rune of Might + Dress Down Timestamps, Conspiracy vs Arcane Adaptation, Rakdos Riteknife GrantingSource",
   "category": "layers-and-sagas",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -32,21 +37,22 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for tree-of-perdition-switched-layer-7b-then-7d, reconfigure-lizard-blades-stays-attached-under-dress-down, rune-of-might-granted-trample-removed-by-later-dress-down, conspiracy-replaces-creature-types-whereas-arcane-adaptation-adds, rakdos-riteknife-blood-counter-on-equipment."
   },
   "required_capabilities": [
-    "layers.layer7d-switch",
-    "layers.reconfigure",
-    "layers.granted-static-timestamps",
+    "abilities.granting-source",
     "layers.creature-type-replace",
-    "abilities.granting-source"
+    "layers.granted-static-timestamps",
+    "layers.layer7d-switch",
+    "layers.reconfigure"
   ],
   "cards": {
     "tree": {
       "name": "Tree of Perdition",
       "oracle_id": "0cdece2a-0bdf-4e6d-9ddc-4a8d58b2ec29",
       "mana_cost": "{3}{B}",
-      "type_line": "Creature \u2014 Plant",
+      "type_line": "Creature — Plant",
       "oracle_text": "Defender\n{T}: Exchange target opponent's life total with this creature's toughness.",
       "power": "0",
       "toughness": "13"
@@ -69,7 +75,7 @@
       "name": "Lizard Blades",
       "oracle_id": "f6314e50-a610-4fff-8f60-803d23460ff0",
       "mana_cost": "{1}{R}",
-      "type_line": "Artifact Creature \u2014 Equipment Lizard",
+      "type_line": "Artifact Creature — Equipment Lizard",
       "oracle_text": "Double strike\nEquipped creature has double strike.\nReconfigure {2} ({2}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
       "power": "1",
       "toughness": "1"
@@ -85,7 +91,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -94,14 +100,14 @@
       "name": "Lightning Greaves",
       "oracle_id": "ca204b66-8d0c-431a-8d34-282f7c2d17da",
       "mana_cost": "{2}",
-      "type_line": "Artifact \u2014 Equipment",
+      "type_line": "Artifact — Equipment",
       "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}"
     },
     "rune": {
       "name": "Rune of Might",
       "oracle_id": "7826ce52-2fcc-422e-817e-6040de70f5f1",
       "mana_cost": "{1}{G}",
-      "type_line": "Enchantment \u2014 Aura Rune",
+      "type_line": "Enchantment — Aura Rune",
       "oracle_text": "Enchant permanent\nWhen this Aura enters, draw a card.\nAs long as enchanted permanent is a creature, it gets +1/+1 and has trample.\nAs long as enchanted permanent is an Equipment, it has \"Equipped creature gets +1/+1 and has trample.\""
     },
     "conspiracy": {
@@ -115,14 +121,14 @@
       "name": "Rakdos Riteknife",
       "oracle_id": "43a2bd01-3fce-4191-a08a-1e379c7770b0",
       "mana_cost": "{2}",
-      "type_line": "Artifact \u2014 Equipment",
+      "type_line": "Artifact — Equipment",
       "oracle_text": "Equipped creature gets +1/+0 for each blood counter on this Equipment and has \"{T}, Sacrifice a creature: Put a blood counter on Rakdos Riteknife.\"\n{B}{R}, Sacrifice this Equipment: Target player sacrifices a permanent of their choice for each blood counter on this Equipment.\nEquip {2}"
     },
     "goblin": {
       "name": "Raging Goblin",
       "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
       "mana_cost": "{R}",
-      "type_line": "Creature \u2014 Goblin Berserker",
+      "type_line": "Creature — Goblin Berserker",
       "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
       "power": "1",
       "toughness": "1"
@@ -252,6 +258,18 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "tree-of-perdition-switched-layer-7b-then-7d",
+          "rules": [
+            "119.5",
+            "613.4b",
+            "613.4c",
+            "613.4d"
+          ],
+          "description": "Exchanging toughness uses current toughness (3) for P2s new life, sets base toughness to 20 in Layer 7b (+3/+3 in 7c = 3/23), then Layer 7d switches P/T to 23/3."
+        }
       ]
     },
     {
@@ -333,6 +351,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reconfigure-lizard-blades-stays-attached-under-dress-down",
+          "rules": [
+            "301.5c",
+            "613.1d",
+            "613.1f",
+            "702.151a"
+          ],
+          "description": "Attached Lizard Blades stops being a creature in Layer 4, so Dress Down in Layer 6 does not strip its abilities or unattach it."
         }
       ]
     },
@@ -434,6 +464,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "rune-of-might-granted-trample-removed-by-later-dress-down",
+          "rules": [
+            "613.1f",
+            "613.4c",
+            "613.7"
+          ],
+          "description": "Rune of Might (T3) grants the Equipment a static ability granting Trample; Dress Down (T4) has a later timestamp in Layer 6 and strips Trample from the equipped creature while +1/+1 in Layer 7c remains."
+        }
       ]
     },
     {
@@ -507,6 +548,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "conspiracy-replaces-creature-types-whereas-arcane-adaptation-adds",
+          "rules": [
+            "205.3m",
+            "613.1d"
+          ],
+          "description": "Conspiracy says creatures are the chosen type (replacing existing creature types), unlike Arcane Adaptation which adds it."
         }
       ]
     },
@@ -591,6 +642,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rakdos-riteknife-blood-counter-on-equipment",
+          "rules": [
+            "201.5"
+          ],
+          "description": "CR 201.5: The name Rakdos Riteknife inside the granted ability refers to the granting Equipment (GrantingSource), not the equipped creature."
         }
       ]
     }

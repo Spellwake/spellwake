@@ -4,6 +4,11 @@
   "title": "Wave 7 Layers: Tarmogoyf CDA vs Dress Down, Dryad+Blood Moon Timestamps, Confiscate+Control Magic, Painter+Devoid, March+Transmuter",
   "category": "layers-and-sagas",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -32,7 +37,8 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for tarmogoyf-survives-dress-down-maro-dies, dryad-then-blood-moon-timestamp-order, blood-moon-then-dryad-all-five-basic-types, confiscate-on-older-control-magic-creates-layer2-dependency, painters-servant-adds-color-after-devoid-cda, march-of-the-machines-neurok-transmuter-typeless-blue-permanent."
   },
   "required_capabilities": [
     "layers.layer4-type-changing",
@@ -46,7 +52,7 @@
       "name": "Tarmogoyf",
       "oracle_id": "45900b2f-f6a9-4c42-9642-008f3c1cf6dd",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Lhurgoyf",
+      "type_line": "Creature — Lhurgoyf",
       "oracle_text": "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
       "power": "*",
       "toughness": "1+*"
@@ -69,7 +75,7 @@
       "name": "Dryad of the Ilysian Grove",
       "oracle_id": "bdbde5d0-f5e4-44da-b27c-b4ad6f374cc9",
       "mana_cost": "{2}{G}",
-      "type_line": "Enchantment Creature \u2014 Nymph Dryad",
+      "type_line": "Enchantment Creature — Nymph Dryad",
       "oracle_text": "You may play an additional land on each of your turns.\nLands you control are every basic land type in addition to their other types.",
       "power": "2",
       "toughness": "4"
@@ -85,28 +91,28 @@
       "name": "Breeding Pool",
       "oracle_id": "20283c4a-f1f0-42f0-bc08-6da87474426b",
       "mana_cost": "",
-      "type_line": "Land \u2014 Forest Island",
+      "type_line": "Land — Forest Island",
       "oracle_text": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
     },
     "confiscate": {
       "name": "Confiscate",
       "oracle_id": "d599a38c-7719-443e-bb59-55bd43a8fee6",
       "mana_cost": "{4}{U}{U}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant permanent\nYou control enchanted permanent."
     },
     "control_magic": {
       "name": "Control Magic",
       "oracle_id": "cd0d7141-46d2-4aa3-bc77-6b3b4513803e",
       "mana_cost": "{2}{U}{U}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant creature\nYou control enchanted creature."
     },
     "bear": {
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -115,7 +121,7 @@
       "name": "Painter's Servant",
       "oracle_id": "baf93873-35e6-4bf2-bdcc-78a5206422fb",
       "mana_cost": "{2}",
-      "type_line": "Artifact Creature \u2014 Scarecrow",
+      "type_line": "Artifact Creature — Scarecrow",
       "oracle_text": "As this creature enters, choose a color.\nAll cards that aren't on the battlefield, spells, and permanents are the chosen color in addition to their other colors.",
       "power": "1",
       "toughness": "3"
@@ -125,7 +131,7 @@
       "oracle_id": "71d178b3-e5ca-4576-83f7-8dce74758acd",
       "mana_cost": "{2}{U}{R}",
       "type_line": "Instant",
-      "oracle_text": "Devoid (This card has no color.)\nChoose one or both \u2014\n\u2022 Return target spell or creature to its owner's hand.\n\u2022 Brutal Expulsion deals 2 damage to target creature or planeswalker. If that creature or planeswalker would die this turn, exile it instead."
+      "oracle_text": "Devoid (This card has no color.)\nChoose one or both —\n• Return target spell or creature to its owner's hand.\n• Brutal Expulsion deals 2 damage to target creature or planeswalker. If that creature or planeswalker would die this turn, exile it instead."
     },
     "march": {
       "name": "March of the Machines",
@@ -138,7 +144,7 @@
       "name": "Neurok Transmuter",
       "oracle_id": "08a64b22-49da-415e-98ce-e1a61d3dfff3",
       "mana_cost": "{2}{U}",
-      "type_line": "Creature \u2014 Human Wizard",
+      "type_line": "Creature — Human Wizard",
       "oracle_text": "{U}: Target creature becomes an artifact in addition to its other types until end of turn.\n{U}: Until end of turn, target artifact creature becomes blue and isn't an artifact.",
       "power": "2",
       "toughness": "2"
@@ -154,7 +160,7 @@
       "name": "Maro",
       "oracle_id": "ef32258a-d567-4fbc-ab85-8c00080f5b36",
       "mana_cost": "{2}{G}{G}",
-      "type_line": "Creature \u2014 Elemental",
+      "type_line": "Creature — Elemental",
       "oracle_text": "Maro's power and toughness are each equal to the number of cards in your hand.",
       "power": "*",
       "toughness": "*"
@@ -258,6 +264,18 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "tarmogoyf-survives-dress-down-maro-dies",
+          "rules": [
+            "208.2a",
+            "613.1f",
+            "613.4a",
+            "704.5f"
+          ],
+          "description": "Layer 6 removes both CDAs before Layer 7a; undefined * is 0 so Tarmogoyf (*/1+*) becomes 0/1 and survives while Nethergoyf (*/*) becomes 0/0 and dies."
+        }
       ]
     },
     {
@@ -342,6 +360,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dryad-then-blood-moon-timestamp-order",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "613.7",
+            "613.8a"
+          ],
+          "description": "Dryad and Blood Moon have no CR 613.8a dependency; when Blood Moon has the later timestamp, Breeding Pool is only a Mountain."
         }
       ]
     },
@@ -431,6 +461,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blood-moon-then-dryad-all-five-basic-types",
+          "rules": [
+            "305.7",
+            "613.1d",
+            "613.7",
+            "613.8a"
+          ],
+          "description": "Blood Moon sets Breeding Pool to Mountain first, then Dryad (later timestamp) adds Plains, Island, Swamp, Mountain, Forest."
         }
       ]
     },
@@ -532,6 +574,19 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "confiscate-on-older-control-magic-creates-layer2-dependency",
+          "rules": [
+            "109.5",
+            "303.4e",
+            "613.1b",
+            "613.8a",
+            "613.8b"
+          ],
+          "description": "P2 controls Control Magic #1 (T2) and Control Magic #2 (T3) on Grizzly Bears. P1 Confiscates (T4) older Control Magic #1. Under CR 613.8a-b, CM1 depends on Confiscate (T4) because changing CM1s controller changes what CM1 does, so application order is CM2 (T3) -> Confiscate (T4) -> CM1 (T2), giving P1 control of Grizzly Bears."
+        }
       ]
     },
     {
@@ -608,6 +663,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "painters-servant-adds-color-after-devoid-cda",
+          "rules": [
+            "604.3",
+            "613.1e",
+            "613.3",
+            "702.114a"
+          ],
+          "description": "In Layer 5, CDAs (Devoid) always apply before non-CDA effects (Painters Servant), so Brutal Expulsion is Blue."
         }
       ]
     },
@@ -701,6 +768,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "march-of-the-machines-neurok-transmuter-typeless-blue-permanent",
+          "rules": [
+            "205.1a",
+            "613.1d",
+            "613.1e",
+            "613.8a"
+          ],
+          "description": "Transmuter removes Artifact in Layer 4; March depends on Transmuter (CR 613.8a) and stops animating Sol Ring, leaving a blue permanent with zero card types."
         }
       ]
     }

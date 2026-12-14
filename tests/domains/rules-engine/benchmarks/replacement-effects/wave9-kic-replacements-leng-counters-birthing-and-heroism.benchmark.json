@@ -4,6 +4,11 @@
   "title": "Wave 9 KIC Replacements: Library of Leng vs CR 118.12 Costs, Frontline Heroism + Parallel Lives 707.10e, Dockworker Drone SBAs, Hardened Scales + Vorinclex, Birthing Ritual + Darksteel Colossus, Bolt vs Murder on Dauthi Voidwalker",
   "category": "replacement-effects",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -36,15 +41,16 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #404 JMmthntTl0s-01, #417/#485 NTyNE9f3hrw-01 & fFhOJsy48s4-01, #438 RMN8YCJsz2A-01, #469 a3s67IQn9xI-03, #199 Eg0tbsVso7c-01, #407 KqSdfmyvN5o-01)."
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #404 JMmthntTl0s-01, #417/#485 NTyNE9f3hrw-01 & fFhOJsy48s4-01, #438 RMN8YCJsz2A-01, #469 a3s67IQn9xI-03, #199 Eg0tbsVso7c-01, #407 KqSdfmyvN5o-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst, frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token, dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution, hardened-scales-and-vorinclex-counter-replacement-ordering-616-1, birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards, bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g."
   },
   "required_capabilities": [
-    "replacement.library-of-leng-ignores-118-12-resolution-costs",
     "copy.frontline-heroism-parallel-lives-707-10e",
-    "sba.dockworker-drone-simultaneous-lki-and-branching-evolution",
-    "replacement.counter-ordering-hardened-scales-vorinclex-616-1",
     "replacement.birthing-ritual-mid-resolution-shuffle-invalidates-looked-at",
-    "replacement.bolt-exiled-by-voidwalker-608-2n-vs-murder-in-graveyard"
+    "replacement.bolt-exiled-by-voidwalker-608-2n-vs-murder-in-graveyard",
+    "replacement.counter-ordering-hardened-scales-vorinclex-616-1",
+    "replacement.library-of-leng-ignores-118-12-resolution-costs",
+    "sba.dockworker-drone-simultaneous-lki-and-branching-evolution"
   ],
   "cards": {
     "leng": {
@@ -341,17 +347,14 @@
             "actor": "p1",
             "source": "thirst1",
             "description": "P1 casts Thirst for Knowledge, draws 3, and pays the 'unless you discard an artifact card' cost (CR 118.12a) by discarding Sol Ring. Library of Leng cannot apply, so Sol Ring goes to the graveyard."
-          },
-          "checkpoint": {
-            "id": "thirst-artifact-cost-went-to-graveyard-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve thirst1."
+            "description": "Resolve thirst1.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "thirst-artifact-cost-went-to-graveyard",
@@ -371,17 +374,14 @@
             "actor": "p1",
             "source": "thirst2",
             "description": "P1 casts a second Thirst for Knowledge with no artifacts in hand, taking the fallback effect 'discard two cards' and applying Library of Leng to put both discarded cards on top of the library."
-          },
-          "checkpoint": {
-            "id": "thirst-fallback-effect-went-to-library-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve thirst2."
+            "description": "Resolve thirst2.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "thirst-fallback-effect-went-to-library",
@@ -398,6 +398,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst",
+          "rules": [
+            "118.12",
+            "118.12a",
+            "614.1a"
+          ],
+          "description": "Thirst for Knowledge's 'unless you discard an artifact card' is a resolution cost (CR 118.12a), so discarded Sol Ring goes to the graveyard. Choosing Thirst's fallback 'discard two cards' is an effect, so Library of Leng can put those cards on top of the library."
         }
       ]
     },
@@ -468,17 +479,14 @@
             "targets": [
               "bears"
             ]
-          },
-          "checkpoint": {
-            "id": "two-soldiers-one-pumped-bears-5-5-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve growth."
+            "description": "Resolve growth.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "two-soldiers-one-pumped-bears-5-5",
@@ -511,6 +519,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token",
+          "rules": [
+            "707.10e",
+            "614.6"
+          ],
+          "description": "Parallel Lives doubles Frontline Heroism's 1/1 Soldier token creation to two tokens. Under CR 707.10e, the single copy of Giant Growth instructed to target 'that token' targets one of the two newly created Soldier tokens (4/4), leaving the other Soldier 1/1 and Grizzly Bears 5/5."
         }
       ]
     },
@@ -588,17 +606,14 @@
             "source": "bsz",
             "description": "P1 casts Black Sun's Zenith with X=5; Dockworker Drone dies with 3 +1/+1 and 5 -1/-1 counters in LKI, putting 6 +1/+1 (Branching Evolution) and 5 -1/-1 counters onto Darksteel Colossus.",
             "x": 5
-          },
-          "checkpoint": {
-            "id": "drone-transferred-doubled-plus-and-raw-minus-counters-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve bsz."
+            "description": "Resolve bsz.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "drone-transferred-doubled-plus-and-raw-minus-counters",
@@ -629,6 +644,21 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution",
+          "rules": [
+            "704.3",
+            "704.5f",
+            "704.5q",
+            "603.10a",
+            "608.2h",
+            "614.1a",
+            "122.6"
+          ],
+          "description": "Dockworker Drone (1/1 with three +1/+1 counters) gets five -1/-1 counters from Black Sun's Zenith (X=5). SBA 704.5f and 704.5q happen simultaneously so LKI sees 3 +1/+1 and 5 -1/-1 counters. Branching Evolution doubles only the +1/+1 counters to 6, placing 6 +1/+1 and 5 -1/-1 onto Darksteel Colossus -> 4 net -1/-1 counters (7/7)."
         }
       ]
     },
@@ -701,17 +731,14 @@
             "targets": [
               "bears"
             ]
-          },
-          "checkpoint": {
-            "id": "bears-got-four-counters-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve prep."
+            "description": "Resolve prep.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "bears-got-four-counters",
@@ -731,6 +758,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hardened-scales-and-vorinclex-counter-replacement-ordering-616-1",
+          "rules": [
+            "616.1",
+            "614.5",
+            "122.6"
+          ],
+          "description": "When Travel Preparations puts one +1/+1 counter on Grizzly Bears with Hardened Scales and friendly Vorinclex, Monstrous Raider, P1 orders Hardened Scales before Vorinclex for (1+1)*2 = 4 counters."
         }
       ]
     },
@@ -830,18 +868,16 @@
           "action": {
             "kind": "advance-phase",
             "phase": "END_STEP",
-            "description": "Advance to End Step so Birthing Ritual triggers."
-          },
-          "checkpoint": {
-            "id": "ritual-triggered",
-            "assertions": []
+            "description": "Advance to End Step so Birthing Ritual triggers.",
+            "actor": "game"
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Birthing Ritual: look at top 7, sacrifice Darksteel Colossus so its replacement shuffles the library and clears the looked-at cards."
+            "description": "Resolve Birthing Ritual: look at top 7, sacrifice Darksteel Colossus so its replacement shuffles the library and clears the looked-at cards.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "darksteel-shuffled-blightsteel-not-cheated",
@@ -858,6 +894,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards",
+          "rules": [
+            "401.2",
+            "614.1a",
+            "614.6",
+            "701.24a"
+          ],
+          "description": "Looking at the top 7 cards with Birthing Ritual leaves them in the library (CR 401.2). Sacrificing Darksteel Colossus immediately applies its shuffle replacement effect mid-resolution, randomizing those 7 cards so Blightsteel Colossus cannot be put onto the battlefield."
         }
       ]
     },
@@ -932,17 +980,14 @@
             "targets": [
               "vw1"
             ]
-          },
-          "checkpoint": {
-            "id": "bolt-exiled-with-void-counter-vw1-dead-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve bolt."
+            "description": "Resolve bolt.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "bolt-exiled-with-void-counter-vw1-dead",
@@ -977,17 +1022,14 @@
             "targets": [
               "vw2"
             ]
-          },
-          "checkpoint": {
-            "id": "murder-in-graveyard-vw2-dead-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve murder."
+            "description": "Resolve murder.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "murder-in-graveyard-vw2-dead",
@@ -1004,6 +1046,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g",
+          "rules": [
+            "608.2n",
+            "704.3",
+            "704.5g",
+            "614.1a"
+          ],
+          "description": "Lightning Bolt deals 3 damage to opponent's 3/2 Dauthi Voidwalker, then moves to graveyard in CR 608.2n while Voidwalker is still alive -> Voidwalker exiles Bolt with a void counter, then SBA 704.5g destroys Voidwalker. Murder destroys Voidwalker during resolution before CR 608.2n, so Murder goes to the graveyard normally."
         }
       ]
     }

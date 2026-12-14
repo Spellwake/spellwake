@@ -4,7 +4,11 @@
   "title": "Alternative cost exclusivity (Underworld Breach vs Yawgmoth's Will), Hickory Woodlot CR 601.2g sacrifice before CR 601.2h, sacrificing static keyword granters vs Ashling evoke persistence, and Assimilation Aegis CR 610.3 return before CR 601.2i",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

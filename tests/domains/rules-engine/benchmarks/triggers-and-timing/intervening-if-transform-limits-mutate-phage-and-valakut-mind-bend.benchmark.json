@@ -4,7 +4,11 @@
   "title": "Mind Bend on Valakut vs Mountain intervening-if, CR 701.27f transform limits with Kirol, Mutate onto command-zone Phage, Legend Rule SBA before triggers, and Nethroi negative CDA",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

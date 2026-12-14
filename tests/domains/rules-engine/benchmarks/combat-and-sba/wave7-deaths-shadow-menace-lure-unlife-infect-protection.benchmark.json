@@ -4,6 +4,11 @@
   "title": "Wave 7 Combat & SBA: Deaths Shadow Simultaneous Damage, Menace+Lure, Goad vs Propaganda, Stomp vs Swans, Phyrexian Unlife Overkill, Infect vs Indestructible, Deathtouch vs Planeswalker",
   "category": "combat-and-sba",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -36,13 +41,14 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for deaths-shadow-survives-simultaneous-combat-damage, menace-plus-lure-one-blocker-illegal, goad-vs-propaganda-zero-attackers-legal, stomp-damage-cant-be-prevented-beats-swans, phyrexian-unlife-single-hit-overkill-zero-poison, infect-kills-indestructible-darksteel-colossus, deathtouch-nonfatal-against-planeswalker."
   },
   "required_capabilities": [
-    "combat.menace-lure",
     "combat.goad-tax",
-    "combat.simultaneous-damage",
     "combat.infect",
+    "combat.menace-lure",
+    "combat.simultaneous-damage",
     "sba.planeswalker-loyalty"
   ],
   "cards": {
@@ -50,7 +56,7 @@
       "name": "Death's Shadow",
       "oracle_id": "e08722b3-0f79-4c82-b298-603e04a37857",
       "mana_cost": "{B}",
-      "type_line": "Creature \u2014 Avatar",
+      "type_line": "Creature — Avatar",
       "oracle_text": "This creature gets -X/-X, where X is your life total.",
       "power": "13",
       "toughness": "13"
@@ -59,7 +65,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -68,14 +74,14 @@
       "name": "Island",
       "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Island",
+      "type_line": "Basic Land — Island",
       "oracle_text": "({T}: Add {U}.)"
     },
     "wurm": {
       "name": "Craw Wurm",
       "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
       "mana_cost": "{4}{G}{G}",
-      "type_line": "Creature \u2014 Wurm",
+      "type_line": "Creature — Wurm",
       "oracle_text": "",
       "power": "6",
       "toughness": "4"
@@ -84,7 +90,7 @@
       "name": "Boggart Brute",
       "oracle_id": "880793a2-84b0-4ae1-9bb8-6e942e3dc723",
       "mana_cost": "{2}{R}",
-      "type_line": "Creature \u2014 Goblin Warrior",
+      "type_line": "Creature — Goblin Warrior",
       "oracle_text": "Menace (This creature can't be blocked except by two or more creatures.)",
       "power": "3",
       "toughness": "2"
@@ -93,7 +99,7 @@
       "name": "Lure",
       "oracle_id": "7a7425ba-4478-4bc4-855f-abf947ea4fa2",
       "mana_cost": "{1}{G}{G}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant creature\nAll creatures able to block enchanted creature do so."
     },
     "propaganda": {
@@ -114,7 +120,7 @@
       "name": "Bonecrusher Giant // Stomp",
       "oracle_id": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
       "mana_cost": "{2}{R} // {1}{R}",
-      "type_line": "Creature \u2014 Giant // Instant \u2014 Adventure",
+      "type_line": "Creature — Giant // Instant — Adventure",
       "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.\n//\nDamage can't be prevented this turn. Stomp deals 2 damage to any target.",
       "power": "4",
       "toughness": "3"
@@ -123,7 +129,7 @@
       "name": "Swans of Bryn Argoll",
       "oracle_id": "b187aeeb-5cf5-4b73-a3ef-f39188d2ba33",
       "mana_cost": "{2}{W/U}{W/U}",
-      "type_line": "Creature \u2014 Bird Spirit",
+      "type_line": "Creature — Bird Spirit",
       "oracle_text": "Flying\nIf a source would deal damage to this creature, prevent that damage. The source's controller draws cards equal to the damage prevented this way.",
       "power": "4",
       "toughness": "3"
@@ -139,7 +145,7 @@
       "name": "Blightsteel Colossus",
       "oracle_id": "e80772e2-8623-4094-81a2-70828b2b151c",
       "mana_cost": "{12}",
-      "type_line": "Artifact Creature \u2014 Phyrexian Golem",
+      "type_line": "Artifact Creature — Phyrexian Golem",
       "oracle_text": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
       "power": "11",
       "toughness": "11"
@@ -148,7 +154,7 @@
       "name": "Darksteel Colossus",
       "oracle_id": "1b09d0cf-403c-4a15-aeee-602a1bdaf0c1",
       "mana_cost": "{11}",
-      "type_line": "Artifact Creature \u2014 Golem",
+      "type_line": "Artifact Creature — Golem",
       "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
       "power": "11",
       "toughness": "11"
@@ -157,14 +163,14 @@
       "name": "Jace Beleren",
       "oracle_id": "cc2b6e58-2d6f-495e-95f3-9496105c4cba",
       "mana_cost": "{1}{U}{U}",
-      "type_line": "Legendary Planeswalker \u2014 Jace",
-      "oracle_text": "+2: Each player draws a card.\n\u22121: Target player draws a card.\n\u221210: Target player mills twenty cards."
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards."
     },
     "rats": {
       "name": "Typhoid Rats",
       "oracle_id": "d6ee6cc1-902d-4f56-afa5-6fa4813bfbbc",
       "mana_cost": "{B}",
-      "type_line": "Creature \u2014 Rat",
+      "type_line": "Creature — Rat",
       "oracle_text": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
       "power": "1",
       "toughness": "1"
@@ -276,6 +282,18 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "deaths-shadow-survives-simultaneous-combat-damage",
+          "rules": [
+            "510.2",
+            "613.4c",
+            "704.3",
+            "704.5g"
+          ],
+          "description": "Combat damage is dealt simultaneously (CR 510.2): P1 drops from 10 to 4 life so Deaths Shadow becomes 9/9 with 6 damage marked before SBAs run."
+        }
       ]
     },
     {
@@ -355,6 +373,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "menace-plus-lure-one-blocker-illegal",
+          "rules": [
+            "509.1b",
+            "509.1c",
+            "702.110b"
+          ],
+          "description": "Blocking requirements (Lure) never override blocking restrictions (Menace, CR 509.1b-c)."
         }
       ]
     },
@@ -470,6 +499,16 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "goad-vs-propaganda-zero-attackers-legal",
+          "rules": [
+            "508.1d",
+            "701.38b"
+          ],
+          "description": "Under CR 508.1d, a player is never forced to pay an optional attack tax even with floating mana."
+        }
       ]
     },
     {
@@ -546,6 +585,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stomp-damage-cant-be-prevented-beats-swans",
+          "rules": [
+            "615.12"
+          ],
+          "description": "CR 615.12: Damage cant be prevented stops Swans prevention effect so damage is dealt normally and no cards are drawn."
         }
       ]
     },
@@ -638,6 +686,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "phyrexian-unlife-single-hit-overkill-zero-poison",
+          "rules": [
+            "120.3",
+            "704.5a",
+            "704.5c"
+          ],
+          "description": "Damage dealt while life is positive is dealt as life loss even if it drops life below 0 (0 poison counters)."
+        }
       ]
     },
     {
@@ -724,6 +783,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "infect-kills-indestructible-darksteel-colossus",
+          "rules": [
+            "120.3d",
+            "702.90b",
+            "704.5f"
+          ],
+          "description": "Infect deals damage to creatures as -1/-1 counters; 0 toughness kills Darksteel Colossus via CR 704.5f despite Indestructible."
         }
       ]
     },
@@ -813,6 +883,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deathtouch-nonfatal-against-planeswalker",
+          "rules": [
+            "120.3c",
+            "306.8",
+            "704.5h"
+          ],
+          "description": "CR 704.5h Deathtouch lethal damage SBA applies only to creatures; noncreature planeswalkers lose loyalty equal to damage dealt."
         }
       ]
     }

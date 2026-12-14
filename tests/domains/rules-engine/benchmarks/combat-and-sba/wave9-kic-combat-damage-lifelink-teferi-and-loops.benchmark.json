@@ -4,6 +4,11 @@
   "title": "Wave 9 KIC Combat & SBAs: Post-Foundations 510.1c Nonlethal Split & Trample, Deathtouch+Trample+Double Strike vs Indestructible (8 not 9), Unpreventable Infect vs Teferi's Protection, Lifelink Per-Source 119.9, Lich's Mirror+Vortex SBA Loop, Endrek Sahr 732.5, EoC Ninjutsu & Maze of Ith",
   "category": "combat-and-sba",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -44,16 +49,17 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #376/#482 3zE3R-HbAvc-02 & dxK2ss8TuJ8-01, #505 rvgjBKVfpws-01, #414/#446 MLPX_WTlRSU-02 & SzjmiL3MMbI-02, #432 Q1CdFhgDb8Q-02, #258/#479/#513 52z48EF4Pjo-01 & cl8SqujS1g4-01, #153 UgDeobIZgdI-01, #434 QXoDjSKIdiE-01)."
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #376/#482 3zE3R-HbAvc-02 & dxK2ss8TuJ8-01, #505 rvgjBKVfpws-01, #414/#446 MLPX_WTlRSU-02 & SzjmiL3MMbI-02, #432 Q1CdFhgDb8Q-02, #258/#479/#513 52z48EF4Pjo-01 & cl8SqujS1g4-01, #153 UgDeobIZgdI-01, #434 QXoDjSKIdiE-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for post-foundations-510-1c-multi-blocker-reassignment-nonlethal-split-and-trample, deathtouch-trample-double-strike-vs-high-toughness-indestructible-deals-8, unpreventable-combat-damage-and-infect-vs-teferis-protection, lifelink-events-counted-per-damage-source-119-9, lichs-mirror-donated-plus-sulfuric-vortex-mandatory-sba-draw-loop, boros-reckoner-self-lethal-exit-and-endrek-sahr-732-5-external-action, end-of-combat-ninjutsu-702-49a-and-maze-of-ith-after-damage."
   },
   "required_capabilities": [
-    "combat.post-foundations-510-1c-nonlethal-split-and-reassignment",
     "combat.deathtouch-trample-double-strike-indestructible-needs-1-twice",
-    "combat.unpreventable-infect-vs-teferis-protection",
+    "combat.end-of-combat-ninjutsu-and-maze-of-ith",
     "combat.lifelink-events-per-source-119-9",
-    "sba.lichs-mirror-sulfuric-vortex-mandatory-draw-loop",
+    "combat.post-foundations-510-1c-nonlethal-split-and-reassignment",
+    "combat.unpreventable-infect-vs-teferis-protection",
     "loops.endrek-sahr-732-5-external-optional-action",
-    "combat.end-of-combat-ninjutsu-and-maze-of-ith"
+    "sba.lichs-mirror-sulfuric-vortex-mandatory-draw-loop"
   ],
   "cards": {
     "baloth": {
@@ -350,10 +356,6 @@
               "dreadmaw"
             ],
             "description": "P1 attacks p2 with baloth and dreadmaw."
-          },
-          "checkpoint": {
-            "id": "attackers-declared",
-            "assertions": []
           }
         },
         {
@@ -380,10 +382,6 @@
               }
             ],
             "description": "P2 double-blocks baloth with c1 and c2, and double-blocks dreadmaw with c3 and bears."
-          },
-          "checkpoint": {
-            "id": "blockers-declared",
-            "assertions": []
           }
         },
         {
@@ -434,6 +432,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "post-foundations-510-1c-multi-blocker-reassignment-nonlethal-split-and-trample",
+          "rules": [
+            "510.1c",
+            "702.19b"
+          ],
+          "description": "Under post-Foundations CR 510.1c, Rumbling Baloth (4/4) blocked by two 3/3 Centaur Coursers can legally divide combat damage non-lethally (2 and 2), while Colossal Dreadmaw (6/6 Trample) blocked by a 3/3 and a 2/2 must assign lethal (3+2=5) before trampling 1."
         }
       ]
     },
@@ -500,17 +508,14 @@
             "targets": [
               "abom"
             ]
-          },
-          "checkpoint": {
-            "id": "rage-resolved-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve rage."
+            "description": "Resolve rage.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "rage-resolved",
@@ -536,10 +541,6 @@
               "abom"
             ],
             "description": "P1 attacks p2 with abom."
-          },
-          "checkpoint": {
-            "id": "abom-attacking",
-            "assertions": []
           }
         },
         {
@@ -554,10 +555,6 @@
               }
             ],
             "description": "P2 blocks abom with colossus."
-          },
-          "checkpoint": {
-            "id": "colossus-blocking",
-            "assertions": []
           }
         },
         {
@@ -617,6 +614,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deathtouch-trample-double-strike-vs-high-toughness-indestructible-deals-8",
+          "rules": [
+            "702.2c",
+            "702.4b",
+            "702.19b",
+            "704.5h"
+          ],
+          "description": "In First Strike damage, Feral Abomination assigns 1 lethal deathtouch damage to Darksteel Colossus and tramples 4. In Regular Combat Damage, Colossus only has 1 damage marked (< 11 toughness) and assigning 0 does not satisfy CR 702.2c, so 1 must be assigned again -> 4+4 = 8 total damage to P2 (life 12)."
         }
       ]
     },
@@ -682,17 +691,14 @@
             "actor": "p2",
             "source": "tprot",
             "description": "P2 casts Teferi's Protection (protection from everything + life total can't change)."
-          },
-          "checkpoint": {
-            "id": "tprot-resolved-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve tprot."
+            "description": "Resolve tprot.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "tprot-resolved",
@@ -721,10 +727,6 @@
               }
             ],
             "description": "P1 attacks P2 with Questing Beast and Glistener Elf."
-          },
-          "checkpoint": {
-            "id": "attackers-declared",
-            "assertions": []
           }
         },
         {
@@ -732,7 +734,8 @@
           "action": {
             "kind": "advance-phase",
             "phase": "POSTCOMBAT_MAIN",
-            "description": "Combat damage resolves: Questing Beast leaves P2 at 20 life (CR 119.8), while Glistener Elf's unpreventable infect damage gives P2 1 poison counter."
+            "description": "Combat damage resolves: Questing Beast leaves P2 at 20 life (CR 119.8), while Glistener Elf's unpreventable infect damage gives P2 1 poison counter.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p2-still-20-life-but-1-poison",
@@ -751,6 +754,20 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unpreventable-combat-damage-and-infect-vs-teferis-protection",
+          "rules": [
+            "101.2",
+            "615.12",
+            "702.16e",
+            "119.8",
+            "120.3b",
+            "702.90c"
+          ],
+          "description": "Teferi's Protection gives P2 protection from everything and 'your life total can't change'. Questing Beast overrides protection's damage prevention (CR 615.12), so Questing Beast deals 4 combat damage without reducing P2's life (20), while Glistener Elf (Infect) deals 1 poison counter to P2."
         }
       ]
     },
@@ -834,17 +851,14 @@
             "actor": "p1",
             "source": "dagger",
             "description": "P1 casts Dagger Caster."
-          },
-          "checkpoint": {
-            "id": "dagger-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-top",
-            "description": "Dagger Caster resolves onto the battlefield, putting its ETB damage trigger on the stack."
+            "description": "Dagger Caster resolves onto the battlefield, putting its ETB damage trigger on the stack.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "dagger-etb-stacked",
@@ -865,17 +879,14 @@
             "source": "heliod",
             "description": "With Dagger Caster's ETB on the stack, P1 activates Heliod giving Dagger Caster lifelink.",
             "target": "dagger"
-          },
-          "checkpoint": {
-            "id": "dagger-has-lifelink-act",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve heliod ability."
+            "description": "Resolve heliod ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "dagger-has-lifelink",
@@ -894,7 +905,8 @@
           "step": 5,
           "action": {
             "kind": "resolve-all",
-            "description": "Dagger Caster's ETB deals 1 to P2 and 1 to each of P2's two Bears -> 3 life gained in ONE lifegain event (1 Heliod trigger -> 1 counter on Dagger Caster)."
+            "description": "Dagger Caster's ETB deals 1 to P2 and 1 to each of P2's two Bears -> 3 life gained in ONE lifegain event (1 Heliod trigger -> 1 counter on Dagger Caster).",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "single-heliod-trigger-from-dagger-caster",
@@ -933,10 +945,6 @@
               }
             ],
             "description": "P1 attacks with two lifelink Ajani's Sunstrikers (two separate sources -> two Heliod triggers)."
-          },
-          "checkpoint": {
-            "id": "sunstrikers-attacking",
-            "assertions": []
           }
         },
         {
@@ -944,7 +952,8 @@
           "action": {
             "kind": "advance-phase",
             "phase": "POSTCOMBAT_MAIN",
-            "description": "Both Sunstrikers deal combat damage unblocked, triggering Heliod twice more (3 total Heliod triggers)."
+            "description": "Both Sunstrikers deal combat damage unblocked, triggering Heliod twice more (3 total Heliod triggers).",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "two-separate-heliod-triggers-from-two-sunstrikers",
@@ -966,6 +975,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lifelink-events-counted-per-damage-source-119-9",
+          "rules": [
+            "119.9",
+            "702.15b"
+          ],
+          "description": "Under CR 119.9 / 702.15b, Dagger Caster with lifelink dealing 1 damage to P2 and two opposing creatures is a single lifegain event (1 Heliod trigger), whereas two Ajani's Sunstrikers dealing combat damage are two distinct sources (2 Heliod triggers)."
         }
       ]
     },
@@ -1040,17 +1059,14 @@
             "targets": [
               "p2"
             ]
-          },
-          "checkpoint": {
-            "id": "game-is-a-draw-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve bolt."
+            "description": "Resolve bolt.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "game-is-a-draw",
@@ -1061,6 +1077,20 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lichs-mirror-donated-plus-sulfuric-vortex-mandatory-sba-draw-loop",
+          "rules": [
+            "104.4b",
+            "119.5",
+            "119.7",
+            "614.6",
+            "704.3",
+            "704.5a"
+          ],
+          "description": "P2 controls P1-owned Lich's Mirror while Sulfuric Vortex prevents life gain. Lightning Bolt drops P2 to 0 life. SBA 704.5a is replaced by Lich's Mirror shuffling P2-owned permanents (leaving P1-owned Mirror on battlefield) and failing to raise life from 0 to 20 (CR 119.5), looping SBAs infinitely into a draw."
         }
       ]
     },
@@ -1171,7 +1201,8 @@
           "step": 1,
           "action": {
             "kind": "resolve-all",
-            "description": "Both players pass priority without casting Disenchant (CR 732.5); Endrek Sahr's state trigger loops infinitely into a draw."
+            "description": "Both players pass priority without casting Disenchant (CR 732.5); Endrek Sahr's state trigger loops infinitely into a draw.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "endrek-loop-draws-despite-disenchant",
@@ -1182,6 +1213,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "boros-reckoner-self-lethal-exit-and-endrek-sahr-732-5-external-action",
+          "rules": [
+            "104.4b",
+            "603.8",
+            "732.4",
+            "732.5"
+          ],
+          "description": "Under CR 732.5, no player is required to take an optional action outside a mandatory state-trigger loop (such as casting Disenchant on Assault Suit) to break it. Passing priority lets the mandatory state-trigger loop draw the game."
         }
       ]
     },
@@ -1259,10 +1302,6 @@
               }
             ],
             "description": "P1 attacks with Ornithopter and Grizzly Bears."
-          },
-          "checkpoint": {
-            "id": "attackers-declared",
-            "assertions": []
           }
         },
         {
@@ -1270,7 +1309,8 @@
           "action": {
             "kind": "advance-phase",
             "phase": "END_OF_COMBAT",
-            "description": "Unblocked combat damage resolves (P2 drops to 18 life) and game enters End of Combat step."
+            "description": "Unblocked combat damage resolves (P2 drops to 18 life) and game enters End of Combat step.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "in-eoc-after-damage",
@@ -1297,17 +1337,14 @@
             "description": "In End of Combat, P1 activates Mistblade Shinobi's Ninjutsu returning unblocked thopter to hand.",
             "ability": "Ninjutsu",
             "target": "thopter"
-          },
-          "checkpoint": {
-            "id": "shinobi-entered-in-eoc-no-extra-damage-act",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve shinobi ability."
+            "description": "Resolve shinobi ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "shinobi-entered-in-eoc-no-extra-damage",
@@ -1343,17 +1380,14 @@
             "source": "maze",
             "description": "In End of Combat, P1 activates Maze of Ith targeting attacking bears to untap it after it already dealt damage.",
             "target": "bears"
-          },
-          "checkpoint": {
-            "id": "bears-untapped-damage-kept-act",
-            "assertions": []
           }
         },
         {
           "step": 6,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve maze ability."
+            "description": "Resolve maze ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "bears-untapped-damage-kept",
@@ -1370,6 +1404,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "end-of-combat-ninjutsu-702-49a-and-maze-of-ith-after-damage",
+          "rules": [
+            "508.1k",
+            "511.1",
+            "702.49a"
+          ],
+          "description": "Unblocked attackers remain attacking through the End of Combat step. After Grizzly Bears deals 2 combat damage to P2, P1 can activate Mistblade Shinobi's Ninjutsu in End of Combat (entering tapped and attacking without dealing damage) and activate Maze of Ith targeting an attacking creature to untap it."
         }
       ]
     }

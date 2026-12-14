@@ -431,7 +431,7 @@ class HealthChecksTests(unittest.TestCase):
         self.assertIn(report["badge"]["color"], ("yellow", "lightgrey"))
         self.assertFalse(report["badge"]["isError"])
         registered = reported_card_benchmarks.read_cases(rules_benchmarks.BENCHMARKS_ROOT / "reported-cards")
-        total_cases = 312 + len(registered)
+        total_cases = 406 + len(registered)
         summary = report["summary"]
         self.assertEqual(summary["totalCases"], total_cases)
         self.assertIn(f"{summary['passingCases']}/{total_cases} pass", report["badge"]["message"])
@@ -526,7 +526,7 @@ class HealthChecksTests(unittest.TestCase):
             "zones-and-special-actions/zone-transitions-and-instant-suspend",
         ):
             self.assertIn(expected_id, ids)
-        self.assertEqual(len(ids), 86 + len(registered))
+        self.assertEqual(len(ids), 102 + len(registered))
         self.assertGreaterEqual(len({case["oracle_id"] for case in registered}), 63)
         self.assertEqual(report["summary"]["readyBenchmarks"], len(registered))
         with tempfile.TemporaryDirectory() as tmp:

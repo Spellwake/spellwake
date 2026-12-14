@@ -4,6 +4,11 @@
   "title": "Wave 9 KIC Casting & Costs: Shaman's Trance + Iroh + Narset's Reversal, Tayam + Wall of Roots 601.2h, Momentous Fall + Omnath 601.2h, Galea Bestow 601.3e, Dracogenesis vs Rooftop Storm on Crib Swap, Deathrite Shaman vs Chandra, Dryad Arbor Flash vs Leyline",
   "category": "casting-and-costs",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -36,16 +41,17 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #122/#123 KLfKmI51S5k-01/02, #275 XB3XfcHRWCg-01, #481 dDR1SZx6SdQ-02, #408 KtlF7r78nHY-01, #523 w2K97CrHbpg-02, #242 nSRUBkg36FU-02, #424 PBgD39jAUDk-02)."
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #122/#123 KLfKmI51S5k-01/02, #275 XB3XfcHRWCg-01, #481 dDR1SZx6SdQ-02, #408 KtlF7r78nHY-01, #523 w2K97CrHbpg-02, #242 nSRUBkg36FU-02, #424 PBgD39jAUDk-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for shamans-trance-play-permission-vs-iroh-static-flashback-and-narsets-reversal, tayam-removes-wall-of-roots-counters-in-601-2h-saving-zero-toughness-wall, momentous-fall-601-2h-sacrifice-omnath-before-spending-floating-green, galea-casts-hopeful-eidolon-from-top-of-library-via-bestow-601-3e, dracogenesis-vs-rooftop-storm-on-kindred-changeling-crib-swap, deathrite-shaman-non-mana-ability-cannot-fund-chandra-mid-resolution-cast, dryad-arbor-granted-flash-by-teferi-vs-leyline-of-anticipation."
   },
   "required_capabilities": [
-    "casting.shamans-trance-does-not-extend-static-flashback-grant",
-    "casting.tayam-removes-wall-of-roots-counters-before-sba",
-    "casting.momentous-fall-sacrifices-omnath-before-spending-green",
-    "casting.galea-casts-bestow-aura-from-top-of-library-601-3e",
-    "casting.dracogenesis-vs-rooftop-storm-kindred-changeling",
     "casting.deathrite-shaman-blocked-during-chandra-cast",
-    "casting.dryad-arbor-teferi-flash-vs-leyline-of-anticipation"
+    "casting.dracogenesis-vs-rooftop-storm-kindred-changeling",
+    "casting.dryad-arbor-teferi-flash-vs-leyline-of-anticipation",
+    "casting.galea-casts-bestow-aura-from-top-of-library-601-3e",
+    "casting.momentous-fall-sacrifices-omnath-before-spending-green",
+    "casting.shamans-trance-does-not-extend-static-flashback-grant",
+    "casting.tayam-removes-wall-of-roots-counters-before-sba"
   ],
   "cards": {
     "trance": {
@@ -296,17 +302,14 @@
             "actor": "p1",
             "source": "trance1",
             "description": "P1 casts Shaman's Trance."
-          },
-          "checkpoint": {
-            "id": "trance1-resolved-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve trance1."
+            "description": "Resolve trance1.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "trance1-resolved",
@@ -351,10 +354,6 @@
             "actor": "p1",
             "source": "trance2",
             "description": "P1 casts a second Shaman's Trance."
-          },
-          "checkpoint": {
-            "id": "trance2-on-stack",
-            "assertions": []
           }
         },
         {
@@ -367,17 +366,14 @@
             "targets": [
               "trance2"
             ]
-          },
-          "checkpoint": {
-            "id": "p2-copied-trance-cast",
-            "assertions": []
           }
         },
         {
           "step": 6,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve reversal."
+            "description": "Resolve reversal.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p2-copied-trance",
@@ -401,17 +397,14 @@
               "p1"
             ],
             "ability": "flashback"
-          },
-          "checkpoint": {
-            "id": "p2-flashed-back-p1-bolt-cast",
-            "assertions": []
           }
         },
         {
           "step": 8,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve p1_bolt."
+            "description": "Resolve p1_bolt.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p2-flashed-back-p1-bolt",
@@ -428,6 +421,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shamans-trance-play-permission-vs-iroh-static-flashback-and-narsets-reversal",
+          "rules": [
+            "601.3",
+            "611.3",
+            "702.34a",
+            "707.10"
+          ],
+          "description": "P1 controls Iroh, Grand Lotus and casts Shaman's Trance. P1 still cannot flash back P2's Lightning Bolt because Iroh only grants flashback to cards in P1's graveyard. When P2 copies Shaman's Trance with Narset's Reversal, P2 CAN cast P1's Lightning Bolt from P1's graveyard using the flashback Iroh granted it."
         }
       ]
     },
@@ -546,7 +551,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Tayam ability returning Grizzly Bears to the battlefield."
+            "description": "Resolve Tayam ability returning Grizzly Bears to the battlefield.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "tayam-returned-bears-wall-alive",
@@ -563,6 +569,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tayam-removes-wall-of-roots-counters-in-601-2h-saving-zero-toughness-wall",
+          "rules": [
+            "601.2g",
+            "601.2h",
+            "602.2b",
+            "704.4",
+            "704.5f"
+          ],
+          "description": "Wall of Roots starts with four -0/-1 counters (0/1). While activating Tayam, Luminous Enigma, P1 activates Wall of Roots in CR 601.2g (adding a 5th -0/-1 counter, temporarily 0/0), then removes three -0/-1 counters from Wall of Roots in CR 601.2h. SBAs do not check mid-activation (CR 704.4), so Wall of Roots survives as 0/3."
         }
       ]
     },
@@ -704,17 +723,14 @@
             "sacrifice": [
               "omnath"
             ]
-          },
-          "checkpoint": {
-            "id": "drew-11-gained-11-via-601-2h-order-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve mfall."
+            "description": "Resolve mfall.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "drew-11-gained-11-via-601-2h-order",
@@ -736,6 +752,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "momentous-fall-601-2h-sacrifice-omnath-before-spending-floating-green",
+          "rules": [
+            "601.2h",
+            "608.2h",
+            "500.4"
+          ],
+          "description": "With 10 floating {G}, Omnath, Locus of Mana is 11/11. Casting Momentous Fall and paying the sacrifice cost before the {2}{G}{G} mana cost (CR 601.2h) leaves 10 {G} in the pool at the moment Omnath dies (LKI 11/11 -> draw 11, gain 11)."
         }
       ]
     },
@@ -825,17 +852,14 @@
             "targets": [
               "bears"
             ]
-          },
-          "checkpoint": {
-            "id": "bestow-from-top-succeeded-cast",
-            "assertions": []
           }
         },
         {
           "step": 3,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve eidolon."
+            "description": "Resolve eidolon.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "bestow-from-top-succeeded",
@@ -858,6 +882,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "galea-casts-hopeful-eidolon-from-top-of-library-via-bestow-601-3e",
+          "rules": [
+            "601.3b",
+            "601.3e",
+            "702.103a",
+            "702.103b"
+          ],
+          "description": "Hopeful Eidolon is an Enchantment Creature (not an Aura) in the library, so Galea cannot cast it normally. Choosing Bestow makes it an Aura spell on the stack (CR 702.103b), satisfying Galea's permission under CR 601.3e."
         }
       ]
     },
@@ -966,17 +1002,14 @@
             "targets": [
               "p1_bears"
             ]
-          },
-          "checkpoint": {
-            "id": "dracogenesis-cast-crib-swap-free-cast",
-            "assertions": []
           }
         },
         {
           "step": 3,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve p2_crib."
+            "description": "Resolve p2_crib.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "dracogenesis-cast-crib-swap-free",
@@ -993,6 +1026,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dracogenesis-vs-rooftop-storm-on-kindred-changeling-crib-swap",
+          "rules": [
+            "205.3m",
+            "308.2",
+            "702.73a",
+            "118.9"
+          ],
+          "description": "Changeling (CR 702.73a) gives Crib Swap all creature subtypes (Dragon and Zombie), so Dracogenesis lets P2 cast it without paying its mana cost. Because Crib Swap is a Kindred Instant and not a Creature card type, Rooftop Storm cannot apply."
         }
       ]
     },
@@ -1063,17 +1108,14 @@
             "source": "chandra",
             "description": "P1 activates Chandra's exile +1 with only Deathrite Shaman available; cannot activate Deathrite Shaman mid-resolution so Bolt stays exiled and Chandra deals 2 damage to P2.",
             "ability": "+1: Exile the top card"
-          },
-          "checkpoint": {
-            "id": "drs-not-used-bolt-stays-exiled-p2-takes-2-act",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve chandra ability."
+            "description": "Resolve chandra ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "drs-not-used-bolt-stays-exiled-p2-takes-2",
@@ -1100,6 +1142,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deathrite-shaman-non-mana-ability-cannot-fund-chandra-mid-resolution-cast",
+          "rules": [
+            "117.2e",
+            "601.2g",
+            "605.1a",
+            "608.2g"
+          ],
+          "description": "Chandra's +1 exiles Lightning Bolt and grants immediate cast permission during resolution (no priority, CR 117.2e). Deathrite Shaman requires a target so it is not a mana ability (CR 605.1a) and cannot be activated during CR 601.2g; Bolt stays exiled and Chandra deals 2 damage instead."
         }
       ]
     },
@@ -1204,10 +1258,6 @@
               "p2"
             ],
             "description": "P1 casts Lightning Bolt holding priority."
-          },
-          "checkpoint": {
-            "id": "bolt1-on-stack",
-            "assertions": []
           }
         },
         {
@@ -1237,11 +1287,8 @@
           "step": 3,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Bolt1."
-          },
-          "checkpoint": {
-            "id": "bolt1-resolved",
-            "assertions": []
+            "description": "Resolve Bolt1.",
+            "actor": "game"
           }
         },
         {
@@ -1249,11 +1296,8 @@
           "action": {
             "kind": "advance-to-next-turn",
             "phase": "PRECOMBAT_MAIN",
-            "description": "Advance to P2's Precombat Main Phase (P2 controls Teferi, Mage of Zhalfir)."
-          },
-          "checkpoint": {
-            "id": "p2-turn",
-            "assertions": []
+            "description": "Advance to P2's Precombat Main Phase (P2 controls Teferi, Mage of Zhalfir).",
+            "actor": "game"
           }
         },
         {
@@ -1266,10 +1310,6 @@
               "p1"
             ],
             "description": "P2 casts Lightning Bolt holding priority."
-          },
-          "checkpoint": {
-            "id": "bolt2-on-stack",
-            "assertions": []
           }
         },
         {
@@ -1290,6 +1330,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dryad-arbor-granted-flash-by-teferi-vs-leyline-of-anticipation",
+          "rules": [
+            "702.8a",
+            "305.1",
+            "305.2b",
+            "305.3",
+            "305.9"
+          ],
+          "description": "Leyline of Anticipation only applies to casting spells, so P1 cannot play Dryad Arbor while a spell is on the stack. Teferi, Mage of Zhalfir grants Flash directly to creature cards owned by P2, allowing P2 to play Dryad Arbor at instant speed on P2's own turn with Bolt on the stack."
         }
       ]
     }
