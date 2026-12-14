@@ -16,7 +16,32 @@ runs:
       run: bun install --frozen-lockfile
     - shell: bash
       run: cargo metadata --locked --no-deps --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
-    - shell: bash
-      run: bun run release:assets
+    # Each platform builds the same immutable package. Avoid one REST request
+    # per file per runner, which exhausts the shared API quota on repeat pushes.
+    - id: assets
+      shell: bash
+      run: |
+        bun -e '
+          import { releaseAssetPackage } from "./apps/play/scripts/release-asset-source";
+          const { revision, path } = await releaseAssetPackage();
+          if (!revision) throw new Error("Missing asset revision");
+          console.log("revision=" + revision);
+          console.log("path=" + path);
+        ' >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        repository: Spellwake/spellwake-assets
+        token: ${{ inputs.assets-token }}
+        ref: ${{ steps.assets.outputs.revision }}
+        persist-credentials: false
+        path: .release-assets-input
+        sparse-checkout-cone-mode: false
+        sparse-checkout: /${{ steps.assets.outputs.path }}/
       env:
-        SPELLWAKE_ASSETS_TOKEN: ${{ inputs.assets-token }}
+        GIT_CONFIG_COUNT: "1"
+        GIT_CONFIG_KEY_0: core.autocrlf
+        GIT_CONFIG_VALUE_0: "false"
+    - shell: bash
+      run: |
+        test "$(git -C .release-assets-input rev-parse HEAD)" = "${{ steps.assets.outputs.revision }}"
+        bun run release:assets --from-checkout

@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { appAssets } from "./app-assets";
+import { checkRuntimeAsset } from "./check-runtime-asset";
 import { runtimeAssets } from "./runtime-assets";
 import { releaseAssetPackage } from "./release-asset-source";
 
 const token = process.env.SPELLWAKE_ASSETS_TOKEN;
+const fromCheckout = process.argv.includes("--from-checkout");
 const provider = (process.env.SPELLWAKE_ASSETS_PROVIDER ?? "github")
   .trim()
   .toLowerCase();
@@ -28,7 +30,7 @@ const gitlabHost = (
 
 const assetPackage = await releaseAssetPackage();
 const rawRevision = assetPackage.revision;
-if (!token || !rawRevision || !/^[a-f0-9]{40}$/.test(rawRevision)) {
+if ((!fromCheckout && !token) || !rawRevision || !/^[a-f0-9]{40}$/.test(rawRevision)) {
   console.error(
     "Set SPELLWAKE_ASSETS_TOKEN and pin the manually exported runtime package commit in apps/play/release-assets.json.",
   );
@@ -78,6 +80,17 @@ try {
   const results = await Promise.allSettled(
     Array.from({ length: 6 }, async () => {
       for (const path of queue) {
+        const destination = join(staging, path);
+        await mkdir(dirname(destination), { recursive: true });
+        if (fromCheckout) {
+          // Stage only the same allowlist used by the API and omit Git metadata.
+          const source = join(root, ".release-assets-input", assetPackage.path, path);
+          if (path !== "logo.svg") {
+            checkRuntimeAsset(source, path.slice(path.indexOf("/") + 1));
+          }
+          await copyFile(source, destination);
+          continue;
+        }
         const { url, headers } = assetRequest(path);
         let response: Response;
         try {
@@ -92,8 +105,6 @@ try {
           throw new Error(
             `Runtime asset unavailable (${response.status}): ${path}`,
           );
-        const destination = join(staging, path);
-        await mkdir(dirname(destination), { recursive: true });
         await writeFile(
           destination,
           new Uint8Array(await response.arrayBuffer()),
