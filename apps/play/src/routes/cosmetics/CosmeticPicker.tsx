@@ -689,16 +689,7 @@ export function ItemLook({
   if (item?.look && "dice3d" in item.look) {
     const spec = resolveDice3DSpec(item.look.dice3d.id);
     if (spec && size === "preview") {
-      return (
-        <CosmeticDice3D
-          spec={spec}
-          autoRotate
-          height={340}
-          transparent
-          showPedestal={false}
-          showCoinButton={false}
-        />
-      );
+      return <CosmeticDice3D key={spec.id} spec={spec} />;
     }
     if (spec) {
       return <Dice3DLookCanvas diceId={spec.id} />;
@@ -787,6 +778,9 @@ export function ItemPreview({
   kind: CosmeticKind;
   showBackdrop?: boolean;
 }): ReactElement {
+  if (kind === "dice" && item?.look && "dice3d" in item.look) {
+    return <ItemLook item={item} kind={kind} size="preview" />;
+  }
   if (kind === "pet" && item) {
     const pet = petForId(item.id);
     if (pet) return <PetLook pet={pet} preview />;

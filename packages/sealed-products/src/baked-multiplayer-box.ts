@@ -764,6 +764,7 @@ export async function createBakedMultiplayerBoxInstance(
 
   if (d20Placeholder) {
     d20Attached = replaceWithCosmeticD20(d20Placeholder, skin.diceId, 0.013);
+    await d20Attached?.ready;
   }
 
   const setOpenProgress = (progress: number): void => {

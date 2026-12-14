@@ -142,17 +142,17 @@ export {
   createBeveledD20Geometry,
   createBeveledD6Geometry,
   createDoubleSidedCoinGeometry,
-  mountCosmeticDice3D,
-  renderCosmeticDiceTile3D,
+  dieLanding,
+  type DieSides,
   resolveDice3DSpec,
   type BuildDice3DAssemblyOptions,
   type BuiltDice3DAssembly,
-  type CosmeticDice3DHandle,
   type CosmeticDice3DSpec,
   type Dice3DArchetype,
   type Dice3DCategory,
   type Dice3DEmblemKind,
-  type MountCosmeticDice3DOptions,
 } from "./cosmetic-dice-3d";
 
 export { petForId, type PetSpec } from "./pets";
+
+export {createDicePreview,type DicePreviewInput} from "./dice-preview";

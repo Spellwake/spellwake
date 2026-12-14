@@ -21,6 +21,7 @@ type Die = {
   axis: THREE.Vector3;
   offset: number;
   speed: number;
+  lastPass: number;
   x: number;
   z: number;
 };
@@ -101,7 +102,7 @@ export class OpeningRoll {
       const axis = new THREE.Vector3(1, side * 0.38, side * (0.21 + index * 0.05)).normalize();
       const offset = Math.sin(index * 5.2 + scores[index]!.faces[0]! * 0.7);
       const speed = 1.06 + offset * 0.06;
-      return { assembly, contact, landings, axis, offset, speed, x: 0, z: 0 };
+      return { assembly, contact, landings, axis, offset, speed, x: 0, z: 0, lastPass: -1 };
     });
   }
 
@@ -164,6 +165,12 @@ export class OpeningRoll {
 
   /** Time begins on the first visible draw, after room and shader preparation. */
   update(now: number, reducedMotion: boolean, fastMode: boolean): boolean {
+    // All players must see the first bounce, even on a cold texture cache.
+    if (this.dice.some(die => die.assembly.loading)) {
+      this.group.visible = false;
+      return true;
+    }
+    this.group.visible = true;
     if (this.callback) this.start ??= now;
     const elapsed = this.start === null ? 0 : (now - this.start) / (fastMode ? 0.65 : 1);
     const round = Math.min(this.rounds - 1, Math.floor(elapsed / this.stride));
@@ -192,7 +199,11 @@ export class OpeningRoll {
       die.contact.position.set(mesh.position.x, 0.008, mesh.position.z);
       die.contact.scale.setScalar(1 + bounce * 0.32);
       die.contact.material.opacity = 0.82 / (1 + 4.8 * bounce);
-      assembly.animate(reducedMotion ? 0 : pass + t, mesh.quaternion);
+      if (this.callback && !reducedMotion && die.lastPass !== pass) {
+        die.lastPass = pass;
+        assembly.shake();
+      }
+      assembly.animate(reducedMotion ? 0 : elapsed / 1000, mesh.quaternion);
     }
     if (!this.callback) return false;
     this.landed = reducedMotion || !rolling;

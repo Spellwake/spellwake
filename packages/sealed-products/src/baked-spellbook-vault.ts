@@ -139,6 +139,7 @@ export async function createBakedSpellbookVaultInstance(
 
   if (d20Placeholder) {
     d20Attached = replaceWithCosmeticD20(d20Placeholder, skin.diceId, 0.0115);
+    await d20Attached?.ready;
   }
 
   const setOpenProgress = (progress: number): void => {

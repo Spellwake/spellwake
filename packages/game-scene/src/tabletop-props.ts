@@ -2,6 +2,7 @@ import * as THREE from "three";
 import {
   ALL_COSMETIC_DICE_3D_SPECS,
   buildDice3DAssembly,
+  dieLanding,
   resolveDice3DSpec,
   type BuiltDice3DAssembly,
   type CosmeticDice3DSpec,
@@ -12,11 +13,7 @@ import {
  * legacy tabletop dice style alias (`cream`, `charcoal`, `obsidian-ember`, `gold-relic`).
  */
 export type TabletopDiceStyle =
-  | "cream"
-  | "charcoal"
-  | "obsidian-ember"
-  | "gold-relic"
-  | (string & {});
+  "cream" | "charcoal" | "obsidian-ember" | "gold-relic" | (string & {});
 
 export type TabletopDeckBoxColor = "W" | "U" | "B" | "R" | "G";
 
@@ -42,10 +39,7 @@ function resolveDeckBoxTint(
 function resolveTabletopDiceSpec(
   style: TabletopDiceStyle | undefined,
 ): CosmeticDice3DSpec {
-  return (
-    resolveDice3DSpec(style) ??
-    ALL_COSMETIC_DICE_3D_SPECS[0]!
-  );
+  return resolveDice3DSpec(style) ?? ALL_COSMETIC_DICE_3D_SPECS[0]!;
 }
 
 export type TabletopPropsOptions = {
@@ -80,6 +74,8 @@ export class TabletopPropsRig {
   private readonly diceAnchor = new THREE.Group();
   private readonly d20Mesh = new THREE.Group();
   private readonly dieMeshes = new Map<TabletopDieSides, THREE.Group>();
+  private readonly contactHeights = new Map<TabletopDieSides, number>();
+  private selectedSides: TabletopDieSides = 20;
   private readonly coinGroup = new THREE.Group();
   private diceAssembly: BuiltDice3DAssembly | null = null;
   private activeDiceSpecId = "";
@@ -153,7 +149,10 @@ export class TabletopPropsRig {
   }
 
   private ensureDiceMounted(): void {
-    if (!this.diceAssembly || this.activeDiceSpecId !== this.pendingDiceSpec.id) {
+    if (
+      !this.diceAssembly ||
+      this.activeDiceSpecId !== this.pendingDiceSpec.id
+    ) {
       this.mountDiceSpec(this.pendingDiceSpec);
     }
   }
@@ -178,7 +177,9 @@ export class TabletopPropsRig {
       fastTabletop: true,
     });
     this.diceAssembly = assembly;
-    const entries: ReadonlyArray<readonly [TabletopDieSides, THREE.Group | undefined]> = [
+    const entries: ReadonlyArray<
+      readonly [TabletopDieSides, THREE.Group | undefined]
+    > = [
       [4, assembly.d4],
       [6, assembly.d6],
       [8, assembly.d8],
@@ -188,14 +189,31 @@ export class TabletopPropsRig {
     ];
     for (const [sides, mesh] of entries) {
       if (!mesh) continue;
-      mesh.visible = sides === 20;
+      // All faces of a given die share the same support distance. Measure
+      // the actual bevels and cage feet once before parenting the mesh.
+      mesh.quaternion.copy(dieLanding(sides, 1));
+      const floor = new THREE.Box3().setFromObject(mesh, true).min.y;
+      this.contactHeights.set(sides, -floor);
+      mesh.quaternion.identity();
+      mesh.visible = sides === this.selectedSides;
       this.dieMeshes.set(sides, mesh);
       this.d20Mesh.add(mesh);
     }
+    this.d20BasePos.y = this.contactHeights.get(this.selectedSides)!;
+    if (!this.d20Anim.active) this.d20Mesh.position.copy(this.d20BasePos);
     if (assembly.coin) {
       this.coinGroup.add(assembly.coin);
     }
     this.onMount?.(this.diceAnchor);
+    if (assembly.loading) {
+      void assembly.ready.then(
+        () => {
+          if (this.diceAssembly === assembly && !this.disposed)
+            this.onUpdate?.();
+        },
+        () => {},
+      );
+    }
   }
 
   /** Position the props relative to the viewer's playmat without showing idle clutter. */
@@ -214,11 +232,7 @@ export class TabletopPropsRig {
       0.085,
       cz + halfH - 1.35,
     );
-    this.diceAnchor.position.set(
-      cx + halfW - 4.15,
-      0.085,
-      cz + halfH - 0.95,
-    );
+    this.diceAnchor.position.set(cx + halfW - 4.15, 0.085, cz + halfH - 0.95);
   }
 
   configure(options: { reducedMotion: boolean; fastMode: boolean }): void {
@@ -237,7 +251,6 @@ export class TabletopPropsRig {
 
   setDiceStyle(style: TabletopDiceStyle): void {
     this.pendingDiceSpec = resolveTabletopDiceSpec(style);
-    this.activeDiceSpecId = this.pendingDiceSpec.id;
     if (this.diceAssembly) {
       this.mountDiceSpec(this.pendingDiceSpec);
       this.onUpdate?.();
@@ -245,7 +258,7 @@ export class TabletopPropsRig {
   }
 
   getActiveDiceSpecId(): string {
-    return this.activeDiceSpecId;
+    return this.pendingDiceSpec.id;
   }
 
   /** Trigger a grounded 3D polyhedral die roll (d4, d6, d8, d10, d12, or d20) on the tabletop. */
@@ -255,6 +268,8 @@ export class TabletopPropsRig {
       seedValue !== undefined
         ? Math.min(sides, Math.max(1, Math.round(seedValue)))
         : 1 + Math.floor(Math.random() * sides);
+    this.selectedSides = sides;
+    this.d20BasePos.y = this.contactHeights.get(sides)!;
     for (const [dieSides, mesh] of this.dieMeshes.entries()) {
       mesh.visible = dieSides === sides;
     }
@@ -263,10 +278,13 @@ export class TabletopPropsRig {
     this.d20Mesh.visible = true;
     this.d20Linger = this.fastMode ? 0.8 : 1.5;
     if (this.reducedMotion) {
-      this.d20Mesh.rotation.set(result * 0.55, result * 0.85, 0.2);
+      this.d20Anim.active = false;
+      this.d20Mesh.position.copy(this.d20BasePos);
+      this.d20Mesh.quaternion.copy(dieLanding(sides, result));
       this.onUpdate?.();
       return result;
     }
+    this.diceAssembly?.shake();
     this.d20Anim = {
       active: true,
       age: 0,
@@ -279,9 +297,7 @@ export class TabletopPropsRig {
         0.35,
       ).normalize(),
       totalSpin: Math.PI * (this.fastMode ? 4 : 7) + result * 0.31,
-      endQuat: new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(result * 0.61, result * 0.92, (result % 4) * 0.35),
-      ),
+      endQuat: dieLanding(sides, result),
     };
     this.onUpdate?.();
     return result;
@@ -296,16 +312,19 @@ export class TabletopPropsRig {
   flipCoin(forced?: "heads" | "tails"): "heads" | "tails" {
     this.ensureDiceMounted();
     const side = forced ?? (Math.random() < 0.5 ? "heads" : "tails");
-    const targetRotX = side === "heads" ? 0 : Math.PI;
+    const targetRotZ = side === "heads" ? 0 : Math.PI;
     this.group.visible = true;
     this.diceAnchor.visible = true;
     this.coinGroup.visible = true;
     this.coinLinger = this.fastMode ? 0.8 : 1.5;
     if (this.reducedMotion) {
-      this.coinGroup.rotation.set(targetRotX, 0.25, 0);
+      this.coinAnim.active = false;
+      this.coinGroup.position.copy(this.coinBasePos);
+      this.coinGroup.rotation.set(0, 0, targetRotZ);
       this.onUpdate?.();
       return side;
     }
+    this.diceAssembly?.shake();
     this.coinAnim = {
       active: true,
       age: 0,
@@ -315,7 +334,7 @@ export class TabletopPropsRig {
       spinAxis: new THREE.Vector3(1, 0.12, 0.06).normalize(),
       totalSpin: Math.PI * (side === "heads" ? 8 : 9),
       endQuat: new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(targetRotX, 0.3, 0),
+        new THREE.Euler(0, 0, targetRotZ),
       ),
     };
     this.onUpdate?.();
@@ -344,6 +363,7 @@ export class TabletopPropsRig {
   }
 
   step(dt: number): void {
+    if (this.diceAssembly?.loading) return;
     this.stepTumble(this.d20Anim, this.d20Mesh, this.d20BasePos, dt);
     this.stepTumble(this.coinAnim, this.coinGroup, this.coinBasePos, dt);
     if (!this.d20Anim.active && this.d20Linger > 0) {
@@ -360,7 +380,7 @@ export class TabletopPropsRig {
       this.d20Linger > 0 ||
       this.coinLinger > 0;
     if (anyDiceVisible && this.diceAssembly) {
-      this.diceAnimPhase = (this.diceAnimPhase + dt * 1.4) % (Math.PI * 2);
+      if (!this.reducedMotion) this.diceAnimPhase += dt;
       this.diceAssembly.animate(this.diceAnimPhase, this.d20Mesh.quaternion);
     }
     this.diceAnchor.visible = anyDiceVisible;
@@ -388,13 +408,10 @@ export class TabletopPropsRig {
     const lateralArc = Math.sin(t * Math.PI) * 0.42;
     target.position.set(basePos.x + lateralArc, basePos.y + liftY, basePos.z);
 
-    if (t < 0.92) {
-      const spinAngle = anim.totalSpin * (1 - Math.pow(1 - t, 1.9));
-      target.quaternion.setFromAxisAngle(anim.spinAxis, spinAngle);
-    } else {
-      const settle = (t - 0.92) / 0.08;
-      target.quaternion.slerp(anim.endQuat, settle);
-    }
+    const spinAngle = -anim.totalSpin * Math.pow(1 - t, 1.9);
+    target.quaternion
+      .setFromAxisAngle(anim.spinAxis, spinAngle)
+      .multiply(anim.endQuat);
 
     if (t >= 1) {
       anim.active = false;

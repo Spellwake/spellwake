@@ -1,8 +1,8 @@
 import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { sharedWebGLStudio, type Model3DSubject } from "@spellwake/stage-3d";
+import { type Model3DSubject } from "@spellwake/stage-3d";
 
 // =============================================================================
 // 1. PUBLIC TYPES & CANONICAL 18-SET DICE CATALOG
@@ -40,15 +40,10 @@ export type Dice3DEmblemKind =
   | "astrolabe-star";
 
 type SurfaceStyle =
-  | "ivory"
-  | "slate"
-  | "marble"
-  | "onyx"
-  | "moonstone"
-  | "labradorite"
-  | "glass";
+  "ivory" | "slate" | "marble" | "onyx" | "moonstone" | "labradorite" | "glass";
 
-type CoinPattern = "none" | "ember" | "nebula" | "labradorite" | "ivory" | "marble" | "onyx";
+type CoinPattern =
+  "none" | "ember" | "nebula" | "labradorite" | "ivory" | "marble" | "onyx";
 
 type DiceAtlasConfig = {
   seed: number;
@@ -265,7 +260,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "patreon-01-initiate-dice",
     slug: "01-initiate",
     name: "Initiate First Spark Dice (Full Set)",
-    subtitle: "Smoked slate-stone beveled dice with V-carved antique-brass numerals and amber spark 20",
+    subtitle:
+      "Smoked slate-stone beveled dice with V-carved antique-brass numerals and amber spark 20",
     category: "Patreon Tier I",
     price: "Patreon Tier I",
     badge: "Patreon Tier I",
@@ -321,7 +317,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "patreon-02-adept-dice",
     slug: "02-adept",
     name: "Adept Moonstone Rune Dice (Full Set)",
-    subtitle: "Translucent twilight-teal Moonstone dice with ice-blue adularescent schiller and sterling inlay",
+    subtitle:
+      "Translucent twilight-teal Moonstone dice with ice-blue adularescent schiller and sterling inlay",
     category: "Patreon Tier II",
     price: "Patreon Tier II",
     badge: "Patreon Tier II",
@@ -379,7 +376,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "patreon-03-mage-dice",
     slug: "03-mage",
     name: "Mage Stormglass Living-Core Dice (Full Set)",
-    subtitle: "Borosilicate sapphire resin dice refracting a bottled spell-flame orb and starlight flakes",
+    subtitle:
+      "Borosilicate sapphire resin dice refracting a bottled spell-flame orb and starlight flakes",
     category: "Patreon Tier III",
     price: "Patreon Tier III",
     badge: "Patreon Tier III",
@@ -446,7 +444,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "patreon-04-archmage-dice",
     slug: "04-archmage",
     name: "Archmage Astrolabe Cage Dice (Full Set)",
-    subtitle: "Hollow platinum and champagne-gold cages housing 3 counter-rotating astrolabe rings and amethyst core",
+    subtitle:
+      "Hollow platinum and champagne-gold cages housing 3 counter-rotating astrolabe rings and amethyst core",
     category: "Patreon Tier IV",
     price: "Patreon Tier IV",
     badge: "Patreon Tier IV",
@@ -492,7 +491,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "patreon-05-benefactor-dice",
     slug: "05-benefactor",
     name: "Benefactor 24k Ruby Relic Dice (Full Set)",
-    subtitle: "Cast 24k gold and obsidian hollow relic cages cradling faceted pigeon-blood ruby and ember heart",
+    subtitle:
+      "Cast 24k gold and obsidian hollow relic cages cradling faceted pigeon-blood ruby and ember heart",
     category: "Patreon Tier V",
     price: "Patreon Tier V",
     badge: "Patreon Tier V",
@@ -540,7 +540,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-molten-ember-obsidian",
     slug: "molten-ember-obsidian",
     name: "Molten Ember Obsidian (Full Set)",
-    subtitle: "Volcanic obsidian-basalt dice with glowing molten amber recessed numerals",
+    subtitle:
+      "Volcanic obsidian-basalt dice with glowing molten amber recessed numerals",
     category: "Store",
     price: "$1.99",
     badge: "Store",
@@ -698,7 +699,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-astral-brass-enamel",
     slug: "astral-brass-enamel",
     name: "Astral Brass Enamel (Full Set)",
-    subtitle: "CNC-machined brushed antique brass bevels framing midnight-indigo cloisonne enamel faces",
+    subtitle:
+      "CNC-machined brushed antique brass bevels framing midnight-indigo cloisonne enamel faces",
     category: "Store",
     price: "$2.49",
     badge: "Store",
@@ -750,7 +752,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-labradorite-relic",
     slug: "labradorite-relic",
     name: "Labradorite Relic (Full Set)",
-    subtitle: "Smoky mineral stone with facet-selective peacock-teal and amber labradorescence",
+    subtitle:
+      "Smoky mineral stone with facet-selective peacock-teal and amber labradorescence",
     category: "Store",
     price: "$2.99",
     badge: "Store",
@@ -808,7 +811,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-opalite-moonstone-store",
     slug: "opalite-moonstone-store",
     name: "Opalite Moonstone (Full Set)",
-    subtitle: "Milky-opalite feldspar stone with silky ice-blue adularescent schiller",
+    subtitle:
+      "Milky-opalite feldspar stone with silky ice-blue adularescent schiller",
     category: "Store",
     price: "$2.99",
     badge: "Store",
@@ -866,7 +870,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-dichroic-prism-crystal",
     slug: "dichroic-prism-crystal",
     name: "Dichroic Prism Crystal (Full Set)",
-    subtitle: "Smoky quartz prism dice shifting across emerald, cyan, violet, and rose-gold",
+    subtitle:
+      "Smoky quartz prism dice shifting across emerald, cyan, violet, and rose-gold",
     category: "Store",
     price: "$3.49",
     badge: "Store",
@@ -925,7 +930,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-aurora-nebula-resin",
     slug: "aurora-nebula-resin",
     name: "Aurora Nebula Resin (Full Set)",
-    subtitle: "Deep liquid-core resin refracting swirling starlight glitter flakes and aurora ribbons",
+    subtitle:
+      "Deep liquid-core resin refracting swirling starlight glitter flakes and aurora ribbons",
     category: "Store",
     price: "$3.49",
     badge: "Store",
@@ -992,7 +998,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-living-flame-glass",
     slug: "living-flame-glass",
     name: "Living Flame Glass (Full Set)",
-    subtitle: "Clear smoked glass dice housing an upright flickering 3D elemental flame and embers",
+    subtitle:
+      "Clear smoked glass dice housing an upright flickering 3D elemental flame and embers",
     category: "Store",
     price: "$4.99",
     badge: "Store",
@@ -1053,7 +1060,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-hollow-filigree-cage-ruby",
     slug: "hollow-filigree-cage-ruby",
     name: "Hollow Filigree Cage (Full Set)",
-    subtitle: "Open-frame hollow metal filigree cage enclosing a counter-spinning jewel core",
+    subtitle:
+      "Open-frame hollow metal filigree cage enclosing a counter-spinning jewel core",
     category: "Store",
     price: "$4.99",
     badge: "Store",
@@ -1099,7 +1107,8 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-chrono-astrolabe-cage",
     slug: "chrono-astrolabe-cage",
     name: "Chrono-Astrolabe Cage (Full Set)",
-    subtitle: "Hollow gunmetal and bronze mechanical cage with 3 counter-rotating gyroscope rings",
+    subtitle:
+      "Hollow gunmetal and bronze mechanical cage with 3 counter-rotating gyroscope rings",
     category: "Store",
     price: "$4.99",
     badge: "Store",
@@ -1160,7 +1169,8 @@ export const STORE_DICE_CANONICAL_IDS: Readonly<Record<string, string>> = {
   "store-dice-dichroic-prism-crystal": "e0000005-0001-4000-8000-000000000044",
   "store-dice-aurora-nebula-resin": "e0000005-0001-4000-8000-000000000045",
   "store-dice-living-flame-glass": "e0000005-0001-4000-8000-000000000046",
-  "store-dice-hollow-filigree-cage-ruby": "e0000005-0001-4000-8000-000000000047",
+  "store-dice-hollow-filigree-cage-ruby":
+    "e0000005-0001-4000-8000-000000000047",
   "store-dice-chrono-astrolabe-cage": "e0000005-0001-4000-8000-000000000048",
 };
 
@@ -1176,7 +1186,10 @@ const LEGACY_DICE_ALIASES: Readonly<Record<string, string>> = {
   "e0000006-0001-4000-8000-000000000019": "patreon-05-benefactor-dice",
   // Canonical Paid Store Dice DB UUIDs
   ...Object.fromEntries(
-    Object.entries(STORE_DICE_CANONICAL_IDS).map(([specId, uuid]) => [uuid, specId]),
+    Object.entries(STORE_DICE_CANONICAL_IDS).map(([specId, uuid]) => [
+      uuid,
+      specId,
+    ]),
   ),
   // Legacy TabletopDiceStyle values
   cream: "default-dice-classic-cream",
@@ -1229,19 +1242,8 @@ export function resolveDice3DSpec(
 }
 
 // =============================================================================
-// 2. DETERMINISTIC PRNG, CANONICAL SPELLWAKE LOGO, & SOBEL NORMAL GENERATOR
+// 2. CANONICAL SPELLWAKE LOGO AND SOBEL NORMAL GENERATOR
 // =============================================================================
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function drawSpellwakeLogoVector(
   ctx: CanvasRenderingContext2D,
@@ -1275,7 +1277,10 @@ function drawSpellwakeLogoVector(
 }
 
 function hasDomCanvas(): boolean {
-  return typeof document !== "undefined" && typeof document.createElement === "function";
+  return (
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function"
+  );
 }
 
 function heightCanvasToNormalTexture(
@@ -1443,54 +1448,7 @@ class RefCountedTextureCache<T> {
   }
 }
 
-type CoinFaceTextureSet = {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  metalnessMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-};
-
-const d20AtlasCache = new RefCountedTextureCache<DiceAtlasSet>(6);
-const d6AtlasCache = new RefCountedTextureCache<DiceAtlasSet>(6);
 const reedNormalCache = new RefCountedTextureCache<THREE.CanvasTexture>(1);
-const coinFaceCache = new RefCountedTextureCache<CoinFaceTextureSet>(12);
-
-function disposeDiceAtlasSet(set: DiceAtlasSet): void {
-  set.map.dispose();
-  set.normalMap.dispose();
-  set.roughnessMap.dispose();
-  set.metalnessMap.dispose();
-  set.transmissionMap.dispose();
-}
-
-function disposeCoinFaceTextureSet(set: CoinFaceTextureSet): void {
-  set.map.dispose();
-  set.normalMap.dispose();
-  set.metalnessMap.dispose();
-  set.roughnessMap.dispose();
-}
-
-sharedWebGLStudio.onContextRestored(() => {
-  d20AtlasCache.clear();
-  d6AtlasCache.clear();
-  reedNormalCache.clear();
-  coinFaceCache.clear();
-});
-
-function makeCanvasTexture(
-  canvasEl: HTMLCanvasElement,
-  isColor = true,
-): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvasEl);
-  tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-// =============================================================================
-// 3. 20-FACE CRESTS & 5-CHANNEL PBR ATLAS GENERATORS (D20 4x5, D6 3x2)
-// =============================================================================
 
 function drawD20CrestIcon(
   ctx: CanvasRenderingContext2D,
@@ -1799,453 +1757,6 @@ function drawD20CrestIcon(
   ctx.restore();
 }
 
-type DiceAtlasSet = {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  metalnessMap: THREE.CanvasTexture;
-  transmissionMap: THREE.CanvasTexture;
-};
-
-function paintSurfacePattern(
-  cCtx: CanvasRenderingContext2D,
-  rCtx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  style: SurfaceStyle,
-  baseR: number,
-  seed: number,
-): void {
-  const rand = mulberry32(seed);
-  if (style === "ivory") {
-    for (let i = 0; i < 360; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const r = 18 + rand() * 70;
-      const g = cCtx.createRadialGradient(x, y, 2, x, y, r);
-      const warm =
-        rand() > 0.5 ? "rgba(210,188,154,0.08)" : "rgba(255,250,238,0.08)";
-      g.addColorStop(0, warm);
-      g.addColorStop(1, "rgba(210,188,154,0)");
-      cCtx.fillStyle = g;
-      cCtx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    cCtx.strokeStyle = "rgba(176, 150, 114, 0.11)";
-    cCtx.lineWidth = 1.1;
-    for (let i = 0; i < 160; i++) {
-      cCtx.beginPath();
-      const sx = rand() * W;
-      const sy = rand() * H;
-      cCtx.moveTo(sx, sy);
-      cCtx.bezierCurveTo(
-        sx + (rand() - 0.5) * 90,
-        sy + (rand() - 0.5) * 60,
-        sx + (rand() - 0.5) * 90,
-        sy + (rand() - 0.5) * 60,
-        sx + (rand() - 0.5) * 140,
-        sy + (rand() - 0.5) * 80,
-      );
-      cCtx.stroke();
-    }
-  } else if (style === "marble") {
-    for (let i = 0; i < 240; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const r = 24 + rand() * 88;
-      const g = cCtx.createRadialGradient(x, y, 2, x, y, r);
-      g.addColorStop(0, rand() > 0.5 ? "rgba(182,176,168,0.12)" : "rgba(255,255,255,0.12)");
-      g.addColorStop(1, "rgba(182,176,168,0)");
-      cCtx.fillStyle = g;
-      cCtx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    for (let i = 0; i < 150; i++) {
-      cCtx.strokeStyle =
-        rand() > 0.25 ? "rgba(130, 126, 122, 0.24)" : "rgba(202, 168, 92, 0.28)";
-      cCtx.lineWidth = 0.8 + rand() * 2.4;
-      cCtx.beginPath();
-      let sx = rand() * W;
-      let sy = rand() * H;
-      cCtx.moveTo(sx, sy);
-      for (let s = 0; s < 5; s++) {
-        sx += (rand() - 0.35) * 95;
-        sy += (rand() - 0.45) * 65;
-        cCtx.lineTo(sx, sy);
-      }
-      cCtx.stroke();
-    }
-  } else if (style === "onyx") {
-    for (let i = 0; i < 220; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      cCtx.fillStyle = rand() > 0.5 ? "rgba(38,40,52,0.16)" : "rgba(4,5,8,0.22)";
-      cCtx.beginPath();
-      cCtx.ellipse(x, y, 22 + rand() * 76, 8 + rand() * 22, rand() * Math.PI, 0, Math.PI * 2);
-      cCtx.fill();
-    }
-    for (let i = 0; i < 120; i++) {
-      cCtx.strokeStyle =
-        rand() > 0.35 ? "rgba(218, 180, 96, 0.32)" : "rgba(92, 86, 78, 0.24)";
-      cCtx.lineWidth = 0.7 + rand() * 1.9;
-      cCtx.beginPath();
-      let sx = rand() * W;
-      let sy = rand() * H;
-      cCtx.moveTo(sx, sy);
-      for (let s = 0; s < 5; s++) {
-        sx += (rand() - 0.35) * 95;
-        sy += (rand() - 0.45) * 65;
-        cCtx.lineTo(sx, sy);
-      }
-      cCtx.stroke();
-    }
-  } else if (style === "slate") {
-    for (let i = 0; i < 420; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const rx = 25 + rand() * 85;
-      const ry = 8 + rand() * 24;
-      cCtx.fillStyle =
-        rand() > 0.5 ? "rgba(44,54,72,0.12)" : "rgba(9,12,18,0.14)";
-      cCtx.beginPath();
-      cCtx.ellipse(x, y, rx, ry, (rand() - 0.5) * 0.4, 0, Math.PI * 2);
-      cCtx.fill();
-    }
-    for (let i = 0; i < 300; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const r = 6 + rand() * 26;
-      const v = Math.max(0, Math.min(255, baseR + Math.round((rand() - 0.5) * 28)));
-      rCtx.fillStyle = `rgba(${v},${v},${v},0.25)`;
-      rCtx.beginPath();
-      rCtx.arc(x, y, r, 0, Math.PI * 2);
-      rCtx.fill();
-    }
-  } else if (style === "moonstone") {
-    for (let i = 0; i < 280; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const rx = 30 + rand() * 90;
-      const ry = 14 + rand() * 44;
-      cCtx.fillStyle =
-        rand() > 0.45 ? "rgba(255,255,255,0.10)" : "rgba(170,210,248,0.09)";
-      cCtx.beginPath();
-      cCtx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
-      cCtx.fill();
-    }
-  } else if (style === "labradorite") {
-    for (let i = 0; i < 360; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const len = 35 + rand() * 110;
-      const ang = -0.45 + (rand() - 0.5) * 0.25;
-      cCtx.strokeStyle =
-        rand() > 0.4 ? "rgba(10,12,16,0.34)" : "rgba(62,78,94,0.18)";
-      cCtx.lineWidth = 0.8 + rand() * 2.2;
-      cCtx.beginPath();
-      cCtx.moveTo(x, y);
-      cCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      cCtx.stroke();
-    }
-  }
-}
-
-function createD20AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
-  const cols = 4;
-  const rows = 5;
-  const cellW = 256;
-  const cellH = 256;
-  const W = cols * cellW;
-  const H = rows * cellH;
-
-  const colorC = document.createElement("canvas");
-  colorC.width = W;
-  colorC.height = H;
-  const cCtx = colorC.getContext("2d")!;
-
-  const heightC = document.createElement("canvas");
-  heightC.width = W;
-  heightC.height = H;
-  const hCtx = heightC.getContext("2d", { willReadFrequently: true })!;
-
-  const roughC = document.createElement("canvas");
-  roughC.width = W;
-  roughC.height = H;
-  const rCtx = roughC.getContext("2d")!;
-
-  const metalC = document.createElement("canvas");
-  metalC.width = W;
-  metalC.height = H;
-  const mCtx = metalC.getContext("2d")!;
-
-  const transC = document.createElement("canvas");
-  transC.width = W;
-  transC.height = H;
-  const tCtx = transC.getContext("2d")!;
-
-  cCtx.fillStyle = cfg.baseColor;
-  cCtx.fillRect(0, 0, W, H);
-  hCtx.fillStyle = "#ffffff";
-  hCtx.fillRect(0, 0, W, H);
-
-  const baseR = Math.round(cfg.baseRoughness * 255);
-  rCtx.fillStyle = `rgb(${baseR},${baseR},${baseR})`;
-  rCtx.fillRect(0, 0, W, H);
-
-  const baseM = Math.round((cfg.baseMetalness || 0) * 255);
-  mCtx.fillStyle = `rgb(${baseM},${baseM},${baseM})`;
-  mCtx.fillRect(0, 0, W, H);
-
-  const baseT = Math.round((cfg.baseTransmission ?? 1) * 255);
-  tCtx.fillStyle = `rgb(${baseT},${baseT},${baseT})`;
-  tCtx.fillRect(0, 0, W, H);
-
-  paintSurfacePattern(cCtx, rCtx, W, H, cfg.surfaceStyle, baseR, cfg.seed);
-
-  const inkR = Math.round((cfg.inkRoughness ?? 0.26) * 255);
-  const inkM = Math.round((cfg.inkMetalness ?? 0.75) * 255);
-  const inkT = Math.round((cfg.inkTransmission ?? 0.0) * 255);
-
-  for (let faceIdx = 0; faceIdx < 20; faceIdx++) {
-    const num = faceIdx + 1;
-    const col = faceIdx % cols;
-    const row = Math.floor(faceIdx / cols);
-    const cx = col * cellW + cellW * 0.5;
-    const cy = row * cellH + cellH * 0.55;
-
-    // Face border patina is rendered per-polyhedron as true shape-matched 3D inset
-    // frames (triangles on d20/d8/d4, pentagons on d12, kites on d10) so non-triangular
-    // dice never inherit a mismatched triangle from this shared 20-face number atlas.
-
-    const label = String(num);
-    const fontSize = num >= 10 ? 64 : 70;
-    const fontStr = `700 ${fontSize}px Georgia, "Palatino Linotype", serif`;
-
-    const drawGlyph = (
-      ctx: CanvasRenderingContext2D,
-      fill: string | null,
-      stroke: string | null = null,
-      strokeW = 0,
-      blur = 0,
-      useAccent = false,
-    ): void => {
-      ctx.save();
-      if (num === 20 && cfg.face20Emblem) {
-        const iconY = row * cellH + cellH * 0.58;
-        drawD20CrestIcon(ctx, cfg.face20Emblem, cx, iconY, {
-          fill,
-          stroke,
-          strokeW,
-          blur,
-          scale: cfg.face20Scale ?? 1.0,
-          accentFill: useAccent ? (cfg.face20Accent ?? null) : null,
-        });
-        ctx.restore();
-        return;
-      }
-      ctx.font = fontStr;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      if (stroke && strokeW > 0) {
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = strokeW;
-        ctx.lineJoin = "round";
-        ctx.strokeText(label, cx, cy);
-      }
-      if (fill) {
-        ctx.fillStyle = fill;
-        ctx.fillText(label, cx, cy);
-      }
-      if (num === 6 || num === 9) {
-        const barW = 28;
-        const barH = 5.5;
-        const barY = cy + 38;
-        if (stroke && strokeW > 0) {
-          ctx.strokeStyle = stroke;
-          ctx.lineWidth = strokeW;
-          ctx.lineJoin = "round";
-          ctx.strokeRect(cx - barW / 2, barY, barW, barH);
-        }
-        if (fill) {
-          ctx.fillStyle = fill;
-          ctx.fillRect(cx - barW / 2, barY, barW, barH);
-        }
-      }
-      ctx.restore();
-    };
-
-    // Stepped bevel height ramp (avoids 40x per-glyph CPU ctx.filter Gaussian blurs
-    // on the 1024x1280 willReadFrequently canvas while giving Sobel a smooth chamfer).
-    drawGlyph(hCtx, null, "#d8d8d8", 12, 0, false);
-    drawGlyph(hCtx, "#9c9c9c", "#9c9c9c", 7.5, 0, false);
-    drawGlyph(hCtx, "#202020", "#454545", 2.5, 0, false);
-
-    if (cfg.inkOutline) {
-      cCtx.save();
-      cCtx.globalAlpha = 0.5;
-      drawGlyph(cCtx, null, cfg.inkOutline, 8.5, 0, false);
-      cCtx.restore();
-      drawGlyph(cCtx, null, cfg.inkOutline, 5.5, 0, false);
-    }
-    drawGlyph(cCtx, cfg.inkColor, cfg.inkRim ?? cfg.inkColor, 1.8, 0, true);
-
-    drawGlyph(rCtx, `rgb(${inkR},${inkR},${inkR})`, `rgb(${inkR},${inkR},${inkR})`, 3, 0, false);
-    drawGlyph(mCtx, `rgb(${inkM},${inkM},${inkM})`, `rgb(${inkM},${inkM},${inkM})`, 3, 0, false);
-    drawGlyph(tCtx, `rgb(${inkT},${inkT},${inkT})`, `rgb(${inkT},${inkT},${inkT})`, 4.5, 0, false);
-  }
-
-  return {
-    map: makeCanvasTexture(colorC, true),
-    normalMap: heightCanvasToNormalTexture(heightC, cfg.normalStrength ?? 4.8),
-    roughnessMap: makeCanvasTexture(roughC, false),
-    metalnessMap: makeCanvasTexture(metalC, false),
-    transmissionMap: makeCanvasTexture(transC, false),
-  };
-}
-
-function createD6AtlasSet(cfg: DiceAtlasConfig): DiceAtlasSet {
-  const cols = 3;
-  const rows = 2;
-  const cellW = 256;
-  const cellH = 256;
-  const W = cols * cellW;
-  const H = rows * cellH;
-
-  const colorC = document.createElement("canvas");
-  colorC.width = W;
-  colorC.height = H;
-  const cCtx = colorC.getContext("2d")!;
-
-  const heightC = document.createElement("canvas");
-  heightC.width = W;
-  heightC.height = H;
-  const hCtx = heightC.getContext("2d", { willReadFrequently: true })!;
-
-  const roughC = document.createElement("canvas");
-  roughC.width = W;
-  roughC.height = H;
-  const rCtx = roughC.getContext("2d")!;
-
-  const metalC = document.createElement("canvas");
-  metalC.width = W;
-  metalC.height = H;
-  const mCtx = metalC.getContext("2d")!;
-
-  const transC = document.createElement("canvas");
-  transC.width = W;
-  transC.height = H;
-  const tCtx = transC.getContext("2d")!;
-
-  cCtx.fillStyle = cfg.baseColor;
-  cCtx.fillRect(0, 0, W, H);
-  hCtx.fillStyle = "#ffffff";
-  hCtx.fillRect(0, 0, W, H);
-
-  const baseR = Math.round(cfg.baseRoughness * 255);
-  rCtx.fillStyle = `rgb(${baseR},${baseR},${baseR})`;
-  rCtx.fillRect(0, 0, W, H);
-
-  const baseM = Math.round((cfg.baseMetalness || 0) * 255);
-  mCtx.fillStyle = `rgb(${baseM},${baseM},${baseM})`;
-  mCtx.fillRect(0, 0, W, H);
-
-  const baseT = Math.round((cfg.baseTransmission ?? 1) * 255);
-  tCtx.fillStyle = `rgb(${baseT},${baseT},${baseT})`;
-  tCtx.fillRect(0, 0, W, H);
-
-  paintSurfacePattern(cCtx, rCtx, W, H, cfg.surfaceStyle, baseR, cfg.seed + 77);
-
-  const pipLayouts: readonly (readonly (readonly [number, number])[])[] = [
-    [[0, 0]],
-    [[-0.25, -0.25], [0.25, 0.25]],
-    [[-0.25, -0.25], [0, 0], [0.25, 0.25]],
-    [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]],
-    [[-0.25, -0.25], [0.25, -0.25], [0, 0], [-0.25, 0.25], [0.25, 0.25]],
-    [[-0.25, -0.27], [0.25, -0.27], [-0.25, 0], [0.25, 0], [-0.25, 0.27], [0.25, 0.27]],
-  ];
-
-  const inkR = Math.round((cfg.inkRoughness ?? 0.25) * 255);
-  const inkM = Math.round((cfg.inkMetalness ?? 0.78) * 255);
-  const inkT = Math.round((cfg.inkTransmission ?? 0.0) * 255);
-
-  for (let f = 0; f < 6; f++) {
-    const col = f % cols;
-    const row = Math.floor(f / cols);
-    const cx = col * cellW + cellW * 0.5;
-    const cy = row * cellH + cellH * 0.5;
-
-    if (cfg.borderPatina) {
-      const pad = cellW * 0.12;
-      cCtx.save();
-      cCtx.strokeStyle = cfg.borderPatina;
-      cCtx.lineWidth = 2.4;
-      cCtx.strokeRect(col * cellW + pad, row * cellH + pad, cellW - pad * 2, cellH - pad * 2);
-      cCtx.restore();
-    }
-
-    const pips = pipLayouts[f]!;
-    for (const [px, py] of pips) {
-      const x = cx + px * cellW;
-      const y = cy + py * cellH;
-      const rad = f === 0 ? 27 : 20.5;
-
-      const hg = hCtx.createRadialGradient(x, y, 2, x, y, rad + 5);
-      hg.addColorStop(0, "#101010");
-      hg.addColorStop(0.68, "#4c4c4c");
-      hg.addColorStop(0.92, "#cfcfcf");
-      hg.addColorStop(1, "#ffffff");
-      hCtx.fillStyle = hg;
-      hCtx.beginPath();
-      hCtx.arc(x, y, rad + 5, 0, Math.PI * 2);
-      hCtx.fill();
-
-      if (cfg.inkOutline) {
-        cCtx.fillStyle = cfg.inkOutline;
-        cCtx.beginPath();
-        cCtx.arc(x, y, rad + 3, 0, Math.PI * 2);
-        cCtx.fill();
-      }
-      cCtx.fillStyle = cfg.inkColor;
-      cCtx.beginPath();
-      cCtx.arc(x, y, rad, 0, Math.PI * 2);
-      cCtx.fill();
-
-      if (f === 0) {
-        cCtx.strokeStyle = cfg.inkColor;
-        cCtx.lineWidth = 3.0;
-        cCtx.beginPath();
-        cCtx.arc(x, y, rad + 12, 0, Math.PI * 2);
-        cCtx.stroke();
-      }
-
-      rCtx.fillStyle = `rgb(${inkR},${inkR},${inkR})`;
-      rCtx.beginPath();
-      rCtx.arc(x, y, rad + 1, 0, Math.PI * 2);
-      rCtx.fill();
-
-      mCtx.fillStyle = `rgb(${inkM},${inkM},${inkM})`;
-      mCtx.beginPath();
-      mCtx.arc(x, y, rad + 1, 0, Math.PI * 2);
-      mCtx.fill();
-
-      tCtx.fillStyle = `rgb(${inkT},${inkT},${inkT})`;
-      tCtx.beginPath();
-      tCtx.arc(x, y, rad + 2, 0, Math.PI * 2);
-      tCtx.fill();
-    }
-  }
-
-  return {
-    map: makeCanvasTexture(colorC, true),
-    normalMap: heightCanvasToNormalTexture(heightC, cfg.normalStrength ?? 5.2),
-    roughnessMap: makeCanvasTexture(roughC, false),
-    metalnessMap: makeCanvasTexture(metalC, false),
-    transmissionMap: makeCanvasTexture(transC, false),
-  };
-}
-
-// =============================================================================
-// 4. ICOSAHEDRON TOPOLOGY & TRUE CHAMFERED/BEVELED D20 / D6 / D2 COIN GEOMETRY
-// =============================================================================
-
 type IcosahedronEdge = {
   u: number;
   v: number;
@@ -2281,10 +1792,26 @@ function getIcosahedronTopology(radius = 1.0): IcosahedronTopology {
   );
 
   const rawFaces: [number, number, number][] = [
-    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
-    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
-    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+    [0, 11, 5],
+    [0, 5, 1],
+    [0, 1, 7],
+    [0, 7, 10],
+    [0, 10, 11],
+    [1, 5, 9],
+    [5, 11, 4],
+    [11, 10, 2],
+    [10, 7, 6],
+    [7, 1, 8],
+    [3, 9, 4],
+    [3, 4, 2],
+    [3, 2, 6],
+    [3, 6, 8],
+    [3, 8, 9],
+    [4, 9, 5],
+    [2, 4, 11],
+    [6, 2, 10],
+    [8, 6, 7],
+    [9, 8, 1],
   ];
 
   const faces: [number, number, number][] = rawFaces.map(([a, b, c]) => {
@@ -2359,7 +1886,11 @@ function getIcosahedronTopology(radius = 1.0): IcosahedronTopology {
 
 const unitD20 = getIcosahedronTopology();
 
-function orientD20(face: number, targetN: THREE.Vector3, worldUp: THREE.Vector3): THREE.Quaternion {
+function orientD20(
+  face: number,
+  targetN: THREE.Vector3,
+  worldUp: THREE.Vector3,
+): THREE.Quaternion {
   const topo = unitD20;
   const fIdx = topo.faceNumbers.indexOf(face);
   if (fIdx < 0) throw new RangeError("Expected a d20 face from 1 to 20");
@@ -2383,8 +1914,12 @@ function orientD20(face: number, targetN: THREE.Vector3, worldUp: THREE.Vector3)
 
   const mLocal = new THREE.Matrix4().makeBasis(localRight, localUp, normal);
 
-  const targetR = new THREE.Vector3().crossVectors(worldUp, targetN).normalize();
-  const targetU = new THREE.Vector3().crossVectors(targetN, targetR).normalize();
+  const targetR = new THREE.Vector3()
+    .crossVectors(worldUp, targetN)
+    .normalize();
+  const targetU = new THREE.Vector3()
+    .crossVectors(targetN, targetR)
+    .normalize();
   const mTarget = new THREE.Matrix4().makeBasis(targetR, targetU, targetN);
 
   const mRot = new THREE.Matrix4().multiplyMatrices(
@@ -2396,7 +1931,11 @@ function orientD20(face: number, targetN: THREE.Vector3, worldUp: THREE.Vector3)
 
 /** Turn the numbered atlas triangle towards +Y with its apex away from the player. */
 export function d20Landing(face: number): THREE.Quaternion {
-  return orientD20(face, new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1));
+  return orientD20(
+    face,
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(0, 0, -1),
+  );
 }
 
 /** Support height of a unit-radius d20 above the tabletop during a tumble. */
@@ -2406,7 +1945,8 @@ export function d20Height(rotation: THREE.Quaternion): number {
   const b = 1 - 2 * (x * x + z * z);
   const c = 2 * (y * z - w * x);
   let height = 0;
-  for (const v of unitD20.verts) height = Math.max(height, -(v.x * a + v.y * b + v.z * c));
+  for (const v of unitD20.verts)
+    height = Math.max(height, -(v.x * a + v.y * b + v.z * c));
   return height;
 }
 
@@ -2701,7 +2241,11 @@ export function createBeveledD6Geometry(
       const key = u < v ? `${u}_${v}` : `${v}_${u}`;
       const existing = edgeMap.get(key);
       if (!existing) {
-        edgeMap.set(key, { u: Math.min(u, v), v: Math.max(u, v), faces: [fIdx] });
+        edgeMap.set(key, {
+          u: Math.min(u, v),
+          v: Math.max(u, v),
+          faces: [fIdx],
+        });
       } else {
         existing.faces.push(fIdx);
       }
@@ -2819,7 +2363,14 @@ export function createDoubleSidedCoinGeometry(
   coinThick = 0.092,
   radialSegs = 64,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(coinR, coinR, coinThick, radialSegs, 1, false);
+  const geo = new THREE.CylinderGeometry(
+    coinR,
+    coinR,
+    coinThick,
+    radialSegs,
+    1,
+    false,
+  );
   const pos = geo.getAttribute("position") as THREE.BufferAttribute;
   const uv = geo.getAttribute("uv") as THREE.BufferAttribute;
   const index = geo.getIndex();
@@ -2842,270 +2393,6 @@ export function createDoubleSidedCoinGeometry(
   uv.needsUpdate = true;
   return geo;
 }
-
-// =============================================================================
-// 5. CUSTOM GLSL OPTICAL SHADERS (MOONSTONE, LABRADORITE, DICHROIC, RUBY)
-// =============================================================================
-
-function applyMoonstoneAdularescenceShader(mat: THREE.MeshPhysicalMaterial): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        varying vec3 vObjPos;
-        varying vec3 vObjNormal;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;
-        varying vec3 vObjView;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        vObjPos = position;
-        vObjNormal = normalize(normal);
-        vec4 wp = modelMatrix * vec4(transformed, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNorm = normalize(mat3(modelMatrix) * normal);
-        vec3 vw = normalize(cameraPosition - wp.xyz);
-        vObjView = normalize(transpose(mat3(modelMatrix)) * vw);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        varying vec3 vObjPos;
-        varying vec3 vObjNormal;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;
-        varying vec3 vObjView;
-
-        float msHash(vec3 p) {
-          p = fract(p * 0.3183099 + 0.1);
-          p *= 17.0;
-          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-        }
-        float msNoise(vec3 x) {
-          vec3 i = floor(x);
-          vec3 f = fract(x);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(mix(msHash(i + vec3(0,0,0)), msHash(i + vec3(1,0,0)), f.x),
-                mix(msHash(i + vec3(0,1,0)), msHash(i + vec3(1,1,0)), f.x), f.y),
-            mix(mix(msHash(i + vec3(0,0,1)), msHash(i + vec3(1,0,1)), f.x),
-                mix(msHash(i + vec3(0,1,1)), msHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-        }`,
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-        vec3 Vw = normalize(cameraPosition - vWorldPos);
-        vec3 Nw = normalize(vWorldNorm);
-        float ndv = clamp(dot(Nw, Vw), 0.0, 1.0);
-
-        vec3 innerP = vObjPos - normalize(vObjView) * 0.22;
-        float n1 = msNoise(innerP * 3.4);
-        float n2 = msNoise(innerP * 6.8 + vec3(1.8, -2.2, 2.7));
-        float fractureLine = pow(1.0 - abs(sin((innerP.x * 4.4 + innerP.y * 5.2 - innerP.z * 3.4) + n1 * 3.2)), 4.0);
-
-        vec3 schillerAxis = normalize(vec3(-0.28, 0.36, 0.89));
-        vec3 nPerturbed = normalize(Nw + vec3(n1 - 0.5, n2 - 0.5, 0.0) * 0.26);
-        float mainBillow = pow(clamp(dot(nPerturbed, schillerAxis), 0.0, 1.0), 4.2);
-        float secondaryArc = pow(clamp(1.0 - abs(ndv - (0.48 + (n1 - 0.5) * 0.28)) * 2.5, 0.0, 1.0), 2.8);
-        float rimHalo = pow(1.0 - ndv, 2.2);
-
-        float inkMask = smoothstep(0.24, 0.52, dot(diffuseColor.rgb, vec3(0.333)));
-
-        vec3 deepMoonBlue = vec3(0.06, 0.48, 1.15);
-        vec3 electricIce  = vec3(0.24, 0.88, 1.38);
-        vec3 pearlWhite   = vec3(0.95, 0.99, 1.18);
-        vec3 lunarViolet  = vec3(0.58, 0.44, 1.22);
-
-        vec3 schiller = deepMoonBlue * secondaryArc * 1.35
-                      + electricIce * mainBillow * 1.65
-                      + pearlWhite * pow(mainBillow, 2.6) * 0.75
-                      + electricIce * fractureLine * (0.45 + 0.65 * mainBillow) * 0.82
-                      + lunarViolet * rimHalo * (0.55 + 0.45 * n2);
-
-        diffuseColor.rgb *= mix(vec3(0.54, 0.62, 0.76), vec3(1.06, 1.10, 1.16), clamp(mainBillow + secondaryArc * 0.55, 0.0, 1.0));
-        totalEmissiveRadiance += schiller * 1.08 * inkMask;`,
-      );
-  };
-  mat.customProgramCacheKey = () => "spellwake-moonstone-adularescence-v2";
-}
-
-function applyLabradoriteShader(mat: THREE.MeshPhysicalMaterial): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        varying vec3 vObjPos;
-        varying vec3 vObjNormal;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        vObjPos = position;
-        vObjNormal = normalize(normal);
-        vec4 wp = modelMatrix * vec4(transformed, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNorm = normalize(mat3(modelMatrix) * normal);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        varying vec3 vObjPos;
-        varying vec3 vObjNormal;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;
-
-        float lbHash(vec3 p) {
-          p = fract(p * 0.3183099 + 0.1);
-          p *= 17.0;
-          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-        }
-        float lbNoise(vec3 x) {
-          vec3 i = floor(x);
-          vec3 f = fract(x);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(mix(lbHash(i + vec3(0,0,0)), lbHash(i + vec3(1,0,0)), f.x),
-                mix(lbHash(i + vec3(0,1,0)), lbHash(i + vec3(1,1,0)), f.x), f.y),
-            mix(mix(lbHash(i + vec3(0,0,1)), lbHash(i + vec3(1,0,1)), f.x),
-                mix(lbHash(i + vec3(0,1,1)), lbHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-        }`,
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-        vec3 Vw = normalize(cameraPosition - vWorldPos);
-        vec3 Nw = normalize(vWorldNorm);
-
-        float warp = lbNoise(vObjPos * 2.4) * 0.42;
-        float twinCoord = dot(vObjPos, normalize(vec3(0.75, 0.55, -0.36))) + warp * 0.18;
-        float fineLamellae = 0.84 + 0.16 * sin(twinCoord * 72.0);
-        float crystalPlate = smoothstep(0.28, 0.78, lbNoise(vec3(twinCoord * 3.8, vObjPos.y * 2.2, vObjPos.z * 2.2)));
-        float hairline = smoothstep(0.008, 0.026, abs(fract(twinCoord * 2.2 + 0.15) - 0.5));
-
-        vec3 tealAxis  = normalize(vec3(-0.34, 0.24, 0.91));
-        vec3 goldAxis  = normalize(vec3( 0.42, 0.42, 0.80));
-        vec3 blueAxis  = normalize(vec3(-0.48, -0.34, 0.81));
-
-        float fTeal = pow(clamp(dot(Nw, tealAxis), 0.0, 1.0), 5.8) * (0.42 + 0.58 * crystalPlate);
-        float fGold = pow(clamp(dot(Nw, goldAxis), 0.0, 1.0), 7.5) * smoothstep(0.36, 0.80, lbNoise(vObjPos * 3.2));
-        float fBlue = pow(clamp(dot(Nw, blueAxis), 0.0, 1.0), 5.2) * (0.55 + 0.45 * fineLamellae);
-
-        float stoneMask = 1.0 - smoothstep(0.28, 0.52, dot(diffuseColor.rgb, vec3(0.333)));
-
-        vec3 cPeacock = vec3(0.00, 0.94, 0.84);
-        vec3 cCobalt  = vec3(0.04, 0.44, 1.08);
-        vec3 cGold    = vec3(1.22, 0.78, 0.08);
-
-        vec3 flash = (cPeacock * fTeal * 1.50 + cGold * fGold * 1.85 + cCobalt * fBlue * 1.15)
-                   * fineLamellae * (0.68 + 0.32 * hairline);
-
-        totalEmissiveRadiance += flash * stoneMask;`,
-      );
-  };
-  mat.customProgramCacheKey = () => "spellwake-labradorite-flash-v2";
-}
-
-function applyDichroicShader(mat: THREE.MeshPhysicalMaterial, boost = 1.0): void {
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying vec3 vWorldPosD;\nvarying vec3 vWorldNormD;",
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        vWorldPosD = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vWorldNormD = normalize(mat3(modelMatrix) * normal);`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying vec3 vWorldPosD;\nvarying vec3 vWorldNormD;",
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-        vec3 Vd = normalize(cameraPosition - vWorldPosD);
-        vec3 Nd = normalize(vWorldNormD);
-        float ndv = clamp(dot(Nd, Vd), 0.0, 1.0);
-        float shift = (1.0 - ndv) * 2.8 + dot(Nd, vec3(0.45, 0.55, 0.25)) * 1.4;
-        vec3 emerald = vec3(0.06, 0.95, 0.68);
-        vec3 cyan    = vec3(0.12, 0.78, 1.15);
-        vec3 violet  = vec3(0.74, 0.34, 1.18);
-        vec3 rose    = vec3(1.15, 0.56, 0.76);
-        vec3 c1 = mix(emerald, cyan, smoothstep(0.0, 1.1, shift));
-        vec3 c2 = mix(violet, rose, smoothstep(1.2, 2.5, shift));
-        vec3 prismCol = mix(c1, c2, smoothstep(0.7, 2.1, shift));
-        float fres = pow(1.0 - ndv, 1.85);
-        float inkMask = 1.0 - smoothstep(0.62, 0.88, dot(diffuseColor.rgb, vec3(0.333)));
-        totalEmissiveRadiance += prismCol * (0.28 + fres * 1.18) * ${boost.toFixed(2)} * (0.35 + 0.65 * inkMask);`,
-      );
-  };
-  mat.customProgramCacheKey = () => `spellwake-dichroic-prism-v1-${boost.toFixed(2)}`;
-}
-
-function createRubyCoreMaterial(): THREE.MeshPhysicalMaterial {
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0x5a000d),
-    emissive: new THREE.Color(0x280005),
-    emissiveIntensity: 0.75,
-    roughness: 0.06,
-    metalness: 0.14,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    flatShading: true,
-  });
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNorm;",
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vWorldNorm = normalize(mat3(modelMatrix) * normal);`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNorm;",
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-        vec3 Vw = normalize(cameraPosition - vWorldPos);
-        vec3 Nw = normalize(vWorldNorm);
-        float ndv = clamp(dot(Nw, Vw), 0.0, 1.0);
-        vec3 keyDir = normalize(vec3(-0.45, 0.65, 0.60));
-        float facetGlint = pow(clamp(dot(Nw, keyDir), 0.0, 1.0), 4.0);
-        float heart = pow(ndv, 2.2);
-        float rim = pow(1.0 - ndv, 3.0);
-        totalEmissiveRadiance += vec3(1.55, 0.015, 0.055) * heart * 0.95
-                               + vec3(2.15, 0.04, 0.09) * facetGlint * 1.15
-                               + vec3(0.95, 0.01, 0.04) * rim * 0.65;`,
-      );
-  };
-  mat.customProgramCacheKey = () => "spellwake-ruby-core-v2";
-  return mat;
-}
-
-// =============================================================================
-// 6. HOLLOW METAL CAGES, LIVING FLAME, LIQUID CORE, & ASTROLABE MECHANISM
-// =============================================================================
 
 type ResourceTracker = {
   geos: THREE.BufferGeometry[];
@@ -3155,1117 +2442,9 @@ function createResourceTracker(): ResourceTracker {
   };
 }
 
-function createOrientedStrut(
-  pA: THREE.Vector3,
-  pB: THREE.Vector3,
-  radiusTop: number,
-  radiusBot: number,
-  radialSegs = 6,
-): THREE.BufferGeometry {
-  const dir = new THREE.Vector3().subVectors(pB, pA);
-  const len = dir.length();
-  const geo = new THREE.CylinderGeometry(radiusTop, radiusBot, len, radialSegs, 1, false);
-  const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
-  const quat = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    dir.clone().normalize(),
-  );
-  const mat = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1));
-  geo.applyMatrix4(mat);
-  const nonIndexed = geo.toNonIndexed();
-  geo.dispose();
-  return nonIndexed;
-}
-
-function createHollowNumeralTexture(
-  num: number,
-  fgColor: string,
-  rimColor: string,
-  style: "filigree" | "astrolabe",
-  face20Emblem: Dice3DEmblemKind | null,
-  accentColor: string | null,
-): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 160;
-  c.height = 160;
-  const ctx = c.getContext("2d")!;
-  ctx.clearRect(0, 0, 160, 160);
-
-  ctx.save();
-  if (style === "filigree") {
-    ctx.fillStyle = "rgba(12, 9, 10, 0.94)";
-    ctx.beginPath();
-    ctx.arc(80, 80, 56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = rimColor;
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(255, 244, 212, 0.65)";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(80, 80, 47, 0, Math.PI * 2);
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = "rgba(14, 18, 26, 0.95)";
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const r = 56;
-      const px = 80 + Math.cos(a) * r;
-      const py = 80 + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = rimColor;
-    ctx.lineWidth = 7;
-    ctx.stroke();
-  }
-
-  if (num === 20 && face20Emblem) {
-    drawD20CrestIcon(ctx, face20Emblem, 80, 80, {
-      fill: fgColor,
-      stroke: "rgba(6, 8, 12, 0.72)",
-      strokeW: 2.0,
-      scale: style === "filigree" ? 0.96 : 0.98,
-      accentFill: accentColor,
-    });
-  } else {
-    const label = String(num);
-    ctx.font = `700 ${num >= 10 ? 58 : 64}px Georgia, "Palatino Linotype", serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = fgColor;
-    ctx.fillText(label, 80, 82);
-    if (num === 6 || num === 9) {
-      ctx.fillRect(66, 114, 28, 5);
-    }
-  }
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-function buildHollowMetalD20Cage(
-  radius: number,
-  primaryMat: THREE.Material,
-  trimMat: THREE.Material,
-  badgeStyle: "filigree" | "astrolabe",
-  face20Emblem: Dice3DEmblemKind,
-  face20Accent: string,
+function createReedNormalTexture(
   track: ResourceTracker,
-): THREE.Group {
-  const group = new THREE.Group();
-  const topo = getIcosahedronTopology(radius);
-  const { verts, faces, faceNumbers, edges } = topo;
-
-  const primaryGeos: THREE.BufferGeometry[] = [];
-  const trimGeos: THREE.BufferGeometry[] = [];
-
-  const strutR = radius * 0.056;
-  for (const e of edges) {
-    primaryGeos.push(createOrientedStrut(verts[e.u]!, verts[e.v]!, strutR, strutR, 6));
-  }
-
-  for (const v of verts) {
-    const rawBoss = new THREE.IcosahedronGeometry(strutR * 1.48, 0);
-    const boss = rawBoss.index ? rawBoss.toNonIndexed() : rawBoss;
-    if (boss !== rawBoss) rawBoss.dispose();
-    boss.translate(v.x, v.y, v.z);
-    trimGeos.push(boss);
-  }
-
-  const fgColor = badgeStyle === "filigree" ? "#f7deab" : "#e8cf97";
-  const rimColor = badgeStyle === "filigree" ? "#d7b77c" : "#c9a66b";
-  const domReady = hasDomCanvas();
-
-  faces.forEach(([a, b, c], fIdx) => {
-    const va = verts[a]!;
-    const vb = verts[b]!;
-    const vc = verts[c]!;
-    const center = new THREE.Vector3()
-      .add(va)
-      .add(vb)
-      .add(vc)
-      .multiplyScalar(1 / 3);
-    const normal = center.clone().normalize();
-    const inset = 0.16;
-    const pa = va.clone().lerp(center, inset);
-    const pb = vb.clone().lerp(center, inset);
-    const pc = vc.clone().lerp(center, inset);
-
-    const railR = radius * 0.022;
-    trimGeos.push(createOrientedStrut(pa, pb, railR, railR, 5));
-    trimGeos.push(createOrientedStrut(pb, pc, railR, railR, 5));
-    trimGeos.push(createOrientedStrut(pc, pa, railR, railR, 5));
-
-    const num = faceNumbers[fIdx]!;
-    const isCrestFace = num === 20;
-
-    const badgePos = center
-      .clone()
-      .lerp(pb.clone().add(pc).multiplyScalar(0.5), isCrestFace ? 0.42 : 0.54);
-    const anchorL = pb.clone().lerp(pc, 0.34);
-    const anchorR = pb.clone().lerp(pc, 0.66);
-    trimGeos.push(
-      createOrientedStrut(anchorL, badgePos, radius * 0.014, radius * 0.014, 4),
-    );
-    trimGeos.push(
-      createOrientedStrut(anchorR, badgePos, radius * 0.014, radius * 0.014, 4),
-    );
-
-    if (domReady) {
-      const localUp = new THREE.Vector3()
-        .subVectors(va, center)
-        .projectOnPlane(normal)
-        .normalize();
-      const localRight = new THREE.Vector3()
-        .crossVectors(localUp, normal)
-        .normalize();
-      const basis = new THREE.Matrix4().makeBasis(localRight, localUp, normal);
-
-      const tex = track.tex(
-        createHollowNumeralTexture(
-          num,
-          fgColor,
-          rimColor,
-          badgeStyle,
-          face20Emblem,
-          face20Accent,
-        ),
-      );
-      const badgeMat = track.mat(
-        new THREE.MeshStandardMaterial({
-          map: tex,
-          alphaTest: 0.45,
-          roughness: 0.32,
-          metalness: 0.42,
-          emissive: new THREE.Color(0x281e10),
-          emissiveIntensity: 0.35,
-          side: THREE.DoubleSide,
-        }),
-      );
-      const badgeSize = radius * (isCrestFace ? 0.35 : 0.29);
-      const badgeGeo = track.geo(new THREE.PlaneGeometry(badgeSize, badgeSize));
-      const badgeMesh = new THREE.Mesh(badgeGeo, badgeMat);
-      badgeMesh.position.copy(badgePos).addScaledVector(normal, radius * 0.018);
-      badgeMesh.quaternion.setFromRotationMatrix(basis);
-      group.add(badgeMesh);
-    }
-  });
-
-  const mergedPrimary = track.geo(mergeGeometries(primaryGeos, false));
-  const mergedTrim = track.geo(mergeGeometries(trimGeos, false));
-  for (const g of primaryGeos) g.dispose();
-  for (const g of trimGeos) g.dispose();
-
-  const primaryMesh = new THREE.Mesh(mergedPrimary, primaryMat);
-  primaryMesh.castShadow = true;
-  primaryMesh.receiveShadow = true;
-  const trimMesh = new THREE.Mesh(mergedTrim, trimMat);
-  trimMesh.castShadow = true;
-  group.add(primaryMesh, trimMesh);
-  return group;
-}
-
-function buildHollowMetalD6Cage(
-  halfSize: number,
-  primaryMat: THREE.Material,
-  trimMat: THREE.Material,
-  track: ResourceTracker,
-): THREE.Group {
-  const group = new THREE.Group();
-  const s = halfSize;
-  const verts = [
-    new THREE.Vector3(-s, -s, s),
-    new THREE.Vector3(s, -s, s),
-    new THREE.Vector3(s, s, s),
-    new THREE.Vector3(-s, s, s),
-    new THREE.Vector3(-s, -s, -s),
-    new THREE.Vector3(s, -s, -s),
-    new THREE.Vector3(s, s, -s),
-    new THREE.Vector3(-s, s, -s),
-  ];
-  const edges: [number, number][] = [
-    [0, 1], [1, 2], [2, 3], [3, 0],
-    [4, 5], [5, 6], [6, 7], [7, 4],
-    [0, 4], [1, 5], [2, 6], [3, 7],
-  ];
-  const primaryGeos: THREE.BufferGeometry[] = [];
-  const trimGeos: THREE.BufferGeometry[] = [];
-  const strutR = halfSize * 0.115;
-
-  for (const [u, v] of edges) {
-    primaryGeos.push(createOrientedStrut(verts[u]!, verts[v]!, strutR, strutR, 6));
-  }
-  for (const v of verts) {
-    const rawCorner = new THREE.OctahedronGeometry(strutR * 1.55, 0);
-    const corner = rawCorner.index ? rawCorner.toNonIndexed() : rawCorner;
-    if (corner !== rawCorner) rawCorner.dispose();
-    corner.translate(v.x, v.y, v.z);
-    trimGeos.push(corner);
-  }
-
-  const faces: [number, number, number, number][] = [
-    [0, 1, 2, 3],
-    [5, 4, 7, 6],
-    [3, 2, 6, 7],
-    [4, 5, 1, 0],
-    [1, 5, 6, 2],
-    [4, 0, 3, 7],
-  ];
-  for (const f of faces) {
-    for (let k = 0; k < 4; k++) {
-      const prev = verts[f[(k + 3) % 4]!]!;
-      const curr = verts[f[k]!]!;
-      const next = verts[f[(k + 1) % 4]!]!;
-      const p1 = curr.clone().lerp(prev, 0.28);
-      const p2 = curr.clone().lerp(next, 0.28);
-      trimGeos.push(
-        createOrientedStrut(p1, p2, halfSize * 0.045, halfSize * 0.045, 5),
-      );
-    }
-  }
-
-  const mergedPrimary = track.geo(mergeGeometries(primaryGeos, false));
-  const mergedTrim = track.geo(mergeGeometries(trimGeos, false));
-  for (const g of primaryGeos) g.dispose();
-  for (const g of trimGeos) g.dispose();
-
-  group.add(new THREE.Mesh(mergedPrimary, primaryMat));
-  group.add(new THREE.Mesh(mergedTrim, trimMat));
-  return group;
-}
-
-type EmberSeed = {
-  phase: number;
-  radius: number;
-  angle: number;
-  spin: number;
-  s: number;
-};
-
-type LivingFlameRig = {
-  group: THREE.Group;
-  phaseUniform: { value: number };
-  updateEmbers(t: number): void;
-};
-
-function createLivingFlameCore(
-  scale: number,
-  track: ResourceTracker,
-): LivingFlameRig {
-  const group = new THREE.Group();
-  const phaseUniform = { value: 0 };
-
-  const makeFlameTongue = (
-    rad: number,
-    height: number,
-    twist: number,
-    phaseOffset: number,
-    yOff: number,
-    erodeStrength: number,
-    isHeart: boolean,
-  ): THREE.Mesh => {
-    const geo = track.geo(new THREE.SphereGeometry(1, 20, 24));
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      const z = pos.getZ(i);
-      const t = (y + 1) * 0.5;
-      const taper =
-        Math.pow(Math.max(0.0, 1.0 - t), 0.88) *
-        Math.sin(Math.pow(t, 0.45) * Math.PI);
-      const ang = Math.atan2(z, x) + t * twist;
-      const r = Math.hypot(x, z) * taper * rad * 1.25;
-      const rib = 1.0 + 0.22 * Math.sin(ang * 3.0 + t * 5.0);
-      pos.setXYZ(
-        i,
-        Math.cos(ang) * r * rib,
-        (t - 0.44) * height + yOff,
-        Math.sin(ang) * r * rib,
-      );
-    }
-    geo.computeVertexNormals();
-
-    const mat = track.mat(
-      new THREE.ShaderMaterial({
-        uniforms: {
-          uPhase: phaseUniform,
-          uOffset: { value: phaseOffset },
-          uErode: { value: erodeStrength },
-          uIsHeart: { value: isHeart ? 1.0 : 0.0 },
-        },
-        side: THREE.DoubleSide,
-        transparent: false,
-        vertexShader: `
-          uniform float uPhase;
-          uniform float uOffset;
-          varying vec3 vLocal;
-          varying vec3 vNorm;
-          varying vec3 vWorldPos;
-          varying float vH;
-          void main() {
-            vec3 p = position;
-            float h = clamp((p.y + 0.34) / 0.68, 0.0, 1.0);
-            vH = h;
-            float swayX = sin(uPhase * 2.0 + h * 5.2 + uOffset) * 0.075 * h * h
-                        + cos(uPhase * 3.0 - h * 7.0 + uOffset) * 0.032 * h;
-            float swayZ = cos(uPhase * 2.0 + h * 4.8 + uOffset * 1.4) * 0.075 * h * h;
-            p.x += swayX;
-            p.z += swayZ;
-            vLocal = p;
-            vNorm = normalize(mat3(modelMatrix) * normal);
-            vec4 wp = modelMatrix * vec4(p, 1.0);
-            vWorldPos = wp.xyz;
-            gl_Position = projectionMatrix * viewMatrix * wp;
-          }
-        `,
-        fragmentShader: `
-          uniform float uPhase;
-          uniform float uOffset;
-          uniform float uErode;
-          uniform float uIsHeart;
-          varying vec3 vLocal;
-          varying vec3 vNorm;
-          varying vec3 vWorldPos;
-          varying float vH;
-
-          float flameTurb(vec3 p, float ph) {
-            float v = 0.0;
-            v += sin(p.x * 11.0 + sin(p.y * 10.0 - ph * 2.0 + uOffset) * 1.9) * 0.36;
-            v += cos(p.z * 11.5 + cos(p.y * 12.0 - ph * 3.0 - uOffset) * 1.7) * 0.36;
-            v += sin((p.x - p.z) * 14.0 - p.y * 15.0 + ph * 4.0) * 0.28;
-            return v * 0.5 + 0.5;
-          }
-
-          void main() {
-            float turb = flameTurb(vLocal * 2.2, uPhase);
-            float cut = (vH * 0.96 + (1.0 - turb) * 0.62) * uErode;
-            if (cut > 0.84) discard;
-
-            vec3 Vw = normalize(cameraPosition - vWorldPos);
-            float ndv = abs(dot(normalize(vNorm), Vw));
-
-            float heat = clamp((1.0 - vH * 0.90) * 0.58 + ndv * 0.30 + turb * 0.24 + uIsHeart * 0.28, 0.0, 1.0);
-            vec3 cDeepRed = vec3(1.55, 0.02, 0.002);
-            vec3 cOrange  = vec3(3.10, 0.38, 0.008);
-            vec3 cAmber   = vec3(3.80, 1.20, 0.03);
-            vec3 cCore    = vec3(4.20, 2.95, 0.48);
-
-            vec3 col = mix(cDeepRed, cOrange, smoothstep(0.08, 0.38, heat));
-            col = mix(col, cAmber, smoothstep(0.38, 0.72, heat));
-            col = mix(col, cCore, smoothstep(0.74, 0.98, heat));
-            gl_FragColor = vec4(col, 1.0);
-          }
-        `,
-      }),
-    );
-
-    return new THREE.Mesh(geo, mat);
-  };
-
-  group.add(makeFlameTongue(0.21 * scale, 0.62 * scale, 1.4, 0.0, -0.06 * scale, 0.12, true));
-  for (let i = 0; i < 4; i++) {
-    const ang = (i / 4) * Math.PI * 2 + 0.4;
-    const tongue = makeFlameTongue(
-      0.18 * scale,
-      0.84 * scale,
-      2.5 * (i % 2 === 0 ? 1 : -1),
-      ang,
-      -0.01 * scale,
-      1.12,
-      false,
-    );
-    tongue.position.set(Math.cos(ang) * 0.065 * scale, 0, Math.sin(ang) * 0.065 * scale);
-    tongue.rotation.y = ang;
-    group.add(tongue);
-  }
-
-  const emberCount = scale > 0.7 ? 42 : 18;
-  const emberGeo = track.geo(new THREE.OctahedronGeometry(0.028 * scale, 0));
-  const emberMat = track.mat(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.35, 0.14) }),
-  );
-  const embers = new THREE.InstancedMesh(emberGeo, emberMat, emberCount);
-  const rand = mulberry32(scale > 0.7 ? 601 : 602);
-  const seeds: EmberSeed[] = [];
-  for (let i = 0; i < emberCount; i++) {
-    seeds.push({
-      phase: rand() * Math.PI * 2,
-      radius: (0.18 + rand() * 0.28) * scale,
-      angle: rand() * Math.PI * 2,
-      spin: (rand() > 0.5 ? 1 : -1) * (1 + Math.floor(rand() * 2)),
-      s: 0.55 + rand() * 0.9,
-    });
-  }
-  group.add(embers);
-
-  const dummy = new THREE.Object3D();
-  return {
-    group,
-    phaseUniform,
-    updateEmbers(t: number): void {
-      for (let i = 0; i < seeds.length; i++) {
-        const sd = seeds[i]!;
-        const u = ((t / (Math.PI * 2) + sd.phase / (Math.PI * 2)) % 1.0 + 1.0) % 1.0;
-        const y = (u - 0.5) * 0.88 * scale;
-        const r = sd.radius * (1.0 - Math.abs(u - 0.5) * 0.65);
-        const a = sd.angle + t * sd.spin;
-        const env = Math.sin(u * Math.PI);
-        dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-        dummy.rotation.set(t * 2 + sd.phase, t * 3, 0);
-        dummy.scale.setScalar(sd.s * env);
-        dummy.updateMatrix();
-        embers.setMatrixAt(i, dummy.matrix);
-      }
-      embers.instanceMatrix.needsUpdate = true;
-    },
-  };
-}
-
-type FlakeSeed = {
-  pos: THREE.Vector3;
-  rx: number;
-  ry: number;
-  rz: number;
-  spin: number;
-  s: number;
-};
-
-type LiquidCoreRig = {
-  group: THREE.Group;
-  phaseUniform: { value: number };
-  updateFlakes(t: number): void;
-};
-
-function createStormglassLiquidCore(
-  scale: number,
-  heartRgb: [number, number, number],
-  track: ResourceTracker,
-): LiquidCoreRig {
-  const group = new THREE.Group();
-  const phaseUniform = { value: 0 };
-
-  const nebulaMat = track.mat(
-    new THREE.ShaderMaterial({
-      uniforms: { uPhase: phaseUniform },
-      side: THREE.DoubleSide,
-      transparent: false,
-      vertexShader: `
-        varying vec2 vUv;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;
-        void main() {
-          vUv = uv;
-          vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
-          vWorldNorm = normalize(mat3(modelMatrix) * normal);
-          gl_Position = projectionMatrix * viewMatrix * vec4(vWorldPos, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform float uPhase;
-        varying vec2 vUv;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;
-        void main() {
-          float wave = sin(vUv.x * 18.8495 - uPhase * 2.0 + sin(vUv.y * 6.2831 + uPhase) * 1.4) * 0.5 + 0.5;
-          float wisp = sin(vUv.x * 31.4159 + uPhase * 3.0) * cos(vUv.y * 12.566 - uPhase * 2.0);
-          float edge = sin(vUv.x * 3.14159);
-          if (edge * (0.65 + 0.35 * wave) + wisp * 0.18 < 0.24) discard;
-
-          vec3 Vw = normalize(cameraPosition - vWorldPos);
-          float fres = 1.0 - abs(dot(normalize(vWorldNorm), Vw));
-
-          vec3 cDeep   = vec3(0.08, 0.24, 0.85);
-          vec3 cCyan   = vec3(0.14, 1.35, 1.35);
-          vec3 cViolet = vec3(0.75, 0.34, 1.35);
-          vec3 cStar   = vec3(1.65, 1.95, 2.25);
-
-          vec3 col = mix(cDeep, cCyan, smoothstep(0.2, 0.78, wave));
-          col = mix(col, cViolet, smoothstep(0.3, 0.9, fres));
-          col += cStar * pow(wave * edge, 4.0) * 0.65;
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    }),
-  );
-
-  for (let r = 0; r < 3; r++) {
-    const pts: THREE.Vector3[] = [];
-    const baseAng = (r / 3) * Math.PI * 2;
-    const steps = 32;
-    for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      const ang = baseAng + u * Math.PI * 2.4;
-      const rad = (0.12 + 0.24 * Math.sin(u * Math.PI)) * scale;
-      const y = (u - 0.5) * 0.78 * scale;
-      pts.push(new THREE.Vector3(Math.cos(ang) * rad, y, Math.sin(ang) * rad));
-    }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const tube = track.geo(
-      new THREE.TubeGeometry(curve, 40, (0.048 - r * 0.006) * scale, 8, false),
-    );
-    group.add(new THREE.Mesh(tube, nebulaMat));
-  }
-
-  const heart = new THREE.Mesh(
-    track.geo(new THREE.IcosahedronGeometry(0.13 * scale, 1)),
-    track.mat(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(heartRgb[0], heartRgb[1], heartRgb[2]),
-      }),
-    ),
-  );
-  group.add(heart);
-
-  const flakeCount = scale > 0.7 ? 230 : 92;
-  const hexGeo = track.geo(
-    new THREE.CylinderGeometry(0.036 * scale, 0.036 * scale, 0.005 * scale, 6),
-  );
-  const flakeMat = track.mat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.96,
-      roughness: 0.1,
-      emissive: new THREE.Color(0x2d4a5e),
-      emissiveIntensity: 0.55,
-    }),
-  );
-  const flakes = new THREE.InstancedMesh(hexGeo, flakeMat, flakeCount);
-  const rand = mulberry32(scale > 0.7 ? 701 : 702);
-  const seeds: FlakeSeed[] = [];
-  const palette = [
-    new THREE.Color(0xffe074),
-    new THREE.Color(0xffc940),
-    new THREE.Color(0xffe994),
-    new THREE.Color(0x5ef6ff),
-    new THREE.Color(0xbceeff),
-    new THREE.Color(0xa68cff),
-  ];
-
-  for (let i = 0; i < flakeCount; i++) {
-    const u = rand();
-    const v = rand();
-    const theta = u * Math.PI * 2;
-    const phi = Math.acos(2 * v - 1);
-    const r = (0.17 + Math.cbrt(rand()) * 0.39) * scale;
-    const pos = new THREE.Vector3(
-      r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi),
-      r * Math.sin(phi) * Math.sin(theta),
-    );
-    seeds.push({
-      pos,
-      rx: rand() * Math.PI * 2,
-      ry: rand() * Math.PI * 2,
-      rz: rand() * Math.PI * 2,
-      spin: (rand() > 0.5 ? 1 : -1) * (1 + Math.floor(rand() * 2)),
-      s: 0.55 + rand() * 0.85,
-    });
-    flakes.setColorAt(i, palette[Math.floor(rand() * palette.length)]!);
-  }
-  if (flakes.instanceColor) flakes.instanceColor.needsUpdate = true;
-  group.add(flakes);
-
-  const dummy = new THREE.Object3D();
-  return {
-    group,
-    phaseUniform,
-    updateFlakes(t: number): void {
-      for (let i = 0; i < seeds.length; i++) {
-        const sd = seeds[i]!;
-        const swirlAng = t * 0.5 * (sd.spin > 0 ? 1 : -1);
-        const cosA = Math.cos(swirlAng);
-        const sinA = Math.sin(swirlAng);
-        const px = sd.pos.x * cosA - sd.pos.z * sinA;
-        const pz = sd.pos.x * sinA + sd.pos.z * cosA;
-        const py = sd.pos.y + Math.sin(t + sd.rx) * 0.025;
-        dummy.position.set(px, py, pz);
-        dummy.rotation.set(sd.rx + t * sd.spin, sd.ry + t * 2, sd.rz);
-        dummy.scale.setScalar(sd.s);
-        dummy.updateMatrix();
-        flakes.setMatrixAt(i, dummy.matrix);
-      }
-      flakes.instanceMatrix.needsUpdate = true;
-    },
-  };
-}
-
-type AstrolabeRig = {
-  group: THREE.Group;
-  rings: THREE.Group[];
-  star: THREE.Group;
-};
-
-function createAstrolabeMechanism(
-  scale: number,
-  ringCount: number,
-  variant: "sapphire-astrolabe" | "amethyst-astrolabe",
-  track: ResourceTracker,
-): AstrolabeRig {
-  const group = new THREE.Group();
-  const isAmethyst = variant === "amethyst-astrolabe";
-
-  const brassMat = track.mat(
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color(isAmethyst ? 0xf2d99a : 0xf0cc7c),
-      metalness: 0.96,
-      roughness: 0.18,
-    }),
-  );
-  const darkBrassMat = track.mat(
-    new THREE.MeshStandardMaterial({
-      color: new THREE.Color(isAmethyst ? 0xd2dce8 : 0xc29b54),
-      metalness: 0.94,
-      roughness: 0.24,
-    }),
-  );
-
-  const radii =
-    ringCount === 3
-      ? [0.56 * scale, 0.44 * scale, 0.31 * scale]
-      : [0.27 * scale, 0.19 * scale];
-  const rings: THREE.Group[] = [];
-
-  radii.forEach((rad, idx) => {
-    const ringGroup = new THREE.Group();
-    const tubeR = (0.033 - idx * 0.004) * scale;
-    const torusGeo = track.geo(new THREE.TorusGeometry(rad, tubeR, 8, 42));
-    ringGroup.add(new THREE.Mesh(torusGeo, idx % 2 === 0 ? brassMat : darkBrassMat));
-
-    const tickCount = 12 - idx * 2;
-    const tickGeos: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < tickCount; k++) {
-      const a = (k / tickCount) * Math.PI * 2;
-      const isCardinal = k % 3 === 0;
-      const rawTick = new THREE.BoxGeometry(
-        (isCardinal ? 0.044 : 0.025) * scale,
-        (isCardinal ? 0.024 : 0.015) * scale,
-        tubeR * 2.2,
-      );
-      const tick = rawTick.toNonIndexed();
-      rawTick.dispose();
-      tick.rotateZ(a);
-      tick.translate(
-        Math.cos(a) * (rad + tubeR * 0.7),
-        Math.sin(a) * (rad + tubeR * 0.7),
-        0,
-      );
-      tickGeos.push(tick);
-    }
-    const mergedTicks = track.geo(mergeGeometries(tickGeos, false));
-    for (const g of tickGeos) g.dispose();
-    ringGroup.add(new THREE.Mesh(mergedTicks, brassMat));
-
-    const pinLen = 0.06 * scale;
-    const pinGeo = track.geo(
-      new THREE.CylinderGeometry(tubeR * 0.5, tubeR * 0.5, pinLen, 6),
-    );
-    for (const sign of [-1, 1]) {
-      const pin = new THREE.Mesh(pinGeo, brassMat);
-      pin.position.set(sign * (rad - tubeR * 1.4), 0, 0);
-      pin.rotation.z = Math.PI / 2;
-      ringGroup.add(pin);
-    }
-
-    group.add(ringGroup);
-    rings.push(ringGroup);
-  });
-
-  const starGroup = new THREE.Group();
-  const crystalMat = track.mat(
-    new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(isAmethyst ? 0x9b30ff : 0x1f8aff),
-      emissive: new THREE.Color(isAmethyst ? 0xd27cff : 0x3bc8ff),
-      emissiveIntensity: 2.5,
-      roughness: 0.06,
-      metalness: 0.12,
-      clearcoat: 1.0,
-      flatShading: true,
-    }),
-  );
-  const coreCrystal = new THREE.Mesh(
-    track.geo(new THREE.OctahedronGeometry(0.17 * scale, 0)),
-    crystalMat,
-  );
-  starGroup.add(coreCrystal);
-
-  const spikeMat = track.mat(
-    new THREE.MeshBasicMaterial({
-      color: isAmethyst
-        ? new THREE.Color(2.2, 1.4, 3.2)
-        : new THREE.Color(1.4, 2.4, 3.2),
-    }),
-  );
-  const spikeGeo = track.geo(new THREE.OctahedronGeometry(0.062 * scale, 0));
-  for (const rot of [
-    [0, 0, 0],
-    [Math.PI / 2, 0, 0],
-    [0, 0, Math.PI / 2],
-  ] as const) {
-    const spike = new THREE.Mesh(spikeGeo, spikeMat);
-    spike.scale.set(0.48, 3.4, 0.48);
-    spike.rotation.set(rot[0], rot[1], rot[2]);
-    starGroup.add(spike);
-  }
-  group.add(starGroup);
-  return { group, rings, star: starGroup };
-}
-
-// =============================================================================
-// 7. DOUBLE-SIDED D2 COIN BUILDER (THEMED HEADS + SPELLWAKE LOGO TAILS)
-// =============================================================================
-
-function drawThemedHeadsEmblem(
-  ctx: CanvasRenderingContext2D,
-  emblemType: Dice3DEmblemKind,
-  cx: number,
-  cy: number,
-  color: string,
-  accentColor: string | null = null,
-  scale = 1.0,
-): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-
-  const drawLaurelFrame = (radius = 152, leafCount = 7): void => {
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.scale(side, 1);
-      ctx.lineWidth = 7.2;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(0, 4, radius, Math.PI * 0.43, -Math.PI * 0.34, true);
-      ctx.stroke();
-
-      for (let i = 0; i < leafCount; i++) {
-        const ang = Math.PI * 0.35 - i * ((Math.PI * 0.66) / (leafCount - 1));
-        const lx = Math.cos(ang) * radius;
-        const ly = 4 + Math.sin(ang) * radius;
-        const tangent = ang - Math.PI * 0.5;
-        const leafLen = 27 - i * 1.0;
-        const leafWid = 10.2 - i * 0.3;
-        for (const dir of [-1, 1]) {
-          ctx.save();
-          ctx.translate(lx, ly);
-          ctx.rotate(tangent + dir * 0.56);
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(leafLen * 0.45, -leafWid, leafLen, 0);
-          ctx.quadraticCurveTo(leafLen * 0.45, leafWid, 0, 0);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-      }
-      ctx.restore();
-    }
-    ctx.beginPath();
-    ctx.moveTo(0, radius - 6);
-    ctx.lineTo(13, radius + 6);
-    ctx.lineTo(0, radius + 18);
-    ctx.lineTo(-13, radius + 6);
-    ctx.closePath();
-    ctx.fill();
-  };
-
-  const drawCrown = (yPos: number, s = 1.0): void => {
-    ctx.save();
-    ctx.translate(0, yPos);
-    ctx.scale(s, s);
-    ctx.beginPath();
-    ctx.moveTo(-46, 20);
-    ctx.lineTo(-56, -20);
-    ctx.lineTo(-24, 2);
-    ctx.lineTo(0, -36);
-    ctx.lineTo(24, 2);
-    ctx.lineTo(56, -20);
-    ctx.lineTo(46, 20);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillRect(-48, 24, 96, 11);
-    for (const [px, py, pr] of [
-      [-56, -25, 6.2],
-      [0, -42, 7.8],
-      [56, -25, 6.2],
-    ] as const) {
-      ctx.beginPath();
-      ctx.arc(px, py, pr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  };
-
-  const drawStarburst = (
-    yPos: number,
-    rays: number,
-    longR: number,
-    shortR: number,
-    longW: number,
-    shortW: number,
-    centerR: number,
-  ): void => {
-    ctx.save();
-    ctx.translate(0, yPos);
-    for (let i = 0; i < rays; i++) {
-      ctx.save();
-      ctx.rotate((i * Math.PI * 2) / rays);
-      const isCard = i % 2 === 0;
-      const len = isCard ? longR : shortR;
-      const wid = isCard ? longW : shortW;
-      ctx.beginPath();
-      ctx.moveTo(0, -len);
-      ctx.lineTo(wid, -wid * 0.5);
-      ctx.lineTo(0, 0);
-      ctx.lineTo(-wid, -wid * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.beginPath();
-    ctx.arc(0, 0, centerR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
-
-  if (emblemType === "lunar-crescent") {
-    ctx.lineWidth = 5.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 158, -Math.PI * 0.82, Math.PI * 0.82, false);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(-10, 0, 116, -Math.PI * 0.62, Math.PI * 0.62, true);
-    ctx.arc(38, 0, 96, Math.PI * 0.48, -Math.PI * 0.48, false);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.save();
-    ctx.translate(46, -4);
-    drawStarburst(0, 8, 66, 36, 13, 8, 16);
-    ctx.restore();
-
-    for (const [sx, sy, sr] of [
-      [86, -86, 14],
-      [92, 74, 11],
-      [-126, -82, 10],
-    ] as const) {
-      ctx.save();
-      ctx.translate(sx, sy);
-      drawStarburst(0, 4, sr, sr, sr * 0.34, sr * 0.34, sr * 0.28);
-      ctx.restore();
-    }
-  } else if (emblemType === "relic-star") {
-    ctx.lineWidth = 7.0;
-    ctx.beginPath();
-    ctx.arc(0, 0, 152, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.lineWidth = 4.0;
-    ctx.beginPath();
-    ctx.arc(0, 0, 118, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let i = 0; i < 8; i++) {
-      ctx.save();
-      ctx.rotate((i * Math.PI) / 4);
-      ctx.beginPath();
-      ctx.moveTo(0, -166);
-      ctx.lineTo(10, -152);
-      ctx.lineTo(0, -138);
-      ctx.lineTo(-10, -152);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    drawStarburst(0, 8, 134, 86, 22, 13, 30);
-    if (accentColor) {
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.arc(0, 0, 14, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (emblemType === "sovereign-crown") {
-    drawLaurelFrame(154, 6);
-    drawCrown(-34, 1.38);
-    ctx.save();
-    ctx.translate(0, 62);
-    ctx.fillStyle = accentColor ?? color;
-    ctx.beginPath();
-    ctx.moveTo(0, -48);
-    ctx.lineTo(36, 0);
-    ctx.lineTo(0, 48);
-    ctx.lineTo(-36, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.restore();
-  } else if (emblemType === "flame-crest") {
-    ctx.lineWidth = 6.5;
-    ctx.beginPath();
-    ctx.arc(0, 6, 154, Math.PI * 0.14, Math.PI * 0.86, false);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 6, 154, -Math.PI * 0.86, -Math.PI * 0.14, false);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(0, -144);
-    ctx.bezierCurveTo(36, -86, 72, -32, 60, 44);
-    ctx.bezierCurveTo(50, 96, 24, 128, 0, 138);
-    ctx.bezierCurveTo(-24, 128, -50, 96, -60, 44);
-    ctx.bezierCurveTo(-72, -32, -36, -86, 0, -144);
-    ctx.closePath();
-    ctx.fill();
-
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.scale(side, 1);
-      ctx.beginPath();
-      ctx.moveTo(58, 96);
-      ctx.bezierCurveTo(118, 66, 134, -8, 98, -74);
-      ctx.bezierCurveTo(100, -24, 84, 14, 58, 36);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    if (accentColor) {
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.moveTo(0, -46);
-      ctx.bezierCurveTo(22, 2, 26, 48, 0, 86);
-      ctx.bezierCurveTo(-26, 48, -22, 2, 0, -46);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (emblemType === "nebula-sunburst") {
-    ctx.save();
-    ctx.rotate(-0.42);
-    ctx.lineWidth = 6.5;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 156, 62, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.rotate(0.84);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 156, 62, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    drawStarburst(0, 12, 138, 78, 16, 9, 32);
-    if (accentColor) {
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (emblemType === "astrolabe-star") {
-    ctx.lineWidth = 9.0;
-    ctx.beginPath();
-    ctx.arc(0, 0, 154, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 5.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 114, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 5.0;
-    ctx.beginPath();
-    ctx.arc(0, -18, 88, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let i = 0; i < 12; i++) {
-      ctx.save();
-      ctx.rotate((i * Math.PI * 2) / 12);
-      ctx.fillRect(-3.5, -162, 7, i % 3 === 0 ? 28 : 16);
-      ctx.restore();
-    }
-    ctx.lineWidth = 5.0;
-    ctx.beginPath();
-    ctx.moveTo(-150, 0);
-    ctx.lineTo(150, 0);
-    ctx.moveTo(0, -150);
-    ctx.lineTo(0, 150);
-    ctx.stroke();
-
-    drawStarburst(0, 8, 92, 54, 16, 10, 24);
-    if (accentColor) {
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (emblemType === "astral-compass") {
-    ctx.lineWidth = 8.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, 154, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 4.2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 130, 0, Math.PI * 2);
-    ctx.stroke();
-    for (let i = 0; i < 16; i++) {
-      ctx.save();
-      ctx.rotate((i * Math.PI * 2) / 16);
-      ctx.fillRect(-3, -154, 6, i % 4 === 0 ? 24 : 12);
-      ctx.restore();
-    }
-    drawStarburst(0, 8, 146, 94, 24, 14, 28);
-    if (accentColor) {
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.arc(0, 0, 14, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (emblemType === "prism-diamond") {
-    drawStarburst(0, 8, 154, 96, 12, 7, 18);
-    ctx.lineWidth = 7.5;
-    ctx.beginPath();
-    ctx.moveTo(0, -138);
-    ctx.lineTo(96, 0);
-    ctx.lineTo(0, 138);
-    ctx.lineTo(-96, 0);
-    ctx.closePath();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(0, -86);
-    ctx.lineTo(58, 0);
-    ctx.lineTo(0, 86);
-    ctx.lineTo(-58, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    if (accentColor) {
-      ctx.fillStyle = accentColor;
-      ctx.beginPath();
-      ctx.moveTo(0, -40);
-      ctx.lineTo(26, 0);
-      ctx.lineTo(0, 40);
-      ctx.lineTo(-26, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else {
-    drawLaurelFrame(152, 7);
-    drawCrown(-112, 0.92);
-    drawStarburst(14, 8, 96, 64, 16.5, 11.0, 26);
-  }
-
-  ctx.restore();
-}
-
-function createReedNormalTexture(track: ResourceTracker): THREE.CanvasTexture | null {
+): THREE.CanvasTexture | null {
   if (!hasDomCanvas()) return null;
   const acquired = reedNormalCache.acquire(
     "reed-v1",
@@ -4276,7 +2455,9 @@ function createReedNormalTexture(track: ResourceTracker): THREE.CanvasTexture | 
       const rCtx = reedC.getContext("2d", { willReadFrequently: true })!;
       const grooves = 112;
       for (let x = 0; x < 512; x++) {
-        const v = Math.round(128 + 110 * Math.sin((x / 512) * grooves * Math.PI * 2));
+        const v = Math.round(
+          128 + 110 * Math.sin((x / 512) * grooves * Math.PI * 2),
+        );
         rCtx.fillStyle = `rgb(${v},${v},${v})`;
         rCtx.fillRect(x, 0, 1, 64);
       }
@@ -4294,6 +2475,7 @@ function createReedNormalTexture(track: ResourceTracker): THREE.CanvasTexture | 
 function buildThemedD2Coin(
   coinCfg: DiceCoinConfig,
   coinR: number,
+  buildFaceMat: (heads: boolean) => THREE.MeshPhysicalMaterial,
   track: ResourceTracker,
 ): THREE.Group {
   const group = new THREE.Group();
@@ -4308,7 +2490,9 @@ function buildThemedD2Coin(
       color: coinCfg.rimColor,
       roughness: coinCfg.rimRoughness ?? 0.26,
       metalness: coinCfg.rimMetalness ?? 0.92,
-      ...(reedNormal ? { normalMap: reedNormal, normalScale: new THREE.Vector2(1.0, 0.28) } : {}),
+      ...(reedNormal
+        ? { normalMap: reedNormal, normalScale: new THREE.Vector2(1.0, 0.28) }
+        : {}),
     }),
   );
 
@@ -4320,319 +2504,23 @@ function buildThemedD2Coin(
     }),
   );
 
-  const buildFaceMat = (isHeads: boolean): THREE.MeshPhysicalMaterial => {
-    if (!hasDomCanvas()) {
-      return track.mat(
-        new THREE.MeshPhysicalMaterial({
-          color: coinCfg.faceColor,
-          roughness: coinCfg.faceRoughness ?? 0.3,
-          metalness: coinCfg.faceMetalness ?? 0.2,
-          clearcoat: coinCfg.clearcoat ?? 0.55,
-        }),
-      );
-    }
-
-    const buildFaceTextures = (): CoinFaceTextureSet => {
-      const S = 384;
-      const HS = 256;
-      const sc = S / 512;
-      const hsc = HS / 512;
-
-      const cC = document.createElement("canvas");
-      cC.width = S;
-      cC.height = S;
-      const cCtx = cC.getContext("2d")!;
-
-      const hC = document.createElement("canvas");
-      hC.width = HS;
-      hC.height = HS;
-      const hCtx = hC.getContext("2d", { willReadFrequently: true })!;
-
-      const mC = document.createElement("canvas");
-      mC.width = HS;
-      mC.height = HS;
-      const mCtx = mC.getContext("2d")!;
-
-      const rC = document.createElement("canvas");
-      rC.width = HS;
-      rC.height = HS;
-      const rCtx = rC.getContext("2d")!;
-
-    const grad = cCtx.createRadialGradient(
-      S * 0.44,
-      S * 0.42,
-      18,
-      S * 0.5,
-      S * 0.5,
-      S * 0.52,
-    );
-    grad.addColorStop(0, coinCfg.faceInnerColor);
-    grad.addColorStop(1, coinCfg.faceColor);
-    cCtx.fillStyle = grad;
-    cCtx.fillRect(0, 0, S, S);
-
-    const rand = mulberry32(coinCfg.seed);
-    if (coinCfg.facePattern === "ember") {
-      for (let i = 0; i < 42; i++) {
-        cCtx.strokeStyle =
-          rand() > 0.45 ? "rgba(255, 118, 28, 0.55)" : "rgba(255, 190, 72, 0.35)";
-        cCtx.lineWidth = (1.2 + rand() * 2.2) * sc;
-        cCtx.beginPath();
-        let px = rand() * S;
-        let py = rand() * S;
-        cCtx.moveTo(px, py);
-        for (let s = 0; s < 5; s++) {
-          px += (rand() - 0.5) * 90 * sc;
-          py += (rand() - 0.5) * 90 * sc;
-          cCtx.lineTo(px, py);
-        }
-        cCtx.stroke();
-      }
-    } else if (coinCfg.facePattern === "nebula") {
-      for (let i = 0; i < 95; i++) {
-        const sx = rand() * S;
-        const sy = rand() * S;
-        const sr = (1.0 + rand() * 2.6) * sc;
-        cCtx.fillStyle =
-          rand() > 0.4 ? "rgba(120, 236, 255, 0.72)" : "rgba(255, 224, 130, 0.78)";
-        cCtx.beginPath();
-        cCtx.arc(sx, sy, sr, 0, Math.PI * 2);
-        cCtx.fill();
-      }
-    } else if (coinCfg.facePattern === "labradorite") {
-      for (let i = 0; i < 70; i++) {
-        const sx = rand() * S;
-        const sy = rand() * S;
-        const len = (40 + rand() * 120) * sc;
-        cCtx.strokeStyle =
-          rand() > 0.45 ? "rgba(8, 12, 16, 0.35)" : "rgba(56, 86, 102, 0.22)";
-        cCtx.lineWidth = (1.0 + rand() * 2.0) * sc;
-        cCtx.beginPath();
-        cCtx.moveTo(sx, sy);
-        cCtx.lineTo(sx + Math.cos(-0.45) * len, sy + Math.sin(-0.45) * len);
-        cCtx.stroke();
-      }
-    } else if (coinCfg.facePattern === "ivory") {
-      for (let i = 0; i < 70; i++) {
-        const x = rand() * S;
-        const y = rand() * S;
-        const r = (14 + rand() * 44) * sc;
-        const g = cCtx.createRadialGradient(x, y, 2, x, y, r);
-        g.addColorStop(
-          0,
-          rand() > 0.5 ? "rgba(205,182,146,0.12)" : "rgba(255,250,238,0.12)",
-        );
-        g.addColorStop(1, "rgba(205,182,146,0)");
-        cCtx.fillStyle = g;
-        cCtx.fillRect(x - r, y - r, r * 2, r * 2);
-      }
-    } else if (coinCfg.facePattern === "marble" || coinCfg.facePattern === "onyx") {
-      const isOnyx = coinCfg.facePattern === "onyx";
-      for (let i = 0; i < 45; i++) {
-        cCtx.strokeStyle = isOnyx
-          ? "rgba(218, 180, 96, 0.34)"
-          : "rgba(130, 126, 122, 0.26)";
-        cCtx.lineWidth = (0.9 + rand() * 1.8) * sc;
-        cCtx.beginPath();
-        let px = rand() * S;
-        let py = rand() * S;
-        cCtx.moveTo(px, py);
-        for (let s = 0; s < 4; s++) {
-          px += (rand() - 0.4) * 85 * sc;
-          py += (rand() - 0.4) * 65 * sc;
-          cCtx.lineTo(px, py);
-        }
-        cCtx.stroke();
-      }
-    }
-
-    hCtx.fillStyle = "#767676";
-    hCtx.fillRect(0, 0, HS, HS);
-
-    const baseR = Math.round((coinCfg.faceRoughness ?? 0.32) * 255);
-    rCtx.fillStyle = `rgb(${baseR},${baseR},${baseR})`;
-    rCtx.fillRect(0, 0, HS, HS);
-
-    const baseM = Math.round((coinCfg.faceMetalness ?? 0.08) * 255);
-    mCtx.fillStyle = `rgb(${baseM},${baseM},${baseM})`;
-    mCtx.fillRect(0, 0, HS, HS);
-
-    cCtx.save();
-    cCtx.scale(sc, sc);
-    hCtx.save();
-    hCtx.scale(hsc, hsc);
-    mCtx.save();
-    mCtx.scale(hsc, hsc);
-    rCtx.save();
-    rCtx.scale(hsc, hsc);
-
-    const cx = 256;
-    const cy = 256;
-    const rimM = Math.round((coinCfg.rimMetalness ?? 0.92) * 255);
-    const rimR = Math.round((coinCfg.rimRoughness ?? 0.24) * 255);
-    const embM = Math.round((coinCfg.emblemMetalness ?? 0.88) * 255);
-    const embR = Math.round((coinCfg.emblemRoughness ?? 0.24) * 255);
-
-    const drawRing = (
-      rad: number,
-      lw: number,
-      color: string,
-      metV: number,
-      roughV: number,
-    ): void => {
-      cCtx.strokeStyle = color;
-      cCtx.lineWidth = lw;
-      cCtx.beginPath();
-      cCtx.arc(cx, cy, rad, 0, Math.PI * 2);
-      cCtx.stroke();
-
-      hCtx.strokeStyle = "#f0f0f0";
-      hCtx.lineWidth = lw + 2;
-      hCtx.beginPath();
-      hCtx.arc(cx, cy, rad, 0, Math.PI * 2);
-      hCtx.stroke();
-
-      mCtx.strokeStyle = `rgb(${metV},${metV},${metV})`;
-      mCtx.lineWidth = lw + 1;
-      mCtx.beginPath();
-      mCtx.arc(cx, cy, rad, 0, Math.PI * 2);
-      mCtx.stroke();
-
-      rCtx.strokeStyle = `rgb(${roughV},${roughV},${roughV})`;
-      rCtx.lineWidth = lw + 1;
-      rCtx.beginPath();
-      rCtx.arc(cx, cy, rad, 0, Math.PI * 2);
-      rCtx.stroke();
-    };
-
-    drawRing(236, 22, coinCfg.collarColor, rimM, rimR);
-    drawRing(206, 4.5, coinCfg.innerRingColor, embM, embR);
-
-    if (isHeads) {
-      cCtx.save();
-      cCtx.globalAlpha = 0.48;
-      drawThemedHeadsEmblem(
-        cCtx,
-        coinCfg.headsEmblem,
-        cx + 3.0,
-        cy + 4.0,
-        coinCfg.emblemShadow ?? "rgba(4,6,10,0.68)",
-        null,
-        1.012,
-      );
-      cCtx.restore();
-
-      drawThemedHeadsEmblem(
-        cCtx,
-        coinCfg.headsEmblem,
-        cx,
-        cy,
-        coinCfg.emblemColor,
-        coinCfg.emblemAccent ?? null,
-        1.0,
-      );
-      drawThemedHeadsEmblem(hCtx, coinCfg.headsEmblem, cx, cy, "#cfcfcf", "#dfdfdf", 1.02);
-      drawThemedHeadsEmblem(hCtx, coinCfg.headsEmblem, cx, cy, "#ffffff", "#ffffff", 1.0);
-      drawThemedHeadsEmblem(
-        mCtx,
-        coinCfg.headsEmblem,
-        cx,
-        cy,
-        `rgb(${embM},${embM},${embM})`,
-        `rgb(${embM},${embM},${embM})`,
-        1.0,
-      );
-      drawThemedHeadsEmblem(
-        rCtx,
-        coinCfg.headsEmblem,
-        cx,
-        cy,
-        `rgb(${embR},${embR},${embR})`,
-        `rgb(${embR},${embR},${embR})`,
-        1.0,
-      );
-    } else {
-      // TAILS: Canonical upright Spellwake Flame Emblem
-      cCtx.save();
-      cCtx.globalAlpha = 0.5;
-      drawSpellwakeLogoVector(
-        cCtx,
-        cx + 3.0,
-        cy + 4.0,
-        4.15,
-        coinCfg.emblemShadow ?? "rgba(4,6,10,0.68)",
-      );
-      cCtx.restore();
-      drawSpellwakeLogoVector(cCtx, cx, cy, 4.15, coinCfg.emblemColor);
-
-      hCtx.save();
-      hCtx.globalAlpha = 0.65;
-      drawSpellwakeLogoVector(hCtx, cx, cy, 4.25, "#ffffff");
-      hCtx.globalAlpha = 1.0;
-      drawSpellwakeLogoVector(hCtx, cx, cy, 4.15, "#ffffff");
-      hCtx.restore();
-
-      drawSpellwakeLogoVector(mCtx, cx, cy, 4.15, `rgb(${embM},${embM},${embM})`);
-      drawSpellwakeLogoVector(rCtx, cx, cy, 4.15, `rgb(${embR},${embR},${embR})`);
-    }
-
-      cCtx.restore();
-      hCtx.restore();
-      mCtx.restore();
-      rCtx.restore();
-
-      return {
-        map: makeCanvasTexture(cC, true),
-        normalMap: heightCanvasToNormalTexture(hC, 4.2),
-        metalnessMap: makeCanvasTexture(mC, false),
-        roughnessMap: makeCanvasTexture(rC, false),
-      };
-    };
-
-    const acquiredCoinFace = coinFaceCache.acquire(
-      `${JSON.stringify(coinCfg)}:${isHeads ? "H" : "T"}`,
-      buildFaceTextures,
-      disposeCoinFaceTextureSet,
-    );
-    track.onDispose(acquiredCoinFace.release);
-    const faceTex = acquiredCoinFace.value;
-
-    const mat = track.mat(
-      new THREE.MeshPhysicalMaterial({
-        map: faceTex.map,
-        normalMap: faceTex.normalMap,
-        normalScale: new THREE.Vector2(1.1, 1.1),
-        metalnessMap: faceTex.metalnessMap,
-        metalness: 1.0,
-        roughnessMap: faceTex.roughnessMap,
-        roughness: 1.0,
-        clearcoat: coinCfg.clearcoat ?? 0.55,
-        clearcoatRoughness: coinCfg.clearcoatRoughness ?? 0.14,
-        emissive: new THREE.Color(coinCfg.emissiveColor ?? "#000000"),
-        emissiveIntensity: coinCfg.emissiveIntensity ?? 0.0,
-        iridescence: coinCfg.iridescence ?? 0.0,
-        iridescenceIOR: coinCfg.iridescenceIOR ?? 1.54,
-        iridescenceThicknessRange: coinCfg.iridescenceThicknessRange ?? [200, 520],
-      }),
-    );
-
-    if (coinCfg.shader === "moonstone") applyMoonstoneAdularescenceShader(mat);
-    else if (coinCfg.shader === "labradorite") applyLabradoriteShader(mat);
-    else if (coinCfg.shader === "dichroic") applyDichroicShader(mat, 0.92);
-
-    return mat;
-  };
-
   const headsMat = buildFaceMat(true);
   const tailsMat = buildFaceMat(false);
-  const coinGeo = track.geo(createDoubleSidedCoinGeometry(coinR, coinThick, 64));
+  const coinGeo = track.geo(
+    createDoubleSidedCoinGeometry(coinR, coinThick, 64),
+  );
   const coinMesh = new THREE.Mesh(coinGeo, [rimMat, headsMat, tailsMat]);
   coinMesh.castShadow = true;
   coinMesh.receiveShadow = true;
   flipPivot.add(coinMesh);
 
   const collarGeo = track.geo(
-    new THREE.TorusGeometry(coinR - 0.012 * (coinR / 0.42), 0.018 * (coinR / 0.42), 12, 64),
+    new THREE.TorusGeometry(
+      coinR - 0.012 * (coinR / 0.42),
+      0.018 * (coinR / 0.42),
+      12,
+      64,
+    ),
   );
   for (const sy of [-1, 1]) {
     const ring = new THREE.Mesh(collarGeo, collarMat);
@@ -4659,12 +2547,20 @@ function orientFacesOutward(
     const center = new THREE.Vector3();
     for (const idx of face) center.add(verts[idx]!);
     center.multiplyScalar(1 / face.length);
-    const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
-    const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
+    const e1 = new THREE.Vector3().subVectors(
+      verts[face[1]!]!,
+      verts[face[0]!]!,
+    );
+    const e2 = new THREE.Vector3().subVectors(
+      verts[face[2]!]!,
+      verts[face[0]!]!,
+    );
     const normal = new THREE.Vector3().crossVectors(e1, e2);
     // Keep face[0] fixed as the canonical "up" apex (e.g. kite pole on d10)
     // while reversing the remaining vertices when flipping winding.
-    return normal.dot(center) < 0 ? [face[0]!, ...face.slice(1).reverse()] : [...face];
+    return normal.dot(center) < 0
+      ? [face[0]!, ...face.slice(1).reverse()]
+      : [...face];
   });
 }
 
@@ -4709,7 +2605,8 @@ function getD8Topology(radius = 0.48): PolyhedronTopology {
 
 function getD10Topology(radius = 0.48): PolyhedronTopology {
   const eqR = radius * 0.94;
-  const eqY = radius * 0.12;
+  // Coplanar kite faces at the two alternating equatorial latitudes.
+  const eqY = radius * Math.tan(Math.PI / 10) ** 2;
   const verts: THREE.Vector3[] = [
     new THREE.Vector3(0, radius, 0),
     new THREE.Vector3(0, -radius, 0),
@@ -4753,12 +2650,17 @@ function getD12Topology(radius = 0.5): PolyhedronTopology {
       const f = ico.faces[fIdx]!;
       if (f[0] === vIdx || f[1] === vIdx || f[2] === vIdx) incident.push(fIdx);
     }
-    const ref = verts[incident[0]!]!.clone().sub(axis.clone().multiplyScalar(verts[incident[0]!]!.dot(axis))).normalize();
+    const ref = verts[incident[0]!]!.clone()
+      .sub(axis.clone().multiplyScalar(verts[incident[0]!]!.dot(axis)))
+      .normalize();
     const ortho = new THREE.Vector3().crossVectors(axis, ref).normalize();
     incident.sort((a, b) => {
       const va = verts[a]!;
       const vb = verts[b]!;
-      return Math.atan2(va.dot(ortho), va.dot(ref)) - Math.atan2(vb.dot(ortho), vb.dot(ref));
+      return (
+        Math.atan2(va.dot(ortho), va.dot(ref)) -
+        Math.atan2(vb.dot(ortho), vb.dot(ref))
+      );
     });
     rawFaces.push(incident);
   }
@@ -4800,8 +2702,14 @@ function createBeveledPolyhedronGeometry(
     const center = new THREE.Vector3();
     for (const idx of face) center.add(verts[idx]!);
     center.multiplyScalar(1 / face.length);
-    const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
-    const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
+    const e1 = new THREE.Vector3().subVectors(
+      verts[face[1]!]!,
+      verts[face[0]!]!,
+    );
+    const e2 = new THREE.Vector3().subVectors(
+      verts[face[2]!]!,
+      verts[face[0]!]!,
+    );
     const normal = new THREE.Vector3().crossVectors(e1, e2).normalize();
     const map = new Map<number, THREE.Vector3>();
     const pts = face.map((idx) => {
@@ -4818,14 +2726,16 @@ function createBeveledPolyhedronGeometry(
   const ch = 1 / rows;
 
   faceInsets.forEach((fi, fIdx) => {
-    const num = faceNumbers[fIdx] ?? ((fIdx % 20) + 1);
+    const num = faceNumbers[fIdx] ?? (fIdx % 20) + 1;
     const tile = Math.max(0, Math.min(19, num - 1));
     const col = tile % cols;
     const row = Math.floor(tile / cols);
     const u0 = col / cols;
     const vTop = 1 - row / rows;
 
-    const up = new THREE.Vector3().subVectors(fi.pts[0]!, fi.center).normalize();
+    const up = new THREE.Vector3()
+      .subVectors(fi.pts[0]!, fi.center)
+      .normalize();
     const right = new THREE.Vector3().crossVectors(up, fi.normal).normalize();
     let maxExtent = 0.001;
     for (const p of fi.pts) {
@@ -4893,11 +2803,51 @@ function createBeveledPolyhedronGeometry(
       .subVectors(p0b, p0a)
       .cross(new THREE.Vector3().subVectors(p1b, p0a));
     if (triN.dot(edgeMid) >= 0) {
-      pushTri(p0a, p0b, p1b, f0.normal, f0.normal, f1.normal, blankUV, blankUV, blankUV);
-      pushTri(p0a, p1b, p1a, f0.normal, f1.normal, f1.normal, blankUV, blankUV, blankUV);
+      pushTri(
+        p0a,
+        p0b,
+        p1b,
+        f0.normal,
+        f0.normal,
+        f1.normal,
+        blankUV,
+        blankUV,
+        blankUV,
+      );
+      pushTri(
+        p0a,
+        p1b,
+        p1a,
+        f0.normal,
+        f1.normal,
+        f1.normal,
+        blankUV,
+        blankUV,
+        blankUV,
+      );
     } else {
-      pushTri(p0a, p1b, p0b, f0.normal, f1.normal, f0.normal, blankUV, blankUV, blankUV);
-      pushTri(p0a, p1a, p1b, f0.normal, f1.normal, f1.normal, blankUV, blankUV, blankUV);
+      pushTri(
+        p0a,
+        p1b,
+        p0b,
+        f0.normal,
+        f1.normal,
+        f0.normal,
+        blankUV,
+        blankUV,
+        blankUV,
+      );
+      pushTri(
+        p0a,
+        p1a,
+        p1b,
+        f0.normal,
+        f1.normal,
+        f1.normal,
+        blankUV,
+        blankUV,
+        blankUV,
+      );
     }
     void nEdge;
   }
@@ -4921,7 +2871,10 @@ function createBeveledPolyhedronGeometry(
     cornerPts.sort((a, b) => {
       const da = a.pt.clone().sub(vPos);
       const db = b.pt.clone().sub(vPos);
-      return Math.atan2(da.dot(ortho), da.dot(ref)) - Math.atan2(db.dot(ortho), db.dot(ref));
+      return (
+        Math.atan2(da.dot(ortho), da.dot(ref)) -
+        Math.atan2(db.dot(ortho), db.dot(ref))
+      );
     });
     const capCenter = new THREE.Vector3();
     for (const c of cornerPts) capCenter.add(c.pt);
@@ -4929,7 +2882,17 @@ function createBeveledPolyhedronGeometry(
     for (let i = 0; i < cornerPts.length; i++) {
       const c0 = cornerPts[i]!;
       const c1 = cornerPts[(i + 1) % cornerPts.length]!;
-      pushTri(capCenter, c0.pt, c1.pt, vNorm, c0.n, c1.n, blankUV, blankUV, blankUV);
+      pushTri(
+        capCenter,
+        c0.pt,
+        c1.pt,
+        vNorm,
+        c0.n,
+        c1.n,
+        blankUV,
+        blankUV,
+        blankUV,
+      );
     }
   }
 
@@ -4940,7 +2903,10 @@ function createBeveledPolyhedronGeometry(
   return geo;
 }
 
-function parseBorderPatinaColor(css: string): { color: THREE.Color; opacity: number } {
+function parseBorderPatinaColor(css: string): {
+  color: THREE.Color;
+  opacity: number;
+} {
   const m = css.match(
     /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i,
   );
@@ -4949,7 +2915,10 @@ function parseBorderPatinaColor(css: string): { color: THREE.Color; opacity: num
     const g = Math.min(255, Math.max(0, Number(m[2]))) / 255;
     const b = Math.min(255, Math.max(0, Number(m[3]))) / 255;
     const a = m[4] !== undefined ? Math.min(1, Math.max(0, Number(m[4]))) : 1;
-    return { color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace), opacity: a };
+    return {
+      color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
+      opacity: a,
+    };
   }
   return { color: new THREE.Color(css), opacity: 0.35 };
 }
@@ -4976,12 +2945,20 @@ function createFaceBorderPatinaGeometry(
     for (const idx of face) center.add(verts[idx]!);
     center.multiplyScalar(1 / face.length);
 
-    const e1 = new THREE.Vector3().subVectors(verts[face[1]!]!, verts[face[0]!]!);
-    const e2 = new THREE.Vector3().subVectors(verts[face[2]!]!, verts[face[0]!]!);
+    const e1 = new THREE.Vector3().subVectors(
+      verts[face[1]!]!,
+      verts[face[0]!]!,
+    );
+    const e2 = new THREE.Vector3().subVectors(
+      verts[face[2]!]!,
+      verts[face[0]!]!,
+    );
     const normal = new THREE.Vector3().crossVectors(e1, e2).normalize();
     if (normal.dot(center) < 0) normal.negate();
 
-    const insetPts = face.map((idx) => verts[idx]!.clone().lerp(center, faceInset));
+    const insetPts = face.map((idx) =>
+      verts[idx]!.clone().lerp(center, faceInset),
+    );
     const outerPts = insetPts.map((p) =>
       p.clone().lerp(center, outerFrac).addScaledVector(normal, lift),
     );
@@ -5002,13 +2979,45 @@ function createFaceBorderPatinaGeometry(
         .cross(new THREE.Vector3().subVectors(i1, o0));
       if (triN.dot(normal) >= 0) {
         positions.push(
-          o0.x, o0.y, o0.z, o1.x, o1.y, o1.z, i1.x, i1.y, i1.z,
-          o0.x, o0.y, o0.z, i1.x, i1.y, i1.z, i0.x, i0.y, i0.z,
+          o0.x,
+          o0.y,
+          o0.z,
+          o1.x,
+          o1.y,
+          o1.z,
+          i1.x,
+          i1.y,
+          i1.z,
+          o0.x,
+          o0.y,
+          o0.z,
+          i1.x,
+          i1.y,
+          i1.z,
+          i0.x,
+          i0.y,
+          i0.z,
         );
       } else {
         positions.push(
-          o0.x, o0.y, o0.z, i1.x, i1.y, i1.z, o1.x, o1.y, o1.z,
-          o0.x, o0.y, o0.z, i0.x, i0.y, i0.z, i1.x, i1.y, i1.z,
+          o0.x,
+          o0.y,
+          o0.z,
+          i1.x,
+          i1.y,
+          i1.z,
+          o1.x,
+          o1.y,
+          o1.z,
+          o0.x,
+          o0.y,
+          o0.z,
+          i0.x,
+          i0.y,
+          i0.z,
+          i1.x,
+          i1.y,
+          i1.z,
         );
       }
       for (let k = 0; k < 6; k++) normals.push(normal.x, normal.y, normal.z);
@@ -5020,48 +3029,6 @@ function createFaceBorderPatinaGeometry(
   geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   return geo;
 }
-
-function buildHollowMetalPolyhedronCage(
-  topo: PolyhedronTopology,
-  primaryMat: THREE.Material,
-  trimMat: THREE.Material,
-  track: ResourceTracker,
-): THREE.Group {
-  const group = new THREE.Group();
-  const { verts, faces } = topo;
-  const edgeSet = new Set<string>();
-  const strutR = 0.028;
-  const upY = new THREE.Vector3(0, 1, 0);
-
-  for (const face of faces) {
-    for (let i = 0; i < face.length; i++) {
-      const a = face[i]!;
-      const b = face[(i + 1) % face.length]!;
-      const key = `${Math.min(a, b)}:${Math.max(a, b)}`;
-      if (edgeSet.has(key)) continue;
-      edgeSet.add(key);
-      const va = verts[a]!;
-      const vb = verts[b]!;
-      const len = va.distanceTo(vb);
-      const strutGeo = track.geo(new THREE.CylinderGeometry(strutR, strutR, len, 6, 1));
-      const mesh = new THREE.Mesh(strutGeo, primaryMat);
-      mesh.position.addVectors(va, vb).multiplyScalar(0.5);
-      mesh.quaternion.setFromUnitVectors(upY, new THREE.Vector3().subVectors(vb, va).normalize());
-      group.add(mesh);
-    }
-  }
-  const bossGeo = track.geo(new THREE.OctahedronGeometry(strutR * 1.55, 0));
-  for (const v of verts) {
-    const boss = new THREE.Mesh(bossGeo, trimMat);
-    boss.position.copy(v);
-    group.add(boss);
-  }
-  return group;
-}
-
-// =============================================================================
-// 8. REUSABLE 3D DICE SET ASSEMBLY BUILDER (FOR BOTH PICKER & MATCH TABLETOP)
-// =============================================================================
 
 export type BuildDice3DAssemblyOptions = {
   includeD6?: boolean;
@@ -5089,6 +3056,9 @@ export type BuiltDice3DAssembly = {
   d4?: THREE.Group;
   coin?: THREE.Group;
   heroD20Quat: THREE.Quaternion;
+  ready: Promise<void>;
+  readonly loading: boolean;
+  shake(): void;
   animate(
     t: number,
     d20WorldQuat?: THREE.Quaternion,
@@ -5119,816 +3089,1215 @@ export function buildDice3DAssembly(
     d20Radius = 0.86,
     d6HalfSize = 0.39,
     coinRadius = 0.42,
-    includeLights = true,
-    fastTabletop = false,
   } = options;
-
   const track = createResourceTracker();
-  const scale20 = d20Radius / 0.86;
-  const scale6 = d6HalfSize / 0.39;
-  const domReady = hasDomCanvas();
-
-  const d20 = new THREE.Group();
-  let d12: THREE.Group | undefined;
-  let d10: THREE.Group | undefined;
-  let d8: THREE.Group | undefined;
-  let d6: THREE.Group | undefined;
-  let d4: THREE.Group | undefined;
-  const animators: ((
-    t: number,
-    d20WorldQuat?: THREE.Quaternion,
-    d6WorldQuat?: THREE.Quaternion,
-  ) => void)[] = [];
-
-  if (spec.cage) {
-    const c = spec.cage;
-    const primaryMat = track.mat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(c.primaryColorHex),
-        metalness: c.primaryMetalness,
-        roughness: c.primaryRoughness,
-      }),
-    );
-    const trimMat = track.mat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(c.trimColorHex),
-        metalness: c.trimMetalness,
-        roughness: c.trimRoughness,
-      }),
-    );
-
-    d20.add(
-      buildHollowMetalD20Cage(
-        d20Radius,
-        primaryMat,
-        trimMat,
-        c.badgeStyle,
-        c.face20Emblem,
-        c.face20Accent,
-        track,
-      ),
-    );
-    if (includeD6) {
-      d6 = new THREE.Group();
-      d6.add(buildHollowMetalD6Cage(d6HalfSize, primaryMat, trimMat, track));
-    }
-    if (includePolyhedralSet) {
-      d12 = buildHollowMetalPolyhedronCage(getD12Topology(0.5 * scale20), primaryMat, trimMat, track);
-      d10 = buildHollowMetalPolyhedronCage(getD10Topology(0.48 * scale20), primaryMat, trimMat, track);
-      d8 = buildHollowMetalPolyhedronCage(getD8Topology(0.48 * scale20), primaryMat, trimMat, track);
-      d4 = buildHollowMetalPolyhedronCage(getD4Topology(0.44 * scale20), primaryMat, trimMat, track);
-    }
-
-    if (c.coreKind === "ruby") {
-      const rubyMat = track.mat(createRubyCoreMaterial());
-      const ruby20 = new THREE.Mesh(
-        track.geo(new THREE.OctahedronGeometry(0.45 * scale20, 1)),
-        rubyMat,
-      );
-      ruby20.scale.set(0.92, 1.12, 0.92);
-      d20.add(ruby20);
-
-      let ruby6: THREE.Mesh | undefined;
-      if (d6) {
-        ruby6 = new THREE.Mesh(
-          track.geo(new THREE.OctahedronGeometry(0.22 * scale6, 1)),
-          rubyMat,
-        );
-        d6.add(ruby6);
-      }
-
-      animators.push((t) => {
-        ruby20.rotation.set(t * 1.0, t * 2.0, t * 1.0);
-        if (ruby6) ruby6.rotation.set(-t * 2.0, t * 1.0, t * 2.0);
-      });
-    } else {
-      const astro20 = createAstrolabeMechanism(scale20, 3, c.coreKind, track);
-      d20.add(astro20.group);
-      const astro6 = d6
-        ? createAstrolabeMechanism(scale6, 2, c.coreKind, track)
-        : undefined;
-      if (d6 && astro6) d6.add(astro6.group);
-
-      animators.push((t) => {
-        const r20 = astro20.rings;
-        r20[0]!.rotation.set(t * 1.0, t * 1.0, 0);
-        r20[1]!.rotation.set(-t * 2.0, 0, t * 1.0);
-        r20[2]!.rotation.set(t * 1.0, -t * 3.0, t * 2.0);
-        astro20.star.rotation.set(t * 2.0, t * 3.0, 0);
-        if (astro6) {
-          const r6 = astro6.rings;
-          r6[0]!.rotation.set(t * 2.0, -t * 1.0, 0);
-          r6[1]!.rotation.set(-t * 1.0, t * 2.0, t * 1.0);
-          astro6.star.rotation.set(-t * 2.0, t * 2.0, 0);
-        }
-      });
-    }
-
-    if (includeLights) {
-      d20.add(new THREE.PointLight(c.pointLightHex, c.pointLightIntensity, 2.2, 1.6));
-    }
-  } else {
-    const atlasCfg = spec.atlas!;
-    const matCfg = spec.material ?? {};
-    const d20Inset = matCfg.gemBevel ? 0.132 : 0.115;
-    const d20Geo = track.geo(createBeveledD20Geometry(d20Radius, d20Inset));
-    const d6Geo = includeD6
-      ? track.geo(
-          createBeveledD6Geometry(d6HalfSize, matCfg.gemBevel ? 0.17 : 0.15),
+  const id: number = finishIds[spec.id] ?? -1;
+  if (id === -1) throw Error("Unregistered dice finish " + spec.id);
+  const owned: Disposable[] = [];
+  const moves: ((t: number) => void)[] = [];
+  const finish = createFinish(id, moves);
+  const pending: Promise<void>[] = [];
+  const base =
+    ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/") +
+    "dice/";
+  const advanced = ![0, 1, 2, 10].includes(id);
+  const field =
+    advanced && (!spec.cage || includeCoin) && hasDomCanvas()
+      ? acquireField(
+          base + ([4, 14, 15].includes(id) ? "vapor" : "crystal") + ".bin",
+          track,
         )
-      : null;
-
-    const atlasKey = domReady ? JSON.stringify(atlasCfg) : "";
-    const acquired20 = domReady
-      ? d20AtlasCache.acquire(
-          atlasKey,
-          () => createD20AtlasSet(atlasCfg),
-          disposeDiceAtlasSet,
-        )
-      : null;
-    const acquired6 =
-      domReady && includeD6
-        ? d6AtlasCache.acquire(
-            atlasKey,
-            () => createD6AtlasSet(atlasCfg),
-            disposeDiceAtlasSet,
-          )
-        : null;
-    if (acquired20) track.onDispose(acquired20.release);
-    if (acquired6) track.onDispose(acquired6.release);
-    const a20 = acquired20 ? acquired20.value : null;
-    const a6 = acquired6 ? acquired6.value : null;
-
-    const buildMat = (a: DiceAtlasSet | null): THREE.MeshPhysicalMaterial => {
-      const m = track.mat(
-        new THREE.MeshPhysicalMaterial({
-          ...(a
-            ? {
-                map: a.map,
-                normalMap: a.normalMap,
-                normalScale: new THREE.Vector2(
-                  spec.archetype === "living-flame" || spec.archetype === "liquid-core"
-                    ? 1.05
-                    : 1.25,
-                  spec.archetype === "living-flame" || spec.archetype === "liquid-core"
-                    ? 1.05
-                    : 1.25,
-                ),
-                roughnessMap: a.roughnessMap,
-                metalnessMap: a.metalnessMap,
-                ...(matCfg.transmission !== undefined && !fastTabletop
-                  ? { transmissionMap: a.transmissionMap }
-                  : {}),
-                roughness: 1.0,
-                metalness: 1.0,
-              }
-            : {
-                color: new THREE.Color(atlasCfg.baseColor),
-                roughness: atlasCfg.baseRoughness,
-                metalness: atlasCfg.baseMetalness,
-              }),
-          clearcoat: matCfg.clearcoat ?? 0.5,
-          clearcoatRoughness: matCfg.clearcoatRoughness ?? 0.16,
-          ...(matCfg.emissiveHex
-            ? {
-                emissive: new THREE.Color(matCfg.emissiveHex),
-                ...(matCfg.emissiveUseMap && a ? { emissiveMap: a.map } : {}),
-                emissiveIntensity: matCfg.emissiveIntensity ?? 0.4,
-              }
-            : {}),
-          ...(matCfg.sheen !== undefined
-            ? {
-                sheen: matCfg.sheen,
-                sheenRoughness: matCfg.sheenRoughness ?? 0.28,
-                sheenColor: new THREE.Color(matCfg.sheenColorHex ?? 0x7cd4ff),
-              }
-            : {}),
-          ...(matCfg.iridescence !== undefined
-            ? {
-                iridescence: matCfg.iridescence,
-                iridescenceIOR: matCfg.iridescenceIOR ?? 1.54,
-                iridescenceThicknessRange:
-                  matCfg.iridescenceThicknessRange ?? [180, 460],
-              }
-            : {}),
-          ...(matCfg.transmission !== undefined
-            ? fastTabletop
-              ? {
-                  transparent: true,
-                  opacity: a ? 1.0 : 0.42,
-                  depthWrite: false,
-                  ior: matCfg.ior ?? 1.5,
-                  reflectivity: 0.95,
-                  specularIntensity: 1.0,
-                  envMapIntensity: (matCfg.envMapIntensity ?? 1.1) * 1.35,
-                }
-              : {
-                  transmission: matCfg.transmission,
-                  ior: matCfg.ior ?? 1.5,
-                  thickness: matCfg.thickness ?? 1.0,
-                  attenuationColor: new THREE.Color(
-                    matCfg.attenuationColorHex ?? 0x0c3478,
-                  ),
-                  attenuationDistance: matCfg.attenuationDistance ?? 2.0,
-                }
-            : {}),
-          ...(matCfg.envMapIntensity !== undefined &&
-          !(matCfg.transmission !== undefined && fastTabletop)
-            ? { envMapIntensity: matCfg.envMapIntensity }
-            : {}),
+      : undefined;
+  if (field) pending.push(field.then(() => {}));
+  const textures = new Map<string, THREE.Texture>();
+  function texture(label: string) {
+    const cached = textures.get(label);
+    if (cached) return cached;
+    const path = base + spec.id + "/" + label + ".webp";
+    let tex: THREE.Texture;
+    if (hasDomCanvas()) {
+      let loaded!: () => void, failed!: (error: Error) => void;
+      pending.push(
+        new Promise<void>((resolve, reject) => {
+          loaded = resolve;
+          failed = reject;
         }),
       );
-
-      if (matCfg.transmission !== undefined && fastTabletop && a) {
-        // Keep engraved metallic numerals 100% opaque while making glass body panels translucent.
-        const glassMaskTex = a.transmissionMap;
-        const prevCompile = m.onBeforeCompile;
-        const prevKey = m.customProgramCacheKey;
-        m.onBeforeCompile = (shader, renderer) => {
-          prevCompile.call(m, shader, renderer);
-          shader.uniforms.uFastGlassMask = { value: glassMaskTex };
-          shader.fragmentShader =
-            `uniform sampler2D uFastGlassMask;\n` +
-            shader.fragmentShader.replace(
-              "#include <map_fragment>",
-              `#include <map_fragment>
-              float swGlassMask = texture2D(uFastGlassMask, vMapUv).g;
-              diffuseColor.a *= mix(1.0, 0.38, swGlassMask);`,
-            );
-        };
-        m.customProgramCacheKey = () => prevKey.call(m) + ":fast-tabletop-glass";
-      }
-
-      if (spec.archetype === "moonstone") applyMoonstoneAdularescenceShader(m);
-      else if (spec.archetype === "labradorite") applyLabradoriteShader(m);
-      else if (spec.archetype === "dichroic") applyDichroicShader(m, 1.05);
-
-      return m;
-    };
-
-    const borderPatinaMat = atlasCfg.borderPatina
-      ? (() => {
-          const parsed = parseBorderPatinaColor(atlasCfg.borderPatina);
-          return track.mat(
-            new THREE.MeshStandardMaterial({
-              color: parsed.color,
-              opacity: parsed.opacity,
-              transparent: true,
-              roughness: 0.34,
-              metalness: 0.65,
-              depthWrite: false,
-              polygonOffset: true,
-              polygonOffsetFactor: -1,
-              polygonOffsetUnits: -1,
-            }),
-          );
-        })()
-      : null;
-
-    const d20Mat = buildMat(a20);
-    const shell20 = new THREE.Mesh(d20Geo, d20Mat);
-    shell20.castShadow = true;
-    shell20.receiveShadow = true;
-    d20.add(shell20);
-    if (borderPatinaMat) {
-      const ico = getIcosahedronTopology(d20Radius);
-      const border20 = new THREE.Mesh(
-        track.geo(createFaceBorderPatinaGeometry(ico.verts, ico.faces, d20Inset)),
-        borderPatinaMat,
+      tex = new THREE.TextureLoader().load(path, loaded, undefined, () =>
+        failed(Error("Cannot load " + path)),
       );
-      d20.add(border20);
-    }
-
-    if (includeD6 && d6Geo) {
-      d6 = new THREE.Group();
-      const shell6 = new THREE.Mesh(d6Geo, buildMat(a6));
-      shell6.castShadow = true;
-      shell6.receiveShadow = true;
-      d6.add(shell6);
-    }
-
-    if (includePolyhedralSet) {
-      const polyInset = matCfg.gemBevel ? 0.145 : 0.125;
-      const makePoly = (topo: PolyhedronTopology): THREE.Group => {
-        const g = new THREE.Group();
-        const mesh = new THREE.Mesh(
-          track.geo(createBeveledPolyhedronGeometry(topo, polyInset)),
-          d20Mat,
+    } else tex = new THREE.Texture();
+    tex.anisotropy = 4;
+    if (label.endsWith("-color")) tex.colorSpace = THREE.SRGBColorSpace;
+    textures.set(label, tex);
+    return track.tex(tex);
+  }
+  function maps(k: string) {
+    const orm = texture(k + "-orm");
+    return {
+      map: texture(k + "-color"),
+      normalMap: texture(k + "-normal"),
+      roughnessMap: orm,
+      metalnessMap: orm,
+      metalness: 1,
+      roughness: 1,
+    };
+  }
+  const matCfg = spec.material ?? {};
+  function material(k: string, radius: number, coin = false) {
+    const m = track.mat(
+      new THREE.MeshPhysicalMaterial({
+        ...maps(k),
+        clearcoat: coin ? 0.42 : (matCfg.clearcoat ?? 0.5) * 0.72,
+        clearcoatRoughness: coin
+          ? 0.18
+          : Math.max(0.23, matCfg.clearcoatRoughness ?? 0.16),
+        normalScale: new THREE.Vector2().setScalar(coin ? 0.96 : 0.86),
+        envMapIntensity: matCfg.envMapIntensity ?? 1,
+      }),
+    );
+    if (advanced && field)
+      pending.push(
+        field.then((volume) => finish.reacted(m, id, radius, volume, coin)),
+      );
+    else if (!advanced && id !== 0) {
+      m.customProgramCacheKey = () => "engraved-inlay";
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <lights_physical_fragment>",
+          "totalEmissiveRadiance+=diffuseColor.rgb*smoothstep(.05,.91,texelRoughness.r)*.07;\n#include <lights_physical_fragment>",
         );
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        g.add(mesh);
-        if (borderPatinaMat) {
-          g.add(
-            new THREE.Mesh(
-              track.geo(createFaceBorderPatinaGeometry(topo.verts, topo.faces, polyInset)),
-              borderPatinaMat,
-            ),
-          );
-        }
-        return g;
       };
-      d12 = makePoly(getD12Topology(0.5 * scale20));
-      d10 = makePoly(getD10Topology(0.48 * scale20));
-      d8 = makePoly(getD8Topology(0.48 * scale20));
-      d4 = makePoly(getD4Topology(0.44 * scale20));
     }
-
-    if (spec.archetype === "living-flame") {
-      const flame20 = createLivingFlameCore(0.95 * scale20, track);
-      d20.add(flame20.group);
-      const fireLight = includeLights
-        ? new THREE.PointLight(0xff5a0c, 0.75, 2.2, 1.8)
-        : null;
-      if (fireLight) d20.add(fireLight);
-
-      const flame6 = d6 ? createLivingFlameCore(0.5 * scale6, track) : undefined;
-      if (d6 && flame6) d6.add(flame6.group);
-
-      const qInv = new THREE.Quaternion();
-      animators.push((t, d20WorldQuat, d6WorldQuat) => {
-        flame20.phaseUniform.value = t;
-        flame20.updateEmbers(t);
-        if (d20WorldQuat) {
-          qInv.copy(d20WorldQuat).invert();
-          flame20.group.quaternion.copy(qInv);
-        }
-        if (flame6) {
-          flame6.phaseUniform.value = t;
-          flame6.updateEmbers(t);
-          if (d6WorldQuat) {
-            qInv.copy(d6WorldQuat).invert();
-            flame6.group.quaternion.copy(qInv);
-          }
-        }
-        if (fireLight) {
-          fireLight.intensity =
-            0.8 + Math.sin(t * 3.0) * 0.22 + Math.cos(t * 5.0) * 0.12;
-        }
-      });
-    } else if (spec.archetype === "liquid-core") {
-      const lc = spec.liquidCore ?? {
-        heartColor: [0.55, 1.55, 1.95] as [number, number, number],
-        pointLightHex: 0x28c8ff,
-        pointLightIntensity: 1.5,
-      };
-      const core20 = createStormglassLiquidCore(0.95 * scale20, lc.heartColor, track);
-      d20.add(core20.group);
-      if (includeLights) {
-        d20.add(new THREE.PointLight(lc.pointLightHex, lc.pointLightIntensity, 2.2, 1.6));
-      }
-
-      const core6 = d6
-        ? createStormglassLiquidCore(0.47 * scale6, lc.heartColor, track)
-        : undefined;
-      if (d6 && core6) d6.add(core6.group);
-
-      animators.push((t) => {
-        core20.phaseUniform.value = t;
-        core20.group.rotation.y = -t * 1.0;
-        core20.group.rotation.z = Math.sin(t) * 0.25;
-        core20.updateFlakes(t);
-        if (core6) {
-          core6.phaseUniform.value = t;
-          core6.group.rotation.y = t * 1.0;
-          core6.updateFlakes(t);
-        }
-      });
-    } else if (includeLights && matCfg.pointLightHex !== undefined) {
-      d20.add(
-        new THREE.PointLight(
-          matCfg.pointLightHex,
-          matCfg.pointLightIntensity ?? 1.4,
-          2.4,
-          1.6,
+    return m;
+  }
+  const inset = matCfg.gemBevel ? 0.132 : 0.115;
+  const patina = spec.atlas?.borderPatina;
+  const border = patina
+    ? track.mat(
+        new THREE.MeshStandardMaterial({
+          ...parseBorderPatinaColor(patina),
+          transparent: true,
+          roughness: 0.34,
+          metalness: 0.65,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }),
+      )
+    : null;
+  const badge =
+    spec.cage && ![5, 17].includes(id)
+      ? track.mat(
+          new THREE.MeshStandardMaterial({
+            ...maps("badges"),
+            alphaTest: 0.45,
+          }),
+        )
+      : undefined;
+  function die(n: DieSides, r: number) {
+    const group = new THREE.Group();
+    if (spec.cage) {
+      const cage = finish.chassis(badge, id, n, owned, moves, !badge);
+      cage.scale.setScalar(
+        (n === 6 ? r * Math.sqrt(3) : r) /
+          (1 + 0.094 * (n === 4 || n === 6 ? 1.46 : n === 8 ? 1.25 : 1)),
+      );
+      group.add(cage);
+      return group;
+    }
+    const topo = topology(n, r);
+    const bevel = n === 20 ? inset : matCfg.gemBevel ? 0.145 : 0.125;
+    const geometry = track.geo(
+      n === 20
+        ? createBeveledD20Geometry(r, inset)
+        : n === 6
+          ? createBeveledD6Geometry(r, matCfg.gemBevel ? 0.17 : 0.15)
+          : createBeveledPolyhedronGeometry(topo, bevel),
+    );
+    geometry.computeBoundingSphere();
+    const shell = new THREE.Mesh(
+      geometry,
+      material(n === 6 ? "cube" : "poly", geometry.boundingSphere!.radius),
+    );
+    shell.castShadow = shell.receiveShadow = true;
+    group.add(shell);
+    if (border && n !== 6)
+      group.add(
+        new THREE.Mesh(
+          track.geo(
+            createFaceBorderPatinaGeometry(topo.verts, topo.faces, bevel),
+          ),
+          border,
         ),
       );
-    }
+    return group;
   }
-
-  const coin = includeCoin
-    ? buildThemedD2Coin(spec.coin, coinRadius, track)
-    : undefined;
-
-  return {
-    spec,
-    d20,
-    ...(d12 ? { d12 } : {}),
-    ...(d10 ? { d10 } : {}),
-    ...(d8 ? { d8 } : {}),
-    ...(d6 ? { d6 } : {}),
-    ...(d4 ? { d4 } : {}),
-    ...(coin ? { coin } : {}),
-    heroD20Quat: SHARED_D20_HERO_QUAT.clone(),
-    animate(t, d20WorldQuat, d6WorldQuat) {
-      for (const fn of animators) fn(t, d20WorldQuat, d6WorldQuat);
-    },
-    dispose() {
-      track.disposeAll();
-    },
+  const scale = d20Radius / 0.86;
+  const parts = {
+    d20: die(20, d20Radius),
+    ...(includeD6 ? { d6: die(6, d6HalfSize) } : {}),
+    ...(includePolyhedralSet
+      ? {
+          d4: die(4, 0.44 * scale),
+          d8: die(8, 0.48 * scale),
+          d10: die(10, 0.48 * scale),
+          d12: die(12, 0.5 * scale),
+        }
+      : {}),
+    ...(includeCoin
+      ? {
+          coin: buildThemedD2Coin(
+            spec.coin,
+            coinRadius,
+            (heads) => material(heads ? "heads" : "tails", coinRadius, true),
+            track,
+          ),
+        }
+      : {}),
   };
-}
-
-// =============================================================================
-// 9. INTERACTIVE 3D STUDIO PREVIEW MOUNT (COSMETICS PICKER / SHOP / DEFAULTS)
-// =============================================================================
-
-export type MountCosmeticDice3DOptions = {
-  container: HTMLElement;
-  spec: CosmeticDice3DSpec;
-  autoRotate?: boolean;
-  height?: number;
-  coinSide?: "heads" | "tails";
-  /** Render the circular floor plinth beneath the dice. Default true. */
-  showPedestal?: boolean;
-};
-
-export type CosmeticDice3DHandle = {
-  setAutoRotate(enabled: boolean): void;
-  setCoinSide(side: "heads" | "tails"): void;
-  flipCoin(): void;
-  dispose(): void;
-};
-
-function createPlinthMesh(
-  glowHex: string,
-  track: ResourceTracker,
-): THREE.Mesh {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext("2d")!;
-  const cx = 128;
-  const cy = 128;
-
-  const col = new THREE.Color(glowHex);
-  const r = Math.round(col.r * 255);
-  const g = Math.round(col.g * 255);
-  const b = Math.round(col.b * 255);
-
-  const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 122);
-  grad.addColorStop(0, `rgba(${r},${g},${b},0.34)`);
-  grad.addColorStop(0.38, `rgba(${r},${g},${b},0.14)`);
-  grad.addColorStop(0.66, "rgba(5, 8, 13, 0.42)");
-  grad.addColorStop(1, "rgba(5, 8, 13, 0.0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  ctx.strokeStyle = "rgba(215, 183, 124, 0.46)";
-  ctx.lineWidth = 1.9;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = "rgba(205, 196, 176, 0.17)";
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 74, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const tex = track.tex(makeCanvasTexture(c, true));
-  const mesh = new THREE.Mesh(
-    track.geo(new THREE.PlaneGeometry(3.2, 3.2)),
-    track.mat(
-      new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        depthWrite: false,
-      }),
-    ),
-  );
-  mesh.rotation.x = -Math.PI / 2;
-  return mesh;
-}
-
-/**
- * Mount a live interactive WebGL2 3D dice showcase (chamfered D20 + chamfered D6 +
- * double-sided D2 Coin) into a DOM container with OrbitControls and full cleanup.
- */
-export function mountCosmeticDice3D(
-  options: MountCosmeticDice3DOptions,
-): CosmeticDice3DHandle {
-  const { container, spec } = options;
-  const height = options.height ?? 320;
-  let autoRotate = options.autoRotate ?? true;
-  let coinTargetSide = options.coinSide === "tails" ? 1 : 0;
-  let coinFlipProgress = coinTargetSide;
+  // Keep visibility of the outer groups under the caller's control.
+  const pieces = Object.values(parts).flatMap((g) => g.children);
   let disposed = false;
-
-  let curWidth = Math.max(160, container.clientWidth || 320);
-  let curHeight = Math.max(160, container.clientHeight || height);
-  const displayCanvas = document.createElement("canvas");
-  displayCanvas.style.display = "block";
-  displayCanvas.style.width = "100%";
-  displayCanvas.style.height = "100%";
-  displayCanvas.style.touchAction = "none";
-
-  container.innerHTML = "";
-  container.appendChild(displayCanvas);
-
-  const scene = new THREE.Scene();
-  const sharedEnv = sharedWebGLStudio.getEnvironment("dice");
-  if (sharedEnv) scene.environment = sharedEnv;
-
-  const camera = new THREE.PerspectiveCamera(
-    34,
-    curWidth / curHeight,
-    0.1,
-    50,
-  );
-  const fullBleed = options.showPedestal === false;
-  const computeDiceCameraZ = (aspect: number): number => {
-    if (!fullBleed) return 6.2;
-    const halfTanV = Math.tan(THREE.MathUtils.degToRad(34 / 2));
-    const effAspect = Math.min(Math.max(aspect, 0.55), 1.15);
-    return Math.max(7.6, 2.35 / (halfTanV * effAspect) + 1.25);
-  };
-  camera.position.set(0, 1.45, computeDiceCameraZ(curWidth / curHeight));
-
-  const controls = new OrbitControls(camera, displayCanvas);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
-  controls.enablePan = false;
-  controls.minDistance = 3.2;
-  controls.maxDistance = 18.0;
-  controls.target.set(0, fullBleed ? -0.26 : -0.08, 0);
-  controls.update();
-
-  // Studio 3-point lighting matching the workbench
-  const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.1);
-  keyLight.position.set(4.5, 6.0, 5.2);
-  scene.add(keyLight);
-
-  const rimLight = new THREE.DirectionalLight(0x8ec4ff, 1.4);
-  rimLight.position.set(-5.0, 3.6, -4.5);
-  scene.add(rimLight);
-
-  const underLight = new THREE.DirectionalLight(0xd4b36a, 0.45);
-  underLight.position.set(0, -4.5, 2.5);
-  scene.add(underLight);
-
-  const sceneTrack = createResourceTracker();
-  if (options.showPedestal !== false) {
-    const plinth = createPlinthMesh(spec.glowHex, sceneTrack);
-    plinth.position.set(0, -1.08, 0);
-    scene.add(plinth);
-  }
-
-  const built = buildDice3DAssembly(spec, {
-    includeD6: true,
-    includeCoin: true,
-    includePolyhedralSet: true,
-    d20Radius: 0.74,
-    d6HalfSize: 0.33,
-    coinRadius: 0.38,
-    includeLights: true,
-    fastTabletop: true,
+  let loading = pending.length > 0;
+  if (loading) for (const piece of pieces) piece.visible = false;
+  const ready = Promise.all(pending).then(() => {
+    loading = false;
+    if (!disposed) for (const piece of pieces) piece.visible = true;
   });
-
-  const d20Pivot = new THREE.Group();
-  d20Pivot.position.set(0, 0.28, -0.16);
-  d20Pivot.add(built.d20);
-  scene.add(d20Pivot);
-
-  const d12Pivot = new THREE.Group();
-  d12Pivot.position.set(-1.26, 0.24, -0.36);
-  if (built.d12) d12Pivot.add(built.d12);
-  scene.add(d12Pivot);
-
-  const d10Pivot = new THREE.Group();
-  d10Pivot.position.set(1.24, 0.22, -0.36);
-  if (built.d10) d10Pivot.add(built.d10);
-  scene.add(d10Pivot);
-
-  const d8Pivot = new THREE.Group();
-  d8Pivot.position.set(-1.18, -0.44, 0.44);
-  if (built.d8) d8Pivot.add(built.d8);
-  scene.add(d8Pivot);
-
-  const d6Pivot = new THREE.Group();
-  d6Pivot.position.set(1.16, -0.42, 0.44);
-  if (built.d6) d6Pivot.add(built.d6);
-  scene.add(d6Pivot);
-
-  const d4Pivot = new THREE.Group();
-  d4Pivot.position.set(-0.44, -0.64, 0.98);
-  if (built.d4) d4Pivot.add(built.d4);
-  scene.add(d4Pivot);
-
-  const coinPivot = new THREE.Group();
-  coinPivot.position.set(0.48, -0.64, 0.94);
-  if (built.coin) {
-    built.coin.rotation.set(1.22, -0.22, 0.05);
-    coinPivot.add(built.coin);
-  }
-  scene.add(coinPivot);
-
-  const qYaw = new THREE.Quaternion();
-  const qPitch = new THREE.Quaternion();
-  const qRoll = new THREE.Quaternion();
-  const axisY = new THREE.Vector3(0, 1, 0);
-  const axisX = new THREE.Vector3(1, 0, 0);
-  const axisZ = new THREE.Vector3(0, 0, 1);
-
-  const T_HERO = (18 / 90) * Math.PI * 2;
-  let phase = T_HERO;
-
-  const applyFrame = (t: number): void => {
-    const delta = t - T_HERO;
-    qYaw.setFromAxisAngle(axisY, delta);
-    qPitch.setFromAxisAngle(axisX, Math.sin(delta) * 0.22);
-    qRoll.setFromAxisAngle(axisZ, Math.sin(delta * 2.0) * 0.07);
-    d20Pivot.quaternion
-      .copy(qYaw)
-      .multiply(qPitch)
-      .multiply(qRoll)
-      .multiply(built.heroD20Quat);
-    d20Pivot.position.y = 0.28 + Math.sin(t) * 0.038;
-
-    d12Pivot.rotation.set(
-      0.34 + Math.sin(delta * 0.8 + 0.5) * 0.24,
-      0.48 + delta * 0.72,
-      -0.14 + Math.cos(delta * 0.9) * 0.1,
-    );
-    d12Pivot.position.y = 0.24 + Math.sin(t + 1.4) * 0.03;
-
-    d10Pivot.rotation.set(
-      0.28 + Math.cos(delta * 0.85) * 0.22,
-      -0.42 - delta * 0.78,
-      0.16 + Math.sin(delta * 0.75) * 0.1,
-    );
-    d10Pivot.position.y = 0.22 + Math.cos(t + 0.8) * 0.03;
-
-    d8Pivot.rotation.set(
-      0.32 + Math.sin(delta * 0.9 + 1.1) * 0.26,
-      0.62 + delta * 0.85,
-      -0.2 + Math.cos(delta * 0.8) * 0.12,
-    );
-    d8Pivot.position.y = -0.44 + Math.sin(t + 2.2) * 0.028;
-
-    d6Pivot.rotation.set(
-      0.42 + Math.sin(delta) * 0.32,
-      -0.55 - delta * 0.9,
-      0.18 + Math.cos(delta) * 0.14,
-    );
-    d6Pivot.position.y = -0.42 + Math.cos(t) * 0.028;
-
-    d4Pivot.rotation.set(
-      0.22 + Math.cos(delta * 0.7) * 0.18,
-      0.38 + delta * 0.68,
-      -0.12 + Math.sin(delta * 0.8) * 0.1,
-    );
-    d4Pivot.position.y = -0.64 + Math.sin(t + 0.6) * 0.024;
-
-    const clamped = Math.max(0, Math.min(1, coinFlipProgress));
-    const eased = clamped * clamped * (3 - 2 * clamped);
-    const liftY = Math.sin(eased * Math.PI) * 0.26;
-    if (built.coin) {
-      const fp = built.coin.userData.flipPivot as THREE.Group | undefined;
-      if (fp) fp.rotation.z = eased * Math.PI;
-    }
-    coinPivot.position.y = -0.64 + Math.sin(t + 1.1) * 0.024 + liftY;
-    coinPivot.rotation.y = Math.sin(delta) * 0.16;
-
-    built.animate(t, d20Pivot.quaternion, d6Pivot.quaternion);
-  };
-
-  applyFrame(phase);
-
-  const liveId = `dice-stage:${spec.id}:${Math.random().toString(36).slice(2)}`;
-  let activeUntilMs = performance.now() + 600;
-  let orbitDragging = false;
-  const bumpActive = (ms = 550): void => {
-    activeUntilMs = Math.max(activeUntilMs, performance.now() + ms);
-    sharedWebGLStudio.wake();
-  };
-  const onControlsStart = (): void => {
-    orbitDragging = true;
-    sharedWebGLStudio.setInteracting(liveId, true);
-    bumpActive(600);
-  };
-  const onControlsEnd = (): void => {
-    orbitDragging = false;
-    sharedWebGLStudio.setInteracting(liveId, false);
-    bumpActive(600);
-  };
-  const onControlsChange = (): void => bumpActive(450);
-  controls.addEventListener("start", onControlsStart);
-  controls.addEventListener("end", onControlsEnd);
-  controls.addEventListener("change", onControlsChange);
-  const onCanvasInteract = (): void => bumpActive(600);
-  displayCanvas.addEventListener("pointerdown", onCanvasInteract);
-  displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
-
-  let compiled = false;
-  const initRenderer = sharedWebGLStudio.getRenderer();
-  if (initRenderer && typeof initRenderer.compileAsync === "function") {
-    void initRenderer.compileAsync(scene, camera).then(
-      () => {
-        if (disposed) return;
-        compiled = true;
-        bumpActive(450);
-      },
-      () => {
-        if (disposed) return;
-        compiled = true;
-        bumpActive(450);
-      },
-    );
-  } else {
-    compiled = true;
-  }
-
-  const unregisterLive = sharedWebGLStudio.registerLive({
-    id: liveId,
-    isActive: () => {
-      if (disposed || !compiled) return false;
-      if (typeof document !== "undefined" && document.hidden) return false;
-      if (orbitDragging || autoRotate) return true;
-      if (Math.abs(coinFlipProgress - coinTargetSide) > 0.0005) return true;
-      return performance.now() < activeUntilMs;
-    },
-    render: (_renderer, _nowMs, dtSec) => {
-      if (disposed) return;
-      const dt = Math.min(dtSec, 0.05);
-
-      if (autoRotate) {
-        phase = (phase + dt * ((Math.PI * 2) / 9.0)) % (Math.PI * 2);
-      }
-
-      if (Math.abs(coinFlipProgress - coinTargetSide) > 0.0005) {
-        const diff = coinTargetSide - coinFlipProgress;
-        coinFlipProgress +=
-          Math.sign(diff) * Math.min(Math.abs(diff), dt * 2.2);
-      }
-
-      applyFrame(phase);
-      controls.update();
-      const dpr = sharedWebGLStudio.previewDpr(orbitDragging);
-      sharedWebGLStudio.renderAndBlit(
-        scene,
-        camera,
-        displayCanvas,
-        curWidth,
-        curHeight,
-        dpr,
-        1.12,
-      );
-    },
+  void ready.catch((error) => {
+    loading = false;
+    if (!disposed) console.error(error);
   });
-
-  const onResize = (): void => {
-    if (disposed) return;
-    curWidth = Math.max(160, container.clientWidth || 320);
-    curHeight = Math.max(160, container.clientHeight || height);
-    camera.aspect = curWidth / curHeight;
-    camera.updateProjectionMatrix();
-    bumpActive(250);
-  };
-  const ro = new ResizeObserver(onResize);
-  ro.observe(container);
-
   return {
-    setAutoRotate(enabled: boolean) {
-      autoRotate = enabled;
-      bumpActive(300);
+    ...parts,
+    spec,
+    ready,
+    get loading() {
+      return loading;
     },
-    setCoinSide(side: "heads" | "tails") {
-      coinTargetSide = side === "tails" ? 1 : 0;
-      bumpActive(700);
-    },
-    flipCoin() {
-      coinTargetSide = coinTargetSide > 0.5 ? 0 : 1;
-      bumpActive(700);
-    },
+    heroD20Quat: SHARED_D20_HERO_QUAT.clone(),
+    animate: finish.animate,
+    shake: finish.shake,
     dispose() {
       if (disposed) return;
       disposed = true;
-      sharedWebGLStudio.setInteracting(liveId, false);
-      unregisterLive();
-      ro.disconnect();
-      controls.removeEventListener("start", onControlsStart);
-      controls.removeEventListener("end", onControlsEnd);
-      controls.removeEventListener("change", onControlsChange);
-      displayCanvas.removeEventListener("pointerdown", onCanvasInteract);
-      displayCanvas.removeEventListener("wheel", onCanvasInteract);
-      controls.dispose();
-      built.dispose();
-      sceneTrack.disposeAll();
-      if (displayCanvas.parentNode === container) {
-        container.removeChild(displayCanvas);
-      }
+      track.disposeAll();
+      for (const item of owned) item.dispose();
     },
   };
 }
 
-/**
- * Build a unified `@spellwake/stage-3d` Subject adapter for a 7-piece cosmetic
- * dice tile (cached still at rest, wakes up with live tilt & shader glints on hover).
- */
-export function createCosmeticDiceTileSubject(
+type Disposable = { dispose(): void };
+const fields = new Map<
+  string,
+  { refs: number; data: Promise<THREE.Data3DTexture> }
+>();
+function acquireField(url: string, track: ResourceTracker) {
+  let entry = fields.get(url);
+  if (!entry) {
+    const data = fetch(url).then(async (response) => {
+      if (!response.ok) throw Error("Missing dice field " + url);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== 96 ** 3 * 4)
+        throw Error("Invalid dice field " + url);
+      const tex = new THREE.Data3DTexture(bytes, 96, 96, 96);
+      tex.format = THREE.RGBAFormat;
+      tex.minFilter = tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    });
+    entry = { refs: 0, data };
+    fields.set(url, entry);
+  }
+  entry.refs++;
+  track.onDispose(() => {
+    if (--entry.refs === 0) {
+      fields.delete(url);
+      void entry.data.then(
+        (t) => t.dispose(),
+        () => {},
+      );
+    }
+  });
+  return entry.data;
+}
+
+export type DieSides = 4 | 6 | 8 | 10 | 12 | 20;
+const V = THREE.Vector3,
+  tau = 2 * Math.PI,
+  zAxis = new V(0, 0, 1),
+  yAxis = new V(0, 1, 0);
+
+function topology(n: DieSides, radius = 1): PolyhedronTopology {
+  if (n !== 6)
+    return {
+      4: getD4Topology,
+      8: getD8Topology,
+      10: getD10Topology,
+      12: getD12Topology,
+      20: getIcosahedronTopology,
+    }[n](radius);
+  return {
+    verts: [
+      [-1, -1, 1],
+      [1, -1, 1],
+      [1, 1, 1],
+      [-1, 1, 1],
+      [-1, -1, -1],
+      [1, -1, -1],
+      [1, 1, -1],
+      [-1, 1, -1],
+    ].map((x) => new V(...x).normalize().multiplyScalar(radius)),
+    faces: [
+      [0, 1, 2, 3],
+      [5, 4, 7, 6],
+      [3, 2, 6, 7],
+      [4, 5, 1, 0],
+      [1, 5, 6, 2],
+      [4, 0, 3, 7],
+    ],
+    faceNumbers: [6, 1, 5, 2, 4, 3],
+  };
+}
+
+export function dieLanding(sides: DieSides, face: number): THREE.Quaternion {
+  if (sides === 20) return d20Landing(face);
+  const t = topology(sides);
+  const indices = t.faces[t.faceNumbers.indexOf(face)];
+  if (!indices) throw new RangeError("Invalid die face");
+  const pts = indices.map((i) => t.verts[i]!);
+  const normal = new V()
+    .crossVectors(pts[1]!.clone().sub(pts[0]!), pts[2]!.clone().sub(pts[0]!))
+    .normalize();
+  const center = pts
+    .reduce((c, p) => c.add(p), new V())
+    .divideScalar(pts.length);
+  const up =
+    sides === 6 ? pts[2]!.clone().sub(pts[1]!) : pts[0]!.clone().sub(center);
+  up.projectOnPlane(normal).normalize();
+  const local = new THREE.Matrix4().makeBasis(
+    up.clone().cross(normal),
+    up,
+    normal,
+  );
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeRotationX(-Math.PI / 2).multiply(local.transpose()),
+  );
+}
+
+const finishIds: Record<string, number> = {
+  "default-dice-classic-cream": 0,
+  "default-dice-classic-charcoal": 1,
+  "patreon-01-initiate-dice": 2,
+  "patreon-02-adept-dice": 3,
+  "patreon-03-mage-dice": 4,
+  "patreon-04-archmage-dice": 5,
+  "patreon-05-benefactor-dice": 6,
+  "store-dice-molten-ember-obsidian": 7,
+  "store-dice-white-marble": 8,
+  "store-dice-dark-onyx": 9,
+  "store-dice-astral-brass-enamel": 10,
+  "store-dice-labradorite-relic": 11,
+  "store-dice-opalite-moonstone-store": 12,
+  "store-dice-dichroic-prism-crystal": 13,
+  "store-dice-aurora-nebula-resin": 14,
+  "store-dice-living-flame-glass": 15,
+  "store-dice-hollow-filigree-cage-ruby": 16,
+  "store-dice-chrono-astrolabe-cage": 17,
+};
+const activeField = `
+varying vec3 originalPos;
+varying vec3 eyeLocal;varying vec3 gravity;varying vec3 east;
+uniform highp sampler3D field;
+uniform float clockT;
+uniform float dieRadius;
+uniform vec3 lampDir;
+uniform float lampPower;
+uniform vec4 movement;
+float sat(float x){return clamp(x,0.,1.);}
+mat2 rot(float t){float a=sin(t),b=cos(t);return mat2(b,-a,a,b);}
+vec3 mineral(vec3 p,vec3 ray,float glint,float coat) {
+ vec3 q=p*.44+.5;
+ vec4 a=texture(field,q),b=texture(field,q+ray*.086),c=texture(field,q*1.71+ray*.138);
+ float rift=max(a.y,max(b.y*.6,c.y*.4));
+ float grain=(a.z-.5)*.68+(b.w-.5)*.44+(c.z-.5)*.19;
+ float layer=sin(dot(q,vec3(11.,19.,6.))+grain*4.5);
+ float vein=pow(max(0.,1.-abs(layer)),5.);
+ float hair=pow(max(0.,1.-abs(sin(dot(q,vec3(-5.,36.,12.))+grain*7.))),30.);
+ float spectral=sat(.5+grain+.48*sin(6.*glint+q.x*4.+q.z*3.+2.*a.x));
+ float power=.42+lampPower*(.12+.66*glint);
+ #if KIND==12
+  // A smooth ivory ground. The warm and cool flashes travel at slightly different depths.
+  vec3 l=normalize(vec3(dot(east,lampDir),dot(gravity,lampDir),dot(cross(east,gravity),lampDir)));
+  vec3 h=normalize(eyeLocal+l);
+  vec3 u=normalize(vec3(.68,.36,-.65));
+  vec3 v=normalize(vec3(-.48,.87,.08));
+  vec3 farLayer=texture(field,q*.71+ray*.18).zxy;
+  float facet=abs(dot(normalize(cross(dFdx(p),dFdy(p))),eyeLocal));
+  float slip=dot(p,u)*.63+dot(p,v)*.17+.43*dot(h,u)+.25*dot(h,vec3(.7,-.2,.45));
+  float drift=slip+.12*sin(4.2*dot(p,v)+2.*h.y)+.105*(farLayer.x-.5)+.056*(c.z-.5)+.036*(b.x-.5);
+  float phase=drift+.15*dot(h,vec3(-.1,.5,.6))-.061+.063*(glint-.5)+.115*(facet-.77);
+  float primary=exp(-pow(abs(phase)*4.22,2.));
+  float secondary=exp(-pow(abs(drift-.47+.07*sin(4.*p.z))*6.4,2.));
+  vec3 hue=.5+.5*cos(vec3(.15,2.15,4.3)+phase*13.4+2.48+.48*farLayer.x);
+  vec3 spectrum=mix(vec3(.009,.086,.75),hue*hue*hue, .80);
+  vec3 white=mix(vec3(.29,.39,.54),vec3(.76,.83,.9),smoothstep(.26,1.,facet*.71+glint*.38))*(.88+.075*grain+.072*farLayer.y);
+  float incidence=smoothstep(.03,.94,lampPower)*(.82+.18*glint);
+  float slice=.73*primary*incidence;
+  vec3 layers=mix(white,.018+spectrum*1.02,slice);
+  layers=mix(layers,vec3(.21,.53,1.19),secondary*.39*incidence);
+  return layers+vec3(.022,.025,.041)*primary*primary*incidence+vec3(.13,.18,.23)*pow(1.-facet,3.);
+ #elif KIND==7
+  // Parallax through the crust. The inner channel moves independently of its charred lip.
+  vec3 rock=q*.91+.019*vec3(a.z,a.w,b.z);
+  vec4 shell=texture(field,rock);
+  float mouth=smoothstep(.105,.83,shell.y);
+  float depth=0.,heat=0.;
+  for(int j=0;j<5;j++){
+    float level=(float(j)+.5)*.20;
+    vec3 pt=rock+ray*.041*level;
+    vec4 vent=texture(field,pt);
+    float ch=vent.y*(1.-level*.35);
+    float flow=texture(field,pt*1.72+vec3(clockT*.096,-clockT*.073,level*.035)).w;
+    float drip=.5+.5*sin(15.*flow+13.*pt.z+4.*pt.y+clockT*2.3);
+    float t=smoothstep(.24,.86,flow)*.59+drip*.24+.17;
+    heat=max(heat,t*ch);
+    depth+=vent.y*.18;
+  }
+  float leak=(.26+heat*1.16)*mouth;
+  vec3 bed=vec3(.010,.007,.013)*(.59+shell.x*.9)+vec3(.18,.012,.001)*shell.y;
+  vec3 lava=mix(vec3(.85,.032,.001),vec3(2.8,.39,.008),smoothstep(.1,.76,heat));
+  lava=mix(lava,vec3(4.2,1.64,.085),smoothstep(.58,.97,heat));
+  return bed+lava*(leak*.91+depth*.14)+vec3(.13,.012,.003)*pow(shell.y,.58);
+ #elif KIND==9
+  vec3 l=normalize(vec3(dot(east,lampDir),dot(gravity,lampDir),dot(cross(east,gravity),lampDir)));
+  vec3 h=normalize(eyeLocal+l);
+  vec3 axis=normalize(vec3(-.42,.89,.3));
+  float slope=dot(p,axis);
+  float bed=slope*12.8+2.25*sin(p.x*3.5+p.z*2.4+1.1)+.76*sin(p.z*5.-p.y)+grain*1.15;
+  float wave=.5+.5*sin(bed);
+  float stria=.5+.5*sin(bed*3.+.3*sin(7.*p.x));
+  float flash=pow(.5+.5*cos(bed*.42+dot(h,axis)*7.+dot(h,p)*2.8),3.);
+  float sweep=flash*(.32+.68*glint)*sat(lampPower);
+  vec3 band=mix(vec3(.004,.004,.008),vec3(.036,.04,.048),smoothstep(.12,1.,wave));
+  band+=vec3(.075,.098,.126)*sweep*(.28+wave*.72);
+  band+=vec3(.049,.064,.078)*pow(stria,9.)*(.21+.79*sweep);
+  float seam=pow(.5+.5*sin(bed+.68),48.)*smoothstep(.25,.66,b.w);
+  return band+vec3(.56,.32,.12)*seam*(.4+.94*sweep);
+
+
+
+ #elif KIND==11
+  float flash=pow(sat(.52+.49*cos((glint*1.5+grain*.46+a.x*.47+q.y*.55)*6.28)),1.65);
+  vec3 lab=mix(vec3(.013,.04,.15),vec3(.002,.54,.51),spectral);
+  lab=mix(lab,vec3(.85,.45,.065),smoothstep(.61,.91,a.x)*smoothstep(.44,.78,b.z));
+  return (vec3(.012,.028,.038)+lab*(.105+flash*1.65)*power)*(1.-rift*.83)+vec3(.05,.13,.16)*c.y;
+ #elif KIND==13
+  vec3 prism=.5+.5*cos(vec3(1.3,3.4,5.6)+7.*(grain*.66+a.x*.26+spectral*.36+glint*.58+q.y*.3));
+  return vec3(.035,.017,.09)+prism*prism*(.09+.32*glint+.14*b.x)*power+vec3(.15,.26,.33)*pow(c.y,2.)*coat;
+ #else
+  vec3 base=KIND==3?vec3(.018,.07,.126):vec3(.44,.58,.76);
+  vec3 moon=KIND==3?vec3(.03,.46,.84):vec3(.36,.32,.76);
+  float wave=pow(sat(.5+.5*cos(glint*6.4+q.x*5.+q.z*4.+grain*3.)),2.);
+  vec3 silk=mix(moon,vec3(.72,.38,.36),smoothstep(.56,.81,c.w))*wave;
+  return base*(.74+b.w*.35+grain*.36)+silk*power+vec3(.12,.23,.28)*(b.z*a.y*.34+hair*.11)+vec3(.37,.56,.72)*pow(wave,5.)*.54;
+ #endif
+}
+uniform vec3 reaction;
+float gauss(float x){return exp(-x*x);}
+float hash21(vec2 c){
+ vec3 s=fract(vec3(c.x,c.y,c.x)*vec3(.1031,.1030,.0973));
+ s+=dot(s,s.yzx+33.33);
+ return fract((s.x+s.y)*s.z);
+}
+// Project the volumetric shock front along the refracted ray.
+vec3 nova(vec3 p,vec3 ray,float age,float seed){
+ float expansion=1.-exp(-2.65*age);
+ float wave=.044+.79*expansion;
+ float ramp=smoothstep(0.,.12,age);
+ float cooling=1.-smoothstep(.56,2.16,age);
+ vec3 result=vec3(0.);
+ float start=max(0.,-dot(p,ray)-.87);
+ float closest=length(cross(p,ray));
+ vec3 center=p-ray*dot(p,ray);
+ float radius=max(closest,.0001);
+ float flash=ramp*(1.-smoothstep(.10,.91,age));
+ float core=.044+.15*gauss((age-.24)*5.);
+ vec3 whiteFire=vec3(1.76,1.76,2.4);
+ result+=whiteFire*flash*(gauss(radius/core)*2.45+.20*gauss(radius/(2.4*core)));
+ // Filaments radiate from a common center. Each shell sees a different gas density.
+ for(int j=0;j<22;j++){
+  vec3 x=p+ray*(start+(float(j)+.5)*.0791);
+  float d=length(x);
+  vec3 radial=x/max(.001,d);
+  vec3 uvw=radial*.37+seed*.31;
+  vec4 thread=texture(field,uvw+x*.14);
+  vec4 gas=texture(field,x*(.94-.38*expansion)+.17*thread.xyz+.25*seed);
+  float diff=d-wave+.19*(thread.x-.5)+.16*(gas.w-.5);
+  float front=gauss(diff/(.048+.034*age));
+  float layer=gauss((diff+.14)/.17)*smoothstep(.30,.80,gas.x);
+  float lobe=.12+.88*smoothstep(.23,.75,thread.g);
+  float wall=1.-smoothstep(.69,.92,d);
+  vec3 color=mix(vec3(.19,.025,.88),vec3(.008,.63,1.3),smoothstep(.26,.73,thread.r));
+  color=mix(color,vec3(1.,.025,.45),smoothstep(.40,.82,gas.g));
+  float filament=pow(thread.b,7.)*smoothstep(.25,.75,thread.a);
+  float warmth=(.026+.24*filament)*gauss((diff+.24)/.27);
+  result+=wall*lobe*(.13+.72*smoothstep(.23,.83,gas.b))*(color*(.18*front+.072*layer+.76*warmth)+whiteFire*(.046*front*filament+.022*pow(gas.r,5.)));
+ }
+ // Fast ejecta. Each ray has a fixed direction, travel speed and short tail.
+ vec3 right=normalize(east-ray*dot(east,ray));
+ vec3 up=cross(right,ray);
+ vec2 point=vec2(dot(center,right),dot(center,up));
+ float theta=atan(point.y,point.x+.00001)/6.2831853+.5;
+ for(int k=0;k<3;k++){
+  float fk=float(k);
+  float a=(theta+seed*.17+fk*.071)*43.;
+  vec2 cell=vec2(mod(floor(a),43.),fk*11.+seed);
+  float h=hash21(cell);
+  float y=(fract(a)-(.17+.66*hash21(cell+13.5)))*radius;
+  float tip=wave*(.44+.68*h)+age*.058;
+  float trail=radius-tip;
+  float narrow=.006+.009*h;
+  float star=gauss(y/narrow)*gauss(trail/.011);
+  float rayLight=gauss(y/(.59*narrow))*gauss(trail/(trail<0.?.055+.14*h:.012));
+  vec3 tint=mix(vec3(1.6,.19,.68),vec3(.12,1.18,2.12),h);
+  result+=(whiteFire*star*1.07+tint*rayLight*.91)*smoothstep(.12,.34,h)*smoothstep(.014,.17,radius);
+ }
+ return result*ramp*cooling;
+}
+// Buoyant, upward-travelling fronts with hot bases and turbulent tapered tips.
+vec3 inferno(vec3 p,vec3 ray,float age,float seed){
+ vec3 color=vec3(0.);
+ float pass=1.;
+ float start=max(0.,-dot(p,ray)-.88);
+ float lift=age*1.07;
+ float swell=smoothstep(.015,.46,age)*(1.-smoothstep(1.18,2.52,age));
+ for(int j=0;j<24;j++){
+  vec3 x=p+ray*(start+(float(j)+.5)*.0733);
+  float wall=1.-smoothstep(.75,.925,length(x));
+  vec3 q=vec3(dot(east,x),dot(gravity,x),dot(cross(east,gravity),x));
+  q.yz=rot(-.82)*q.yz;
+  vec3 v=vec3(q.x*.76,q.y*.33-lift*.61,q.z*.74)+vec3(seed,.1,.34);
+  vec4 gas=texture(field,v*.81);
+  vec4 flame=texture(field,v*1.48+vec3(gas.w-.5,gas.z-.5,gas.x-.5)*.21);
+  vec4 wick=texture(field,v*2.14+flame.rga*.14);
+  float noise=(gas.x-.5)*1.28+(flame.w-.5)*.83+(wick.x-.5)*.32;
+  float front=1.-smoothstep(-.19,.12,q.y+.91-age*3.6-.54*noise);
+  float bed=.47-q.y*.58-length(q.xz)*.68+noise;
+  float hot=smoothstep(-.17,.75,bed+.24*swell);
+  float edge=gauss((bed-.23)*6.4);
+  float depth=front*wall*(.036*hot+.17*edge+.115*hot*hot);
+  vec3 heat=mix(vec3(.62,.007,.001),vec3(1.56,.051,.001),hot);
+  heat=mix(heat,vec3(3.26,.74,.026),edge*.91);
+  heat+=vec3(2.08,.96,.17)*smoothstep(.61,1.15,bed)*.64;
+  float cone=1.-smoothstep(.035,.23,abs(heat.x*.045+flame.r-.56));
+  float curl=smoothstep(.15,.78,gas.w+wick.z*.13);
+  color+=heat*depth*pass*(.14+.74*curl+.19*cone);
+  pass*=1.-depth;
+  float spark=smoothstep(.862,.989,wick.a)*smoothstep(.32,.61,gas.r);
+  color+=vec3(2.6,.82,.11)*spark*wall*front;
+ }
+ return color;
+}
+
+vec3 plume(vec3 p,vec3 ray){
+ float energy=movement.z;
+ float t=clockT;
+ vec3 localForce=east*movement.x+gravity*movement.y;
+ vec3 spinAxis=normalize(gravity+east*.31);
+ vec3 forward=normalize(cross(east,gravity));
+ float start=max(0.,-dot(ray,p)-.83);
+ vec3 col=vec3(0.);float passT=1.;
+ for(int j=0;j<20;j++){
+  vec3 q=p+ray*(start+.04+float(j)*.083);
+  float skin=1.-smoothstep(.47,.78,length(q));
+  vec3 bead=q;
+  float swirl=movement.w;
+  // Accelerating the shell displaces the core. Turbulence lingers after the shell stops.
+  q-=localForce*(.55-.26*length(q));
+  float turn=energy*(.85*sin(t*4.2+q.y*4.4)+.44*cos(t*2.3+q.x*6.));
+  q=q*cos(turn)+cross(spinAxis,q)*sin(turn)+spinAxis*dot(spinAxis,q)*(1.-cos(turn));
+  q+=energy*.085*sin(q.yzx*9.+vec3(3.1,4.2,2.9)*t);
+  if(energy>.004){
+    vec3 motes=vec3(dot(bead,east),dot(bead,gravity),dot(bead,forward));
+    motes.xy-=movement.xy*.37;
+    motes.xz=rot(swirl+energy*motes.y*1.9)*motes.xz;
+    motes.y+=.24*swirl;
+    vec4 grains=texture(field,motes*1.52+vec3(.31,.00,.47));
+    float spark=smoothstep(.895,.98,grains.a)*smoothstep(.51,.72,grains.r);
+    vec3 tint=KIND==15?vec3(3.9,.86,.09):KIND==4?vec3(.54,1.73,3.9):vec3(1.1,2.1,2.8);
+    col+=energy*skin*spark*tint;
+  }
+   #if KIND==15
+    q=vec3(dot(east,q),dot(gravity,q),dot(cross(east,gravity),q));
+    q.yz=rot(-.72)*q.yz;
+   #endif
+
+  #if KIND==15
+   vec3 f=q*vec3(.78,.49,.75);
+   f.y-=t*.23+energy*.38;f.xz=rot(energy*q.y*3.8)*f.xz;
+   vec4 w=texture(field,f*.67+vec3(.01,t*.093,.4));
+   f.xz+=.36*(w.rb-.5)+vec2(.094*sin(t*2.+q.y*7.),.04*cos(t*1.7))*q.y;
+   vec4 n=texture(field,f);
+   float radius=length(q.xz+(w.rg-.5)*vec2(.45,.31));
+   float burn=sat(.72-q.y*.55-radius*(1.79-.34*energy)+(n.r-.5)*1.44+(n.b-.5)*.43);
+   float alpha=skin*burn*.28;
+   vec3 local=mix(vec3(1.08,.019,.001),vec3(2.18,.236,.004),smoothstep(.13,.53,burn));
+   local=mix(local,vec3(3.6,1.48,.18),smoothstep(.58,.94,burn));
+   local+=vec3(.02,.15,.68)*smoothstep(.25,.66,-q.y);
+   col+=local*passT*alpha;passT*=1.-alpha;
+   col+=vec3(.9,.27,.025)*smoothstep(.94,.997,n.g)*smoothstep(.1,.67,q.y)*skin;
+  #else
+   q.xz=rot(t*.24+q.y*.8+energy*(q.y*4.+sin(t*3.)))*q.xz;
+   vec4 a=texture(field,q*.42+vec3(.31,-t*.036,.12));
+   vec4 b=texture(field,q*.69+.26*a.rgb+vec3(t*.022,.52,.05));
+   float ribbon=1.-abs(q.y+.25*sin(q.x*4.+q.z*2.+t*.57)+(a.w-.5)*.91);
+   float alpha=skin*smoothstep(.64,1.,ribbon)*(.21+.79*b.r)*.48;
+   #if KIND==4
+    vec3 local=mix(vec3(.021,.052,.37),vec3(.03,.64,1.92),smoothstep(.34,.82,b.x));
+    float bolt=pow(1.-abs(a.b-.48),51.)*smoothstep(.28,.73,b.g);
+    local+=vec3(.52,1.72,2.9)*bolt*(.53+.47*cos(t*4.+q.x*3.)+energy*(1.2+.75*sin(t*17.)));
+   #else
+    vec3 local=mix(vec3(.27,.016,.74),vec3(.008,1.19,.86),smoothstep(.31,.78,a.r+.14*q.x));
+    local=mix(local,vec3(1.55,.12,.46),smoothstep(.55,.87,b.g));
+    local*=.15+.32*energy+1.02*smoothstep(.82,.99,ribbon);
+    local*=.24+1.07*smoothstep(.19,.77,b.g);
+    local+=vec3(.25,.52,.68)*pow(b.b,17.)*smoothstep(.43,.84,a.r);
+   #endif
+   col+=local*alpha*passT;passT*=1.-alpha;
+   col+=vec3(1.4,1.52,1.67)*smoothstep(.932,.995,b.a)*skin*.43;
+  #endif
+ }
+ #if KIND==15
+ return col*.75;
+ #else
+ return col*.86;
+ #endif
+}
+`;
+
+function createFinish(index: number, moves: ((t: number) => void)[]) {
+  const dir = { value: new V(-8, 42, 16).normalize() },
+    time = { value: 0 },
+    energy = { value: 1 };
+  const effect = { value: new V(2.8, 0, 0) },
+    movement = { value: new THREE.Vector4() };
+  let last: number | undefined;
+  function shake() {
+    effect.value.set(0, 1, Math.random() * tau);
+  }
+  function animate(t: number) {
+    const dt = last === undefined ? 0 : Math.max(0, t - last);
+    last = t;
+    time.value = t;
+    const age = (effect.value.x = Math.min(2.8, effect.value.x + dt));
+    if (index === 4) {
+      const decay = Math.exp(-age * 1.55) * effect.value.y;
+      movement.value.set(
+        Math.sin(age * 10) * 0.65 * decay,
+        Math.sin(age * 7) * 0.42 * decay,
+        decay,
+        3.65 * (1 - decay),
+      );
+    }
+    for (const move of moves) move(t);
+  }
+  function reacted(
+    m: THREE.MeshPhysicalMaterial,
+    id: number,
+    radius: number,
+    volume: THREE.Data3DTexture,
+    coin = false,
+  ) {
+    const isCore = [4, 14, 15].includes(id);
+    const kind = id === 16 || id === 6 ? 7 : id === 5 || id === 17 ? 13 : id;
+    m.transparent = false;
+    m.opacity = 1;
+    m.depthWrite = true;
+    m.emissive.set(0);
+    m.emissiveMap = null;
+    m.clearcoat = 0.66;
+    m.clearcoatRoughness = 0.17;
+    m.iridescence = kind === 13 ? 0.43 : 0;
+    m.customProgramCacheKey = () => `dice-finish-${id}-${coin}`;
+    m.onBeforeCompile = (s) => {
+      s.uniforms.field = { value: volume };
+      s.uniforms.clockT = time;
+      s.uniforms.dieRadius = { value: radius };
+      s.uniforms.lampDir = dir;
+      s.uniforms.lampPower = energy;
+      s.uniforms.movement = movement;
+      s.uniforms.reaction = effect;
+      s.vertexShader =
+        "varying vec3 originalPos;varying vec3 eyeLocal;varying vec3 gravity;varying vec3 east;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+   originalPos=position;eyeLocal=normalize(transpose(mat3(modelViewMatrix))*vec3(0.,0.,1.));
+   gravity=normalize(transpose(mat3(modelMatrix))*vec3(0.,1.,0.));
+   east=normalize(transpose(mat3(modelMatrix))*vec3(1.,0.,0.));`,
+        );
+      s.fragmentShader =
+        "#define KIND " +
+        kind +
+        "\n" +
+        activeField +
+        "\n" +
+        s.fragmentShader.replace(
+          "#include <lights_physical_fragment>",
+          `
+   vec3 p=originalPos/dieRadius;
+   vec3 look=-normalize(eyeLocal);
+   vec3 sampleRay=refract(look,normalize(-look+.38*normalize(p+vec3(.00001))),.66);
+   vec3 key=mat3(viewMatrix)*normalize(lampDir);
+   float gl=sat(dot(normal,key));
+   float coat=pow(1.-sat(dot(normal,normalize(vViewPosition))),2.);
+   float accent=smoothstep(.07,.89,texelRoughness.r);
+   float preserve=smoothstep(.005,.29,texelRoughness.r);
+   vec2 pix=1./vec2(textureSize(roughnessMap,0));
+   float border=0.;
+   for(int i=0;i<6;i++){
+    float theta=float(i)*1.0472;
+    border=max(border,texture2D(roughnessMap,vRoughnessMapUv+pix*vec2(cos(theta),sin(theta))*2.6).r);
+   }
+   float shade=smoothstep(.11,.65,border)*(1.-accent);
+   ${coin ? "preserve=max(preserve,smoothstep(.741,.778,length(p.xz)));" : ""}
+   vec3 stone=mineral(p,sampleRay,gl,coat);
+   vec3 inner=vec3(0.);
+   ${
+     isCore
+       ? `inner=plume(p,sampleRay)*(1.-smoothstep(.50,.81,length(cross(p,look))));
+
+    if(reaction.x<2.8 && reaction.y>0.){
+      float age=reaction.x;
+      float sideFade=1.-smoothstep(.70,.95,length(cross(p,look)));
+      #if KIND==14
+       float moment=smoothstep(.0,.21,age)*(1.-smoothstep(.70,2.1,age))*reaction.y;
+       inner=inner*(1.-.79*moment)+nova(p,sampleRay,age,reaction.z)*sideFade*reaction.y;
+      #elif KIND==15
+       float fill=smoothstep(.0,.29,age)*(1.-smoothstep(1.07,2.76,age))*reaction.y;
+       inner=inner*(1.-fill*.65)+inferno(p,sampleRay,age,reaction.z)*sideFade*fill;
+      #endif
+    }
+    stone=${id === 15 ? "vec3(.033,.005,.009)" : "vec3(.007,.014,.068)"}+0.018*stone;`
+       : ""
+   }
+   ${coin ? `stone=mix(diffuseColor.rgb,stone,${[5, 6, 16, 17].includes(id) ? ".15" : ".48"});inner*=.36;` : ""}
+   roughnessFactor=mix(${coin ? ".245" : ".16"}+roughnessFactor*.24,roughnessFactor,preserve);
+   metalnessFactor=mix(${coin ? ".48" : ".12"},metalnessFactor,preserve);
+   #if KIND==12
+    roughnessFactor=mix(.175,roughnessFactor,preserve);
+    metalnessFactor=mix(.025,metalnessFactor,preserve);
+   #elif KIND==9
+    roughnessFactor=mix(.145,roughnessFactor,preserve);
+   #endif
+   vec3 ink=diffuseColor.rgb;
+   stone*=1.-shade*.85;
+   inner*=1.-shade*.96;
+   diffuseColor.rgb=mix(stone,ink,preserve);
+   totalEmissiveRadiance=inner*(1.-preserve)+stone*(1.-preserve)*${id === 7 ? ".74" : id === 12 ? ".062" : id === 11 || id === 13 ? ".14" : ".045"}+
+      ink*accent*${[8, 12].includes(id) ? ".0" : ".19"};
+   #include <lights_physical_fragment>`,
+        );
+    };
+    m.needsUpdate = true;
+  }
+
+  function jewel(color: number, light: number) {
+    const m = new THREE.MeshPhysicalMaterial({
+      color,
+      metalness: 0.18,
+      roughness: 0.14,
+      clearcoat: 0.91,
+      clearcoatRoughness: 0.065,
+      flatShading: true,
+      emissive: light,
+      emissiveIntensity: 0.29,
+    });
+    m.onBeforeCompile = (s) => {
+      s.uniforms.clockT = time;
+      s.fragmentShader =
+        "uniform float clockT;\n" +
+        s.fragmentShader.replace(
+          "#include <lights_physical_fragment>",
+          `
+    vec3 spark=reflect(-normalize(vViewPosition),normal);
+    float glint=pow(abs(sin(spark.x*6.+spark.z*3.8+clockT*.55)),15.);
+    float flash=smoothstep(.65,.95,abs(dot(spark,normalize(vec3(.4,.62,.4)))));
+    totalEmissiveRadiance+=diffuseColor.rgb*(glint*1.8+flash*.83)+vec3(.46,.34,.23)*flash*glint;
+    #include <lights_physical_fragment>`,
+        );
+    };
+    return m;
+  }
+  let projectionMaterial: THREE.Material | undefined;
+  function chassis(
+    plateMaterial: THREE.Material | undefined,
+    id: number,
+    n: DieSides,
+    owned: Disposable[],
+    animate: ((t: number) => void)[],
+    holo = false,
+  ) {
+    const chrono = id === 5 || id === 17,
+      white = id === 5,
+      crimson = id === 16;
+    const { verts, faces, faceNumbers } = topology(n);
+    const badge =
+      plateMaterial ?? (projectionMaterial ??= projection(id, owned));
+    const g = new THREE.Group();
+    const mat = (c: number, m = 0.86, r = 0.245) =>
+      new THREE.MeshStandardMaterial({ color: c, metalness: m, roughness: r });
+    const metal = mat(white ? 0xe4efff : crimson ? 0xd48f55 : 0xe0ac55);
+    const edge = mat(
+      chrono ? 0x395070 : crimson ? 0x753340 : 0xb06523,
+      0.81,
+      0.27,
+    );
+    const bright = mat(white ? 0xffdd84 : 0xffde94, 0.78, 0.185);
+    const gem = chrono
+      ? jewel(white ? 0x7639dd : 0x043970, white ? 0x8628ff : 0x0784dd)
+      : jewel(crimson ? 0xb60734 : 0xe61332, 0xcf0128);
+    const dark = mat(chrono ? 0x091d33 : 0x280c11, 0.54, 0.27);
+    owned.push(metal, edge, bright, gem, dark);
+    const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material) => {
+      if (!batches.has(m)) batches.set(m, []);
+      const ready = geo.index ? geo.toNonIndexed() : geo;
+      if (geo.index) geo.dispose();
+      batches.get(m)!.push(ready);
+    };
+    function flush(group: THREE.Group) {
+      for (const [m, arr] of batches) {
+        const merged = mergeGeometries(arr, false);
+        arr.forEach((x) => x.dispose());
+        const mesh = new THREE.Mesh(merged, m);
+        owned.push(merged);
+        mesh.castShadow = m !== badge;
+        mesh.receiveShadow = m !== badge;
+        group.add(mesh);
+      }
+      batches.clear();
+    }
+    const place = (geo: THREE.BufferGeometry, p: THREE.Vector3) =>
+      geo.translate(p.x, p.y, p.z);
+    function post(
+      u: THREE.Vector3,
+      v: THREE.Vector3,
+      r: number,
+      m: THREE.Material,
+    ) {
+      const geo = new THREE.CylinderGeometry(r, r, u.distanceTo(v), 9);
+      geo.applyQuaternion(
+        new THREE.Quaternion().setFromUnitVectors(
+          yAxis,
+          v.clone().sub(u).normalize(),
+        ),
+      );
+      add(place(geo, u.clone().lerp(v, 0.5)), m);
+    }
+    function band(
+      center: THREE.Vector3,
+      direction: THREE.Vector3,
+      r: number,
+      thick: number,
+      m: THREE.Material,
+      steps = 18,
+    ) {
+      const geo = new THREE.TorusGeometry(r, thick, 6, steps);
+      geo.applyQuaternion(
+        new THREE.Quaternion().setFromUnitVectors(zAxis, direction),
+      );
+      add(place(geo, center), m);
+    }
+    const ball = (p: THREE.Vector3, r: number, m: THREE.Material) =>
+      add(place(new THREE.IcosahedronGeometry(r, 1), p), m);
+    const seen = new Set();
+    const large = n === 4 || n === 6;
+    const f =
+      n === 20 ? 1 : n === 12 ? 1.06 : n === 10 ? 1.01 : large ? 1.46 : 1.25;
+    for (const v of verts) {
+      const normal = v.clone().normalize();
+      ball(v, 0.068 * f, edge);
+      band(
+        v.clone().addScaledVector(normal, 0.028 * f),
+        normal,
+        0.061 * f,
+        0.013 * f,
+        bright,
+      );
+      ball(v.clone().addScaledVector(normal, 0.047 * f), 0.047 * f, gem);
+    }
+    faces.forEach((face, idx) => {
+      const pts = face.map((i) => verts[i]!);
+      const mid = pts
+        .reduce((x, y) => x.add(y), new V())
+        .divideScalar(pts.length);
+      const normal = new V()
+        .crossVectors(
+          pts[1]!.clone().sub(pts[0]!),
+          pts[2]!.clone().sub(pts[0]!),
+        )
+        .normalize();
+      const up = pts[0]!.clone().sub(mid).projectOnPlane(normal).normalize();
+      if (n === 6) up.copy(pts[2]!).sub(pts[1]!).normalize();
+      const right = up.clone().cross(normal).normalize();
+      for (let j = 0; j < pts.length; j++) {
+        const k = (j + 1) % pts.length,
+          p = pts[j]!,
+          q = pts[k]!;
+        const name = [face[j], face[k]].sort().join("/");
+        const axis = q.clone().sub(p).normalize();
+        if (!seen.has(name)) {
+          seen.add(name);
+          post(p, q, (chrono ? 0.029 : 0.021) * f, metal);
+          for (const t of [0.085, 0.136, 0.5, 0.864, 0.915]) {
+            const ctr = p.clone().lerp(q, t);
+            band(
+              ctr,
+              axis,
+              (chrono ? 0.031 : 0.022) * f,
+              0.008 * f,
+              t === 0.5 ? bright : edge,
+              10,
+            );
+          }
+        }
+        const v = p.clone().lerp(q, 0.5);
+        const side = mid.clone().sub(v);
+        const coord = (u: number, h: number) =>
+          p.clone().lerp(q, u).addScaledVector(side, h);
+        if (chrono) {
+          post(coord(0.13, 0), coord(0.25, 0.23), 0.012 * f, bright);
+          post(coord(0.25, 0.23), coord(0.75, 0.23), 0.014 * f, edge);
+          post(coord(0.75, 0.23), coord(0.87, 0), 0.012 * f, bright);
+          for (const t of [0.31, 0.405, 0.5, 0.595, 0.69])
+            post(
+              coord(t, 0.18),
+              coord(t, t === 0.5 ? 0.34 : 0.255),
+              0.009 * f,
+              metal,
+            );
+        } else {
+          for (const sign of [1, -1]) {
+            const c = (u: number, h: number) =>
+              coord(sign === 1 ? u : 1 - u, h);
+            const curve = new THREE.CatmullRomCurve3([
+              c(0.095, 0),
+              c(0.2, 0.13),
+              c(0.29, 0.36),
+              c(0.405, 0.36),
+              c(0.435, 0.19),
+              c(0.365, 0.128),
+              c(0.334, 0.215),
+              c(0.365, 0.249),
+            ]);
+            add(new THREE.TubeGeometry(curve, 19, 0.0105 * f, 5, false), metal);
+            ball(c(0.365, 0.249), 0.015 * f, bright);
+            const petal = new THREE.QuadraticBezierCurve3(
+              c(0.18, 0.1),
+              c(0.45, 0.015),
+              c(0.5, 0.28),
+            );
+            add(new THREE.TubeGeometry(petal, 9, 0.007 * f, 5, false), bright);
+          }
+        }
+        ball(coord(0.5, 0.25), 0.022 * f, gem);
+      }
+      const center = mid
+        .clone()
+        .addScaledVector(up, holo ? 0 : -0.068 * f)
+        .addScaledVector(normal, holo ? 0.062 : 0.023);
+      const radius = (n === 12 ? 0.153 : n === 10 ? 0.137 : 0.142) * f;
+      if (!holo) {
+        const plate = new THREE.CylinderGeometry(
+          radius,
+          radius * 0.97,
+          0.033,
+          chrono ? 12 : 36,
+        );
+        plate.applyQuaternion(
+          new THREE.Quaternion().setFromUnitVectors(yAxis, normal),
+        );
+        add(place(plate, center), dark);
+        band(
+          center.clone().addScaledVector(normal, 0.015),
+          normal,
+          radius,
+          0.012,
+          bright,
+          chrono ? 12 : 32,
+        );
+        const anchors = pts
+          .slice()
+          .sort((p, q) => up.dot(p) - up.dot(q))
+          .slice(0, 2);
+        for (const anchor of anchors) post(anchor, center, 0.012 * f, metal);
+      }
+      const size = radius * (holo ? 4.1 : 2.62);
+      const geo = new THREE.PlaneGeometry(size, size);
+      geo.applyMatrix4(
+        new THREE.Matrix4()
+          .makeBasis(right, up, normal)
+          .setPosition(center.clone().addScaledVector(normal, 0.019)),
+      );
+      const uv = geo.attributes.uv!,
+        j = faceNumbers[idx]! - 1;
+      for (let k = 0; k < uv.count; k++)
+        uv.setXY(
+          k,
+          ((j % 4) + uv.getX(k)) / 4,
+          (4 - Math.floor(j / 4) + uv.getY(k)) / 5,
+        );
+      add(geo, badge);
+    });
+    flush(g);
+    const span = Math.min(
+      ...faces.map(
+        (F) =>
+          F.reduce((v, k) => v.add(verts[k]!), new V()).length() / F.length,
+      ),
+    );
+    const core = new THREE.Group();
+    core.scale.setScalar(span * 0.88);
+    g.add(core);
+    if (chrono) {
+      for (let h = 0; h < 3; h++) {
+        const group = new THREE.Group();
+        core.add(group);
+        const rd = 0.96 - h * 0.195;
+        band(new V(), zAxis, rd, 0.035, h === 1 ? bright : metal, 56);
+        band(new V(), zAxis, rd - 0.067, 0.012, edge, 56);
+        for (let i = 0; i < 32; i++) {
+          let x = (tau * i) / 32;
+          const angle = new V(Math.cos(x), Math.sin(x), 0);
+          post(
+            angle.clone().multiplyScalar(rd - 0.069),
+            angle.clone().multiplyScalar(rd + (i % 4 === 0 ? 0.074 : 0.026)),
+            0.015,
+            bright,
+          );
+          if (i % 8 === 0) ball(angle.clone().multiplyScalar(rd), 0.06, gem);
+        }
+        flush(group);
+        animate.push((t) =>
+          group.rotation.set(
+            h * 0.95 + 0.51 * t,
+            h + 0.28 * t * (h === 1 ? -1 : 1),
+            t * 0.41,
+          ),
+        );
+      }
+      for (let j = 0; j < 3; j++) {
+        const axis = [new V(1, 0, 0), yAxis, zAxis][j]!;
+        post(
+          axis.clone().multiplyScalar(-0.5),
+          axis.clone().multiplyScalar(0.5),
+          0.026,
+          bright,
+        );
+      }
+      add(new THREE.IcosahedronGeometry(0.37, 0), gem);
+    } else {
+      const ring = (r: number, y: number, i: number, shift: number) =>
+        new V(
+          Math.cos(((i + shift) * tau) / 10) * r,
+          y,
+          Math.sin(((i + shift) * tau) / 10) * r,
+        );
+      const rows = [
+        [0.03, -0.87, 0],
+        [0.69, -0.08, 0.5],
+        [0.7, 0.035, 0.5],
+        [0.46, 0.5, 0],
+        [0.19, 0.78, 0.5],
+        [0, 0.86, 0],
+      ];
+      const triangles = [];
+      for (let row = 0; row < rows.length - 1; row++)
+        for (let j = 0; j < 10; j++) {
+          function pt(k: number, i: number) {
+            const [r, y, o] = rows[k]!;
+            return ring(r!, y!, i, o!);
+          }
+          const a = pt(row, j),
+            b = pt(row + 1, j),
+            c = pt(row + 1, j + 1),
+            d = pt(row, j + 1);
+          for (const point of [a, b, c, a, c, d])
+            triangles.push(...point.toArray());
+        }
+      const jewelGeo = new THREE.BufferGeometry();
+      jewelGeo.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(triangles, 3),
+      );
+      jewelGeo.computeVertexNormals();
+      const ruby = rubyMaterial();
+      const stone = new THREE.Mesh(jewelGeo, ruby);
+      owned.push(jewelGeo, ruby);
+      core.add(stone);
+      band(new V(0, -0.025, 0), yAxis, 0.714, 0.026, metal, 40);
+      for (let i = 0; i < 10; i++)
+        ball(ring(0.71, -0.025, i, 0.5), 0.041, bright);
+      if (!crimson)
+        band(
+          new V(),
+          new V(0.65, 0.24, 0.26).normalize(),
+          0.89,
+          0.022,
+          bright,
+          52,
+        );
+    }
+    flush(core);
+    animate.push((t) =>
+      core.rotation.set(0.31 + Math.sin(t * 0.5) * 0.32, t * 0.48, 0.2),
+    );
+    return g;
+  }
+
+  function rubyMaterial() {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { beam: dir, intensity: energy },
+      vertexShader: `
+ varying vec3 p,eye,beamLocal;
+ uniform vec3 beam;
+ void main(){
+   p=position;
+   eye=normalize(transpose(mat3(modelViewMatrix))*vec3(0.,0.,1.));
+   beamLocal=normalize(transpose(mat3(modelMatrix))*beam);
+   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`,
+      fragmentShader: `
+ varying vec3 p,eye,beamLocal;
+ uniform float intensity;
+ float glint(vec3 l){
+  float a=max(0.,dot(l,normalize(beamLocal)));
+  return intensity*(pow(a,54.)*5.+pow(a,7.)*.86)+pow(abs(dot(l,normalize(vec3(1.,.2,-.8)))),18.)*.84;
+ }
+ void main(){
+   vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+   vec3 ray=refract(-eye,n,.585);
+   float front=glint(reflect(-eye,n));
+   vec3 pos=p-.012*n;
+   vec3 color=vec3(.058,.001,.006);
+   vec3 att=vec3(1.,.24,.42);
+   for(int stepId=0;stepId<4;stepId++){
+    float nearHit=10.;
+    vec3 norm=vec3(0.,1.,0.);
+    for(int u=0;u<10;u++){
+     float angle=float(u)*.62831853;
+     vec3 side=vec3(cos(angle),0.,sin(angle));
+     for(int v=0;v<2;v++){
+      vec3 nn=normalize(side+vec3(0.,v==0?-.813:.585,0.));
+      float dist=(.66*length(nn.xz)-dot(nn,pos))/max(.0001,dot(nn,ray));
+      if(dist>.002 && dist<nearHit){nearHit=dist;norm=nn;}
+     }
+    }
+    if(nearHit>4.)break;
+    pos+=ray*nearHit;
+    att*=exp(-vec3(.65,3.9,1.9)*nearHit);
+    ray=reflect(ray,norm);
+    pos-=norm*.002;
+    float fire=glint(ray);
+    color+=att*(.07+fire*1.28+pow(abs(ray.y),7.)*.83);
+   }
+   gl_FragColor=vec4(color+vec3(1.,.56,.58)*front*.36+vec3(.14,.03,.06)*pow(1.-max(0.,dot(n,eye)),3.),1.);
+   #include <tonemapping_fragment>
+   #include <colorspace_fragment>
+ }`,
+    });
+    return m;
+  }
+
+  function projection(id: number, owned: Disposable[]) {
+    if (!hasDomCanvas()) {
+      const m = new THREE.ShaderMaterial();
+      owned.push(m);
+      return m;
+    }
+    const atlas = document.createElement("canvas");
+    atlas.width = 1280;
+    atlas.height = 1600;
+    const pen = atlas.getContext("2d")!;
+    pen.scale(2, 2);
+    for (let n = 1; n <= 20; n++) {
+      const x = ((n - 1) % 4) * 160 + 80,
+        y = Math.floor((n - 1) / 4) * 160 + 80;
+      pen.save();
+      if (n === 20)
+        drawD20CrestIcon(pen, "astrolabe-star", x, y, {
+          fill: "#fff",
+          stroke: null,
+          strokeW: 0,
+          scale: 0.99,
+          accentFill: "#fff",
+        });
+      else {
+        pen.fillStyle = "white";
+        pen.textAlign = "center";
+        pen.textBaseline = "middle";
+        pen.font = "700 " + (n >= 10 ? 60 : 66) + "px Georgia, serif";
+        pen.fillText(String(n), x, y + 2);
+        if (n === 6 || n === 9) pen.fillRect(x - 13, y + 34, 26, 4);
+      }
+      pen.restore();
+    }
+    const tex = new THREE.CanvasTexture(atlas);
+    tex.anisotropy = 4;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        marks: { value: tex },
+        clockT: time,
+        hue: { value: new THREE.Color(id === 5 ? 0xaa83ff : 0x32e2ff) },
+      },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 st;varying float front;
+ void main(){st=uv;front=(normalMatrix*normal).z/length(normalMatrix*normal);
+ vec3 v=position;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);}`,
+      fragmentShader: `uniform sampler2D marks;uniform float clockT;uniform vec3 hue;
+ varying vec2 st; varying float front;
+ void main(){
+  float angle=smoothstep(.18,.58,front);
+  if(angle<.01)discard;
+  vec2 pix=vec2(1./1280.,1./1600.);
+  vec2 local=fract(st*vec2(4.,5.))-.5;
+  float body=texture2D(marks,st).a;
+  float rim=body,halo=body;
+  for(int i=0;i<10;i++){
+   float a=float(i)*.6283185;
+   vec2 dir=pix*vec2(cos(a),sin(a));
+   rim=max(rim,texture2D(marks,st+dir*4.1).a);
+   halo+=texture2D(marks,st+dir*10.).a+texture2D(marks,st+dir*21.).a*.55;
+  }
+  float beam=pow(max(0.,cos(local.y*10.-clockT*2.7)),11.);
+  float grid=.87+.13*sin(local.y*233.+clockT*4.);
+  float soft=exp(-dot(local,local)*15.);
+  float pulse=.76+.24*sin(clockT*2.2+st.x*28.);
+  float bloom=clamp(.064*halo+.5*soft,0.,1.)*pulse;
+  vec3 glow=mix(vec3(.014,.021,.06),hue,bloom);
+  vec3 c=mix(glow,vec3(.006,.008,.035),rim);
+  c=mix(c,(mix(hue,vec3(1.),.73)+beam*.41)*grid,body);
+  float alpha=max(.98*rim,max(body,soft*(.48+.12*beam)+.17*bloom));
+  gl_FragColor=vec4(c,alpha*angle);
+  #include <colorspace_fragment>
+ }`,
+    });
+    owned.push(tex, mat);
+    return mat;
+  }
+
+  return { animate, shake, chassis, reacted };
+}
+export async function createCosmeticDiceTileSubject(
   spec: CosmeticDice3DSpec,
-): Model3DSubject {
+): Promise<Model3DSubject> {
   const built = buildDice3DAssembly(spec, {
     includeD6: true,
     includeCoin: true,
@@ -5940,6 +4309,12 @@ export function createCosmeticDiceTileSubject(
     fastTabletop: true,
   });
 
+  try {
+    await built.ready;
+  } catch (error) {
+    built.dispose();
+    throw error;
+  }
   const root = new THREE.Group();
 
   const d20Pivot = new THREE.Group();
@@ -6003,110 +4378,4 @@ export function createCosmeticDiceTileSubject(
       built.dispose();
     },
   };
-}
-
-/**
- * Render an actual 3D studio snapshot of the dice set (all 7 pieces, no
- * plinth) using the single shared WebGL studio so gallery tiles show the
- * real 3D models without allocating per-tile WebGL contexts.
- */
-export function renderCosmeticDiceTile3D(
-  spec: CosmeticDice3DSpec,
-  width = 240,
-  height = 240,
-): string | null {
-  try {
-    const env = sharedWebGLStudio.getEnvironment("dice");
-    const vp = sharedWebGLStudio.prepareViewport(width, height);
-    if (!vp) return null;
-    const { renderer } = vp;
-    renderer.toneMappingExposure = 1.15;
-
-    const scene = new THREE.Scene();
-    if (env) scene.environment = env;
-
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 50);
-    camera.position.set(0, 1.35, 6.75);
-    camera.lookAt(0, -0.14, 0);
-
-    const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.1);
-    keyLight.position.set(4.5, 6.0, 5.2);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0x8ec4ff, 1.4);
-    rimLight.position.set(-5.0, 3.6, -4.5);
-    scene.add(rimLight);
-
-    const underLight = new THREE.DirectionalLight(0xd4b36a, 0.45);
-    underLight.position.set(0, -4.5, 2.5);
-    scene.add(underLight);
-
-    const built = buildDice3DAssembly(spec, {
-      includeD6: true,
-      includeCoin: true,
-      includePolyhedralSet: true,
-      d20Radius: 0.74,
-      d6HalfSize: 0.33,
-      coinRadius: 0.38,
-      includeLights: true,
-    });
-    try {
-      const d20Pivot = new THREE.Group();
-      d20Pivot.position.set(0, 0.28, -0.16);
-      d20Pivot.quaternion.copy(built.heroD20Quat);
-      d20Pivot.add(built.d20);
-      scene.add(d20Pivot);
-
-      const d12Pivot = new THREE.Group();
-      d12Pivot.position.set(-1.26, 0.24, -0.36);
-      d12Pivot.rotation.set(0.34, 0.48, -0.14);
-      if (built.d12) d12Pivot.add(built.d12);
-      scene.add(d12Pivot);
-
-      const d10Pivot = new THREE.Group();
-      d10Pivot.position.set(1.24, 0.22, -0.36);
-      d10Pivot.rotation.set(0.28, -0.42, 0.16);
-      if (built.d10) d10Pivot.add(built.d10);
-      scene.add(d10Pivot);
-
-      const d8Pivot = new THREE.Group();
-      d8Pivot.position.set(-1.18, -0.44, 0.44);
-      d8Pivot.rotation.set(0.32, 0.62, -0.2);
-      if (built.d8) d8Pivot.add(built.d8);
-      scene.add(d8Pivot);
-
-      const d6Pivot = new THREE.Group();
-      d6Pivot.position.set(1.16, -0.42, 0.44);
-      d6Pivot.rotation.set(0.42, -0.55, 0.18);
-      if (built.d6) d6Pivot.add(built.d6);
-      scene.add(d6Pivot);
-
-      const d4Pivot = new THREE.Group();
-      d4Pivot.position.set(-0.44, -0.64, 0.98);
-      d4Pivot.rotation.set(0.22, 0.38, -0.12);
-      if (built.d4) d4Pivot.add(built.d4);
-      scene.add(d4Pivot);
-
-      const coinPivot = new THREE.Group();
-      coinPivot.position.set(0.48, -0.64, 0.94);
-      if (built.coin) {
-        built.coin.rotation.set(1.22, -0.22, 0.05);
-        coinPivot.add(built.coin);
-      }
-      scene.add(coinPivot);
-
-      built.animate((18 / 90) * Math.PI * 2, d20Pivot.quaternion, d6Pivot.quaternion);
-      renderer.render(scene, camera);
-      return sharedWebGLStudio.captureRegionDataUrl(
-        vp.pixelW,
-        vp.pixelH,
-        vp.srcY,
-        "image/png",
-      );
-    } finally {
-      built.dispose();
-    }
-  } catch {
-    return null;
-  }
 }

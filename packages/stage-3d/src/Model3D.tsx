@@ -43,6 +43,8 @@ export type Model3DProps = {
   readonly maxTiltX?: number;
   /** Enable interactive pointer-drag orbit rotation. Defaults to `false`. */
   readonly orbit?: boolean;
+  /** Keep a subject with its own animation and input running without camera orbit. */
+  readonly continuous?: boolean;
   /** Enable wheel zoom (multiplier around base camera distance). Defaults to `false`. */
   readonly zoom?: boolean;
   /** Minimum zoom distance multiplier when `zoom` is enabled. Defaults to `0.65`. */
@@ -81,6 +83,7 @@ export function Model3D({
   maxTiltY = 0.26,
   maxTiltX = 0.18,
   orbit = false,
+  continuous = false,
   zoom = false,
   autoRotate = false,
   minZoom = 0.65,
@@ -102,7 +105,7 @@ export function Model3D({
 
   const [failed, setFailed] = useState(false);
 
-  const isContinuous = orbit || autoRotate;
+  const isContinuous = continuous || orbit || autoRotate;
   const stillCacheKey = `${subjectKey}:${lighting}:${stillWidth}x${stillHeight}`;
 
   // Mutable interaction state read by the shared studio RAF loop without React re-renders.

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ALL_COSMETIC_DICE_3D_SPECS, STORE_DICE_CANONICAL_IDS, resolveDice3DSpec } from "@spellwake/game-scene/dice";
 import { ALL_PLAYMATS, resolvePlaymatPbrProfile } from "spellwake-renderer-benchmark/playmats";
 import {
   PLAYMAT_EFFECTS,
@@ -54,4 +55,20 @@ test("every playmat ships its complete surface maps with no unused finishes", ()
   }
   const files = appAssets.filter((path) => path.startsWith("materials/playmats/"));
   expect<string[]>(files.sort()).toEqual([...expected].sort());
+});
+
+test("all 18 sets ship matching surfaces, coins and volume fields", () => {
+  const paths = new Set<string>(runtimeAssets);
+  expect(ALL_COSMETIC_DICE_3D_SPECS).toHaveLength(18);
+  for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
+    expect(resolveDice3DSpec(STORE_DICE_CANONICAL_IDS[spec.id] ?? spec.id)).toBe(spec);
+    const surfaces = spec.cage ? ["badges", "chasing"] : ["cube", "poly"];
+    for (const label of [...surfaces, "heads", "tails"]) {
+      for (const map of ["color", "normal", "orm"]) {
+        expect(paths.has(`dice/${spec.id}/${label}-${map}.webp`)).toBe(true);
+      }
+    }
+  }
+  expect(paths.has("dice/crystal.bin")).toBe(true);
+  expect(paths.has("dice/vapor.bin")).toBe(true);
 });
