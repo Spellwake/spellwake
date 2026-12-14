@@ -756,13 +756,13 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
         ? `Closes ${bannerCloses}`
         : null
       : liveBallot.results
-        ? "Results published"
-        : "Voting closed"
+        ? bannerNextDrop
+          ? `Drops on ${bannerNextDrop}`
+          : null
+        : null
     : null;
   const canOpenBallot = Boolean(
-    liveBallot &&
-      ((liveBallot.isOpen && !hasVote) ||
-        (!liveBallot.isOpen && liveBallot.results != null)),
+    liveBallot && (liveBallot.isOpen || liveBallot.results != null),
   );
 
   const isDataLoading =
@@ -838,19 +838,31 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           <div className={s.bannerCopy}>
             <div className={s.bannerTitleRow}>
               <h2 className={s.bannerTitle}>
-                {bannerSeason
-                  ? `${bannerSeason} Supply Drop Vote`
-                  : "Supply Drop Vote"}
+                {liveBallot.results
+                  ? bannerSeason
+                    ? `${bannerSeason} Supply Drop`
+                    : "Supply Drop"
+                  : bannerSeason
+                    ? `${bannerSeason} Supply Drop Vote`
+                    : "Supply Drop Vote"}
               </h2>
               {bannerBadgeText && (
                 <span className={s.bannerBadge}>{bannerBadgeText}</span>
               )}
             </div>
             <p className={s.bannerDetail}>
-              {hasVote
-                ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} sets chosen`
-                : `Vote for ${BALLOT_LIMIT} historical sets`}
-              {bannerNextDrop ? ` · Drops on ${bannerNextDrop}` : ""}
+              {liveBallot.isOpen
+                ? hasVote
+                  ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} sets chosen`
+                  : `Vote for ${BALLOT_LIMIT} sets`
+                : liveBallot.results
+                  ? `${liveBallot.results.length} sets selected`
+                  : liveBallot.saved.length > 0
+                    ? `${liveBallot.saved.length} of ${BALLOT_LIMIT} sets chosen`
+                    : "Tallying votes"}
+              {!liveBallot.results && bannerNextDrop
+                ? ` · Drops on ${bannerNextDrop}`
+                : ""}
             </p>
           </div>
           <button

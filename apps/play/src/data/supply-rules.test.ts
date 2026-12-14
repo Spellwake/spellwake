@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BALLOT_BUCKET_QUOTAS,
+  BALLOT_LIMIT,
   ballotDates,
   boughtMessage,
   classifyBallotBucket,
+  findCrucibleAutoDropForDate,
   isCollectibleSupplySet,
+  isUpcomingBallotSeason,
   matchTiles,
   quantityProblem,
   shortDate,
@@ -138,8 +142,143 @@ describe("the vote's dates", () => {
     expect(seasonCodeOf(ballotDates(new Date("2027-08-10T00:00:00Z")).nextDrop)).toBe("27-Q4");
     const refDate = new Date("2026-12-04T00:00:00Z");
     expect(classifyBallotBucket("expansion", "2024-08-02", refDate)).toBe("premier");
-    expect(classifyBallotBucket("masters", "2023-08-04", refDate)).toBe("supplemental");
-    expect(classifyBallotBucket("draft_innovation", "2021-06-18", refDate)).toBe("supplemental");
+    for (const suppType of [
+      "masters",
+      "draft_innovation",
+      "commander",
+      "funny",
+      "jumpstart",
+      "starter",
+      "duel_deck",
+      "box",
+      "from_the_vault",
+      "planechase",
+      "archenemy",
+      "spellbook",
+      "premium_deck",
+      "arsenal",
+    ]) {
+      expect(classifyBallotBucket(suppType, "2023-08-04", refDate)).toBe("supplemental");
+    }
     expect(classifyBallotBucket("expansion", "2011-09-30", refDate)).toBe("deep_cut");
+    // Pinning classification to openedAt prevents a set from jumping Premier -> Deep-Cut mid-ballot.
+    expect(
+      classifyBallotBucket("expansion", "2021-12-10", new Date("2026-12-04T00:00:00Z")),
+    ).toBe("premier");
+    expect(
+      classifyBallotBucket("expansion", "2021-12-10", new Date("2026-12-15T00:00:00Z")),
+    ).toBe("deep_cut");
+  });
+
+  test("ballot quotas use 2-2-1 (5 slots) and match published vs TBA Crucible rotation drops", () => {
+    expect(BALLOT_LIMIT).toBe(5);
+    expect(BALLOT_BUCKET_QUOTAS).toEqual({
+      premier: 2,
+      supplemental: 2,
+      deep_cut: 1,
+    });
+
+    const queue = [
+      {
+        seasonLabel: "Season 3 · Q3 2027",
+        effectiveAt: "2027-07-01T00:00:00Z",
+        status: "scheduled",
+        incomingBlocks: [
+          {
+            name: "Amonkhet Block",
+            sets: [
+              { code: "AKH", name: "Amonkhet", releasedAt: "2017-04-28" },
+              {
+                code: "HOU",
+                name: "Hour of Devastation",
+                releasedAt: "2017-07-14",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        seasonLabel: "Season 4 · Q4 2027",
+        effectiveAt: "2027-10-01T00:00:00Z",
+        status: "to_be_announced",
+        incomingBlocks: [],
+      },
+    ];
+
+    // No Crucible rotation on Q2 2027 (Season 2 retains the inaugural pool).
+    expect(
+      findCrucibleAutoDropForDate(queue, new Date("2027-04-01T00:00:00Z")),
+    ).toBeNull();
+
+    // Revealed rotation returns the incoming sets and block names.
+    expect(
+      findCrucibleAutoDropForDate(queue, new Date("2027-07-01T00:00:00Z")),
+    ).toEqual({
+      seasonLabel: "Season 3 · Q3 2027",
+      blockNames: ["Amonkhet Block"],
+      sets: [
+        {
+          code: "AKH",
+          name: "Amonkhet",
+          blockName: "Amonkhet Block",
+          releaseYear: "2017",
+        },
+        {
+          code: "HOU",
+          name: "Hour of Devastation",
+          blockName: "Amonkhet Block",
+          releaseYear: "2017",
+        },
+      ],
+    });
+
+    // Unannounced rotation returns null (nothing extra shown in UI).
+    expect(
+      findCrucibleAutoDropForDate(queue, new Date("2027-10-01T00:00:00Z")),
+    ).toBeNull();
+
+    // Banner hides once a season's drop date has passed (1-week post-drop breather).
+    const dropInstant = Date.parse("2027-07-01T00:00:00Z");
+    expect(isUpcomingBallotSeason("2027-07-01T00:00:00Z", dropInstant - 1)).toBe(true);
+    expect(isUpcomingBallotSeason("2027-07-01T00:00:00Z", dropInstant)).toBe(false);
+    expect(isUpcomingBallotSeason("2027-07-01T00:00:00Z", dropInstant + 3 * 86_400_000)).toBe(false);
+    expect(isUpcomingBallotSeason(null, dropInstant)).toBe(false);
+    expect(isUpcomingBallotSeason(undefined, dropInstant)).toBe(false);
+    expect(isUpcomingBallotSeason("not-a-date", dropInstant)).toBe(false);
+
+    // Edge cases: invalid Date, duplicate/lowercase set codes, missing releasedAt.
+    expect(findCrucibleAutoDropForDate(queue, new Date("invalid"))).toBeNull();
+    expect(
+      findCrucibleAutoDropForDate(
+        [
+          {
+            seasonLabel: "Season 6 · Q2 2028",
+            effectiveAt: "2028-04-01T00:00:00Z",
+            status: "scheduled",
+            incomingBlocks: [
+              {
+                name: "Core Block",
+                sets: [
+                  { code: " m13 ", name: "Magic 2013", releasedAt: null },
+                  { code: "M13", name: "Magic 2013 Duplicate", releasedAt: "2012-07-13" },
+                ],
+              },
+            ],
+          },
+        ],
+        new Date("2028-04-01T00:00:00Z"),
+      ),
+    ).toEqual({
+      seasonLabel: "Season 6 · Q2 2028",
+      blockNames: ["Core Block"],
+      sets: [
+        {
+          code: "M13",
+          name: "Magic 2013",
+          blockName: "Core Block",
+          releaseYear: null,
+        },
+      ],
+    });
   });
 });

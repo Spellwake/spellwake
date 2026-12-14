@@ -688,12 +688,14 @@ pub struct SetSupplyPool {
     pub remaining_pack_units: u64,
     pub unlocked_pack_units: u64,
     pub relative_supply_ratio_bps: u32,
+    pub slot_kind: crate::policy::QuarterlyBallotSlotKind,
 }
 
 impl SetSupplyPool {
     /// Construct a shared set supply pool from a quarterly MAU allocation and the set's
     /// real-world print-run scarcity tier (`StandardPremier = 1.00x`, `Innovation = 0.65x`,
-    /// `LimitedCollector = 0.25x`), with Wave 1 (`1/3`) initially unlocked.
+    /// `LimitedCollector = 0.25x`), with Wave 1 initially unlocked (`50%` for Crucible
+    /// rotation drops, `33%` ceiling for community ballot drops).
     ///
     /// # Errors
     /// Returns [`SealedProductError::InvalidUnits`] if the resulting pool has zero units.
@@ -709,20 +711,26 @@ impl SetSupplyPool {
         let starting = u64::try_from(scaled)
             .map_err(|_| SealedProductError::MathOverflow)?
             .max(1);
-        let wave1 = crate::policy::compute_wave_unlocked_quantity(starting, 1).max(1);
+        let wave1 =
+            crate::policy::compute_slot_wave_unlocked_quantity(starting, allocation.slot_kind, 1)
+                .max(1);
         Ok(Self {
             set_code: allocation.set_code.to_ascii_uppercase(),
             starting_pack_units: starting,
             remaining_pack_units: starting,
             unlocked_pack_units: wave1.min(starting),
             relative_supply_ratio_bps: ratio_bps,
+            slot_kind: allocation.slot_kind,
         })
     }
 
     /// Advance the monthly wave availability gate (`1..=3`) without resetting Smooth V2 pricing.
     pub fn unlock_wave(&mut self, wave_index: u8) {
-        let next =
-            crate::policy::compute_wave_unlocked_quantity(self.starting_pack_units, wave_index);
+        let next = crate::policy::compute_slot_wave_unlocked_quantity(
+            self.starting_pack_units,
+            self.slot_kind,
+            wave_index,
+        );
         self.unlocked_pack_units = self
             .unlocked_pack_units
             .max(next)

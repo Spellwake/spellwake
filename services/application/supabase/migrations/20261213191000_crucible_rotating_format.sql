@@ -192,7 +192,7 @@ DECLARE
   v_overlap_count integer := 0;
 BEGIN
   WITH future_slots AS (
-    SELECT id, starts_at
+    SELECT id, idempotency_key, starts_at
     FROM app.collection_scheduled_occurrence
     WHERE starts_at >= clock_timestamp()
       AND state <> 'canceled'
@@ -201,7 +201,9 @@ BEGIN
   FROM future_slots a
   JOIN future_slots b
     ON a.id < b.id
-   AND abs(extract(epoch FROM (a.starts_at - b.starts_at))) < 1800;
+   AND abs(extract(epoch FROM (a.starts_at - b.starts_at))) < 1800
+   AND a.idempotency_key <> 'open:' || b.idempotency_key
+   AND b.idempotency_key <> 'open:' || a.idempotency_key;
 
   IF v_overlap_count > 0 THEN
     RAISE EXCEPTION USING

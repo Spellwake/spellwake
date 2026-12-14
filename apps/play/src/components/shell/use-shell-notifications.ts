@@ -8,6 +8,7 @@ import {
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { useEconomicInventory } from "../../data/economy-queries";
+import { isUpcomingBallotSeason } from "../../market/supply-sources";
 import type { UpdatesSource } from "../../messaging/updates-source";
 import { destinationFor, type Destination } from "../../routes/navigation";
 
@@ -493,12 +494,23 @@ export function useShellNotifications(
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const bearer = await ownerBearer(services, owner);
-      const seasonsRes = await services.api.seasons(bearer, null, 20, signal);
-      if (seasonsRes.status !== "success") return null;
-      const parsedSeasons = z
-        .object({ items: z.array(seasonItemSchema) })
-        .safeParse(seasonsRes.data);
-      return parsedSeasons.success ? parsedSeasons.data.items : null;
+      const items: z.infer<typeof seasonItemSchema>[] = [];
+      let cursor: string | null = null;
+      for (let pageIndex = 0; pageIndex < 20; pageIndex += 1) {
+        const seasonsRes = await services.api.seasons(bearer, cursor, 100, signal);
+        if (seasonsRes.status !== "success") return items.length ? items : null;
+        const parsedSeasons = z
+          .object({
+            items: z.array(seasonItemSchema),
+            nextCursor: z.string().nullable().optional(),
+          })
+          .safeParse(seasonsRes.data);
+        if (!parsedSeasons.success) return items.length ? items : null;
+        items.push(...parsedSeasons.data.items);
+        if (!parsedSeasons.data.nextCursor) break;
+        cursor = parsedSeasons.data.nextCursor;
+      }
+      return items;
     },
   });
 
@@ -513,11 +525,10 @@ export function useShellNotifications(
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !shellSeasons.data) return null;
-      // Notifications concern open ballots only. read_supply_ballot closes
-      // voting seven days before the season starts, even for scheduled seasons.
-      const cutoff = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      // Auto-created quarterly seasons use `state = 'planned'` (as well as legacy `'scheduled'`).
+      // Match the exact upcoming-season filter used by connected-supply and trust `parsed.data.isOpen`.
       const ordered = shellSeasons.data
-        .filter((season) => season.state === "scheduled" && Date.parse(season.startAt) > cutoff)
+        .filter((season) => isUpcomingBallotSeason(season.startAt))
         .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
       if (!ordered.length) return null;
       const bearer = await ownerBearer(services, owner);
@@ -527,11 +538,13 @@ export function useShellNotifications(
           season.id,
           signal,
         );
+        if (ballotRes.status === "error") {
+          throw new Error("supply ballot read failed");
+        }
         if (ballotRes.status !== "success") continue;
         const parsed = ballotPageSchema.safeParse(ballotRes.data);
         if (!parsed.success) continue;
-        const isOpen = new Date(parsed.data.cutoff).getTime() > Date.now();
-        if (isOpen) return parsed.data.cutoff;
+        if (parsed.data.isOpen) return parsed.data.cutoff;
       }
       return null;
     },

@@ -59,7 +59,9 @@ BEGIN
   FROM future_slots a
   JOIN future_slots b
     ON a.id < b.id
-   AND abs(extract(epoch FROM (a.starts_at - b.starts_at))) < 1800;
+   AND abs(extract(epoch FROM (a.starts_at - b.starts_at))) < 1800
+   AND a.idempotency_key <> 'open:' || b.idempotency_key
+   AND b.idempotency_key <> 'open:' || a.idempotency_key;
 
   IF v_overlap_count > 0 THEN
     RAISE EXCEPTION USING
