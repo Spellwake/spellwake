@@ -183,16 +183,20 @@ export const corners = style([
     },
   },
 ]);
-export const options = style([
+export const visibility = style([
   button,
   {
-    width: 52,
+    position: "relative",
     selectors: {
-      [`${corners} &`]: {
-        pointerEvents: "auto",
-        background: t.glass.control,
-        borderRadius: t.radius.pill,
-        border: "1px solid " + glassEdge,
+      "&[aria-pressed=true]": { color: t.ink.goldBright },
+      "&[aria-pressed=false]::after": {
+        content: '""',
+        position: "absolute",
+        width: 24,
+        height: 2,
+        background: "currentColor",
+        transform: "rotate(45deg)",
+        boxShadow: "0 2px 0 " + t.glass.elevated,
       },
     },
   },
@@ -300,12 +304,6 @@ export const tip = style({
     [`${rail}:hover &, ${rail}:has(:focus-visible) &`]: { opacity: 1 },
   },
   "@media": { [phone]: { left: "50% !important" } },
-});
-export const verification = style({
-  padding: 22,
-  color: t.ink.primary,
-  overflowWrap: "anywhere",
-  font: `500 ${t.type.md}/1.5 ${t.font.face}`,
 });
 export const empty = style({
   flex: 1,

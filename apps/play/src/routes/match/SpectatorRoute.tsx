@@ -185,10 +185,8 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
   const serverPolicy: SpectatorWindowPolicy = {
     allowSpectators: true,
     delaySeconds: win.delaySeconds,
-    organizerZeroDelay: win.isOrganizer && win.delaySeconds === 0,
     revealHandsAfterDelay: win.revealHandsAfterDelay,
     broadcastOverlayEnabled: win.broadcastOverlayEnabled,
-    isOrganizer: win.isOrganizer,
   };
 
   return (

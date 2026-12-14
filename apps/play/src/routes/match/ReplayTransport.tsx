@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ActionMenu, Divider } from "@spellwake/ui";
+import { ActionMenu, Divider, Tooltip } from "@spellwake/ui";
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Eye,
   Pause,
   Play,
   RotateCcw,
@@ -201,7 +202,24 @@ export function ReplayTransport({
         }
         onCommand={(value) => setSpeed(Number(value))}
       />
-      <Divider orientation="vertical" className={s.separator} />
+      {source.everyHand !== null && (
+        <>
+          <Divider orientation="vertical" className={s.separator} />
+          <Tooltip
+            className={s.visibility}
+            aria-label="Full information"
+            aria-pressed={source.everyHand}
+            text={
+              source.everyHand
+                ? "Full information · Switch to player perspective"
+                : "Player perspective · Show all hands and libraries"
+            }
+            onClick={() => source.setEveryHand(!source.everyHand)}
+          >
+            <Eye size={22} aria-hidden />
+          </Tooltip>
+        </>
+      )}
     </>
   );
 }

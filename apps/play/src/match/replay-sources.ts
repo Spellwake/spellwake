@@ -5,7 +5,6 @@ import type {
 import type { SourceGap } from "../decks/deck-sources";
 import type { ReadyMatch } from "./match-sources";
 import type { MatchPrints } from "./match-prints";
-import type { ShuffleProofBundle } from "./shuffle-verifier";
 
 /** A game of the match being replayed. */
 export type ReplayGame = { id: string; label: string };
@@ -35,13 +34,11 @@ export type ReplaySource =
       go: (step: number) => void;
       nextTurn: () => void;
       previousTurn: () => void;
-      /** Whether every hand is shown; null where only the player's own seat can be. */
+      /** Full replay visibility. Null when the viewer cannot change disclosure. */
       everyHand: boolean | null;
       setEveryHand: (on: boolean) => void;
       /** Set when part of the replay could not be read. */
       notice: string | null;
-      /** Optional post-match commit-reveal shuffle proof bundle for local verification. */
-      shuffleProof?: ShuffleProofBundle | null;
     });
 
 /** The authorized projection supplies all visible data. No priority or command offers belong to viewers. */

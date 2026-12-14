@@ -7,13 +7,12 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { ActionMenu, Dialog, Divider, type MenuCommand } from "@spellwake/ui";
+import { ActionMenu, Divider } from "@spellwake/ui";
 import {
   ArrowLeft,
   ChevronDown,
   History,
   HourglassHalf,
-  SlidersHorizontal,
 } from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -24,10 +23,6 @@ import {
   resolveEffectiveSpectatorDelaySeconds,
   type SpectatorWindowPolicy,
 } from "../../match/spectator-overlay";
-import {
-  verifyShuffleProof,
-  type ShuffleVerificationReport,
-} from "../../match/shuffle-verifier";
 import { GameExperience, useGameView } from "./GameExperience";
 import { ReplayTransport } from "./ReplayTransport";
 import type { TableRoom } from "./RequiredRoom";
@@ -76,12 +71,19 @@ function WatchHeading({
       </span>
       <span className={s.meta}>
         <span>
-          {(source.formatName ?? source.title) && (
-            <span className={s.format}>
-              {source.formatName ?? source.title} {"\u00b7"}{" "}
-            </span>
+          {replay ? (
+            <>
+              {(source.formatName ?? source.title) && (
+                <span className={s.format}>{source.formatName ?? source.title} · </span>
+              )}
+              {label}
+            </>
+          ) : (
+            <>
+              <span className={s.format}>{label} · </span>
+              {mode.policy.revealHandsAfterDelay ? "Hands visible" : "Hands hidden"}
+            </>
           )}
-          {label}
         </span>
         {selectable && <ChevronDown size={12} aria-hidden />}
       </span>
@@ -122,130 +124,6 @@ function WatchHeading({
           <div className={s.identity}>{content}</div>
         )}
       </div>
-    </>
-  );
-}
-
-function Options({
-  source,
-  snapshot,
-  overview,
-  toggle,
-  visit,
-  replay,
-  onVerify,
-}: {
-  source: ViewingSource;
-  snapshot: PlayerSnapshot;
-  overview: boolean;
-  toggle: () => void;
-  visit: (id: string) => void;
-  replay: boolean;
-  onVerify: () => void;
-}) {
-  const [report, setReport] = useState<
-    ShuffleVerificationReport | "checking" | null
-  >(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const proof = replay ? source.shuffleProof : null;
-  const commands: MenuCommand[] = snapshot.players.map((player, index) => ({
-    id: "seat-" + index,
-    label: source.seatNames.get(player.seatId) || "Player " + (index + 1),
-    detail:
-      player.handCount + " in hand · " + player.libraryCount + " in library",
-  }));
-  commands.push({
-    id: "overview",
-    label: "Table overview",
-    current: overview,
-    dividerBefore: true,
-  });
-  if (source.everyHand !== null)
-    commands.push({
-      id: "hands",
-      label: "Show every hand",
-      current: source.everyHand,
-    });
-  if (proof) commands.push({ id: "verify", label: "Verify fair game" });
-  useEffect(() => {
-    if (!proof || report !== "checking") return;
-    let cancelled = false;
-    void verifyShuffleProof(proof).then(
-      (result) => {
-        if (!cancelled) setReport(result);
-      },
-      () => {
-        if (!cancelled)
-          setReport({
-            ok: false,
-            reason: "Local verification is unavailable in this browser.",
-          });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [proof, report]);
-  return (
-    <>
-      <ActionMenu
-        label="Viewing options"
-        commands={commands}
-        trigger={
-          <button
-            type="button"
-            className={s.options}
-            ref={button}
-            aria-label="Viewing options"
-          >
-            <SlidersHorizontal size={21} aria-hidden />
-          </button>
-        }
-        onCommand={(id) => {
-          if (id.startsWith("seat-")) {
-            const seat = snapshot.players[Number(id.slice(5))];
-            if (seat) visit(seat.seatId);
-          }
-          if (id === "overview") toggle();
-          if (id === "hands" && source.everyHand !== null)
-            source.setEveryHand(!source.everyHand);
-          if (id === "verify" && proof) {
-            onVerify();
-            setReport("checking");
-          }
-        }}
-      />
-      {proof && (
-        <Dialog
-          open={report !== null}
-          title="Verify fair game"
-          size="compact"
-          onClose={() => setReport(null)}
-          returnFocusRef={button}
-        >
-          <div className={s.verification} role="status">
-            {!report || report === "checking" ? (
-              "Verifying…"
-            ) : report.ok ? (
-              <>
-                <p>The revealed seed matches the pregame commitment.</p>
-                {report.openingRollVerified && (
-                  <p>Opening d20 roll verified.</p>
-                )}
-                {report.finalEntropyPosition > 0 && (
-                  <p>
-                    {report.shufflesVerified} shuffles and{" "}
-                    {report.randomDrawsVerified} random draws verified.
-                  </p>
-                )}
-                <code>{proof.seedCommitment}</code>
-              </>
-            ) : (
-              report.reason
-            )}
-          </div>
-        </Dialog>
-      )}
     </>
   );
 }
@@ -374,15 +252,6 @@ export function WatchGame({
               blocked={!ready || viewingCards}
             />
           )}
-          <Options
-            source={source}
-            snapshot={snapshot}
-            overview={view.tableView.kind === "overview"}
-            toggle={camera.toggleOverview}
-            visit={(seatId) => camera.visit({ kind: "seat", seatId })}
-            replay={replay}
-            onVerify={() => setPlaying(false)}
-          />
         </section>
       )}
     </GameExperience>

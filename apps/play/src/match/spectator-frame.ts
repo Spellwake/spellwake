@@ -6,13 +6,12 @@ type Game = { id: string; contextId: string | null };
 export type SpectatorFrame = {
   gameId: string;
   snapshot: PlayerSnapshot;
-  revealed: boolean;
 };
 
 /** The match list advances in real time. Only an authorized snapshot advances a delayed broadcast. */
 export async function newestSpectatorFrame(
   games: readonly Game[],
-  revealFor: string | null,
+  showHands: boolean,
   read: (
     gameId: string,
     context: string,
@@ -22,10 +21,9 @@ export async function newestSpectatorFrame(
   for (let i = games.length - 1; i >= 0; i--) {
     const game = games[i];
     if (!game?.contextId) continue;
-    const revealed = game.id === revealFor;
-    const result = await read(game.id, game.contextId, revealed);
+    const result = await read(game.id, game.contextId, showHands);
     if (result.status === "success")
-      return { gameId: game.id, snapshot: result.data, revealed };
+      return { gameId: game.id, snapshot: result.data };
     if (result.status === "error" || result.data["basis"] === "stale")
       throw new Error("Unable to refresh the broadcast.");
     // A later game can exist for minutes before its first event clears the delay.
