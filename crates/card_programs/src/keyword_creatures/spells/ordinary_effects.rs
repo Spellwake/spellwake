@@ -133,6 +133,7 @@ pub(in crate::keyword_creatures) fn body(text: &str, name: &str) -> Option<Execu
                 2,
                 2,
                 false,
+                false,
             ))
         }
         "Exile any number of target creatures and/or planeswalkers you control. At the beginning of the next end step, return each of them to the battlefield under its owner's control. Each of them enters with an additional +1/+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker." => {
@@ -141,11 +142,12 @@ pub(in crate::keyword_creatures) fn body(text: &str, name: &str) -> Option<Execu
                 0,
                 u16::MAX,
                 true,
+                true,
             ))
         }
         _ => None,
     };
-    if let Some((filter, minimum, maximum, next_end_step)) = exile_return {
+    if let Some((filter, minimum, maximum, next_end_step, owner_controls)) = exile_return {
         return Some(
             ExecutableBody::new(
                 BodyTarget::filtered_permanent(filter),
@@ -154,7 +156,7 @@ pub(in crate::keyword_creatures) fn body(text: &str, name: &str) -> Option<Execu
                     Instruction::ZoneOp(Box::new(
                         spellwake_engine::toolbox::ZoneOpSpec::return_exiled_target_cohort(
                             next_end_step,
-                            false,
+                            owner_controls,
                         ),
                     )),
                 ],

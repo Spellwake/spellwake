@@ -10441,6 +10441,10 @@ impl EffectWindow {
                 crate::program::PlayerRelation::AnyParticipant => true,
             }
         };
+        let sole_distinct = all_targets
+            .first()
+            .copied()
+            .filter(|&first| all_targets.iter().all(|&t| t == first));
         match shape {
             SpellTargetShape::Any => true,
             SpellTargetShape::SingleTarget => all_targets.len() == 1,
@@ -10453,7 +10457,7 @@ impl EffectWindow {
                     matches!(attached, TargetRef::Player(_)) && all_targets.contains(&attached)
                 }),
             SpellTargetShape::TargetingOnlyPlayer => {
-                all_targets.len() == 1 && matches!(all_targets[0], TargetRef::Player(_))
+                matches!(sole_distinct, Some(TargetRef::Player(_)))
             }
             SpellTargetShape::TargetingOnlySource => {
                 !all_targets.is_empty()
@@ -10464,24 +10468,23 @@ impl EffectWindow {
                 .iter()
                 .any(|&t| matches_obj_filter(obj_filter, t)),
             SpellTargetShape::TargetingOnlyObject(obj_filter) => {
-                !all_targets.is_empty()
-                    && all_targets
-                        .iter()
-                        .all(|&t| matches_obj_filter(obj_filter, t))
+                sole_distinct.is_some_and(|t| matches_obj_filter(obj_filter, t))
             }
             SpellTargetShape::TargetingPlayerOrObject {
                 player,
                 object,
                 single_target_only,
             } => {
-                if single_target_only && all_targets.len() != 1 {
-                    return false;
-                }
-                all_targets.iter().any(|&t| match t {
+                let matches_ref = |t: TargetRef| match t {
                     TargetRef::Player(seat) => matches_player_rel(player, seat),
                     TargetRef::Object(_) => matches_obj_filter(object, t),
                     TargetRef::Stack(_) => false,
-                })
+                };
+                if single_target_only {
+                    sole_distinct.is_some_and(matches_ref)
+                } else {
+                    all_targets.iter().copied().any(matches_ref)
+                }
             }
         }
     }

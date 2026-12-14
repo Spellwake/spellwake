@@ -2644,6 +2644,7 @@ impl EffectWindow {
         }
         if let Some(entry) = spell
             && entry.paid_conditional_cost()
+            && self.characteristics.impending_paid.contains(&object)
             && let Some(crate::program::ConditionalCastCost::Impending { counters, .. }) = self
                 .copiable_program(object)
                 .and_then(|p| p.conditional_cost.as_ref())

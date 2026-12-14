@@ -390,6 +390,45 @@ pub(crate) fn lower_zone_op(
     let from = rewritten_from_storage.as_deref().unwrap_or(from);
     let to = rewritten_to_storage.as_ref().or(to);
 
+    // CR 608.2f + CR 701.24: "Each player shuffles their hand, graveyard, [and permanents they
+    // own] into their library" moves all players' cards simultaneously in one zone-change event
+    // rather than sequentially per seat (so look-back triggers like CR 603.10a see every library
+    // symmetrically regardless of APNAP seat order), then shuffles each player's library.
+    if !ctx.in_loop_player
+        && actor == v2::PlayerRef::EachPlayer
+        && matches!(op, v2::ZoneOpKind::Shuffle)
+        && count.is_none()
+        && except.is_none()
+        && let Some(flat_subject) = try_flatten_each_player_shuffle(subject, from, to, modifiers)
+    {
+        reject_modifiers(modifiers, "v2:shuffle-with-modifiers")?;
+        let flat_from: Vec<v2::ZoneRef> = from
+            .iter()
+            .copied()
+            .map(|mut z| {
+                if z.owner == v2::ZoneOwner::ThatPlayer {
+                    z.owner = v2::ZoneOwner::EachPlayer;
+                }
+                z
+            })
+            .collect();
+        let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+        let built = build_source_and_selection(
+            actor,
+            &flat_subject,
+            &flat_from,
+            None,
+            None,
+            false,
+            acc,
+            ctx,
+        )?;
+        let destination = EngineZoneDest::Library {
+            position: LibraryOrderPos::ShuffleInto,
+        };
+        return emit_zone_op_with_prior(built, destination, Some(group_sel), acc, ctx);
+    }
+
     if !ctx.in_loop_player
         && is_multi_player_ref(actor)
         && should_loop_zone_op_per_player(actor, op, subject, from, to, count)
@@ -7640,6 +7679,144 @@ fn rewrite_filter_that_player_to_target(f: &mut v2::ObjectFilter, opponent_only:
         }
     }
     changed
+}
+
+fn filter_has_per_player_selection_predicate(preds: &[v2::FilterPredicate]) -> bool {
+    preds.iter().any(|p| match p {
+        v2::FilterPredicate::GreatestStat { .. }
+        | v2::FilterPredicate::LeastStat { .. }
+        | v2::FilterPredicate::AmongPriorCards
+        | v2::FilterPredicate::AffectedByPriorAction(_)
+        | v2::FilterPredicate::OfChosenPlayer(_)
+        | v2::FilterPredicate::OfPlayerChoice(_)
+        | v2::FilterPredicate::RevealedBy(_) => true,
+        v2::FilterPredicate::AnyOf(subs) => subs
+            .iter()
+            .any(|s| filter_has_per_player_selection_predicate(&s.predicates)),
+        _ => false,
+    })
+}
+
+/// Flatten a per-player `EachPlayer` shuffle subject (e.g., "their hand, graveyard, and all
+/// permanents they own") into an equivalent simultaneous cross-player subject so CR 608.2f moves
+/// all players' objects in one zone-change event before shuffling each player's library.
+fn try_flatten_each_player_shuffle_filter(
+    f: &v2::ObjectFilter,
+    from: &[v2::ZoneRef],
+) -> Option<v2::ObjectFilter> {
+    if strip_at_random(f).1 || strip_not_chosen_this_way(f).1 {
+        return None;
+    }
+    if f.zones
+        .iter()
+        .chain(from.iter())
+        .any(|z| z.zone == v2::ZoneKind::OutsideTheGame)
+    {
+        return None;
+    }
+    if filter_has_per_player_selection_predicate(&f.predicates) {
+        return None;
+    }
+    // Reject conjunction of controller-bound AND owner-bound `ThatPlayer` ("permanents they both
+    // own and control"): stripping both would wrongly include stolen permanents.
+    let has_ctrl_that = f.controller == Some(ast::ControllerRelation::ThatPlayer)
+        || f.zones
+            .iter()
+            .chain(from.iter())
+            .any(|z| z.zone == v2::ZoneKind::Battlefield && z.owner == v2::ZoneOwner::ThatPlayer);
+    let has_owner_that = matches!(
+        f.owner,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) || f.controller == Some(ast::ControllerRelation::OwnerThatPlayer)
+        || f.zones
+            .iter()
+            .chain(from.iter())
+            .any(|z| z.zone == v2::ZoneKind::Exile && z.owner == v2::ZoneOwner::ThatPlayer);
+    if has_ctrl_that && has_owner_that {
+        return None;
+    }
+
+    let mut cloned = f.clone();
+    if matches!(
+        cloned.controller,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) {
+        cloned.controller = None;
+    }
+    if matches!(
+        cloned.owner,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) {
+        cloned.owner = None;
+    }
+    for z in &mut cloned.zones {
+        if z.owner == v2::ZoneOwner::ThatPlayer {
+            z.owner = v2::ZoneOwner::EachPlayer;
+        }
+    }
+    if filter_references_player_or_that_player(&cloned, v2::PlayerRef::ThatPlayer) {
+        return None;
+    }
+    Some(cloned)
+}
+
+fn try_flatten_each_player_shuffle_subject(
+    subj: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+) -> Option<v2::SubjectRef> {
+    match subj {
+        v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer | v2::PlayerRef::EachPlayer) => {
+            Some(v2::SubjectRef::HandOf(v2::PlayerRef::EachPlayer))
+        }
+        v2::SubjectRef::All(f) => try_flatten_each_player_shuffle_filter(f, from)
+            .map(|nf| v2::SubjectRef::All(Box::new(nf))),
+        v2::SubjectRef::Each(f) => try_flatten_each_player_shuffle_filter(f, from)
+            .map(|nf| v2::SubjectRef::Each(Box::new(nf))),
+        v2::SubjectRef::Compound(parts) => {
+            let mut out = Vec::with_capacity(parts.len());
+            for part in parts {
+                out.push(try_flatten_each_player_shuffle_subject(part, from)?);
+            }
+            Some(v2::SubjectRef::Compound(out))
+        }
+        _ => None,
+    }
+}
+
+fn try_flatten_each_player_shuffle(
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+) -> Option<v2::SubjectRef> {
+    if reject_modifiers(modifiers, "v2:shuffle-with-modifiers").is_err() {
+        return None;
+    }
+    if !to.is_none_or(|d| {
+        d.zone == v2::ZoneKind::Library
+            && matches!(
+                d.owner,
+                v2::ZoneOwner::ThatPlayer
+                    | v2::ZoneOwner::EachPlayer
+                    | v2::ZoneOwner::Default
+                    | v2::ZoneOwner::Any
+            )
+    }) {
+        return None;
+    }
+    if from.iter().any(|z| z.zone == v2::ZoneKind::OutsideTheGame) {
+        return None;
+    }
+    try_flatten_each_player_shuffle_subject(subject, from)
+}
+
+pub(crate) fn can_flatten_each_player_shuffle(
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+) -> bool {
+    try_flatten_each_player_shuffle(subject, from, to, modifiers).is_some()
 }
 
 fn rewrite_subject_that_player_to_target(subj: &mut v2::SubjectRef, opponent_only: bool) -> bool {

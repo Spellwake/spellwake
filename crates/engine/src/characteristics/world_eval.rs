@@ -5587,6 +5587,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .is_some_and(|s| s.paid_alternative),
             )
             .into(),
+            SourceStateExpr::ImpendingPaid => {
+                i64::from(ctx.state.impending_paid.contains(&ctx.source)).into()
+            }
             SourceStateExpr::WasCast {
                 by_controller,
                 from_hand,

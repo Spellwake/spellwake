@@ -452,6 +452,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) entered_from_graveyard: BTreeSet<ObjectId>,
     /// Battlefield permanents cast via an alternative or conditional keyword cost.
     pub(crate) paid_alternative_objects: BTreeSet<ObjectId>,
+    /// Battlefield permanents whose Impending alternative cost was paid (including spell copies
+    /// that inherited the Impending choice per CR 702.176a + CR 707.10).
+    pub(crate) impending_paid: BTreeSet<ObjectId>,
     /// Power/toughness of the creature sacrificed to pay a spell's Emerge cost, keyed by spell/permanent ObjectId.
     pub(crate) emerge_sacrificed_pt: BTreeMap<ObjectId, (RulesInteger, RulesInteger)>,
     /// Keywords present on creature cards exiled to pay a spell's Escape cost, keyed by spell/permanent ObjectId.
@@ -1158,6 +1161,7 @@ impl Default for CharacteristicState {
             other_spells_mv_this_turn: BTreeMap::new(),
             entered_from_graveyard: BTreeSet::new(),
             paid_alternative_objects: BTreeSet::new(),
+            impending_paid: BTreeSet::new(),
             emerge_sacrificed_pt: BTreeMap::new(),
             escape_exiled_creature_keywords: BTreeMap::new(),
             died_this_turn: BTreeSet::new(),
@@ -4302,6 +4306,7 @@ impl CharacteristicState {
             .retain(|object, _| live.contains(object));
         self.paid_alternative_objects
             .retain(|object| live.contains(object));
+        self.impending_paid.retain(|object| live.contains(object));
         self.emerge_sacrificed_pt
             .retain(|object, _| live.contains(object));
         self.saddled.retain(|object| live.contains(object));

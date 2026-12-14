@@ -2952,18 +2952,20 @@ pub(crate) fn apply_face_keyword(
                 .ok_or(LoweringError::Unsupported("v2:kw:impending-count"))?;
             let mana = extract_fixed_mana_from_costs(costs, "v2:kw:impending-cost")?;
             set_conditional_cost(program, ConditionalCastCost::Impending { mana, counters })?;
+            let impending_active = spellwake_engine::toolbox::ConditionExpr::and(
+                spellwake_engine::toolbox::ConditionExpr::source_impending_paid(),
+                spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                    EngineCounterKind::Time,
+                    1,
+                ),
+            );
             push_static(
                 program,
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector: PermanentSelector {
                         controller: ControllerSelector::SourceItself,
-                        source_condition: Some(
-                            spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
-                                EngineCounterKind::Time,
-                                1,
-                            ),
-                        ),
+                        source_condition: Some(impending_active.clone()),
                         ..PermanentSelector::default()
                     },
                     parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
@@ -2976,12 +2978,8 @@ pub(crate) fn apply_face_keyword(
             );
             program.triggered.push(TriggeredAbility {
                 id: ctx.alloc_triggered_id(),
-                condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
-                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
-                        EngineCounterKind::Time,
-                        1,
-                    ),
-                ),
+                condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
+                    .only_if(impending_active),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,

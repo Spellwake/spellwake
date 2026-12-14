@@ -51,6 +51,9 @@ pub enum ChoiceCategory {
     Subgame,
     /// Honor-system physical dexterity flip prompt (`Chaos Orb`, `Falling Star`).
     PhysicalFlip,
+    /// CR 119.7: Life-total redistribution permutation (`Reverse the Sands`), where no player
+    /// prohibited from gaining/losing/changing life may be assigned a forbidden new total.
+    LifeRedistribution,
     Custom(u16),
 }
 

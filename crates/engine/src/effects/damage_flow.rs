@@ -2525,11 +2525,14 @@ impl EffectWindow {
             }
         }
         let spell_or_ability_ctrl = match origin {
-            DamageOrigin::Resolution { entry, .. }
-            | DamageOrigin::PreventionFollowup { creator: entry, .. } => self
+            DamageOrigin::Resolution { entry, .. } => self
                 .window
                 .stack_entry_by_id(entry)
+                .or_else(|| self.window.resolving().filter(|e| e.id() == entry))
                 .map(crate::stack_window::StackEntry::controller),
+            DamageOrigin::PreventionFollowup {
+                creator_controller, ..
+            } => Some(creator_controller),
             DamageOrigin::ManaAbility { source, .. } => before
                 .view()
                 .evaluated
@@ -3635,7 +3638,11 @@ impl EffectWindow {
                         continue;
                     };
                     let controller = self.damage_recipient_controller_at(&evaluated, target)?;
-                    let origin = DamageOrigin::PreventionFollowup { batch, creator };
+                    let origin = DamageOrigin::PreventionFollowup {
+                        batch,
+                        creator,
+                        creator_controller: reflection.source.controller(),
+                    };
                     let damage = DamageInput {
                         source: reflection.source.clone(),
                         target,

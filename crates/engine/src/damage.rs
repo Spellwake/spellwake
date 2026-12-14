@@ -189,6 +189,7 @@ pub enum DamageOrigin {
     PreventionFollowup {
         batch: DamageBatchId,
         creator: StackEntryId,
+        creator_controller: SeatId,
     },
     /// Noncombat damage caused by an immediately resolving mana ability.
     ManaAbility {

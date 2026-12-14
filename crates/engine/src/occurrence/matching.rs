@@ -4875,6 +4875,10 @@ fn match_single_trigger_event(
             if cause_ok
                 && let RulesOccurrence::ZoneChange(change) = value
                 && change.after.object.zone() == ObjectZone::Exile
+                // CR 406.7 + CR 406.2: If an object in the exile zone becomes exiled again
+                // (e.g., Pull from Eternity replaced by Rest in Peace), it does not change zones,
+                // but it becomes a new object that has just been exiled, satisfying
+                // "put into exile from anywhere" (TriggerFromZone::Any).
                 && match from_zone {
                     TriggerFromZone::Any => true,
                     TriggerFromZone::Graveyard => {
@@ -4889,7 +4893,7 @@ fn match_single_trigger_event(
                     TriggerFromZone::Hand => {
                         matches!(change.before.object.zone(), ObjectZone::Hand(_))
                     }
-                    TriggerFromZone::Exile => change.before.object.zone() == ObjectZone::Exile,
+                    TriggerFromZone::Exile => false,
                     TriggerFromZone::Library => {
                         matches!(change.before.object.zone(), ObjectZone::Library(_))
                     }
@@ -6459,7 +6463,14 @@ fn match_single_trigger_event(
         TriggerEvent::PutIntoLibrary { subject } => {
             if let RulesOccurrence::ZoneChange(change) = value
                 && matches!(change.after.object.zone(), ObjectZone::Library(_))
-                && subject.matches_appearance_with_names(source, controller, &change.before, after)
+                && !matches!(change.before.object.zone(), ObjectZone::Library(_))
+                && subject.matches_appearance_with_views(
+                    source,
+                    controller,
+                    &change.before,
+                    after,
+                    before,
+                )
             {
                 let owner = match change.after.object.zone() {
                     ObjectZone::Library(p) => p,
@@ -9088,21 +9099,19 @@ fn matches_cast_spell_filter(
                 .iter()
                 .find(|entry| entry.id() == cast.entry())
                 .is_some_and(|entry| {
-                    let targets = entry.targets().targets();
-                    !targets.is_empty()
-                        && targets.iter().all(|target| {
-                            matches!(
-                                target.choice().target,
-                                crate::targets::TargetRef::Object(obj_id)
-                                    if after.evaluated.get(obj_id).is_some_and(|p| {
-                                        crate::characteristics::matches_world_object_filter(
-                                            &ctx,
-                                            full_filter,
-                                            p,
-                                        )
-                                    })
-                            )
-                        })
+                    // CR 115.9b: "targets only a single <object>" requires all target instances
+                    // to point to the same single matching object.
+                    matches!(
+                        entry.targets().sole_distinct_target(),
+                        Some(crate::targets::TargetRef::Object(obj_id))
+                            if after.evaluated.get(obj_id).is_some_and(|p| {
+                                crate::characteristics::matches_world_object_filter(
+                                    &ctx,
+                                    full_filter,
+                                    p,
+                                )
+                            })
+                    )
                 })
         }
         SpellTargetShape::TargetingPlayerOrObject {
@@ -9135,11 +9144,7 @@ fn matches_cast_spell_filter(
                 .iter()
                 .find(|entry| entry.id() == cast.entry())
                 .is_some_and(|entry| {
-                    let targets = entry.targets().targets();
-                    if targets.is_empty() || (single_target_only && targets.len() != 1) {
-                        return false;
-                    }
-                    targets.iter().any(|target| match target.choice().target {
+                    let matches_ref = |tref: crate::targets::TargetRef| match tref {
                         crate::targets::TargetRef::Player(seat) => {
                             player_matches(player, controller, seat, after)
                         }
@@ -9153,7 +9158,19 @@ fn matches_cast_spell_filter(
                             })
                         }
                         crate::targets::TargetRef::Stack(_) => false,
-                    })
+                    };
+                    if single_target_only {
+                        entry
+                            .targets()
+                            .sole_distinct_target()
+                            .is_some_and(matches_ref)
+                    } else {
+                        entry
+                            .targets()
+                            .targets()
+                            .iter()
+                            .any(|target| matches_ref(target.choice().target))
+                    }
                 })
         }
         SpellTargetShape::TargetingPlayer => after
@@ -9172,12 +9189,10 @@ fn matches_cast_spell_filter(
             .iter()
             .find(|entry| entry.id() == cast.entry())
             .is_some_and(|entry| {
-                let targets = entry.targets().targets();
-                targets.len() == 1
-                    && matches!(
-                        targets[0].choice().target,
-                        crate::targets::TargetRef::Player(_)
-                    )
+                matches!(
+                    entry.targets().sole_distinct_target(),
+                    Some(crate::targets::TargetRef::Player(_))
+                )
             }),
         SpellTargetShape::TargetingOnlySource => after
             .window

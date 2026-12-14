@@ -518,6 +518,15 @@ impl ConditionExpr {
         )
     }
 
+    /// Source permanent's Impending cost was paid (CR 702.176a, including spell copies).
+    #[must_use]
+    pub fn source_impending_paid() -> Self {
+        Self::ge(
+            ValueExpr::SourceState(crate::program::SourceStateExpr::ImpendingPaid),
+            1,
+        )
+    }
+
     /// Source permanent has at least `minimum` total counters of any kind.
     #[must_use]
     pub fn source_any_counter_at_least(minimum: u16) -> Self {

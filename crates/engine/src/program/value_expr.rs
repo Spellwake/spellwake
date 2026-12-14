@@ -394,6 +394,8 @@ pub enum SourceStateExpr {
     EnteredFromGraveyard,
     /// `1` if an alternative or keyword casting cost was paid for the ability source.
     PaidAlternative,
+    /// `1` if the ability source's Impending cost was paid (CR 702.176a), including copies.
+    ImpendingPaid,
     /// `1` if the ability source was cast (optionally requiring by its current controller and/or from hand).
     WasCast {
         by_controller: bool,

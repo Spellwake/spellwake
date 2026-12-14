@@ -28966,6 +28966,44 @@ fn lower_for_each(
         return Ok(());
     }
     match over {
+        // CR 608.2f + CR 701.24: Unwrap `ForEach(EachPlayer, [ZoneOp(Shuffle, ...)])` (e.g.
+        // Sway of the Stars, Timetwister) into `lower_zone_op(EachPlayer, Shuffle, ...)` so
+        // simultaneous cross-player shuffles move all players' cards in one zone-change event
+        // rather than sequentially per seat.
+        v2::ForEachDomain::Player(v2::PlayerRef::EachPlayer)
+            if !ctx.in_loop_player
+                && let [
+                    v2::Effect::ZoneOp {
+                        actor: v2::PlayerRef::ThatPlayer | v2::PlayerRef::EachPlayer,
+                        op: v2::ZoneOpKind::Shuffle,
+                        subject,
+                        from,
+                        to,
+                        modifiers,
+                        except: None,
+                        count: None,
+                    },
+                ] = body
+                && zone_op::can_flatten_each_player_shuffle(
+                    subject,
+                    from,
+                    to.as_ref(),
+                    modifiers,
+                ) =>
+        {
+            zone_op::lower_zone_op(
+                v2::PlayerRef::EachPlayer,
+                &v2::ZoneOpKind::Shuffle,
+                subject,
+                from,
+                to.as_ref(),
+                modifiers,
+                None,
+                None,
+                acc,
+                ctx,
+            )
+        }
         v2::ForEachDomain::Player(player_ref) => {
             let selector = lower_player_selector(*player_ref, acc, ctx)?;
             let inherit_outer_target = acc.target_set

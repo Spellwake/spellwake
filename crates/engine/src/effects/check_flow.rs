@@ -2389,10 +2389,14 @@ impl EffectWindow {
             } else {
                 use crate::occurrence::DelayedCopyAction;
                 let instructions = match &action {
-                    DelayedCopyAction::ReturnExiledWithCounters(objects) => {
+                    DelayedCopyAction::ReturnExiledWithCounters {
+                        objects,
+                        owner_controls,
+                    } => {
                         vec![Instruction::ZoneOp(Box::new(
                             crate::toolbox::ZoneOpSpec::return_delayed_exile_with_counters(
                                 objects.clone(),
+                                *owner_controls,
                             ),
                         ))]
                     }
@@ -3474,7 +3478,9 @@ impl EffectWindow {
         }
         for roles in roles_by_controller_host.values() {
             if roles.len() > 1
-                && let Some(&newest) = roles.iter().max()
+                && let Some(&newest) = roles.iter().max_by_key(|&&role_id| {
+                    (self.characteristics.object_timestamp(role_id), role_id)
+                })
             {
                 for &role_id in roles {
                     if role_id != newest {

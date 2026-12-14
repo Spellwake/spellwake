@@ -585,6 +585,14 @@ impl EffectWindow {
                     Vec::new(),
                 );
             }
+            // Check the spell's own pre-replacement program before entry copy replacements
+            // (e.g. Mystic Reflection) can overwrite `copiable_program` (CR 702.176a).
+            let spell_paid_impending = entry.paid_conditional_cost()
+                && matches!(
+                    self.copiable_program(movement.after.id())
+                        .and_then(|p| p.conditional_cost.as_ref()),
+                    Some(crate::program::ConditionalCastCost::Impending { .. })
+                );
             self.apply_battlefield_entry_replacements(&[movement.after.id()])?;
             if self
                 .characteristics
@@ -606,6 +614,11 @@ impl EffectWindow {
             if entry.paid_conditional_cost() || entry.cast_summary().paid_alternative {
                 self.characteristics
                     .paid_alternative_objects
+                    .insert(movement.after.id());
+            }
+            if spell_paid_impending {
+                self.characteristics
+                    .impending_paid
                     .insert(movement.after.id());
             }
             if let Some(emerge_pt) = self

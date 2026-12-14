@@ -935,6 +935,7 @@ impl TriggerEvent {
             | Self::LeavesBattlefieldWithoutDying { .. }
             | Self::Dies { .. }
             | Self::ReturnedToHand { .. }
+            | Self::PutIntoLibrary { .. }
             | Self::Exiled {
                 from_zone: TriggerFromZone::Battlefield,
                 ..

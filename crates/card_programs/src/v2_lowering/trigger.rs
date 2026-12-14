@@ -6120,11 +6120,19 @@ fn lower_zone_change_trigger(
             Ok((specs, effective_grouping))
         }
         (None, Some(v2::ZoneKind::Library)) => {
+            // CR 401.1 + CR 603.2c: Each player has their own library; "whenever one or more
+            // cards are put into a library from anywhere" batches per library (one trigger for
+            // each player's library that receives cards simultaneously).
+            let effective_grouping = if grouping == TriggerGrouping::OneOrMoreTogether {
+                TriggerGrouping::OneOrMoreByPlayer
+            } else {
+                grouping
+            };
             let specs = filters
                 .into_iter()
                 .map(|f| EngineTriggerSpec::new(EngineTriggerEvent::PutIntoLibrary { subject: f }))
                 .collect();
-            Ok((specs, grouping))
+            Ok((specs, effective_grouping))
         }
         (None, Some(v2::ZoneKind::CommandZone)) => {
             let specs = filters
