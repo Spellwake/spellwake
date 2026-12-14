@@ -196,6 +196,9 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
     finish: meta.finish ?? null,
     rarity: meta.rarity ?? null,
     colorIdentity: chars.colorIdentity,
+    ...(meta.isUniversesBeyond != null
+      ? { isUniversesBeyond: meta.isUniversesBeyond }
+      : {}),
   };
 }
 

@@ -51,14 +51,13 @@ impl EffectWindow {
             (ManaParent::Priority, false) => next
                 .window
                 .record_mana_action(next.window.revision(), actor)?,
-            (ManaParent::Recovery(_, None), true) => next.window.record_recovery_multi_tap_action(
-                next.window.revision(),
-                actor,
-                &[source.id()],
-            )?,
-            (ManaParent::Recovery(_, None), false) => next
+            (ManaParent::Recovery(_, None) | ManaParent::AbilityActivation, true) => next
                 .window
-                .record_recovery_mana_action(next.window.revision())?,
+                .record_recovery_multi_tap_action(next.window.revision(), actor, &[source.id()])?,
+            (ManaParent::Recovery(_, None) | ManaParent::AbilityActivation, false) => {
+                next.window
+                    .record_recovery_mana_action(next.window.revision())?
+            }
             (ManaParent::Casting(entry) | ManaParent::Recovery(_, Some(entry)), true) => next
                 .window
                 .record_resolution_tap(next.window.revision(), *entry, actor, source.id())?,
@@ -363,7 +362,9 @@ impl EffectWindow {
                     return Ok(ManaActivationResult::Pending { frame });
                 }
                 self.pending_work = match work.parent {
-                    ManaParent::Priority | ManaParent::Casting(_) => None,
+                    ManaParent::Priority
+                    | ManaParent::AbilityActivation
+                    | ManaParent::Casting(_) => None,
                     ManaParent::CombatPayment(cursor) => Some(PendingWork::Combat(*cursor)),
                     ManaParent::Recovery(frame, _) => {
                         Some(PendingWork::CastRecovery(Box::new(frame)))

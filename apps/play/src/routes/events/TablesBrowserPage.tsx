@@ -725,12 +725,12 @@ export function TablesBrowserPage({
           disabled={hostDisabled}
           title={
             hostDisabled
-              ? "Leave your active lobby before hosting another table"
+              ? "Leave your active lobby before creating another table"
               : undefined
           }
           onClick={onOpenHostDialog}
         >
-          {hostDisabled ? "In active lobby" : "Host table"}
+          {hostDisabled ? "In active lobby" : "Create table"}
         </ActionButton>
       </div>
 
@@ -899,7 +899,7 @@ export function TablesBrowserPage({
                         icon={<Plus size={16} />}
                         onClick={onOpenHostDialog}
                       >
-                        Host table
+                        Create table
                       </ActionButton>
                     ),
                   }

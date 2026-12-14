@@ -1177,7 +1177,7 @@ export function MilestonesPage(): ReactElement {
               className={s.openSlotDashed}
               disabled={availableCount === 0}
               onClick={() => setPickerOpen(true)}
-              aria-label={`Add a Milestone (${availableLabel})`}
+              aria-label={`Add milestone (${availableLabel})`}
               initial={
                 animate
                   ? { opacity: 0, y: 20, scale: 0.92, filter: "blur(6px)" }
@@ -1199,7 +1199,7 @@ export function MilestonesPage(): ReactElement {
                 ease: [0.16, 1, 0.3, 1],
               }}
             >
-              <span className={s.openSlotTitle}>Add a Milestone</span>
+              <span className={s.openSlotTitle}>Add milestone</span>
               <span className={s.openSlotSubtitle}>{availableLabel}</span>
               <span className={s.openSlotAction} aria-hidden="true">
                 Open
@@ -1212,7 +1212,7 @@ export function MilestonesPage(): ReactElement {
       {/* 3-Option Daily Milestone Picker Modal */}
       <Dialog
         open={pickerOpen}
-        title="Add a Milestone"
+        title="Add milestone"
         onClose={() => setPickerOpen(false)}
         chrome="bare"
         size="wide"
@@ -1220,7 +1220,7 @@ export function MilestonesPage(): ReactElement {
       >
         <div className={s.pickerShell}>
           <div className={s.pickerHeader}>
-            <h2 className={s.pickerTitle}>Add a Milestone</h2>
+            <h2 className={s.pickerTitle}>Add milestone</h2>
             <CountdownPill
               label="Refreshes in"
               targetMs={resetsAtMs}

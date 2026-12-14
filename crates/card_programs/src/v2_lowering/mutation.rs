@@ -2981,14 +2981,14 @@ pub(crate) fn lower_object_mutation(
             let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
             let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
             for raw in subtypes {
-                if let Some(ct) = ctx.lookup_creature_type(raw) {
-                    creature_subs.insert(ct);
-                } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
+                if let Some(lt) = LowerCtx::lookup_land_type(raw) {
                     land_subs.insert(lt);
                 } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
                     artifact_subs.insert(at);
                 } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
                     enchantment_subs.insert(et);
+                } else if let Some(ct) = ctx.lookup_creature_type(raw) {
+                    creature_subs.insert(ct);
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:remove-subtypes-unknown-subtype",
@@ -7373,8 +7373,11 @@ fn lower_become_types(
     let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
     let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
 
+    let prefer_creature =
+        (add_types.0 & (ast::CardTypeMask::CREATURE.0 | ast::CardTypeMask::KINDRED.0)) != 0
+            && (add_types.0 & ast::CardTypeMask::LAND.0) == 0;
     for raw in subtypes {
-        if let Some(ct) = ctx.lookup_creature_type(raw) {
+        if prefer_creature && let Some(ct) = ctx.lookup_creature_type(raw) {
             creature_subs.insert(ct);
         } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
             land_subs.insert(lt);
@@ -7382,6 +7385,8 @@ fn lower_become_types(
             artifact_subs.insert(at);
         } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
             enchantment_subs.insert(et);
+        } else if let Some(ct) = ctx.lookup_creature_type(raw) {
+            creature_subs.insert(ct);
         } else {
             return Err(LoweringError::Unsupported(
                 "v2:become-types-unknown-subtype",
@@ -11243,7 +11248,7 @@ fn lower_inline_pay_cost(
             let mut spec = ZoneOpSpec::move_all(
                 ObjectQuery::zone(QueryZone::Hand(Box::new(ps)), EngineObjectFilter::any()),
                 EngineZoneDest::Graveyard {
-                    semantics: GraveyardSemantics::Discard,
+                    semantics: GraveyardSemantics::DiscardCost,
                 },
             );
             let ok = ctx.alloc_binding()?;
@@ -11523,7 +11528,7 @@ fn lower_inline_pay_cost(
                 source,
                 selection,
                 EngineZoneDest::Graveyard {
-                    semantics: GraveyardSemantics::Discard,
+                    semantics: GraveyardSemantics::DiscardCost,
                 },
                 acc,
                 ctx,
@@ -11913,7 +11918,7 @@ fn lower_inline_pay_cost(
             let mut spec = ZoneOpSpec::move_all(
                 ObjectQuery::Source,
                 EngineZoneDest::Graveyard {
-                    semantics: GraveyardSemantics::Discard,
+                    semantics: GraveyardSemantics::DiscardCost,
                 },
             );
             spec.bind_moved = Some(moved);

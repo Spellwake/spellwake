@@ -133,9 +133,10 @@ fn resolve_single_subtype(
     }
 
     // Deterministic category priority fallback when no explicit card-type hint matched.
-    if let Some(ct) = ctx.lookup_creature_type(raw) {
-        return Ok(SingleSubtype::Creature(ct));
-    }
+    // Check canonical closed non-creature subtype tables (CR 205.3g-k) before the open
+    // creature vocabulary so playtest/Un-set creature extras (e.g. `Locus` from Swarm of
+    // Locus) never shadow canonical land/artifact/enchantment/planeswalker/spell subtypes
+    // in unqualified phrases like "for each Locus you control".
     if let Some(lt) = LowerCtx::lookup_land_type(raw) {
         return Ok(SingleSubtype::Land(lt));
     }
@@ -150,6 +151,9 @@ fn resolve_single_subtype(
     }
     if let Some(sp) = LowerCtx::lookup_spell_subtype(raw) {
         return Ok(SingleSubtype::Spell(sp));
+    }
+    if let Some(ct) = ctx.lookup_creature_type(raw) {
+        return Ok(SingleSubtype::Creature(ct));
     }
 
     Err(LoweringError::Unsupported("v2:filter:unknown-subtype"))

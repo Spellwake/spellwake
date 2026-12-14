@@ -5472,16 +5472,21 @@ fn lower_become_creature_types_resolved_parts(
     let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
     let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
 
+    let prefer_creature =
+        (add_types.0 & (AstCardTypeMask::CREATURE.0 | AstCardTypeMask::KINDRED.0)) != 0
+            && (add_types.0 & AstCardTypeMask::LAND.0) == 0;
     for raw in subtypes {
-        if let Some(ct) = ctx.lookup_creature_type(raw) {
+        if prefer_creature && let Some(ct) = ctx.lookup_creature_type(raw) {
             creature_subs.insert(ct);
         } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
             land_subs.insert(lt);
         } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
             artifact_subs.insert(at);
-        } else {
-            let et = LowerCtx::lookup_enchantment_subtype(raw)?;
+        } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
             enchantment_subs.insert(et);
+        } else {
+            let ct = ctx.lookup_creature_type(raw)?;
+            creature_subs.insert(ct);
         }
     }
 
@@ -11374,6 +11379,31 @@ fn try_lower_zone_replacement(
             "v2:zone-replacement-nonpermanent-scope",
         ));
     }
+    // Opponent-controlled spell/ability discard replacements (Obstinate Baloth, Loxodon Smiter,
+    // Nullhide Ferox, Nephalia Academy) trigger on both effect discards and resolution-time
+    // discard costs (CR 118.12, e.g. Ward — Discard a card, Painful Quandary), whereas
+    // "If an effect causes you to discard" (Library of Leng) stays EffectDiscard-only.
+    let actions = if matches!(
+        z_subject,
+        ZoneReplacementSubject::SourceSelfDiscardByOpponent
+            | ZoneReplacementSubject::ControllerDiscardByOpponent
+    ) && actions
+        == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]))
+    {
+        ZoneActionPredicate::OneOf(BTreeSet::from([
+            ZoneActionKind::EffectDiscard,
+            ZoneActionKind::DiscardCost,
+        ]))
+    } else {
+        actions
+    };
+    let is_discard_actions = actions
+        == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]))
+        || actions
+            == ZoneActionPredicate::OneOf(BTreeSet::from([
+                ZoneActionKind::EffectDiscard,
+                ZoneActionKind::DiscardCost,
+            ]));
     let optional_self_library_any = actions == ZoneActionPredicate::Any
         && choice == ZoneReplacementChoice::OptionalAffectedPlayer
         && z_subject == ZoneReplacementSubject::SourceSelf
@@ -11389,7 +11419,7 @@ fn try_lower_zone_replacement(
     }
     let optional_discard_to_library = choice == ZoneReplacementChoice::OptionalAffectedPlayer
         && orig_dest == PublicZoneDestination::Graveyard
-        && actions == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]));
+        && is_discard_actions;
     if replace_with == PublicZoneDestination::Library
         && !(matches!(
             orig_dest,
@@ -11408,8 +11438,7 @@ fn try_lower_zone_replacement(
             ZoneReplacementSubject::SourceSelf
                 | ZoneReplacementSubject::SourceSelfDiscardByOpponent
         ) && orig_dest == PublicZoneDestination::Graveyard
-            && actions
-                == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard])))
+            && is_discard_actions)
     {
         return Err(LoweringError::Unsupported(
             "v2:zone-replacement-battlefield-scope",

@@ -93,6 +93,9 @@ pub(crate) struct LowerCtx<'a> {
     /// Binding slot of the most recent `RevealOnly` zone op; matches `last_moved_binding` iff the
     /// latest zone op was a reveal (not a non-reveal move).
     pub last_reveal_binding: Option<BindingId>,
+    /// Binding slot of the most recent `RevealOnly` or `LookOnly` zone op (survives intervening
+    /// battlefield sacrifice/destroy ops before `"from among those cards"`).
+    pub last_look_or_reveal_binding: Option<BindingId>,
     pub per_player_life_paid_track: Option<String>,
     /// Most recent binding of cards moved into a player's hand (survives subsequent "put the rest into your graveyard" moves).
     pub last_put_into_hand_binding: Option<BindingId>,
@@ -498,6 +501,7 @@ impl<'a> LowerCtx<'a> {
             bound_x_slot: None,
             last_moved_binding: None,
             last_reveal_binding: None,
+            last_look_or_reveal_binding: None,
             per_player_life_paid_track: None,
             last_put_into_hand_binding: None,
             last_unchosen_binding: None,
@@ -764,6 +768,7 @@ impl<'a> LowerCtx<'a> {
         self.reset_body_target_state();
         self.last_moved_binding = None;
         self.last_reveal_binding = None;
+        self.last_look_or_reveal_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
         self.that_many_override = None;
@@ -776,6 +781,7 @@ impl<'a> LowerCtx<'a> {
         self.reset_body_target_state();
         self.last_moved_binding = None;
         self.last_reveal_binding = None;
+        self.last_look_or_reveal_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
         self.that_many_override = None;

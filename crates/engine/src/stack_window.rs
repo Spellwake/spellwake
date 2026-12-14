@@ -1474,6 +1474,25 @@ impl StackWindow {
             journal: DrawJournal::default(),
         })
     }
+    /// Begin a draw batch during SBA check replacement execution (e.g. Lich's Mirror drawing 7).
+    pub(crate) fn begin_draw_batch_from_library_in_checks(
+        &self,
+        expected: u64,
+        player: SeatId,
+        library_owner: SeatId,
+        amount: RulesInteger,
+    ) -> Result<DrawBatch<'_>, StackWindowError> {
+        let revision = self.validate_draw_with_checks(expected, player, &amount, true)?;
+        Ok(DrawBatch {
+            basis: self,
+            revision,
+            cards: self.cards.clone(),
+            player,
+            library_owner,
+            remaining: amount,
+            journal: DrawJournal::default(),
+        })
+    }
     fn require_checks(&self) -> Result<(), StackWindowError> {
         if matches!(
             self.phase(),
@@ -1497,11 +1516,25 @@ impl StackWindow {
         player: SeatId,
         amount: &RulesInteger,
     ) -> Result<u64, StackWindowError> {
+        self.validate_draw_with_checks(expected, player, amount, false)
+    }
+    fn validate_draw_with_checks(
+        &self,
+        expected: u64,
+        player: SeatId,
+        amount: &RulesInteger,
+        allow_checks: bool,
+    ) -> Result<u64, StackWindowError> {
         let revision = self.next_revision(expected)?;
-        if !matches!(
+        let phase_ok = matches!(
             self.phase(),
             WindowPhase::Opening | WindowPhase::TurnWork | WindowPhase::Resolving(_)
-        ) {
+        ) || (allow_checks
+            && matches!(
+                self.phase(),
+                WindowPhase::Priority(PriorityPhase::RequiresChecks { .. })
+            ));
+        if !phase_ok {
             return Err(StackWindowError::NotInTurnWork);
         }
         if !self.order.contains(&player) {

@@ -579,7 +579,7 @@ impl EffectWindow {
         if matches!(
             spec.destination,
             ZoneDest::Graveyard {
-                semantics: GraveyardSemantics::Discard
+                semantics: GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
             }
         ) && !candidates.is_empty()
         {
@@ -1104,8 +1104,10 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        if matches!(semantics, GraveyardSemantics::Discard)
-                            && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
+                        if matches!(
+                            semantics,
+                            GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+                        ) && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
                             && self.opposing_discard_prohibited(&evaluated, owner, controller)?
                         {
                             continue;
@@ -1168,10 +1170,13 @@ impl EffectWindow {
                             GraveyardSemantics::Destroy { .. } => ZoneActionKind::EffectDestroy,
                             GraveyardSemantics::Sacrifice => ZoneActionKind::EffectSacrifice,
                             GraveyardSemantics::Discard => ZoneActionKind::EffectDiscard,
+                            GraveyardSemantics::DiscardCost => ZoneActionKind::DiscardCost,
                             GraveyardSemantics::Mill => ZoneActionKind::EffectMill,
                         };
-                        if matches!(semantics, GraveyardSemantics::Discard)
-                            && let Ok(current) = self.evaluated_characteristics()
+                        if matches!(
+                            semantics,
+                            GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+                        ) && let Ok(current) = self.evaluated_characteristics()
                             && let Some(cur) = self.resolution_cursor_mut()
                         {
                             cur.results.discarded_types.clear();
@@ -1199,7 +1204,8 @@ impl EffectWindow {
                                     GraveyardSemantics::Sacrifice => ZoneReason::Sacrifice {
                                         player: obj.controller().unwrap_or_else(|| obj.owner()),
                                     },
-                                    GraveyardSemantics::Discard => ZoneReason::Discard {
+                                    GraveyardSemantics::Discard
+                                    | GraveyardSemantics::DiscardCost => ZoneReason::Discard {
                                         player: obj.owner(),
                                     },
                                     GraveyardSemantics::Mill => ZoneReason::Mill {
@@ -1462,7 +1468,8 @@ impl EffectWindow {
                                                 .controller()
                                                 .unwrap_or_else(|| mv.before.owner()),
                                         },
-                                        GraveyardSemantics::Discard => ZoneReason::Discard {
+                                        GraveyardSemantics::Discard
+                                        | GraveyardSemantics::DiscardCost => ZoneReason::Discard {
                                             player: mv.before.owner(),
                                         },
                                         GraveyardSemantics::Mill => ZoneReason::Mill {
@@ -1483,8 +1490,10 @@ impl EffectWindow {
                                     )));
                                 }
                             }
-                            if matches!(semantics, GraveyardSemantics::Discard)
-                                && matches!(spec.selection, ZoneSelection::Random { .. })
+                            if matches!(
+                                semantics,
+                                GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+                            ) && matches!(spec.selection, ZoneSelection::Random { .. })
                             {
                                 let random_discarders: BTreeSet<SeatId> = movements
                                     .iter()
@@ -3384,6 +3393,35 @@ impl EffectWindow {
             Vec::new()
         };
 
+        let look_only_library_owners: BTreeSet<SeatId> = if matches!(
+            spec.destination,
+            ZoneDest::LookOnly { .. } | ZoneDest::RevealOnly
+        ) {
+            moved_ids
+                .iter()
+                .filter_map(|&id| match self.window.cards().get(id)?.zone() {
+                    ObjectZone::Library(owner) => Some(owner),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        let propagated_look_only_src: Option<crate::toolbox::BindingId> =
+            if matches!(spec.destination, ZoneDest::None) {
+                match &spec.source {
+                    crate::toolbox::ObjectQuery::Bound(b)
+                    | crate::toolbox::ObjectQuery::BoundFiltered { binding: b, .. } => Some(*b),
+                    crate::toolbox::ObjectQuery::Difference(lhs, _) => match lhs.as_ref() {
+                        crate::toolbox::ObjectQuery::Bound(b)
+                        | crate::toolbox::ObjectQuery::BoundFiltered { binding: b, .. } => Some(*b),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            } else {
+                None
+            };
         let moved_total = moved_ids.len() + moved_copies;
         let succeeded = required_exact_min.map_or(moved_total > 0, |req| moved_total >= req);
         if let Some(cur) = self.resolution_cursor_mut() {
@@ -3394,6 +3432,12 @@ impl EffectWindow {
                 } else {
                     cur.env.bind(slot, ExecValue::Objects(moved_ids.clone()));
                     cur.env.bind_snapshots(slot, snapshots.clone());
+                }
+                if !look_only_library_owners.is_empty() {
+                    cur.env
+                        .mark_look_only_library(slot, look_only_library_owners);
+                } else if let Some(src_slot) = propagated_look_only_src {
+                    cur.env.propagate_look_only_library(src_slot, slot);
                 }
             }
             if let Some(slot) = spec.bind_snapshots {

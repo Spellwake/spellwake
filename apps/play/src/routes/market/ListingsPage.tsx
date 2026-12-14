@@ -36,10 +36,9 @@ import {
   useImageFoldReady,
 } from "../../components/stage";
 import {
+  buildCardFilterChips,
   CARD_COLORS,
-  COLOR_NAMES,
   RARITIES,
-  RARITY_NAMES,
 } from "../../collection/card-sources";
 import {
   FINISH_LABELS,
@@ -105,6 +104,7 @@ const queryParsers = {
   mvmin: parseAsInteger,
   mvmax: parseAsInteger,
   finish: parseAsStringLiteral(FINISHES).withDefault("any"),
+  ub: parseAsBoolean.withDefault(true),
   pmin: parseAsInteger,
   pmax: parseAsInteger,
   listing: parseAsString,
@@ -165,6 +165,7 @@ export function ListingsPage({
     manaMin: facets?.manaValue ? params.mvmin : null,
     manaMax: facets?.manaValue ? params.mvmax : null,
     finish: params.finish,
+    includeUniversesBeyond: facets?.universesBeyond ? params.ub : true,
     priceMin: params.pmin,
     priceMax: params.pmax,
   };
@@ -268,6 +269,9 @@ export function ListingsPage({
         ...("finish" in next
           ? { finish: next.finish === "any" ? null : (next.finish ?? null) }
           : {}),
+        ...("includeUniversesBeyond" in next
+          ? { ub: next.includeUniversesBeyond === false ? false : null }
+          : {}),
         ...("priceMin" in next ? { pmin: next.priceMin ?? null } : {}),
         ...("priceMax" in next ? { pmax: next.priceMax ?? null } : {}),
       });
@@ -287,6 +291,7 @@ export function ListingsPage({
       manaMin: null,
       manaMax: null,
       finish: "any",
+      includeUniversesBeyond: true,
       priceMin: null,
       priceMax: null,
     });
@@ -419,6 +424,26 @@ export function ListingsPage({
   const operation = ready?.operation ?? null;
   const count = listingFilterCount(query) + (query.kind !== "all" ? 1 : 0);
 
+  const showCardFacets = query.kind === "all" || query.kind === "cards";
+  const cardChips = showCardFacets
+    ? buildCardFilterChips(query, sets, update)
+    : [
+        ...(!query.includeUniversesBeyond
+          ? [
+              {
+                key: "ub",
+                label: "No Universes Beyond",
+                remove: () => update({ includeUniversesBeyond: true }),
+              },
+            ]
+          : []),
+        ...query.sets.map((key) => ({
+          key: `set-${key}`,
+          label: sets.find((set) => set.key === key)?.code ?? key,
+          remove: () =>
+            update({ sets: query.sets.filter((value) => value !== key) }),
+        })),
+      ];
   const chips: { key: string; label: string; remove: () => void }[] = [
     ...(query.kind !== "all"
       ? [
@@ -429,71 +454,13 @@ export function ListingsPage({
           },
         ]
       : []),
-    ...query.sets.map((key) => ({
-      key: `set-${key}`,
-      label: sets.find((set) => set.key === key)?.code ?? key,
-      remove: () =>
-        update({ sets: query.sets.filter((value) => value !== key) }),
-    })),
+    ...cardChips,
     ...(query.priceMin !== null || query.priceMax !== null
       ? [
           {
             key: "price",
             label: `${query.priceMin ?? 0}–${query.priceMax ?? "any"}`,
             remove: () => update({ priceMin: null, priceMax: null }),
-          },
-        ]
-      : []),
-    ...(query.format
-      ? [
-          {
-            key: "format",
-            label: query.format,
-            remove: () => update({ format: null }),
-          },
-        ]
-      : []),
-    ...query.colors.map((color) => ({
-      key: `color-${color}`,
-      label: COLOR_NAMES[color],
-      remove: () =>
-        update({ colors: query.colors.filter((c) => c !== color) }),
-    })),
-    ...(query.colorless
-      ? [
-          {
-            key: "colorless",
-            label: "Colorless",
-            remove: () => update({ colorless: false }),
-          },
-        ]
-      : []),
-    ...query.types.map((type) => ({
-      key: `type-${type}`,
-      label: type,
-      remove: () => update({ types: query.types.filter((t) => t !== type) }),
-    })),
-    ...query.rarities.map((rarity) => ({
-      key: `rarity-${rarity}`,
-      label: RARITY_NAMES[rarity],
-      remove: () =>
-        update({ rarities: query.rarities.filter((r) => r !== rarity) }),
-    })),
-    ...(query.manaMin !== null || query.manaMax !== null
-      ? [
-          {
-            key: "mana",
-            label: `MV ${query.manaMin ?? "0"}–${query.manaMax ?? "any"}`,
-            remove: () => update({ manaMin: null, manaMax: null }),
-          },
-        ]
-      : []),
-    ...(query.finish !== "any"
-      ? [
-          {
-            key: "finish",
-            label: FINISH_LABELS[query.finish],
-            remove: () => update({ finish: "any" }),
           },
         ]
       : []),
@@ -984,7 +951,7 @@ export function ListingsPage({
             onClick={() => setIsCreating(true)}
           >
             <Plus className={s.chevronIcon} aria-hidden="true" />
-            New listing
+            Create listing
           </button>
         </div>
       </div>
@@ -1135,7 +1102,7 @@ export function ListingsPage({
                             treatment="compact-form"
                             onClick={() => setIsCreating(true)}
                           >
-                            New listing
+                            Create listing
                           </ActionButton>
                         ),
                       }
@@ -1144,14 +1111,35 @@ export function ListingsPage({
               ) : (
                 <EmptyState
                   title="No matching listings"
-                  {...(count > 0
+                  {...(count > 0 || query.search.trim().length > 0
                     ? {
                         action: (
                           <ActionButton
                             treatment="compact-form"
-                            onClick={resetFilters}
+                            onClick={() => {
+                              update({
+                                search: "",
+                                kind: "all",
+                                format: null,
+                                sets: [],
+                                colors: [],
+                                colorless: false,
+                                types: [],
+                                rarities: [],
+                                manaMin: null,
+                                manaMax: null,
+                                finish: "any",
+                                includeUniversesBeyond: true,
+                                priceMin: null,
+                                priceMax: null,
+                              });
+                            }}
                           >
-                            Clear filters
+                            {count > 0 && query.search.trim().length > 0
+                              ? "Clear search and filters"
+                              : count > 0
+                                ? "Clear filters"
+                                : "Clear search"}
                           </ActionButton>
                         ),
                       }

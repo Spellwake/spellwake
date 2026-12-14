@@ -1014,16 +1014,21 @@ impl ZoneReplacementBatch {
                 }
                 ZoneReplacementSubject::SourceSelfDiscardByOpponent => {
                     candidate.before.id() == source.instance.source
-                        && candidate.action == ZoneActionKind::EffectDiscard
+                        && matches!(
+                            candidate.action,
+                            ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                        )
                         && self
                             .matching_subjects
                             .contains(&(application.effect, candidate.before.id()))
                 }
                 ZoneReplacementSubject::ControllerDiscardByOpponent => {
-                    candidate.action == ZoneActionKind::EffectDiscard
-                        && self
-                            .matching_subjects
-                            .contains(&(application.effect, candidate.before.id()))
+                    matches!(
+                        candidate.action,
+                        ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                    ) && self
+                        .matching_subjects
+                        .contains(&(application.effect, candidate.before.id()))
                 }
                 ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
                     candidate.before.id() == source.instance.source
@@ -2262,6 +2267,7 @@ impl EffectWindow {
                 | ZoneActionKind::EffectReturnSelected
                 | ZoneActionKind::EffectLookToHand
                 | ZoneActionKind::EffectDiscard
+                | ZoneActionKind::DiscardCost
                 | ZoneActionKind::EffectPutIntoLibrary
                 | ZoneActionKind::EffectShuffleGraveyard
                 | ZoneActionKind::EffectRevealedToGraveyard
@@ -2896,8 +2902,10 @@ impl EffectWindow {
                     }
                 }
                 ZoneReplacementSubject::SourceSelfDiscardByOpponent => {
-                    if action == ZoneActionKind::EffectDiscard
-                        && let Some(actor) = effect_controller
+                    if matches!(
+                        action,
+                        ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                    ) && let Some(actor) = effect_controller
                     {
                         for candidate in candidates.values() {
                             let cid = candidate.before.id();
@@ -2906,7 +2914,13 @@ impl EffectWindow {
                                 let opponents = self
                                     .combat_rules
                                     .opponents(self.window.participants(), owner)?;
-                                if opponents.contains(&actor) {
+                                if opponents.contains(&actor)
+                                    && !crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        owner,
+                                        actor,
+                                    )
+                                {
                                     matching_subjects.insert((instance, cid));
                                 }
                             }
@@ -2914,8 +2928,10 @@ impl EffectWindow {
                     }
                 }
                 ZoneReplacementSubject::ControllerDiscardByOpponent => {
-                    if action == ZoneActionKind::EffectDiscard
-                        && let Some(actor) = effect_controller
+                    if matches!(
+                        action,
+                        ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                    ) && let Some(actor) = effect_controller
                     {
                         let source_ctrl = evaluated
                             .get(instance.source)
@@ -2925,7 +2941,9 @@ impl EffectWindow {
                         let opponents = self
                             .combat_rules
                             .opponents(self.window.participants(), source_ctrl)?;
-                        if opponents.contains(&actor) {
+                        if opponents.contains(&actor)
+                            && !crate::variants::are_teammates(&self.seat_teams, source_ctrl, actor)
+                        {
                             for candidate in candidates.values() {
                                 if candidate.before.owner() == source_ctrl {
                                     matching_subjects.insert((instance, candidate.before.id()));

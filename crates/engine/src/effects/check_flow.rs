@@ -275,32 +275,25 @@ impl EffectWindow {
                     _ => false,
                 })
         });
-        let no_limit = emblem
+        // CR 402.2 / CR 613.11: All continuous effects setting a player's maximum hand size
+        // (both finite values like Null Profusion and "no maximum hand size" like Reliquary Tower)
+        // compete in timestamp order — the latest timestamp wins.
+        let mut best_setting: Option<(
+            crate::characteristics::CharacteristicTimestamp,
+            Option<usize>,
+        )> = None;
+        if emblem
             || temp_no_limit
             || self
                 .characteristics
                 .no_max_hand_size_players
                 .contains(&active)
-            || evaluated.objects.values().any(|object| {
-                object.zone == ObjectZone::Battlefield
-                    && object.has_battlefield_rule(|rule| match rule {
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                            ..
-                        } => object.controller == Some(active),
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule:
-                                crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
-                            ..
-                        } => true,
-                        _ => false,
-                    })
-            });
-        if no_limit {
-            return Ok(None);
+        {
+            best_setting = Some((
+                crate::characteristics::CharacteristicTimestamp(u64::MAX),
+                None,
+            ));
         }
-        // CR 402.2: If multiple effects modify maximum hand size, the one with the latest timestamp wins.
-        let mut best_limit: Option<(crate::characteristics::CharacteristicTimestamp, usize)> = None;
         for object in evaluated.objects.values() {
             if object.zone != ObjectZone::Battlefield {
                 continue;
@@ -324,13 +317,33 @@ impl EffectWindow {
                 }
                 match ability {
                     crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                        ..
+                    } if ctrl == active => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_setting = Some((ts, None));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
+                        ..
+                    } => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_setting = Some((ts, None));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
                         rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
                         ..
                     } if ctrl == active => {
                         if let Some(ts) = self.characteristics.object_timestamp(object.object)
-                            && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
                         {
-                            best_limit = Some((ts, usize::from(*limit)));
+                            best_setting = Some((ts, Some(usize::from(*limit))));
                         }
                     }
                     crate::characteristics::StaticContinuousAbility::DrawRule {
@@ -364,7 +377,7 @@ impl EffectWindow {
                         };
                         if applies
                             && let Some(ts) = self.characteristics.object_timestamp(object.object)
-                            && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
                         {
                             let ctx = crate::characteristics::WorldEvalCtx {
                                 active_player: self.window.active_player(),
@@ -386,14 +399,18 @@ impl EffectWindow {
                             };
                             let val = crate::characteristics::eval_world_value_expr(&ctx, value);
                             let limit = val.to_usize().unwrap_or(0);
-                            best_limit = Some((ts, limit));
+                            best_setting = Some((ts, Some(limit)));
                         }
                     }
                     _ => {}
                 }
             }
         }
-        let base_limit = best_limit.map_or(7, |(_, limit)| limit);
+        let base_limit = match best_setting {
+            Some((_, None)) => return Ok(None),
+            Some((_, Some(limit))) => limit,
+            None => 7,
+        };
         let delta = self.max_hand_size_delta(active)?;
         let adjusted = i64::try_from(base_limit)
             .unwrap_or(i64::MAX)
@@ -3925,6 +3942,7 @@ impl EffectWindow {
                     }
                     let check_evaluated = before.view().evaluated.clone();
                     let mut surviving_losses = BTreeSet::new();
+                    let mut replaced_any_loss = false;
                     let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
                     for player in apnap {
                         if actions.losses.contains(&player) {
@@ -3965,6 +3983,7 @@ impl EffectWindow {
                                 loss_cause,
                                 &mut append,
                             )? {
+                                replaced_any_loss = true;
                                 continue;
                             }
                             surviving_losses.insert(player);
@@ -4028,6 +4047,13 @@ impl EffectWindow {
                         }
                         let departed = std::mem::take(&mut self.state_based_losses);
                         self.apply_player_departures(&departed, turn, &mut append)?;
+                    }
+                    // CR 104.4b / CR 704.3: An uninterruptible mandatory SBA loss-replacement
+                    // loop (such as non-owned Lich's Mirror + Sulfuric Vortex at 0 life) repeats
+                    // without ever granting priority and ends the game in a draw.
+                    if replaced_any_loss && process.event.pass >= 8 {
+                        self.triggered_mana_loop_draw = true;
+                        return self.complete_checks(process.boundary, true, journal, append);
                     }
                     let current = self.check_process_mut()?;
                     current.performed = true;

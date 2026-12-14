@@ -1,12 +1,19 @@
 import {
   useEffect,
+  useId,
   useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
 import { MagicCard, Plus } from "@spellwake/ui/icons";
-import { EmptyState, SelectMenu, TextField, Tooltip } from "@spellwake/ui";
+import {
+  EmptyState,
+  SelectMenu,
+  SettingSwitch,
+  TextField,
+  Tooltip,
+} from "@spellwake/ui";
 import { ColorSelector, type MtgColorFilterValue } from "./ColorSelector";
 import { manaSymbolUrl } from "../data/builder-catalogue";
 import { toArtCropUrl } from "../data/scryfall-images";
@@ -42,6 +49,8 @@ export type CardSearchFilters = {
   onColorChange: (value: MtgColorFilterValue) => void;
   type: string;
   onTypeChange: (value: string) => void;
+  includeUniversesBeyond?: boolean;
+  onIncludeUniversesBeyondChange?: (value: boolean) => void;
 };
 
 export function CardCostPips({
@@ -105,10 +114,16 @@ export function CardSearchPane<T extends CardSearchItem>({
   onAdd: (card: T, destination?: BuilderSection) => void;
   onClear?: () => void;
 }): ReactElement {
+  const ubSwitchId = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [isPaneFocused, setIsPaneFocused] = useState(false);
-  const searchKey = JSON.stringify([query, filters?.color, filters?.type]);
+  const searchKey = JSON.stringify([
+    query,
+    filters?.color,
+    filters?.type,
+    filters?.includeUniversesBeyond,
+  ]);
   useScrollTopOnChange(searchListRef, searchKey);
   useEffect(() => {
     setActiveId(null);
@@ -221,26 +236,41 @@ export function CardSearchPane<T extends CardSearchItem>({
         </div>
         {headerExtra && <div className={s.searchExtra}>{headerExtra}</div>}
         {filters && (
-          <div className={s.filters}>
-            <span className={s.filterBox}>
-              <ColorSelector
-                value={filters.color}
-                onValueChange={filters.onColorChange}
-              />
-            </span>
-            <span className={s.filterBox}>
-              <SelectMenu
-                label="Type"
-                leadingIcon={<MagicCard />}
-                value={filters.type}
-                options={CARD_SEARCH_TYPES.map((value) => ({
-                  value,
-                  label: value,
-                }))}
-                onValueChange={filters.onTypeChange}
-              />
-            </span>
-          </div>
+          <>
+            <div className={s.filters}>
+              <span className={s.filterBox}>
+                <ColorSelector
+                  value={filters.color}
+                  onValueChange={filters.onColorChange}
+                />
+              </span>
+              <span className={s.filterBox}>
+                <SelectMenu
+                  label="Type"
+                  leadingIcon={<MagicCard />}
+                  value={filters.type}
+                  options={CARD_SEARCH_TYPES.map((value) => ({
+                    value,
+                    label: value,
+                  }))}
+                  onValueChange={filters.onTypeChange}
+                />
+              </span>
+            </div>
+            {filters.onIncludeUniversesBeyondChange && (
+              <div className={s.filterToggleRow}>
+                <label className={s.filterToggleLabel} htmlFor={ubSwitchId}>
+                  Universes Beyond
+                </label>
+                <SettingSwitch
+                  id={ubSwitchId}
+                  label="Universes Beyond"
+                  checked={filters.includeUniversesBeyond ?? true}
+                  onCheckedChange={filters.onIncludeUniversesBeyondChange}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
 

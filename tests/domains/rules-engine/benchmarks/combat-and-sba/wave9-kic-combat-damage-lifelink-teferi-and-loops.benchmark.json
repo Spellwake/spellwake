@@ -1,0 +1,1377 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/wave9-kic-combat-damage-lifelink-teferi-and-loops",
+  "title": "Wave 9 KIC Combat & SBAs: Post-Foundations 510.1c Nonlethal Split & Trample, Deathtouch+Trample+Double Strike vs Indestructible (8 not 9), Unpreventable Infect vs Teferi's Protection, Lifelink Per-Source 119.9, Lich's Mirror+Vortex SBA Loop, Endrek Sahr 732.5, EoC Ninjutsu & Maze of Ith",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.4b",
+        "summary": "An uninterruptible mandatory loop ends the game in a draw."
+      },
+      {
+        "rule": "119.5",
+        "summary": "Setting a player's life total from 0 to 20 is gaining 20 life, which can't-gain-life effects prevent."
+      },
+      {
+        "rule": "119.8",
+        "summary": "If a player's life total can't change, unpreventable combat damage is still dealt (infect/triggers apply) without changing life."
+      },
+      {
+        "rule": "119.9",
+        "summary": "Each damage source with lifelink produces one separate lifegain event regardless of how many recipients it damages."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "Post-Foundations: attacking player freely divides combat damage among blockers (including nonlethal splits) without pre-declared order, while trample still requires lethal on all blockers first."
+      },
+      {
+        "rule": "702.2c",
+        "summary": "Deathtouch requires assigning nonzero damage during each combat damage step; 1 marked damage on an 11/11 indestructible blocker is not lethal in regular damage."
+      },
+      {
+        "rule": "702.49a",
+        "summary": "Ninjutsu can be activated during the End of Combat step on an unblocked attacker after damage."
+      },
+      {
+        "rule": "732.5",
+        "summary": "No player is forced to take an optional action outside a mandatory loop to break it."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #376/#482 3zE3R-HbAvc-02 & dxK2ss8TuJ8-01, #505 rvgjBKVfpws-01, #414/#446 MLPX_WTlRSU-02 & SzjmiL3MMbI-02, #432 Q1CdFhgDb8Q-02, #258/#479/#513 52z48EF4Pjo-01 & cl8SqujS1g4-01, #153 UgDeobIZgdI-01, #434 QXoDjSKIdiE-01)."
+  },
+  "required_capabilities": [
+    "combat.post-foundations-510-1c-nonlethal-split-and-reassignment",
+    "combat.deathtouch-trample-double-strike-indestructible-needs-1-twice",
+    "combat.unpreventable-infect-vs-teferis-protection",
+    "combat.lifelink-events-per-source-119-9",
+    "sba.lichs-mirror-sulfuric-vortex-mandatory-draw-loop",
+    "loops.endrek-sahr-732-5-external-optional-action",
+    "combat.end-of-combat-ninjutsu-and-maze-of-ith"
+  ],
+  "cards": {
+    "baloth": {
+      "name": "Rumbling Baloth",
+      "oracle_id": "3191c6ca-4d25-4ba3-bfe1-4aeab1295573",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "",
+      "power": "4",
+      "toughness": "4"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "knight": {
+      "name": "White Knight",
+      "oracle_id": "ddb021df-ae4a-4ac1-8353-d0b375761714",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "abom": {
+      "name": "Feral Abomination",
+      "oracle_id": "1bf06342-0d76-433b-9912-8af03b7e3bc3",
+      "mana_cost": "{5}{B}",
+      "type_line": "Creature — Thrull",
+      "oracle_text": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "battle_rage": {
+      "name": "Temur Battle Rage",
+      "oracle_id": "2fdc0d17-b683-4263-949e-4f74ec76badf",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gains double strike until end of turn.\nFerocious — That creature also gains trample until end of turn if you control a creature with power 4 or greater."
+    },
+    "darksteel": {
+      "name": "Darksteel Colossus",
+      "oracle_id": "1b09d0cf-403c-4a15-aeee-602a1bdaf0c1",
+      "mana_cost": "{11}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "qbeast": {
+      "name": "Questing Beast",
+      "oracle_id": "b685757b-521e-4353-a233-97052359723d",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Legendary Creature — Beast",
+      "oracle_text": "Vigilance, deathtouch, haste\nQuesting Beast can't be blocked by creatures with power 2 or less.\nCombat damage that would be dealt by creatures you control can't be prevented.\nWhenever Questing Beast deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "teferi_prot": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    },
+    "elf": {
+      "name": "Glistener Elf",
+      "oracle_id": "9d95d173-5c7f-4e0c-bcdc-9b90fcd7339b",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Phyrexian Elf Warrior",
+      "oracle_text": "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "heliod": {
+      "name": "Heliod, Sun-Crowned",
+      "oracle_id": "63e596a2-9126-4af6-8782-c38687d664ad",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to white is less than five, Heliod isn't a creature.\nWhenever you gain life, put a +1/+1 counter on target creature or enchantment you control.\n{1}{W}: Another target creature gains lifelink until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "dagger": {
+      "name": "Dagger Caster",
+      "oracle_id": "f1352a81-6fd5-4c4d-ada4-b81d3a9f74c0",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Lizard Rogue",
+      "oracle_text": "When this creature enters, it deals 1 damage to each opponent and 1 damage to each creature your opponents control.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "sunstriker": {
+      "name": "Ajani's Sunstriker",
+      "oracle_id": "31009c45-afba-45f4-a6ca-9dfdb9990e72",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Cat Cleric",
+      "oracle_text": "Lifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mirror": {
+      "name": "Lich's Mirror",
+      "oracle_id": "e81da4a7-4b03-4107-b7d9-4b635faa615d",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "If you would lose the game, instead shuffle your hand, your graveyard, and all permanents you own into your library, then draw seven cards and your life total becomes 20."
+    },
+    "vortex": {
+      "name": "Sulfuric Vortex",
+      "oracle_id": "7652f328-e142-494b-a869-772ced10c26a",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each player's upkeep, this enchantment deals 2 damage to that player.\nIf a player would gain life, that player gains no life instead."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "endrek": {
+      "name": "Endrek Sahr, Master Breeder",
+      "oracle_id": "47a0079f-3544-45bc-a32a-bd93844c8c43",
+      "mana_cost": "{4}{B}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Whenever you cast a creature spell, create X 1/1 black Thrull creature tokens, where X is that spell's mana value.\nWhen you control seven or more Thrulls, sacrifice Endrek Sahr.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "suit": {
+      "name": "Assault Suit",
+      "oracle_id": "c3b6e114-7bc8-4890-97d9-edbeea1f425f",
+      "mana_cost": "{4}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +2/+2, has haste, can't attack you or planeswalkers you control, and can't be sacrificed.\nAt the beginning of each opponent's upkeep, you may have that player gain control of equipped creature until end of turn. If you do, untap it.\nEquip {3}"
+    },
+    "disenchant": {
+      "name": "Disenchant",
+      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "thopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "shinobi": {
+      "name": "Mistblade Shinobi",
+      "oracle_id": "16856e22-6f9e-4f8e-b4ee-622a7c2ee453",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Ninja",
+      "oracle_text": "Ninjutsu {U} ({U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may return target creature that player controls to its owner's hand.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "maze": {
+      "name": "Maze of Ith",
+      "oracle_id": "38a12bd7-4394-44a8-91a0-6a4ff7fa4f71",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn."
+    },
+    "thrull": {
+      "name": "Basal Thrull",
+      "oracle_id": "9da50130-3f83-4968-983c-7dcba257cf1b",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Thrull",
+      "oracle_text": "{T}, Sacrifice this creature: Add {B}{B}.",
+      "power": "1",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "post-foundations-510-1c-multi-blocker-reassignment-nonlethal-split-and-trample",
+      "name": "Post-Foundations CR 510.1c: nonlethal split across two 3/3 blockers is legal, and 6/6 Trample still must assign lethal to both blockers",
+      "summary": "Under post-Foundations CR 510.1c, Rumbling Baloth (4/4) blocked by two 3/3 Centaur Coursers can legally divide combat damage non-lethally (2 and 2), while Colossal Dreadmaw (6/6 Trample) blocked by a 3/3 and a 2/2 must assign lethal (3+2=5) before trampling 1.",
+      "rules": [
+        "510.1c",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "baloth",
+            "card": "baloth",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c1",
+            "card": "courser",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c2",
+            "card": "courser",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c3",
+            "card": "courser",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "attackers": [
+              "baloth",
+              "dreadmaw"
+            ],
+            "description": "P1 attacks p2 with baloth and dreadmaw."
+          },
+          "checkpoint": {
+            "id": "attackers-declared",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p2",
+            "blockers": [
+              {
+                "blocker": "c1",
+                "attacker": "baloth"
+              },
+              {
+                "blocker": "c2",
+                "attacker": "baloth"
+              },
+              {
+                "blocker": "c3",
+                "attacker": "dreadmaw"
+              },
+              {
+                "blocker": "bears",
+                "attacker": "dreadmaw"
+              }
+            ],
+            "description": "P2 double-blocks baloth with c1 and c2, and double-blocks dreadmaw with c3 and bears."
+          },
+          "checkpoint": {
+            "id": "blockers-declared",
+            "assertions": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p1",
+            "source": "baloth",
+            "description": "Under post-Foundations CR 510.1c, P1 assigns 2 damage to c1, 2 damage to c2, 3 damage to c3, 2 damage to bears, and 1 trample damage to p2."
+          },
+          "checkpoint": {
+            "id": "nonlethal-split-survived-and-trample-dealt-1",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "c1",
+                "damage": 2
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "c2",
+                "damage": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "c3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "deathtouch-trample-double-strike-vs-high-toughness-indestructible-deals-8",
+      "name": "5/5 Deathtouch + Trample + Double Strike vs 11/11 Indestructible Darksteel Colossus deals 8 total trample (1+4, then 1+4), not 9",
+      "summary": "In First Strike damage, Feral Abomination assigns 1 lethal deathtouch damage to Darksteel Colossus and tramples 4. In Regular Combat Damage, Colossus only has 1 damage marked (< 11 toughness) and assigning 0 does not satisfy CR 702.2c, so 1 must be assigned again -> 4+4 = 8 total damage to P2 (life 12).",
+      "rules": [
+        "702.2c",
+        "702.4b",
+        "702.19b",
+        "704.5h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "abom",
+            "card": "abom",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rage",
+            "card": "battle_rage",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "colossus",
+            "card": "darksteel",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "rage",
+            "description": "P1 casts Temur Battle Rage on 5/5 Deathtouch Feral Abomination (Ferocious grants Trample + Double Strike).",
+            "targets": [
+              "abom"
+            ]
+          },
+          "checkpoint": {
+            "id": "rage-resolved-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve rage."
+          },
+          "checkpoint": {
+            "id": "rage-resolved",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "abom",
+                "abilities": [
+                  "double strike",
+                  "trample",
+                  "deathtouch"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "attackers": [
+              "abom"
+            ],
+            "description": "P1 attacks p2 with abom."
+          },
+          "checkpoint": {
+            "id": "abom-attacking",
+            "assertions": []
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p2",
+            "blockers": [
+              {
+                "blocker": "colossus",
+                "attacker": "abom"
+              }
+            ],
+            "description": "P2 blocks abom with colossus."
+          },
+          "checkpoint": {
+            "id": "colossus-blocking",
+            "assertions": []
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p1",
+            "source": "abom",
+            "description": "First Strike combat damage: P1 assigns 1 damage to colossus and 4 trample damage to p2."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-p2-at-16",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "colossus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "colossus",
+                "damage": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p1",
+            "source": "abom",
+            "description": "Regular combat damage: P1 must again assign 1 damage to colossus (1 marked < 11 toughness, CR 702.2c) and 4 trample damage to p2 (total 8 trample -> P2 at 12 life)."
+          },
+          "checkpoint": {
+            "id": "after-regular-damage-p2-at-12",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "colossus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "colossus",
+                "damage": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 12
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unpreventable-combat-damage-and-infect-vs-teferis-protection",
+      "name": "Questing Beast makes combat damage unpreventable through Teferi's Protection: normal damage leaves life unchanged (CR 119.8) while Infect deals poison counters",
+      "summary": "Teferi's Protection gives P2 protection from everything and 'your life total can't change'. Questing Beast overrides protection's damage prevention (CR 615.12), so Questing Beast deals 4 combat damage without reducing P2's life (20), while Glistener Elf (Infect) deals 1 poison counter to P2.",
+      "rules": [
+        "101.2",
+        "615.12",
+        "702.16e",
+        "119.8",
+        "120.3b",
+        "702.90c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "qbeast",
+            "card": "qbeast",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elf",
+            "card": "elf",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tprot",
+            "card": "teferi_prot",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "tprot",
+            "description": "P2 casts Teferi's Protection (protection from everything + life total can't change)."
+          },
+          "checkpoint": {
+            "id": "tprot-resolved-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve tprot."
+          },
+          "checkpoint": {
+            "id": "tprot-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tprot",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "attackers": [
+              {
+                "attacker": "qbeast",
+                "target": "p2"
+              },
+              {
+                "attacker": "elf",
+                "target": "p2"
+              }
+            ],
+            "description": "P1 attacks P2 with Questing Beast and Glistener Elf."
+          },
+          "checkpoint": {
+            "id": "attackers-declared",
+            "assertions": []
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat damage resolves: Questing Beast leaves P2 at 20 life (CR 119.8), while Glistener Elf's unpreventable infect damage gives P2 1 poison counter."
+          },
+          "checkpoint": {
+            "id": "p2-still-20-life-but-1-poison",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 20
+              },
+              {
+                "kind": "object-counters",
+                "object": "p2",
+                "counters": {
+                  "poison": 1
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "lifelink-events-counted-per-damage-source-119-9",
+      "name": "CR 119.9: One lifelink Dagger Caster hitting multiple targets triggers Heliod once, while two lifelink attackers trigger Heliod twice",
+      "summary": "Under CR 119.9 / 702.15b, Dagger Caster with lifelink dealing 1 damage to P2 and two opposing creatures is a single lifegain event (1 Heliod trigger), whereas two Ajani's Sunstrikers dealing combat damage are two distinct sources (2 Heliod triggers).",
+      "rules": [
+        "119.9",
+        "702.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "heliod",
+            "card": "heliod",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "s1",
+            "card": "sunstriker",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "s2",
+            "card": "sunstriker",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dagger",
+            "card": "dagger",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_b1",
+            "card": "bears",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_b2",
+            "card": "bears",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "dagger",
+            "description": "P1 casts Dagger Caster."
+          },
+          "checkpoint": {
+            "id": "dagger-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "description": "Dagger Caster resolves onto the battlefield, putting its ETB damage trigger on the stack."
+          },
+          "checkpoint": {
+            "id": "dagger-etb-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dagger",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "heliod",
+            "description": "With Dagger Caster's ETB on the stack, P1 activates Heliod giving Dagger Caster lifelink.",
+            "target": "dagger"
+          },
+          "checkpoint": {
+            "id": "dagger-has-lifelink-act",
+            "assertions": []
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve heliod ability."
+          },
+          "checkpoint": {
+            "id": "dagger-has-lifelink",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "dagger",
+                "abilities": [
+                  "lifelink"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Dagger Caster's ETB deals 1 to P2 and 1 to each of P2's two Bears -> 3 life gained in ONE lifegain event (1 Heliod trigger -> 1 counter on Dagger Caster)."
+          },
+          "checkpoint": {
+            "id": "single-heliod-trigger-from-dagger-caster",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 23
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 19
+              },
+              {
+                "kind": "trigger-count",
+                "source": "heliod",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "attackers": [
+              {
+                "attacker": "s1",
+                "target": "p2"
+              },
+              {
+                "attacker": "s2",
+                "target": "p2"
+              }
+            ],
+            "description": "P1 attacks with two lifelink Ajani's Sunstrikers (two separate sources -> two Heliod triggers)."
+          },
+          "checkpoint": {
+            "id": "sunstrikers-attacking",
+            "assertions": []
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Both Sunstrikers deal combat damage unblocked, triggering Heliod twice more (3 total Heliod triggers)."
+          },
+          "checkpoint": {
+            "id": "two-separate-heliod-triggers-from-two-sunstrikers",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 27
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 15
+              },
+              {
+                "kind": "trigger-count",
+                "source": "heliod",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "lichs-mirror-donated-plus-sulfuric-vortex-mandatory-sba-draw-loop",
+      "name": "Opponent-owned Lich's Mirror + Sulfuric Vortex creates a mandatory infinite SBA draw loop (CR 104.4b / 119.5 / 704.3)",
+      "summary": "P2 controls P1-owned Lich's Mirror while Sulfuric Vortex prevents life gain. Lightning Bolt drops P2 to 0 life. SBA 704.5a is replaced by Lich's Mirror shuffling P2-owned permanents (leaving P1-owned Mirror on battlefield) and failing to raise life from 0 to 20 (CR 119.5), looping SBAs infinitely into a draw.",
+      "rules": [
+        "104.4b",
+        "119.5",
+        "119.7",
+        "614.6",
+        "704.3",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 3
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mirror",
+            "card": "mirror",
+            "owner": "p1",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vortex",
+            "card": "vortex",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p2_lib",
+            "card": "plains",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "bolt",
+            "description": "P1 casts Lightning Bolt at P2 (3 -> 0 life), triggering an uninterruptible Lich's Mirror + Sulfuric Vortex SBA draw loop.",
+            "targets": [
+              "p2"
+            ]
+          },
+          "checkpoint": {
+            "id": "game-is-a-draw-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve bolt."
+          },
+          "checkpoint": {
+            "id": "game-is-a-draw",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "boros-reckoner-self-lethal-exit-and-endrek-sahr-732-5-external-action",
+      "name": "CR 732.5: Endrek Sahr + 7 Thrulls + Assault Suit is a mandatory draw even when a player holds Disenchant in hand",
+      "summary": "Under CR 732.5, no player is required to take an optional action outside a mandatory state-trigger loop (such as casting Disenchant on Assault Suit) to break it. Passing priority lets the mandatory state-trigger loop draw the game.",
+      "rules": [
+        "104.4b",
+        "603.8",
+        "732.4",
+        "732.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "endrek",
+            "card": "endrek",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "suit",
+            "card": "suit",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "endrek"
+          },
+          {
+            "alias": "t1",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t2",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t3",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t4",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t5",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t6",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t7",
+            "card": "thrull",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "disenchant",
+            "card": "disenchant",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Both players pass priority without casting Disenchant (CR 732.5); Endrek Sahr's state trigger loops infinitely into a draw."
+          },
+          "checkpoint": {
+            "id": "endrek-loop-draws-despite-disenchant",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "draw"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "end-of-combat-ninjutsu-702-49a-and-maze-of-ith-after-damage",
+      "name": "End of Combat (CR 511.1 / 702.49a): Ninjutsu swaps an unblocked attacker and Maze of Ith untaps an attacker AFTER combat damage was dealt",
+      "summary": "Unblocked attackers remain attacking through the End of Combat step. After Grizzly Bears deals 2 combat damage to P2, P1 can activate Mistblade Shinobi's Ninjutsu in End of Combat (entering tapped and attacking without dealing damage) and activate Maze of Ith targeting an attacking creature to untap it.",
+      "rules": [
+        "508.1k",
+        "511.1",
+        "702.49a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "thopter",
+            "card": "thopter",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "maze",
+            "card": "maze",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shinobi",
+            "card": "shinobi",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "attackers": [
+              {
+                "attacker": "thopter",
+                "target": "p2"
+              },
+              {
+                "attacker": "bears",
+                "target": "p2"
+              }
+            ],
+            "description": "P1 attacks with Ornithopter and Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "attackers-declared",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "phase": "END_OF_COMBAT",
+            "description": "Unblocked combat damage resolves (P2 drops to 18 life) and game enters End of Combat step."
+          },
+          "checkpoint": {
+            "id": "in-eoc-after-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 18
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "shinobi",
+            "description": "In End of Combat, P1 activates Mistblade Shinobi's Ninjutsu returning unblocked thopter to hand.",
+            "ability": "Ninjutsu",
+            "target": "thopter"
+          },
+          "checkpoint": {
+            "id": "shinobi-entered-in-eoc-no-extra-damage-act",
+            "assertions": []
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve shinobi ability."
+          },
+          "checkpoint": {
+            "id": "shinobi-entered-in-eoc-no-extra-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "thopter",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shinobi",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "shinobi",
+                "tapped": true
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "maze",
+            "description": "In End of Combat, P1 activates Maze of Ith targeting attacking bears to untap it after it already dealt damage.",
+            "target": "bears"
+          },
+          "checkpoint": {
+            "id": "bears-untapped-damage-kept-act",
+            "assertions": []
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve maze ability."
+          },
+          "checkpoint": {
+            "id": "bears-untapped-damage-kept",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

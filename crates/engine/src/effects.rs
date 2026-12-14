@@ -4426,6 +4426,7 @@ impl EffectWindow {
             Some(PendingWork::ResolutionPayment(work)) => Some((&work.cursor).into()),
             Some(PendingWork::ManaColor(work)) => match &work.parent {
                 ManaParent::Priority
+                | ManaParent::AbilityActivation
                 | ManaParent::CombatPayment(_)
                 | ManaParent::Casting(_)
                 | ManaParent::Recovery(_, _) => None,
@@ -9220,7 +9221,7 @@ impl EffectWindow {
         let restriction = work.restriction;
         let sacrificed_source = work.sacrificed_source;
         next.pending_work = match work.parent {
-            ManaParent::Priority | ManaParent::Casting(_) => None,
+            ManaParent::Priority | ManaParent::AbilityActivation | ManaParent::Casting(_) => None,
             ManaParent::CombatPayment(cursor) => Some(PendingWork::Combat(*cursor)),
             ManaParent::Recovery(frame, _) => Some(PendingWork::CastRecovery(Box::new(frame))),
             ManaParent::Payment(parent) => Some(PendingWork::ResolutionPayment(Box::new(parent))),
@@ -11367,23 +11368,38 @@ impl EffectWindow {
             || self.library_play_permitted(land, actor)?
             || ext_land_allowed
             || self.graveyard_land_play_permitted(land, actor)?;
+        let evaluated_for_flash = self.evaluated_characteristics()?;
         let flash = self
             .window
             .cards()
             .get(land)
             .filter(|source| source.zone() == ObjectZone::Hand(actor) || permitted_outside_hand)
-            .and_then(|source| self.programs.get(&source.card_id()?))
-            .and_then(|program| {
-                if program.has_type(CardType::Land) {
-                    Some(program)
-                } else {
-                    program
-                        .modal_back
-                        .as_deref()
-                        .filter(|back| back.has_type(CardType::Land))
-                }
-            })
-            .is_some_and(|program| program.printed_keywords.contains(&KeywordAbility::Flash));
+            .is_some_and(|source| {
+                let printed_flash = source
+                    .card_id()
+                    .and_then(|id| self.programs.get(&id))
+                    .and_then(|program| {
+                        if program.has_type(CardType::Land) {
+                            Some(program)
+                        } else {
+                            program
+                                .modal_back
+                                .as_deref()
+                                .filter(|back| back.has_type(CardType::Land))
+                        }
+                    })
+                    .is_some_and(|program| {
+                        program.printed_keywords.contains(&KeywordAbility::Flash)
+                    });
+                // CR 702.8a: Static abilities that grant actual Flash to the card itself
+                // (e.g., Teferi, Mage of Zhalfir granting Flash to owned creature cards) allow
+                // playing a land creature like Dryad Arbor at instant speed on your own turn,
+                // unlike "cast spells as though they had flash" (CR 305.9).
+                printed_flash
+                    || evaluated_for_flash
+                        .get(land)
+                        .is_some_and(|view| view.has_keyword(KeywordAbility::Flash))
+            });
         crate::actions::validate_land_timing(&self.window, Some(turn), actor, flash)?;
         let source = self
             .window
@@ -12146,7 +12162,11 @@ impl EffectWindow {
         } else {
             return Err(EffectError::NotLand);
         };
-        let flash = land_face.printed_keywords.contains(&KeywordAbility::Flash);
+        let evaluated_for_flash = self.evaluated_characteristics()?;
+        let flash = land_face.printed_keywords.contains(&KeywordAbility::Flash)
+            || evaluated_for_flash
+                .get(land)
+                .is_some_and(|view| view.has_keyword(KeywordAbility::Flash));
         crate::actions::validate_land_timing(&self.window, Some(turn), actor, flash)?;
         let land_mana_payment = if let Some(cost) = land_face.printed_mana_cost() {
             let mut auto_spend = Vec::new();

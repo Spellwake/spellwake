@@ -2,10 +2,8 @@ import { useEffect, useId, useState, type ReactElement } from "react";
 import { SelectMenu, TextField } from "@spellwake/ui";
 import type { CardQuery } from "../../collection/card-sources";
 import {
-  FINISH_LABELS,
   KIND_LABELS,
   readWhole,
-  type Finish,
   type ListingFacets,
   type ListingKind,
   type ListingQuery,
@@ -19,6 +17,8 @@ const NO_CARD_FACETS = {
   type: false,
   rarity: false,
   manaValue: false,
+  finish: false,
+  universesBeyond: true,
 } as const;
 
 /**
@@ -92,24 +92,6 @@ export function ListingFilters({
         // Card filters never change the sort, which is Listings' own.
         onChange={(next) => onChange(next as Partial<Omit<CardQuery, "sort">>)}
       />
-      {showCardFacets && (
-        <section className={s.facet} aria-labelledby={`${id}-finish`}>
-          <h3 className={s.facetLabel} id={`${id}-finish`}>
-            Finish
-          </h3>
-          <div>
-            <SelectMenu
-              label="Finish"
-              searchable
-              value={query.finish}
-              options={(Object.keys(FINISH_LABELS) as Finish[]).map(
-                (value) => ({ value, label: FINISH_LABELS[value] }),
-              )}
-              onValueChange={(value) => onChange({ finish: value as Finish })}
-            />
-          </div>
-        </section>
-      )}
       <section className={s.facet} aria-labelledby={`${id}-price`}>
         <h3 className={s.facetLabel} id={`${id}-price`}>
           Price

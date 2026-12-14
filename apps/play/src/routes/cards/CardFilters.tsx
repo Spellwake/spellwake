@@ -7,15 +7,25 @@ import {
   type ReactElement,
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import { Checkbox, MultiSelect, RadioGroup, TextField } from "@spellwake/ui";
+import {
+  Checkbox,
+  MultiSelect,
+  RadioGroup,
+  SelectMenu,
+  SettingSwitch,
+  TextField,
+} from "@spellwake/ui";
 import {
   CARD_COLORS,
+  CARD_FINISHES,
+  CARD_FINISH_LABELS,
   CARD_TYPES,
   COLOR_NAMES,
   RARITIES,
   RARITY_NAMES,
   type CardColor,
   type CardFacets,
+  type CardFinishFilter,
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
@@ -167,6 +177,27 @@ export function CardFilters({
 
   return (
     <>
+      {facets.universesBeyond && (
+        <section className={s.facet} aria-labelledby={`${id}-ub`}>
+          <div className={s.facetSwitchRow}>
+            <label
+              className={s.facetSwitchLabel}
+              id={`${id}-ub`}
+              htmlFor={`${id}-ub-switch`}
+            >
+              Universes Beyond
+            </label>
+            <SettingSwitch
+              id={`${id}-ub-switch`}
+              label="Universes Beyond"
+              checked={query.includeUniversesBeyond}
+              onCheckedChange={(includeUniversesBeyond) =>
+                onChange({ includeUniversesBeyond })
+              }
+            />
+          </div>
+        </section>
+      )}
       {formatChoices && (
         <section className={s.facet} aria-labelledby={`${id}-format`}>
           <h3 className={s.facetLabel} id={`${id}-format`}>
@@ -351,6 +382,27 @@ export function CardFilters({
               {rangeError}
             </p>
           )}
+        </section>
+      )}
+      {facets.finish && (
+        <section className={s.facet} aria-labelledby={`${id}-finish`}>
+          <h3 className={s.facetLabel} id={`${id}-finish`}>
+            Finish
+          </h3>
+          <div>
+            <SelectMenu
+              label="Finish"
+              searchable
+              value={query.finish}
+              options={CARD_FINISHES.map((value) => ({
+                value,
+                label: CARD_FINISH_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                onChange({ finish: value as CardFinishFilter })
+              }
+            />
+          </div>
         </section>
       )}
     </>

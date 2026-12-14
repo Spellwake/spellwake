@@ -12,6 +12,7 @@ import {
   CARD_WATERMARK_IDS,
   CARD_WIDTH,
   computeSagaChapterLayout,
+  planeswalkerBands,
   extractColorsFromFace,
   resolveEffectiveFaceLayout,
   type CardFaceFrameInput,
@@ -45,6 +46,12 @@ export type CompositorLayer =
   | {
       kind: "image";
       asset: string;
+      /** Older private runtime packs may only contain the original plate. */
+      fallback?: { asset: string; rect: RectTuple };
+      /** Transparent ink corrections for uncalibrated print plates. */
+      tints?: readonly { fill: string; rect: RectTuple }[];
+      /** Copy only these registered regions of a full-size plate. */
+      regions?: readonly RectTuple[];
       rect?: RectTuple;
       regionMask?: string;
       opacity?: number;
@@ -385,13 +392,11 @@ function buildGeometry(
   const isFullArt = style === "full_art";
   const isExtended = style === "extended";
   const isShowcase = style === "showcase";
-  // Authentic 1997/DMR/BRR Retro frames use dark headers ONLY on light White parchment;
-  // U, B, R, G, gold, brown artifact, and colorless retro frames use white text + drop shadow.
-  const isLightRetroHeader = primaryColor === "W";
 
   if (options.isBattle) {
     return {
-      artRect: [86, 130, 1356, 488],
+      artRect: [117, 40, 1324, 982],
+      illustrationRect: [131, 151, 1308, 445],
       artClipRadius: 0,
       titleX: 262,
       titleBaselineY: 110,
@@ -425,42 +430,43 @@ function buildGeometry(
 
   if (layout === "planeswalker") {
     const isPwBorderless = isBorderless || isFullArt;
-    const is3Ab = Boolean(options.isThreeAbilityPw) && !isPwBorderless;
+    const is3Ab = Boolean(options.isThreeAbilityPw);
+    const lift = isPwBorderless && !is3Ab ? 100 : 0;
     return {
       artRect: isPwBorderless
         ? [0, 0, CARD_WIDTH, CARD_HEIGHT]
         : is3Ab
-          ? [77, 151, 901, 680]
+          ? [77, 151, 901, 666]
           : [77, 151, 901, 565],
       artClipRadius: isPwBorderless ? 50 : 0,
       titleX: 89,
       titleBaselineY: 108,
       manaRightX: 980,
       manaCenterY: 93,
-      manaSymbolSize: 48,
+      manaSymbolSize: 52,
       typeX: 89,
-      typeBaselineY: isPwBorderless ? 893 : is3Ab ? 889 : 790,
+      typeBaselineY: isPwBorderless ? 887 - lift : is3Ab ? 889 : 790,
       rarityCenterX: 950,
-      rarityCenterY: isPwBorderless ? 880 : is3Ab ? 876 : 777,
+      rarityCenterY: isPwBorderless ? 870 - lift : is3Ab ? 876 : 777,
       indicatorCenterX: 106,
-      indicatorCenterY: isPwBorderless ? 880 : is3Ab ? 876 : 777,
+      indicatorCenterY: isPwBorderless ? 870 - lift : is3Ab ? 876 : 777,
       rulesRect: isPwBorderless
-        ? [92, 928, 878, 428]
+        ? [149, 926 - lift, 817, 424 + lift]
         : is3Ab
           ? [148, 926, 826, 420]
           : [148, 826, 826, 514],
       ptRect: UNIFIED_PT_RECT,
       ptTextCenter: UNIFIED_PT_TEXT_CENTER,
-      loyaltyCenter: is3Ab ? [934, 1367] : [936, 1367],
+      loyaltyCenter: is3Ab && !isPwBorderless ? [934, 1367] : [936, 1367],
       holoCenter: [531, 1380],
       titleInk: "#110f0d",
       typeInk: "#110f0d",
-      boxInk: isPwBorderless ? "#f6f4ef" : PRINTED_RULES_INK,
-      flavorInk: isPwBorderless ? "#ebe8e0" : PRINTED_FLAVOR_INK,
+      boxInk: PRINTED_RULES_INK,
+      flavorInk: PRINTED_FLAVOR_INK,
       ptInk: "#110f0d",
       footerInk: footer.ink,
       footerMuted: footer.muted,
-      isDarkBox: isPwBorderless,
+      isDarkBox: false,
       hasHeaderShadow: false,
       showHoloStamp: true,
       isRetroTypography: false,
@@ -472,7 +478,8 @@ function buildGeometry(
     // while U/B/R/G/gold/artifact/colorless/land tokens have dark metallic title bars (ivory ink).
     const isLightTokenTitle = primaryColor === "W";
     return {
-      artRect: [42, 42, 978, 956],
+      artRect: [42, 42, 978, 1326],
+      illustrationRect: [45, 173, 971, 809],
       artClipRadius: 16,
       titleX: 531,
       titleBaselineY: 127,
@@ -507,6 +514,7 @@ function buildGeometry(
   if (options.isFullArtBasic) {
     return {
       artRect: [82, 166, 898, 1054],
+      illustrationRect: [86, 170, 891, 972],
       artClipRadius: 0,
       titleX: 90,
       titleBaselineY: 128,
@@ -1002,7 +1010,7 @@ function buildGeometry(
       rarityCenterY: 874,
       indicatorCenterX: 114,
       indicatorCenterY: 874,
-      rulesRect: [94, 924, 874, 434],
+      rulesRect: [94, 932, 874, 410],
       ptRect: UNIFIED_PT_RECT,
       ptTextCenter: UNIFIED_PT_TEXT_CENTER,
       loyaltyCenter: [925, 1372],
@@ -1103,16 +1111,20 @@ function buildGeometry(
     const inset = base === "R" ? 132
       : base === "B" || base === "G" ? 122
       : base === "W" || base === "land" ? 118 : 108;
-    const headerInk =
-      dualMode === "none" && isLightRetroHeader ? "#191510" : "#f7f1e3";
+    // The reprint plates share a registered 815 × 655 aperture. Include
+    // a pixel of bleed on every side, including the antialiased bevel.
+    const artRect: RectTuple = base === "land" || base === "colorless"
+      ? [112, 141, 840, 669]
+      : [123, 146, 817, 658];
+    const headerInk = "#f7f1e3";
     return {
-      artRect: [105, 130, 852, 686],
+      artRect,
       artClipRadius: 0,
       titleX: 108,
-      titleBaselineY: 111,
-      manaRightX: 964,
+      titleBaselineY: 120,
+      manaRightX: 974,
       manaCenterY: 100,
-      manaSymbolSize: 46,
+      manaSymbolSize: 48,
       typeX: 108,
       typeBaselineY: 867,
       rarityCenterX: 944,
@@ -1121,7 +1133,7 @@ function buildGeometry(
       indicatorCenterY: 852,
       rulesRect: [inset, 895, 1062 - 2 * inset, 420],
       ptRect: [812, 1336, 174, 80],
-      ptTextCenter: [972, 1384],
+      ptTextCenter: [976, 1382],
       loyaltyCenter: [914, 1372],
       holoCenter: [531, 1380],
       titleInk: headerInk,
@@ -1129,10 +1141,10 @@ function buildGeometry(
       boxInk: PRINTED_RULES_INK,
       flavorInk: PRINTED_FLAVOR_INK,
       ptInk: headerInk,
-      footerInk: headerInk === "#191510" ? "#1e1a14" : "#f5efe0",
-      footerMuted: headerInk === "#191510" ? "#4e463a" : "#ded7c8",
+      footerInk: "#f5efe0",
+      footerMuted: "#ded7c8",
       isDarkBox: false,
-      hasHeaderShadow: headerInk === "#f7f1e3",
+      hasHeaderShadow: true,
       showHoloStamp: false,
       isRetroTypography: true,
     };
@@ -1341,7 +1353,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       typeLower.includes("planeswalker") ||
       typeLower.includes("battle"));
   const isEnchantment =
-    (isDualTypeEnchantment || effects.has("nyxtouched")) &&
+    (isDualTypeEnchantment || effects.has("nyxtouched") || effects.has("enchantment")) &&
     layout !== "saga" &&
     layout !== "class" &&
     layout !== "case" &&
@@ -1356,15 +1368,10 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     layout === "split" &&
     Boolean(input.secondaryFace) &&
     (/\bFuse\b/i.test(input.face.oracleText) || /\bFuse\b/i.test(input.secondaryFace!.oracleText));
-  const pwLines =
-    layout === "planeswalker"
-      ? input.face.oracleText
-          .replace(/\r\n/g, "\n")
-          .split("\n")
-          .map((l) => l.trim())
-          .filter((l) => l.length > 0)
-      : [];
-  const isThreeAbilityPw = layout === "planeswalker" && pwLines.length <= 3;
+  const pwBands = layout === "planeswalker"
+    ? planeswalkerBands(input.face.oracleText, style === "borderless" || style === "full_art")
+    : [];
+  const isThreeAbilityPw = layout === "planeswalker" && pwBands.length <= 3;
   const isNonCreaturePw =
     layout === "planeswalker" &&
     !input.face.typeLine.toLowerCase().includes("creature");
@@ -1377,7 +1384,10 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     input.frameAccent ?? "auto",
   );
 
+  const coloredArtifact = /\bartifact\b/.test(typeLower) && !isVehicle &&
+    (input.frameAccent ?? "auto") === "auto" && /^[WUBRG]$/.test(primaryColor) && !secondaryColor;
   const layers: CompositorLayer[] = [];
+  let darkReverseBars = false;
 
   if (isBattle) {
     const c1 = mapAssetColor(primaryColor, false, false);
@@ -1485,56 +1495,33 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       : isThreeAbilityPw
         ? "planeswalker/base3"
         : "planeswalker/base";
-    const c1 = mapAssetColor(primaryColor, false, false);
+    const left = mapAssetColor(primaryColor, false, false);
     if (secondaryColor) {
-      const c2 = mapAssetColor(secondaryColor, false, false);
+      const right = mapAssetColor(secondaryColor, false, false);
       layers.push({
         kind: "dual_split",
-        leftAsset: `${folder}/${c1}.webp`,
-        rightAsset: `${folder}/${c2}.webp`,
+        leftAsset: `${folder}/${left}.webp`,
+        rightAsset: `${folder}/${right}.webp`,
         featherMask: "masks/right-half-feather.png",
       });
-    } else {
-      layers.push({ kind: "image", asset: `${folder}/${c1}.webp` });
-    }
-    // Composite authentic 3D silver-beveled loyalty ability badges (+/0/-) directly
-    // onto the frame canvas for each non-passive ability line.
-    if (!isPwBorderless) {
-      const pwPresets: Readonly<Record<number, readonly number[]>> = {
-        1: [1135],
-        2: [1032, 1236],
-        3: [994, 1116, 1254],
-        4: [898, 1025, 1144, 1269],
-      };
-      const boxTop = isThreeAbilityPw ? 926 : 826;
-      const boxH = isThreeAbilityPw ? 420 : 514;
-      const rowH = pwLines.length > 0 ? Math.floor(boxH / pwLines.length) : boxH;
-      const centers =
-        pwPresets[pwLines.length] ??
-        pwLines.map((_, idx) => Math.round(boxTop + idx * rowH + rowH / 2));
-      const badgeW = 108;
-      const badgeH = 82;
-      const badgeCx = 94;
-      pwLines.forEach((line, idx) => {
-        const m = /^([+\u2212-]?\d+|[+\u2212-]?X|0):\s*(.*)$/i.exec(line);
-        if (!m) return;
-        const token = (m[1] ?? "0").replace("-", "\u2212");
-        const kind = token.startsWith("+")
-          ? "plus"
-          : token.startsWith("\u2212")
-            ? "minus"
-            : "zero";
-        const cy = centers[idx] ?? Math.round(boxTop + idx * rowH + rowH / 2);
+      // Keep the two colored rails and the shared gold bars as distinct plates.
+      if (dualMode === "dual_gold") {
         layers.push({
           kind: "image",
-          asset: `planeswalker/loyalty/${kind}.webp`,
-          rect: [
-            Math.round(badgeCx - badgeW / 2),
-            Math.round(cy - badgeH / 2),
-            badgeW,
-            badgeH,
-          ],
+          asset: `${folder}/gold.webp`,
+          regions: [[64, 52, 936, 82], [64, isThreeAbilityPw ? 831 : 730, 936, 83]],
         });
+      }
+    } else {
+      layers.push({ kind: "image", asset: `${folder}/${left}.webp` });
+    }
+    for (const band of pwBands) {
+      if (!band.badge) continue;
+      const kind = band.badge.startsWith("+") ? "plus" : band.badge.startsWith("−") ? "minus" : "zero";
+      layers.push({
+        kind: "image",
+        asset: `planeswalker/loyalty/${kind}.webp`,
+        rect: [34, band.cy - 46, 120, 92],
       });
     }
   } else if (isEmblemFrame) {
@@ -1630,14 +1617,29 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     }
   } else if (style === "retro") {
     const c1 = secondaryColor ? "gold" : mapAssetColor(primaryColor, true, false);
-    // These three scans include extra border. Bring the bottom rules
-    // keyline up to the same scale as the other plates and the foil star.
-    const narrow = c1 === "R" || c1 === "G" || c1 === "B";
-    layers.push({
-      kind: "image",
-      asset: `retro/base/${c1}.webp`,
-      ...(narrow ? { rect: [-16, -3, 1094, 1500] as const } : {}),
-    });
+    const base = `retro/base/${c1}.webp`;
+    if (c1 === "land" || c1 === "colorless") {
+      layers.push({ kind: "image", asset: base });
+    } else {
+      // The legacy black, red and green masters have a narrower window
+      // than the other legacy plates, and need no horizontal inset.
+      const narrow = c1 === "R" || c1 === "G" || c1 === "B";
+      // Calibrate the rim and paper separately. The brown and gold scans
+      // are dark, while the blue rules paper has a green cast.
+      const tint = c1 === "artifact" ? ["#f9f3ef1c", "#fbfdff72"] as const
+        : c1 === "gold" ? ["#ffdfb63b", "#aea3fa20"] as const
+        : c1 === "U" ? ["#63639a1e", "#e1ddff65"] as const
+        : null;
+      layers.push({
+        kind: "image",
+        asset: `retro/reprint/${c1}.webp`,
+        fallback: { asset: base, rect: narrow ? [0, -11, 1062, 1500] : [14, 10, 1034, 1454] },
+        ...(tint ? { tints: [
+          { fill: tint[0], rect: [60, 60, 942, 1356] },
+          { fill: tint[1], rect: [112, 888, 838, 427] },
+        ] as const } : {}),
+      });
+    }
   } else if (style === "modern_2003" || style === "future_sight" || style === "textless") {
     const c1 = mapAssetColor(primaryColor, false, false);
     if (secondaryColor) {
@@ -1671,7 +1673,20 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   } else if (style === "borderless" || style === "extended" || style === "full_art") {
     const folder = `${style}/base`;
     const c1 = mapAssetColor(primaryColor, true, false);
-    if (secondaryColor) {
+    if (style === "extended" && coloredArtifact) {
+      // The extended artifact plate is translucent. Keep the metallic
+      // shoulders outside the colored title and rules paper.
+      layers.push({
+        kind: "image", asset: "modern/base/artifact.webp",
+        regions: [[36, 910, 990, 447]],
+      });
+      layers.push({
+        kind: "image", asset: `extended/base/${c1}.webp`,
+        regions: [[65, 58, 932, 101], [75, 923, 912, 445]],
+      });
+      layers.push({ kind: "image", asset: "extended/base/artifact.webp" });
+      layers.push({ kind: "image", asset: `extended/base/${c1}.webp`, regionMask: "masks/pinline.png" });
+    } else if (secondaryColor) {
       const c2 = mapAssetColor(secondaryColor, true, false);
       layers.push({
         kind: "dual_split",
@@ -1825,9 +1840,42 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
         regionMask: "masks/textbox.png",
         opacity: 0.62,
       });
+      if (input.layout === "modal_dfc" && input.faceIndex === 1 && !secondaryColor) {
+        darkReverseBars = true;
+        const backColors: Record<string, string> = {
+          W: "#806839", U: "#205881", B: "#352f37", R: "#993819", G: "#255335",
+        };
+        const ink = backColors[c1] ?? "#46352e";
+        layers.push({
+          kind: "dual_tint", leftColor: ink, rightColor: ink,
+          featherMask: "masks/right-half-feather.png",
+          regionMask: "masks/title-type-bars.png", opacity: 0.94,
+        });
+      }
     } else {
       const c1 = mapAssetColor(primaryColor, true, true);
-      layers.push({ kind: "image", asset: `modern/base/${c1}.webp` });
+      if (c1 === "land" && (input.frameAccent ?? "auto") === "auto" &&
+          /\badd\b[^\n.]*\b(?:any (?:one )?color|any combination of colors)\b/i.test(oracleText)) {
+        layers.push({ kind: "image", asset: "modern/base/land.webp" });
+        layers.push({ kind: "image", asset: "modern/base/gold.webp", regionMask: "masks/pinline-and-bars.png" });
+        layers.push({ kind: "image", asset: "modern/base/gold.webp", regionMask: "masks/textbox.png", opacity: 0.65 });
+      } else if (coloredArtifact) {
+        layers.push({ kind: "image", asset: "modern/base/artifact.webp" });
+        layers.push({ kind: "image", asset: `modern/base/${c1}.webp`, regionMask: "masks/pinline.png" });
+      } else {
+        layers.push({ kind: "image", asset: `modern/base/${c1}.webp` });
+        if (c1 === "artifact") {
+          layers.push({
+            kind: "dual_tint", leftColor: "#d5e5f5", rightColor: "#edf3fb",
+            featherMask: "masks/right-half-feather.png",
+            regionMask: "masks/title-type-bars.png", opacity: 0.55,
+          }, {
+            kind: "dual_tint", leftColor: "#e3effc", rightColor: "#eff7ff",
+            featherMask: "masks/right-half-feather.png",
+            regionMask: "masks/textbox.png", opacity: 0.46,
+          });
+        }
+      }
     }
   }
 
@@ -1855,12 +1903,12 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     if (secondaryColor) {
       layers.push({
         kind: "dual_split",
-        leftAsset: `nyx/${mapNyxColor(primaryColor)}.webp`,
-        rightAsset: `nyx/${mapNyxColor(secondaryColor)}.webp`,
+        leftAsset: `nyx/sides/${mapNyxColor(primaryColor)}.webp`,
+        rightAsset: `nyx/sides/${mapNyxColor(secondaryColor)}.webp`,
         featherMask: "masks/right-half-feather.png",
       });
     } else {
-      layers.push({ kind: "image", asset: `nyx/${mapNyxColor(primaryColor)}.webp` });
+      layers.push({ kind: "image", asset: `nyx/sides/${mapNyxColor(primaryColor)}.webp` });
     }
   }
 
@@ -1992,6 +2040,18 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     isFullArtBasic,
     isBattle,
   });
+
+  if (darkReverseBars) {
+    geometry.titleInk = geometry.typeInk = "#fff9ed";
+    geometry.hasHeaderShadow = true;
+  }
+  const firstLayer = layers[0];
+  if (firstLayer?.kind === "image" && firstLayer.asset === "modern/base/colorless.webp") {
+    geometry.colorlessUnderlay = true;
+    geometry.illustrationRect = geometry.artRect;
+    geometry.artRect = [42, 42, 978, 1332];
+    geometry.artClipRadius = 20;
+  }
 
   // Composite authentic 3D beveled ivory-gold Saga chapter medallions (saga/chapters/{1..6|blank}.webp)
   // using the exact same proportional chapter layout solver as renderCompositedSagaText.
@@ -2199,7 +2259,8 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   }
 
   const cacheKey = JSON.stringify({
-    v: 10,
+    v: 13,
+    isThreeAbilityPw,
     layout,
     style,
     borderColor,

@@ -177,7 +177,7 @@ export function CubeShelfPage({
       mode={mode}
       label="Cubes"
       searchLabel="Search cubes"
-      searchPlaceholder="Search cubes..."
+      searchPlaceholder="Search cubes…"
       searchValue={query}
       onSearchChange={(value) => void setQuery(value || null)}
       searchRegionRef={searchRegion}

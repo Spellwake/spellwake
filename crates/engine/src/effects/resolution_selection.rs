@@ -547,7 +547,10 @@ impl EffectWindow {
                 Ok(self
                     .window
                     .apnap_players()?
-                    .filter(|p| opponents.contains(p))
+                    .filter(|p| {
+                        opponents.contains(p)
+                            && !crate::variants::are_teammates(&self.seat_teams, controller, *p)
+                    })
                     .collect())
             }
             AffectedPlayers::OpponentsOf(role) => {
@@ -558,7 +561,10 @@ impl EffectWindow {
                 Ok(self
                     .window
                     .apnap_players()?
-                    .filter(|p| opponents.contains(p))
+                    .filter(|p| {
+                        opponents.contains(p)
+                            && !crate::variants::are_teammates(&self.seat_teams, base, *p)
+                    })
                     .collect())
             }
             AffectedPlayers::EachPlayerExcept(role) => {

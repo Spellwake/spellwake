@@ -162,7 +162,7 @@ export function DeckShelfPage({
       mode={mode}
       label="Decks"
       searchLabel="Search decks"
-      searchPlaceholder="Search decks..."
+      searchPlaceholder="Search decks…"
       searchValue={query}
       onSearchChange={(value) => void setQuery(value || null)}
       searchRegionRef={searchRegion}

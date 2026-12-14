@@ -546,6 +546,12 @@ pub enum SourceCost {
 }
 
 impl SourceCost {
+    /// Whether paying this source cost moves any card to or from a library (CR 605.1a, 2026-09-25).
+    #[must_use]
+    pub const fn moves_library_cards(self) -> bool {
+        matches!(self, Self::Mill { .. })
+    }
+
     /// Whether paying this cost requires tapping the ability source (and therefore checks summoning sickness).
     #[must_use]
     pub const fn taps_source(self) -> bool {
@@ -943,11 +949,16 @@ pub struct ActivatedAbility {
     pub body: ExecutableBody,
 }
 impl ActivatedAbility {
-    /// CR 605.1a: An activated ability is a mana ability if it doesn't require a target,
-    /// could add mana to a player's mana pool when it resolves, and isn't a loyalty ability.
+    /// CR 605.1a (2026-09-25): An activated ability is a mana ability if it doesn't require a
+    /// target, could add mana to a player's mana pool when it resolves, isn't a loyalty ability,
+    /// and its cost and effect don't move any card to or from a library.
     #[must_use]
     pub fn is_mana_ability(&self, is_loyalty: bool) -> bool {
-        !is_loyalty && !self.body.requires_target() && self.body.could_add_mana()
+        !is_loyalty
+            && !self.body.requires_target()
+            && self.body.could_add_mana()
+            && !self.source_cost.moves_library_cards()
+            && !self.body.moves_library_cards()
     }
 
     /// Construct the native crew or saddle ability (CR 702.122 and CR 702.171).
@@ -1334,6 +1345,16 @@ pub enum ExtraActivationCost {
 }
 
 impl ExtraActivationCost {
+    /// Whether paying this extra activation cost moves any card to or from a library (CR 605.1a, 2026-09-25).
+    #[must_use]
+    pub fn moves_library_cards(&self) -> bool {
+        match self {
+            Self::Mill(_) | Self::ExileTopLibrary { .. } => true,
+            Self::Either(a, b) => a.moves_library_cards() || b.moves_library_cards(),
+            _ => false,
+        }
+    }
+
     /// Validate vocabulary references and structural invariants for this cost atom.
     pub(crate) fn validate(
         &self,
@@ -1667,6 +1688,13 @@ pub enum ActivationOrigin {
     },
     Cycling,
     Transmute,
+    /// CR 602.2b / CR 601.2g: Execute inline mana ability activations during the
+    /// activation's mana-ability window before CR 601.2h cost payment and before
+    /// state-based actions are checked (e.g. Wall of Roots + Tayam, Luminous Enigma).
+    WithManaAbilities {
+        inner: Box<ActivationOrigin>,
+        mana_abilities: Vec<crate::mana::CastManaActivation>,
+    },
 }
 impl ActivationOrigin {
     /// Construct a `SlotTargets` activation origin with no extra selected cost objects.

@@ -2117,7 +2117,7 @@ impl EffectWindow {
                                                 crate::toolbox::ObjectQuery::Bound(learn_slot),
                                                 crate::toolbox::ZoneDest::Graveyard {
                                                     semantics:
-                                                        crate::toolbox::GraveyardSemantics::Discard,
+                                                        crate::toolbox::GraveyardSemantics::DiscardCost,
                                                 },
                                             ),
                                         )),

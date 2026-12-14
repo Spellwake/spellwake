@@ -1105,11 +1105,17 @@ fn resolve_world_affected_players(
     match players {
         AffectedPlayers::One(role) => resolve_world_player(ctx, role).into_iter().collect(),
         AffectedPlayers::EachPlayer => ctx.participants.to_vec(),
-        AffectedPlayers::EachOtherPlayer | AffectedPlayers::EachOpponent => ctx
+        AffectedPlayers::EachOtherPlayer => ctx
             .participants
             .iter()
             .copied()
             .filter(|&p| p != ctx.controller)
+            .collect(),
+        AffectedPlayers::EachOpponent => ctx
+            .participants
+            .iter()
+            .copied()
+            .filter(|&p| !crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, p))
             .collect(),
         AffectedPlayers::YourTeam => ctx
             .participants
@@ -1124,12 +1130,23 @@ fn resolve_world_affected_players(
             .filter(|p| ctx.state.stoned_players.contains(p))
             .collect(),
         AffectedPlayers::BoundSlot(_) => Vec::new(),
-        AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role) => {
+        AffectedPlayers::EachPlayerExcept(role) => {
             if let Some(base) = resolve_world_player(ctx, role) {
                 ctx.participants
                     .iter()
                     .copied()
                     .filter(|&p| p != base)
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
+        AffectedPlayers::OpponentsOf(role) => {
+            if let Some(base) = resolve_world_player(ctx, role) {
+                ctx.participants
+                    .iter()
+                    .copied()
+                    .filter(|&p| !crate::variants::are_teammates(&ctx.state.seat_teams, base, p))
                     .collect()
             } else {
                 Vec::new()
@@ -1191,24 +1208,17 @@ fn object_has_nontap_activated_ability(p: &ObjectCharacteristics) -> bool {
 }
 
 fn object_has_activated_non_mana_ability(p: &ObjectCharacteristics) -> bool {
-    p.printed_text.activated.iter().any(|a| {
-        let is_loyalty = p
-            .printed_text
-            .activation_tables
-            .loyalty_costs
-            .contains_key(&a.id)
-            || p.printed_text
-                .activation_tables
-                .variable_loyalty_costs
-                .contains(&a.id);
-        p.abilities.activated.contains(&a.id) && !a.is_mana_ability(is_loyalty)
-    }) || p.granted_activated.iter().any(|(key, a)| {
-        let is_loyalty = p
-            .inherited_activation_terms
-            .get(key)
-            .is_some_and(|t| t.loyalty.is_some() || t.variable_loyalty);
-        !a.is_mana_ability(is_loyalty)
-    })
+    p.printed_text
+        .activated
+        .iter()
+        .any(|a| p.abilities.activated.contains(&a.id) && !p.is_printed_activated_mana_ability(a))
+        || p.granted_activated.iter().any(|(key, a)| {
+            let is_loyalty = p
+                .inherited_activation_terms
+                .get(key)
+                .is_some_and(|t| t.loyalty.is_some() || t.variable_loyalty);
+            !a.is_mana_ability(is_loyalty)
+        })
 }
 
 fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
@@ -1218,16 +1228,7 @@ fn object_has_mana_ability(p: &ObjectCharacteristics) -> bool {
         || !p.abilities.mana.is_empty()
         || !p.inherited_mana.is_empty()
         || p.printed_text.activated.iter().any(|a| {
-            let is_loyalty = p
-                .printed_text
-                .activation_tables
-                .loyalty_costs
-                .contains_key(&a.id)
-                || p.printed_text
-                    .activation_tables
-                    .variable_loyalty_costs
-                    .contains(&a.id);
-            p.abilities.activated.contains(&a.id) && a.is_mana_ability(is_loyalty)
+            p.abilities.activated.contains(&a.id) && p.is_printed_activated_mana_ability(a)
         })
         || p.granted_activated.iter().any(|(key, a)| {
             let is_loyalty = p
@@ -6685,31 +6686,19 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         _ => false,
                     }
                 });
-                let no_limit = emblem_no_limit
+                let mut best_setting: Option<(
+                    crate::characteristics::CharacteristicTimestamp,
+                    Option<usize>,
+                )> = None;
+                if emblem_no_limit
                     || ctx.state.no_max_hand_size_players.contains(&seat)
                     || ctx.state.temp_no_max_hand_size_players.contains(&seat)
-                    || ctx.objects.values().any(|object| {
-                        object.zone == ObjectZone::Battlefield
-                            && object.has_battlefield_rule(|rule| match rule {
-                                crate::characteristics::StaticContinuousAbility::DrawRule {
-                                    rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                                    ..
-                                } => object.controller == Some(seat),
-                                crate::characteristics::StaticContinuousAbility::DrawRule {
-                                    rule:
-                                        crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
-                                    ..
-                                } => true,
-                                _ => false,
-                            })
-                    });
-                if no_limit {
-                    return 1.into();
+                {
+                    best_setting = Some((
+                        crate::characteristics::CharacteristicTimestamp(u64::MAX),
+                        None,
+                    ));
                 }
-                let mut best_limit: Option<(
-                    crate::characteristics::CharacteristicTimestamp,
-                    usize,
-                )> = None;
                 let mut delta: i32 = ctx
                     .state
                     .temp_max_hand_size_deltas
@@ -6726,13 +6715,34 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     for ability in object.active_battlefield_rules() {
                         match ability {
                             crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                                ..
+                            } if ctrl == seat => {
+                                if let Some(ts) = ctx.state.object_timestamp(object.object)
+                                    && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                                {
+                                    best_setting = Some((ts, None));
+                                }
+                            }
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule:
+                                    crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
+                                ..
+                            } => {
+                                if let Some(ts) = ctx.state.object_timestamp(object.object)
+                                    && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                                {
+                                    best_setting = Some((ts, None));
+                                }
+                            }
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
                                 rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
                                 ..
                             } if ctrl == seat => {
                                 if let Some(ts) = ctx.state.object_timestamp(object.object)
-                                    && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                                    && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
                                 {
-                                    best_limit = Some((ts, usize::from(*limit)));
+                                    best_setting = Some((ts, Some(usize::from(*limit))));
                                 }
                             }
                             crate::characteristics::StaticContinuousAbility::DrawRule {
@@ -6762,7 +6772,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                 };
                                 if applies
                                     && let Some(ts) = ctx.state.object_timestamp(object.object)
-                                    && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                                    && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
                                 {
                                     let sub_ctx = WorldEvalCtx {
                                         source: object.object,
@@ -6771,7 +6781,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                         ..*ctx
                                     };
                                     let val = eval_world_value_expr(&sub_ctx, value);
-                                    best_limit = Some((ts, val.to_usize().unwrap_or(0)));
+                                    best_setting = Some((ts, Some(val.to_usize().unwrap_or(0))));
                                 }
                             }
                             crate::characteristics::StaticContinuousAbility::Modifier {
@@ -6795,7 +6805,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         }
                     }
                 }
-                let base_limit = best_limit.map_or(7usize, |(_, l)| l);
+                let base_limit = match best_setting {
+                    Some((_, None)) => return 1.into(),
+                    Some((_, Some(l))) => l,
+                    None => 7usize,
+                };
                 let adjusted = i64::try_from(base_limit)
                     .unwrap_or(i64::MAX)
                     .saturating_add(i64::from(delta))
@@ -8195,7 +8209,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                 ctx.participants
                                     .iter()
                                     .copied()
-                                    .filter(|&p| p != base)
+                                    .filter(|&p| {
+                                        !crate::variants::are_teammates(
+                                            &ctx.state.seat_teams,
+                                            base,
+                                            p,
+                                        )
+                                    })
                                     .collect()
                             })
                             .unwrap_or_default()
@@ -10000,27 +10020,41 @@ fn eval_world_player_selector(
             resolve_world_player(ctx, *role).into_iter().collect()
         }
         PlayerSelector::Group(AffectedPlayers::EachPlayer) => ctx.participants.to_vec(),
-        PlayerSelector::Group(AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer) => {
-            ctx.participants
-                .iter()
-                .copied()
-                .filter(|&s| s != ctx.controller)
-                .collect()
-        }
+        PlayerSelector::Group(AffectedPlayers::EachOtherPlayer) => ctx
+            .participants
+            .iter()
+            .copied()
+            .filter(|&s| s != ctx.controller)
+            .collect(),
+        PlayerSelector::Group(AffectedPlayers::EachOpponent) => ctx
+            .participants
+            .iter()
+            .copied()
+            .filter(|&s| !crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, s))
+            .collect(),
         PlayerSelector::Group(AffectedPlayers::YourTeam) => ctx
             .participants
             .iter()
             .copied()
             .filter(|&s| crate::variants::are_teammates(&ctx.state.seat_teams, ctx.controller, s))
             .collect(),
-        PlayerSelector::Group(
-            AffectedPlayers::OpponentsOf(role) | AffectedPlayers::EachPlayerExcept(role),
-        ) => {
+        PlayerSelector::Group(AffectedPlayers::EachPlayerExcept(role)) => {
             if let Some(base) = resolve_world_player(ctx, *role) {
                 ctx.participants
                     .iter()
                     .copied()
                     .filter(|&s| s != base)
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
+        PlayerSelector::Group(AffectedPlayers::OpponentsOf(role)) => {
+            if let Some(base) = resolve_world_player(ctx, *role) {
+                ctx.participants
+                    .iter()
+                    .copied()
+                    .filter(|&s| !crate::variants::are_teammates(&ctx.state.seat_teams, base, s))
                     .collect()
             } else {
                 Vec::new()

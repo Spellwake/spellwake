@@ -4373,6 +4373,38 @@ impl ObjectCharacteristics {
             || !self.intrinsic_mana.is_empty()
     }
 
+    /// Whether a printed activated ability on this object qualifies as a mana ability under
+    /// CR 605.1a (2026-09-25), accounting for loyalty costs and any library-moving extra/put-zone
+    /// activation costs in `printed_text.activation_tables`.
+    #[must_use]
+    pub fn is_printed_activated_mana_ability(
+        &self,
+        ability: &crate::activated::ActivatedAbility,
+    ) -> bool {
+        let tables = &self.printed_text.activation_tables;
+        let is_loyalty = tables.loyalty_costs.contains_key(&ability.id)
+            || tables.variable_loyalty_costs.contains(&ability.id);
+        if !ability.is_mana_ability(is_loyalty) {
+            return false;
+        }
+        let extra_moves_library = tables.extra_costs.get(&ability.id).is_some_and(|costs| {
+            costs
+                .iter()
+                .any(crate::activated::ExtraActivationCost::moves_library_cards)
+        });
+        let put_zone_moves_library = tables.put_zone_costs.get(&ability.id).is_some_and(|costs| {
+            costs.iter().any(|pzc| {
+                matches!(
+                    pzc.to_dest,
+                    crate::object_identity::ObjectDestination::LibraryTop
+                        | crate::object_identity::ObjectDestination::LibraryBottom
+                        | crate::object_identity::ObjectDestination::LibraryFromTop(_)
+                )
+            })
+        });
+        !extra_moves_library && !put_zone_moves_library
+    }
+
     /// True when this object has no surviving abilities after layers (CR 113.1 / CR 613.1f).
     #[must_use]
     pub fn has_no_abilities(&self) -> bool {

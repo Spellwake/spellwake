@@ -758,6 +758,20 @@ export const searchKbd = style({
 export const filters = style({ display: "flex", gap: "12px" });
 export const filterBox = style({ width: "152px" });
 globalStyle(`${filterBox} > button`, compactSelect);
+export const filterToggleRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  padding: "2px 2px 0",
+});
+export const filterToggleLabel = style({
+  fontFamily: t.font.face,
+  fontSize: t.type.sm,
+  fontWeight: 500,
+  color: t.ink.secondary,
+  cursor: "pointer",
+});
 export const searchExtra = style({
   display: "flex",
   alignItems: "center",

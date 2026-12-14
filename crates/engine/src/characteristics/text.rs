@@ -1299,14 +1299,41 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
                     object.intrinsic_mana.insert(*to);
                 }
             }
+            let from_lt = from.land_type();
+            let to_lt = to.land_type();
+            let rewrite_land_op =
+                |op: &mut SubtypeOperation<StaticLandSubtypeOperand, crate::land::LandType>| {
+                    match op {
+                        SubtypeOperation::Add(StaticLandSubtypeOperand::Literal(set))
+                        | SubtypeOperation::Set(StaticLandSubtypeOperand::Literal(set))
+                        | SubtypeOperation::Remove(set) => {
+                            if set.remove(&from_lt) {
+                                set.insert(to_lt);
+                            }
+                        }
+                        _ => {}
+                    }
+                };
             for ability in object
                 .printed_text
                 .continuous
                 .iter_mut()
                 .chain(&mut object.printed_text.additional_battlefield_abilities)
             {
-                if let StaticContinuousAbility::Battlefield { selector, .. } = ability {
+                if let StaticContinuousAbility::Battlefield {
+                    selector, parts, ..
+                } = ability
+                {
                     rewrite_selector_word_change(change, selector);
+                    for part in &mut parts.0 {
+                        match part {
+                            StaticPart::Type(tc)
+                            | StaticPart::TypeWithSubtypes { base: tc, .. } => {
+                                rewrite_land_op(&mut tc.land_subtypes);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
             }
         }

@@ -13098,6 +13098,93 @@ fn validate_optional_slice(slice: &[Instruction]) -> LowerResult<()> {
     Ok(())
 }
 
+fn find_unchosen_pool_binding(
+    instructions: &[Instruction],
+    unchosen_slot: BindingId,
+) -> Option<BindingId> {
+    instructions.iter().rev().find_map(|ins| match ins {
+        Instruction::ZoneOp(spec) if spec.bind_moved == Some(unchosen_slot) => match &spec.source {
+            ObjectQuery::Difference(lhs, _) => match lhs.as_ref() {
+                ObjectQuery::Bound(pool) | ObjectQuery::BoundFiltered { binding: pool, .. } => {
+                    Some(*pool)
+                }
+                _ => None,
+            },
+            ObjectQuery::Bound(pool) => Some(*pool),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+fn mark_resolution_discard_costs(instructions: &mut [Instruction]) {
+    for ins in instructions {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                if let EngineZoneDest::Graveyard { semantics } = &mut spec.destination
+                    && *semantics == GraveyardSemantics::Discard
+                {
+                    *semantics = GraveyardSemantics::DiscardCost;
+                }
+            }
+            Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::FixedTargetClause(body) => {
+                mark_resolution_discard_costs(&mut body.instructions);
+            }
+            Instruction::RepeatLoop(spec) => {
+                mark_resolution_discard_costs(&mut spec.body.instructions);
+            }
+            Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    mark_resolution_discard_costs(&mut branch.instructions);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn mark_resolution_discard_costs_for_binding(
+    instructions: &mut [Instruction],
+    succeeded_binding: BindingId,
+) {
+    for ins in instructions {
+        match ins {
+            Instruction::ZoneOp(spec) if spec.bind_succeeded == Some(succeeded_binding) => {
+                if let EngineZoneDest::Graveyard { semantics } = &mut spec.destination
+                    && *semantics == GraveyardSemantics::Discard
+                {
+                    *semantics = GraveyardSemantics::DiscardCost;
+                }
+            }
+            Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::FixedTargetClause(body) => {
+                mark_resolution_discard_costs_for_binding(
+                    &mut body.instructions,
+                    succeeded_binding,
+                );
+            }
+            Instruction::RepeatLoop(spec) => {
+                mark_resolution_discard_costs_for_binding(
+                    &mut spec.body.instructions,
+                    succeeded_binding,
+                );
+            }
+            Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    mark_resolution_discard_costs_for_binding(
+                        &mut branch.instructions,
+                        succeeded_binding,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn maybe_preinit_optional_unchosen(
     acc: &mut BodyAcc,
     opt_idx: usize,
@@ -13105,8 +13192,10 @@ fn maybe_preinit_optional_unchosen(
     prior_unchosen: Option<BindingId>,
     ctx: &LowerCtx<'_>,
 ) {
-    if let (Some(src), Some(uid)) = (prior_moved, ctx.last_unchosen_binding)
+    if let Some(uid) = ctx.last_unchosen_binding
         && Some(uid) != prior_unchosen
+        && let Some(src) =
+            find_unchosen_pool_binding(&acc.instructions[opt_idx..], uid).or(prior_moved)
     {
         let mut init_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(src), EngineZoneDest::None);
         init_spec.bind_moved = Some(uid);
@@ -26636,12 +26725,21 @@ fn lower_if_previous(
         return Err(LoweringError::Unsupported("v2:if-previous-empty-body"));
     }
     let cond = if let Some(binding) = ctx.last_succeeded_binding {
+        // CR 118.12: "[Do something]. If [a player] [does / doesn't / can't], [effect]" makes
+        // the preceding discard a resolution-time cost rather than an effect discard.
+        mark_resolution_discard_costs_for_binding(&mut acc.instructions, binding);
         if succeeded {
             EngineConditionExpr::BoundBool(binding)
         } else {
             EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(binding)))
         }
     } else if last_instruction_sets_action_succeeded(acc.instructions.last()) {
+        if let Some(Instruction::ZoneOp(spec)) = acc.instructions.last_mut()
+            && let EngineZoneDest::Graveyard { semantics } = &mut spec.destination
+            && *semantics == GraveyardSemantics::Discard
+        {
+            *semantics = GraveyardSemantics::DiscardCost;
+        }
         EngineConditionExpr::Compare {
             left: Box::new(EngineValueExpr::event(EventValueKind::LastActionSucceeded)),
             op: if succeeded {
@@ -26658,7 +26756,8 @@ fn lower_if_previous(
     };
     let saved_succeeded = ctx.last_succeeded_binding;
     let saved_moved = ctx.last_moved_binding;
-    let branch_idx = acc.instructions.len();
+    let saved_unchosen = ctx.last_unchosen_binding;
+    let mut branch_idx = acc.instructions.len();
     acc.push(Instruction::BranchCondition {
         condition: Box::new(cond),
         destination: 0,
@@ -26672,6 +26771,21 @@ fn lower_if_previous(
         acc.instructions.get_mut(branch_idx)
     {
         *destination = after_body;
+    }
+    if let Some(new_unchosen) = ctx.last_unchosen_binding
+        && saved_unchosen != Some(new_unchosen)
+        && let Some(pool_src) =
+            find_unchosen_pool_binding(&acc.instructions[branch_idx..], new_unchosen)
+    {
+        let mut init_unchosen =
+            ZoneOpSpec::move_all(ObjectQuery::Bound(pool_src), EngineZoneDest::None);
+        init_unchosen.bind_moved = Some(new_unchosen);
+        for ins in &mut acc.instructions {
+            ins.shift_jumps(1, branch_idx + 1);
+        }
+        acc.instructions
+            .insert(branch_idx, Instruction::ZoneOp(Box::new(init_unchosen)));
+        branch_idx += 1;
     }
     if let Some(new_slot) = ctx.last_moved_binding
         && saved_moved != Some(new_slot)
@@ -27922,6 +28036,9 @@ fn lower_unless_effect(
     let mut unless_acc = acc.clone();
     unless_acc.instructions.clear();
     lower_effects_into(unless_cost_slice, &mut unless_acc, ctx)?;
+    // CR 118.12a: "[Do something] unless [player discards ...]" makes the unless-clause
+    // discard a resolution-time cost rather than an effect discard.
+    mark_resolution_discard_costs(&mut unless_acc.instructions);
     if unless_acc.instructions.is_empty() {
         return Err(LoweringError::Unsupported("v2:effect-unless-effect"));
     }
@@ -40761,13 +40878,16 @@ fn try_lower_instant_zone_cast_permission(
         }
     };
 
+    let succ_slot = ctx.alloc_binding()?;
     let mut cast_spec =
         ImmediateCastSpec::new(query, caster, false, without_paying_mana_cost, allow_lands);
     cast_spec.extra_mana_cost = extra_mana_cost;
     cast_spec.pay_life_equal_to_mv = pay_life_equal_to_mv;
+    cast_spec.bind_succeeded = Some(succ_slot);
     acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
         cast_spec,
     ))));
+    ctx.last_succeeded_binding = Some(succ_slot);
     ctx.cast_spell_in_body = true;
     Ok(true)
 }
@@ -40837,15 +40957,28 @@ fn try_lower_optional_immediate_cast(
             )
         })
     {
+        let mut bound_slot = None;
         for ins in &mut acc.instructions[prev_len..] {
             if let Instruction::StackOp(spec) = ins
                 && let StackOpKind::ImmediateCast(imm) = &mut spec.op
             {
                 imm.optional = true;
+                let slot = match imm.bind_succeeded {
+                    Some(existing) => existing,
+                    None => {
+                        let s = ctx.alloc_binding()?;
+                        imm.bind_succeeded = Some(s);
+                        s
+                    }
+                };
+                bound_slot = Some(slot);
                 if let Some(extra) = &extra_cost {
                     imm.extra_mana_cost = Some(extra.clone());
                 }
             }
+        }
+        if let Some(slot) = bound_slot {
+            ctx.last_succeeded_binding = Some(slot);
         }
         return Ok(Some(()));
     }
@@ -40854,9 +40987,18 @@ fn try_lower_optional_immediate_cast(
         && let StackOpKind::ImmediateCast(imm) = &mut spec.op
     {
         imm.optional = true;
+        let slot = match imm.bind_succeeded {
+            Some(existing) => existing,
+            None => {
+                let s = ctx.alloc_binding()?;
+                imm.bind_succeeded = Some(s);
+                s
+            }
+        };
         if let Some(extra) = extra_cost {
             imm.extra_mana_cost = Some(extra);
         }
+        ctx.last_succeeded_binding = Some(slot);
         return Ok(Some(()));
     }
     acc.instructions.truncate(prev_len);
@@ -48143,6 +48285,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
         };
         if let Some((cast_optional, free)) = follow {
             let caster = lower_player_selector(*actor, acc, ctx)?;
+            let cast_ok = ctx.alloc_binding()?;
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
                 ImmediateCastSpec {
                     query,
@@ -48156,7 +48299,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     pay_life_equal_to_mv: false,
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
-                    bind_succeeded: None,
+                    bind_succeeded: Some(cast_ok),
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
@@ -48165,6 +48308,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                     required_mana_value: None,
                 },
             ))));
+            ctx.last_succeeded_binding = Some(cast_ok);
             ctx.cast_spell_in_body = true;
             return Ok(Some(i + 2));
         }
@@ -48243,6 +48387,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
     if noted {
         // CR 707.12: Copy the noted underlying card of the resolving source object (e.g. Magar of
         // the Magic Strings, where the face-down permanent on the battlefield IS the noted card).
+        let cast_ok = ctx.alloc_binding()?;
         acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
             ImmediateCastSpec {
                 query: ObjectQuery::Source,
@@ -48256,7 +48401,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                 pay_life_equal_to_mv: false,
                 pay_suspend_cost: false,
                 exile_if_would_go_to_graveyard: false,
-                bind_succeeded: None,
+                bind_succeeded: Some(cast_ok),
                 land_mana_abilities_only: false,
                 bind_cast_as_spell: None,
                 face_down_creature: false,
@@ -48265,6 +48410,7 @@ fn try_lower_create_copy_of_card_with_name_pair(
                 required_mana_value: None,
             },
         ))));
+        ctx.last_succeeded_binding = Some(cast_ok);
         ctx.cast_spell_in_body = true;
         return Ok(Some(consumed));
     }

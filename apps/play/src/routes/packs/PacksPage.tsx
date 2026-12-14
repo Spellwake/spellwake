@@ -1,21 +1,30 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type ReactElement,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
-import { useReducedMotion } from "motion/react";
+import {
+  parseAsBoolean,
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryState,
+} from "nuqs";
+import { AnimatePresence, useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
-import { Play } from "@spellwake/ui/icons";
+import { Play, SlidersHorizontal } from "@spellwake/ui/icons";
 import {
   ActionButton,
+  Dialog,
   EmptyState,
+  FilterChip,
   NotificationDot,
   SelectMenu,
+  SettingSwitch,
   isLongOptionList,
   TextField,
 } from "@spellwake/ui";
@@ -36,7 +45,12 @@ import { SetBadge } from "../../components/SetBadge";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
-import type { ProductCategory } from "../../market/supply-sources";
+import {
+  PRODUCT_CATEGORY_LABELS,
+  type ProductCategory,
+} from "../../market/supply-sources";
+import { isUniversesBeyondSet } from "../../data/universes-beyond";
+import { FilterPanel } from "../cards/FilterPanel";
 import { packsLabel, type PacksSource } from "../../collection/pack-sources";
 import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useShellLayout } from "../../lib/display-scale";
@@ -121,6 +135,7 @@ function classifyOwnedPack(product: string): Exclude<ProductCategory, "all"> {
  * product type and set, with sorting and borderless pack opening.
  */
 export function PacksPage({ source }: { source: PacksSource }): ReactElement {
+  const filterId = useId();
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   const [setName, setSetName] = useQueryState("set", parseAsString);
@@ -128,18 +143,24 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
     "category",
     parseAsStringLiteral(PRODUCT_CATEGORIES).withDefault("all"),
   );
+  const [includeUniversesBeyond, setIncludeUniversesBeyond] = useQueryState(
+    "ub",
+    parseAsBoolean.withDefault(true),
+  );
   const [sort, setSort] = useQueryState(
     "sort",
     parseAsStringLiteral(PACK_SORTS).withDefault("name-asc"),
   );
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const isCompact = useShellLayout() === "compact";
   const searchRegion = useRef<HTMLDivElement>(null);
+  const filtersButton = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   useScrollTopOnChange(
     scrollRef,
-    `${query}|${setName ?? ""}|${category}|${sort}`,
+    `${query}|${setName ?? ""}|${category}|${includeUniversesBeyond}|${sort}`,
   );
   const ready = source.status === "ready" ? source : null;
   // Only packs that can be opened now: those in a trade or listed are not counted.
@@ -162,6 +183,12 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   const visible = useMemo(() => {
     const filtered = packs.filter(
       (pack) =>
+        (includeUniversesBeyond ||
+          !isUniversesBeyondSet({
+            code: pack.setCode,
+            name: pack.setName,
+            product: pack.product,
+          })) &&
         (chosenSet === null || pack.setName === chosenSet) &&
         (category === "all" || classifyOwnedPack(pack.product) === category) &&
         [pack.setName, pack.product, pack.setCode ?? ""].some((text) =>
@@ -186,14 +213,18 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         return a.available - b.available || a.product.localeCompare(b.product);
       return a.product.localeCompare(b.product);
     });
-  }, [packs, chosenSet, category, needle, sort]);
+  }, [packs, includeUniversesBeyond, chosenSet, category, needle, sort]);
   const selected =
     visible.find((pack) => pack.id === selectedId) ?? visible[0] ?? null;
   const selectedShowcase = useSetShowcaseArt(
     selected?.setCode ?? null,
     Boolean(selected),
   );
-  const isFiltered = needle !== "" || chosenSet !== null || category !== "all";
+  const filterCount =
+    (category !== "all" ? 1 : 0) +
+    (chosenSet !== null ? 1 : 0) +
+    (!includeUniversesBeyond ? 1 : 0);
+  const isFiltered = needle !== "" || filterCount > 0;
   const opening = ready?.opening ?? null;
   const packInventoryEntries = useMemo(
     () => packs.map((pack) => ({ id: pack.id, count: pack.available })),
@@ -211,12 +242,107 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
   }, [reduce, canOpen]);
   const openingPack = packs.find((pack) => pack.id === opening?.packId);
 
-  function clearFilters(): void {
-    void setQuery(null);
+  function resetFilters(): void {
     void setSetName(null);
     void setCategory(null);
+    void setIncludeUniversesBeyond(null);
+  }
+
+  function clearFilters(): void {
+    void setQuery(null);
+    resetFilters();
     searchRegion.current?.querySelector("input")?.focus();
   }
+
+  const chips: { key: string; label: string; remove: () => void }[] = [
+    ...(!includeUniversesBeyond
+      ? [
+          {
+            key: "ub",
+            label: "No Universes Beyond",
+            remove: () => void setIncludeUniversesBeyond(null),
+          },
+        ]
+      : []),
+    ...(category !== "all"
+      ? [
+          {
+            key: "category",
+            label: PRODUCT_CATEGORY_LABELS[category],
+            remove: () => void setCategory(null),
+          },
+        ]
+      : []),
+    ...(chosenSet !== null
+      ? [
+          {
+            key: "set",
+            label: chosenSet,
+            remove: () => void setSetName(null),
+          },
+        ]
+      : []),
+  ];
+
+  const filters = ready ? (
+    <>
+      <section className={cards.facet} aria-labelledby={`${filterId}-ub`}>
+        <div className={cards.facetSwitchRow}>
+          <label
+            className={cards.facetSwitchLabel}
+            id={`${filterId}-ub`}
+            htmlFor={`${filterId}-ub-switch`}
+          >
+            Universes Beyond
+          </label>
+          <SettingSwitch
+            id={`${filterId}-ub-switch`}
+            label="Universes Beyond"
+            checked={includeUniversesBeyond}
+            onCheckedChange={(ub) =>
+              void setIncludeUniversesBeyond(ub ? null : false)
+            }
+          />
+        </div>
+      </section>
+      <section className={cards.facet} aria-labelledby={`${filterId}-category`}>
+        <h3 className={cards.facetLabel} id={`${filterId}-category`}>
+          Product type
+        </h3>
+        <div>
+          <ProductTypeSelector
+            value={category}
+            onValueChange={(value) =>
+              void setCategory(value === "all" ? null : value)
+            }
+          />
+        </div>
+      </section>
+      <section className={cards.facet} aria-labelledby={`${filterId}-set`}>
+        <h3 className={cards.facetLabel} id={`${filterId}-set`}>
+          Set
+        </h3>
+        <div>
+          <SelectMenu
+            label="Set"
+            searchable={isLongOptionList(sets.size)}
+            value={chosenSet ?? ALL_SETS}
+            options={[
+              { value: ALL_SETS, label: ALL_SETS },
+              ...Array.from(sets, ([name, codes]) => ({
+                value: name,
+                label: name,
+                keywords: [...codes].join(" "),
+              })),
+            ]}
+            onValueChange={(value) =>
+              void setSetName(value === ALL_SETS ? null : value)
+            }
+          />
+        </div>
+      </section>
+    </>
+  ) : null;
 
   const showDesktopInspector = !isCompact && Boolean(selected);
 
@@ -291,36 +417,22 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             treatment="compact-form"
           />
         </div>
+        <button
+          ref={filtersButton}
+          type="button"
+          className={cards.filtersButton}
+          aria-expanded={isFilterOpen}
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={() => setIsFilterOpen((open) => !open)}
+        >
+          <SlidersHorizontal className={cards.chevron} aria-hidden="true" />
+          <span>Filters</span>
+          {filterCount > 0 && (
+            <span className={cards.filtersCount}>{filterCount}</span>
+          )}
+        </button>
         <div className={s.filterControls}>
-          <div className={s.filterSelect}>
-            <ProductTypeSelector
-              value={category}
-              onValueChange={(value) =>
-                void setCategory(value === "all" ? null : value)
-              }
-              disabled={!ready}
-            />
-          </div>
-          <div className={s.filterSelect}>
-            <SelectMenu
-              label="Set"
-              searchable={isLongOptionList(sets.size)}
-              variant="toolbar"
-              value={chosenSet ?? ALL_SETS}
-              options={[
-                { value: ALL_SETS, label: ALL_SETS },
-                ...Array.from(sets, ([name, codes]) => ({
-                  value: name,
-                  label: name,
-                  keywords: [...codes].join(" "),
-                })),
-              ]}
-              onValueChange={(value) =>
-                void setSetName(value === ALL_SETS ? null : value)
-              }
-              disabled={!ready}
-            />
-          </div>
           <div className={cards.sortWrap}>
             <SortSelector
               value={sort}
@@ -336,6 +448,27 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
           </div>
         </div>
       </div>
+
+      {chips.length > 0 && (
+        <div className={cards.chips} aria-label="Active filters" role="group">
+          <AnimatePresence initial={false}>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                label={chip.label}
+                onRemove={chip.remove}
+              />
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            className={cards.clearFilters}
+            onClick={resetFilters}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
 
       {isDataLoading ? (
         <SplitStageSkeleton label="Loading packs" variant="wide" />
@@ -505,6 +638,7 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             label="Pack details"
             backdropArtUrl={selected.keyArtUrl ?? selectedShowcase.artUrl}
             selectionKey={selected.id}
+            covered={isFilterOpen}
           >
             <div className={stageStyles.inspectorBody}>
               {(() => {
@@ -576,6 +710,31 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
         )}
       </div>
       </div>
+      )}
+      {isFilterOpen && filters && !isCompact && (
+        <FilterPanel
+          onClose={() => {
+            setIsFilterOpen(false);
+            filtersButton.current?.focus();
+          }}
+          onReset={resetFilters}
+        >
+          {filters}
+        </FilterPanel>
+      )}
+      {isCompact && (
+        <Dialog
+          open={isFilterOpen && !!filters}
+          title="Filters"
+          onClose={() => setIsFilterOpen(false)}
+          actions={
+            <ActionButton treatment="compact-form" onClick={resetFilters}>
+              Reset filters
+            </ActionButton>
+          }
+        >
+          {filters}
+        </Dialog>
       )}
       {opening && ready && (
         <PackOpening

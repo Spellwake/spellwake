@@ -1150,6 +1150,70 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             ts.restore(cp);
             break;
         }
+        // CR 119.9 / 608.2f: Coalesce simultaneous same-source, same-amount non-targeted
+        // damage clauses parsed from one `"deals N damage to <A> and N damage to <B>"` sentence
+        // (e.g. Dagger Caster: "deals 1 damage to each opponent and 1 damage to each creature
+        // your opponents control") into a single `Compound` `DealDamage` so lifelink produces
+        // a single life-gain event. Keep at most one player subject per compound so lowering
+        // produces `DamageTargetQuery::Both { objects, players }` cleanly.
+        if out.len() >= 2
+            && out.iter().all(|eff| {
+                matches!(
+                    eff,
+                    Effect::DealDamage {
+                        target: SubjectRef::Player(_)
+                            | SubjectRef::All(_)
+                            | SubjectRef::Each(_)
+                            | SubjectRef::Group(_),
+                        divided_by: None,
+                        ..
+                    }
+                )
+            })
+        {
+            let player_count = out
+                .iter()
+                .filter(|eff| {
+                    matches!(
+                        eff,
+                        Effect::DealDamage {
+                            target: SubjectRef::Player(_),
+                            ..
+                        }
+                    )
+                })
+                .count();
+            if player_count <= 1
+                && let Some(Effect::DealDamage {
+                    source: first_src,
+                    amount: first_amt,
+                    ..
+                }) = out.first()
+                && out.iter().skip(1).all(|eff| {
+                    matches!(
+                        eff,
+                        Effect::DealDamage { source, amount, .. }
+                            if source == first_src && amount == first_amt
+                    )
+                })
+            {
+                let first_src = first_src.clone();
+                let first_amt = first_amt.clone();
+                let targets: Vec<SubjectRef> = out
+                    .into_iter()
+                    .filter_map(|eff| match eff {
+                        Effect::DealDamage { target, .. } => Some(target),
+                        _ => None,
+                    })
+                    .collect();
+                return Ok(vec![Effect::DealDamage {
+                    source: first_src,
+                    target: SubjectRef::Compound(targets),
+                    amount: first_amt,
+                    divided_by: None,
+                }]);
+            }
+        }
         return Ok(out);
     }
 

@@ -466,6 +466,8 @@ export function CustomCardsGalleryPage({
     rarities: params.rarity,
     manaMin: params.mvmin,
     manaMax: params.mvmax,
+    finish: "any",
+    includeUniversesBeyond: true,
   };
   const queryKey = JSON.stringify(query);
   const deferredQueryKey = useDeferredValue(queryKey);
@@ -1229,7 +1231,10 @@ export function CustomCardsGalleryPage({
           onClick={() => setIsFilterOpen((open) => !open)}
         >
           <SlidersHorizontal className={cardsCss.chevron} aria-hidden="true" />
-          <span>{filterCount > 0 ? `Filters (${filterCount})` : "Filters"}</span>
+          <span>Filters</span>
+          {filterCount > 0 && (
+            <span className={cardsCss.filtersCount}>{filterCount}</span>
+          )}
         </button>
         <div className={cardsCss.toolbarSpacer} />
         <div className={cardsCss.sortWrap}>
@@ -1386,6 +1391,8 @@ export function CustomCardsGalleryPage({
                 type: true,
                 rarity: true,
                 manaValue: true,
+                finish: false,
+                universesBeyond: false,
               }}
               sets={customSetOptions}
               customSetsOnly
@@ -1456,6 +1463,8 @@ export function CustomCardsGalleryPage({
               type: true,
               rarity: true,
               manaValue: true,
+              finish: false,
+              universesBeyond: false,
             }}
             sets={customSetOptions}
             customSetsOnly

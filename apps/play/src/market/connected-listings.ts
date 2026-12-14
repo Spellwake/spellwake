@@ -2,20 +2,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   isUnlimitedBasicLandPrinting,
+  type CardMetadata,
   type EconomyCommand,
 } from "@spellwake/application-contracts";
 import { scryfallImage } from "../data/scryfall-images";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
+import {
+  formatDisplayNameFromSlug,
+  parseCardCharacteristics,
+} from "../data/card-metadata-adapter";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
 import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 import { useAllSets } from "./connected-supply";
 import { formatPrintingTreatment } from "../cosmetics/card-foils";
-import { CONSTRUCTED_FORMAT_NAMES } from "../data/formats";
+import { CONSTRUCTED_FORMAT_NAMES, isConstructedFormat } from "../data/formats";
 import { RARITIES, type Rarity } from "../collection/card-sources";
-import { usePageLabels } from "../collection/connected-cards";
+import {
+  usePageCardMetadata,
+  usePageLabels,
+} from "../collection/connected-cards";
 import {
   useInventoryGap,
   useWholeInventory,
@@ -217,6 +225,16 @@ export function useConnectedListings(): ListingsSource {
 
   const listingLabels = usePageLabels(listingPrintingPages);
   const secondaryLabels = usePageLabels(secondaryPrintingPages);
+  const listingMetadataList = usePageCardMetadata(listingPrintingPages);
+  const metadataIndex = useMemo(() => {
+    const byDef = new Map<string, CardMetadata>();
+    const byPrinting = new Map<string, CardMetadata>();
+    for (const meta of listingMetadataList) {
+      byDef.set(meta.definitionId, meta);
+      byPrinting.set(meta.printingId, meta);
+    }
+    return { byDef, byPrinting };
+  }, [listingMetadataList]);
   const named = useMemo(() => {
     const cards = new Map<
       string,
@@ -327,6 +345,19 @@ export function useConnectedListings(): ListingsSource {
         !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
           ? printing.promoTypes
           : null;
+      const richMeta =
+        metadataIndex.byPrinting.get(printing.id) ??
+        metadataIndex.byDef.get(printing.definitionId);
+      const parsed = richMeta ? parseCardCharacteristics(richMeta) : null;
+      let legality: Record<string, string> | null = cardMeta.legalities ?? null;
+      if (richMeta && Object.keys(richMeta.legalities).length > 0) {
+        legality = { ...(legality ?? {}) };
+        for (const [k, v] of Object.entries(richMeta.legalities)) {
+          const display = formatDisplayNameFromSlug(k);
+          legality[display.toLowerCase()] = v.toLowerCase();
+          legality[k.toLowerCase()] = v.toLowerCase();
+        }
+      }
       return {
         kind: "card",
         cardId: printing.definitionId,
@@ -342,17 +373,22 @@ export function useConnectedListings(): ListingsSource {
         }),
         ...(promoTypes ? { promoTypes } : {}),
         rarity: rarityOf(printing.rarity),
-        faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+        faceUrl:
+          richMeta?.imageUrl ??
+          scryfallImage(printing.externalPrintingRef, "normal"),
         artUrl: scryfallImage(printing.externalPrintingRef, "art_crop"),
-        type: cardMeta.typeLine ?? null,
-        rules: null,
-        manaValue: cardMeta.manaValue ?? null,
-        colors: cardMeta.colors ?? null,
-        identity: cardMeta.colorIdentity ?? null,
-        legality: cardMeta.legalities ?? null,
+        type: cardMeta.typeLine ?? parsed?.typeLine ?? null,
+        rules: parsed?.rulesText ?? null,
+        manaValue: cardMeta.manaValue ?? parsed?.manaValue ?? null,
+        colors: cardMeta.colors ?? parsed?.colors ?? null,
+        identity: cardMeta.colorIdentity ?? parsed?.colorIdentity ?? null,
+        legality,
+        ...(printing.isUniversesBeyond != null
+          ? { isUniversesBeyond: printing.isUniversesBeyond }
+          : {}),
       };
     },
-    [named, packNames, setLookup],
+    [named, metadataIndex, packNames, setLookup],
   );
 
   const accountId = session?.accountId ?? null;
@@ -703,16 +739,29 @@ export function useConnectedListings(): ListingsSource {
     (publicRead.isError && !publicRead.data) ||
     (ownRead.isError && !ownRead.data);
   const isUnread = readFailed && listings.length === 0;
+  const availableFormats = useMemo(() => {
+    const merged = new Set<string>(CONSTRUCTED_FORMAT_NAMES);
+    for (const meta of listingMetadataList) {
+      for (const key of Object.keys(meta.legalities)) {
+        const display = formatDisplayNameFromSlug(key);
+        if (isConstructedFormat(display)) merged.add(display);
+      }
+    }
+    return [...merged].sort((a, b) => a.localeCompare(b));
+  }, [listingMetadataList]);
+
   const balance = Number(summary.data?.wallet.available);
   return {
     status: "ready",
     listings,
     facets: {
-      formats: [...CONSTRUCTED_FORMAT_NAMES],
-      color: false,
-      type: false,
+      formats: availableFormats,
+      color: true,
+      type: true,
       rarity: true,
-      manaValue: false,
+      manaValue: true,
+      finish: true,
+      universesBeyond: true,
       sorts: ["price-asc", "price-desc", "name-asc"],
     },
     isAppending:

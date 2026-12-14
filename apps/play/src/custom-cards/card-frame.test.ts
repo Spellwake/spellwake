@@ -23,6 +23,120 @@ import {
 import { createEmptyDraftFace } from "./studio-draft";
 
 describe("unified 300-DPI SVG card frame engine", () => {
+  test("hybrid Auras honor the printing's enchantment sides and the creator's Nyx setting", () => {
+    const input = {
+      kind: "card_face",
+      layout: "normal",
+      rarity: "common",
+      face: { name: "Wild Oath", manaCost: "{1}{B/G}", typeLine: "Enchantment — Aura", oracleText: "Enchant creature" },
+    } as const;
+    const imported = hydrateImportedPrintingAndSet({
+      cardId: "aura",
+      existingSets: [DEFAULT_CUSTOM_SET],
+      imported: { faces: [{}], frameEffects: ["enchantment", "nyxtouched"] },
+    });
+    expect(imported.printing.frameEffects).toEqual(["nyxtouched"]);
+    expect(resolveCardFrameSpec(input).isEnchantment).toBe(false);
+    for (const effect of ["enchantment", "nyxtouched"] as const) {
+      const spec = resolveCardFrameSpec({ ...input, frameEffects: [effect] });
+      expect(spec.layers).toContainEqual({
+        kind: "dual_split",
+        leftAsset: "nyx/sides/B.webp",
+        rightAsset: "nyx/sides/G.webp",
+        featherMask: "masks/right-half-feather.png",
+      });
+    }
+  });
+
+  test("the default Spellwake footer supplies its mark and respects other credits", () => {
+    const input = {
+      kind: "card_face",
+      layout: "normal",
+      rarity: "common",
+      face: { name: "Wild Oath", manaCost: "{G}", typeLine: "Instant", oracleText: "Draw a card." },
+    } as const;
+    const mark = 'href="/logo.svg"';
+    expect(renderCardFrameSvg(input)).toContain(mark);
+    expect(renderCardFrameSvg({ ...input, collector: { setCode: "ABC" } })).toContain(mark);
+    expect(renderCardFrameSvg({ ...input, collector: { copyright: "Other" } })).not.toContain(mark);
+    expect(renderCardFrameSvg({ ...input, collector: { copyrightIconUrl: null } })).not.toContain(mark);
+  });
+
+  test("custom planeswalkers keep dual rails, gold bars and one shield per loyalty cost", () => {
+    for (const frameStyle of ["modern", "borderless"] as const) {
+      const input = buildCustomCardFrameInput({
+        layout: "planeswalker",
+        rarity: "mythic",
+        faceIndex: 0,
+        faces: [{
+          ...createEmptyDraftFace("The Archivist"),
+          manaCost: "{2}{U}{R}",
+          typeLine: "Legendary Planeswalker — Archivist",
+          loyalty: "3",
+          oracleText: "You have no maximum hand size.\n+1: Draw a card.\n-X: Scry X.",
+        }],
+        printing: createDefaultPrinting({ frameStyle }),
+        customSet: DEFAULT_CUSTOM_SET,
+      });
+      const { layers, geometry } = resolveCardFrameSpec(input);
+      expect(layers[0]?.kind).toBe("dual_split");
+      expect(layers.some((l) => l.kind === "image" && l.asset.endsWith("/gold.webp") && l.regions?.length === 2)).toBe(true);
+      const shields = layers.flatMap((l) => l.kind === "image" && l.asset.includes("/loyalty/") ? [l.asset] : []);
+      expect(shields).toEqual(["planeswalker/loyalty/plus.webp", "planeswalker/loyalty/minus.webp"]);
+      const svg = renderCardFrameSvg({
+        ...input, compositedFrameGeometry: geometry, compositedFrameUrl: "data:image/png;base64,AA==",
+      });
+      expect(svg).toContain(">+1</text>");
+      expect(svg).toContain(">−X</text>");
+      expect(svg).toContain("maximum hand size");
+      if (frameStyle === "borderless") {
+        const passiveX = svg.match(/<text x="([\d.]+)"[^>]*><tspan>You have/)?.[1];
+        expect(Number(passiveX)).toBe(geometry.rulesRect[0]);
+        const four = resolveCardFrameSpec({
+          ...input, face: { ...input.face, oracleText: input.face.oracleText + "\n-6: Draw three cards." },
+        });
+        expect(four.geometry.typeBaselineY).toBe(geometry.typeBaselineY - 100);
+        expect(four.geometry.rulesRect[3]).toBe(geometry.rulesRect[3] + 100);
+        expect(four.geometry.loyaltyCenter).toEqual(geometry.loyaltyCenter);
+      }
+    }
+  });
+
+  test("portrait art fills a borderless card once and landscape crops extend behind the frame", () => {
+    const input = {
+      kind: "card_face", layout: "normal", rarity: "rare", frameStyle: "borderless",
+      face: { name: "Echo", manaCost: "{U}", typeLine: "Instant", oracleText: "Draw a card." },
+    } as const;
+    const render = (artAspectRatio: number) => renderCardFrameSvg({
+      ...input, compositedFrameGeometry: resolveCardFrameSpec(input).geometry,
+      compositedFrameUrl: "data:image/png;base64,AA==",
+      face: { ...input.face, artAspectRatio, artUrl: "data:image/jpeg;base64,AA==" },
+    });
+    expect(render(0.72)).not.toContain("-bleed)");
+    expect(render(1.37)).toContain("-bleed)");
+    expect(render(1.6)).toContain("-bleed)");
+  });
+
+  test("pre-M15 custom prints retain artist and collector details below the rules", () => {
+    const input = buildCustomCardFrameInput({
+      layout: "normal", rarity: "rare", faceIndex: 0, faces: [createEmptyDraftFace("Echo")],
+      printing: createDefaultPrinting({
+        frameStyle: "modern_2003", artist: "A. Smith", collectorNumber: "123",
+        collectorLanguage: "FR", collectorCopyright: "Studio",
+      }),
+      customSet: DEFAULT_CUSTOM_SET,
+    });
+    const svg = renderCardFrameSvg({
+      ...input, compositedFrameGeometry: resolveCardFrameSpec(input).geometry,
+      compositedFrameUrl: "data:image/png;base64,AA==",
+    });
+    expect(svg).toContain('width="73" height="17" viewBox="0 0 1266 268"');
+    expect(svg).toContain('>A. Smith</text>');
+    expect(svg).not.toContain("Illus.");
+    expect(svg).toMatch(/Studio.*FR.*123.*R<\/text>/);
+    expect(svg).toContain("/logo.svg");
+  });
+
   test("retro rules stay inside each master and clear the footer with or without stats", () => {
     for (const [manaCost, left] of [
       ["{W}", 118], ["{U}", 108], ["{B}", 122], ["{R}", 132], ["{G}", 122], ["{U}{R}", 108],
@@ -32,6 +146,12 @@ describe("unified 300-DPI SVG card frame engine", () => {
         face: { name: "Warden", manaCost, typeLine: "Creature", oracleText: "Flying" },
       } as const;
       const { geometry } = resolveCardFrameSpec(input);
+      const [artX, artY, artW, artH] = geometry.artRect;
+      const aperture = [124, 147, 939, 802] as const;
+      expect(artX).toBeLessThan(aperture[0]);
+      expect(artY).toBeLessThan(aperture[1]);
+      expect(artX + artW).toBeGreaterThan(aperture[2]);
+      expect(artY + artH).toBeGreaterThan(aperture[3]);
       const [x, y, width, height] = geometry.rulesRect;
       expect(x).toBe(left);
       expect(x + width).toBe(1062 - left);
@@ -46,6 +166,129 @@ describe("unified 300-DPI SVG card frame engine", () => {
       expect(baseline(true)).toBeDefined();
       expect(baseline(true)).toBe(baseline(false));
     }
+  });
+
+  test("retro artifact creatures use their full art aperture, title badge and lining numerals", () => {
+    const input = buildCustomCardFrameInput({
+      layout: "normal", rarity: "rare", faceIndex: 0,
+      faces: [{
+        ...createEmptyDraftFace("Vault Guardian"), manaCost: "{11}",
+        typeLine: "Artifact Creature — Construct", power: "10", toughness: "10",
+      }],
+      printing: createDefaultPrinting({ frameStyle: "retro", frameEffects: ["tombstone"] }),
+    });
+    const { layers, geometry } = resolveCardFrameSpec(input);
+    expect(layers[0]).toMatchObject({
+      asset: "retro/reprint/artifact.webp", fallback: { asset: "retro/base/artifact.webp" },
+    });
+    expect(geometry.artRect).toEqual([123, 146, 817, 658]);
+    const svg = renderCardFrameSvg({
+      ...input, compositedFrameGeometry: geometry, compositedFrameUrl: "data:image/png;base64,AA==",
+    });
+    expect(svg).toContain('translate(85 100)');
+    expect(svg).toContain('x="114" y="120"');
+    expect(svg).toContain(`font-family="${CARD_FONT_FAMILIES.body}" font-weight="700" font-size="62" fill="${geometry.ptInk}">10/10`);
+  });
+
+  test("a colored extended artifact keeps metal shoulders, colored pinlines and crown", () => {
+    const input = {
+      kind: "card_face", layout: "normal", frameStyle: "extended", rarity: "mythic",
+      face: { name: "Lake Gate", manaCost: "{5}{G}", typeLine: "Legendary Artifact", oracleText: "" },
+    } as const;
+    const { layers } = resolveCardFrameSpec(input);
+    expect(layers).toContainEqual({ kind: "image", asset: "extended/base/artifact.webp" });
+    expect(layers).toContainEqual({
+      kind: "image", asset: "extended/base/G.webp", regionMask: "masks/pinline.png",
+    });
+    expect(layers).toContainEqual({ kind: "image", asset: "crowns/standard/G.webp" });
+    const overridden = resolveCardFrameSpec({ ...input, frameAccent: "G" });
+    expect(overridden.layers[0]).toEqual({ kind: "image", asset: "extended/base/G.webp" });
+    const ordinary = resolveCardFrameSpec({ ...input, face: { ...input.face, typeLine: "Enchantment" } });
+    expect(ordinary.layers[0]).toEqual({ kind: "image", asset: "extended/base/G.webp" });
+  });
+
+  test("white-border 2003 spells have a continuous footer without a modern stamp", () => {
+    const { layers, geometry } = resolveCardFrameSpec({
+      kind: "card_face", layout: "normal", frameStyle: "modern_2003", borderColor: "white",
+      rarity: "rare", face: { name: "Sunrise", manaCost: "{W}", typeLine: "Sorcery", oracleText: "" },
+    });
+    expect(layers).toEqual([
+      { kind: "image", asset: "modern_2003/base/W.webp" },
+      { kind: "image", asset: "borders/white.webp" },
+    ]);
+    expect(geometry.showHoloStamp).toBe(false);
+  });
+
+  test("art crops sit inside the larger transparent openings of tokens, lands and battles", () => {
+    for (const [layout, frameStyle, typeLine, crop] of [
+      ["token", "modern", "Token Creature — Spirit", [45, 173, 971, 809]],
+      ["normal", "full_art", "Basic Land — Island", [86, 170, 891, 972]],
+      ["transform", "modern", "Battle — Siege", [131, 151, 1308, 445]],
+    ] as const) {
+      const input = {
+        kind: "card_face", layout, frameStyle, rarity: "rare",
+        face: {
+          name: "Horizon", manaCost: "", typeLine, oracleText: "",
+          artUrl: "data:image/jpeg;base64,AA==",
+        },
+      } as const;
+      const { geometry } = resolveCardFrameSpec(input);
+      expect(geometry.illustrationRect).toEqual(crop);
+      const [left, top, width, height] = geometry.artRect;
+      const [x, y, w, h] = crop;
+      expect(left).toBeLessThanOrEqual(x);
+      expect(top).toBeLessThanOrEqual(y);
+      expect(left + width).toBeGreaterThanOrEqual(x + w);
+      expect(top + height).toBeGreaterThan(y + h);
+      const svg = renderCardFrameSvg({
+        ...input, compositedFrameGeometry: geometry, compositedFrameUrl: "data:image/png;base64,AA==",
+      });
+      expect(svg).toContain(`<rect x="${x}" y="${y}" width="${w}" height="${h}"`);
+      expect(svg).not.toContain("-bleed)");
+    }
+  });
+
+  test("modal cards use the opposite face for the reverse hint unless manually supplied", () => {
+    const input = {
+      kind: "card_face", layout: "modal_dfc", rarity: "rare",
+      face: { name: "Day", typeLine: "Sorcery", oracleText: "Draw a card.", manaCost: "{U}" },
+      secondaryFace: { name: "Night", typeLine: "Land", oracleText: "{T}: Add {U}.", manaCost: "" },
+    } as const;
+    const prepared = {
+      ...input, compositedFrameGeometry: resolveCardFrameSpec(input).geometry,
+      compositedFrameUrl: "data:image/png;base64,AA==",
+    };
+    expect(renderCardFrameSvg(prepared)).toContain(">Land</text>");
+    expect(renderCardFrameSvg({
+      ...prepared, face: { ...input.face, reverseFaceHint: { typeLine: "Custom" } },
+    })).toContain(">Custom</text>");
+  });
+
+  test("any-color land frames retain the land texture under gold bars", () => {
+    const { layers } = resolveCardFrameSpec({
+      kind: "card_face", layout: "normal", rarity: "common", frameStyle: "modern",
+      face: { name: "Harbor", typeLine: "Land", manaCost: "", oracleText: "{T}: Add one mana of any color." },
+    });
+    expect(layers[0]).toEqual({ kind: "image", asset: "modern/base/land.webp" });
+    expect(layers).toContainEqual({
+      kind: "image", asset: "modern/base/gold.webp", regionMask: "masks/pinline-and-bars.png",
+    });
+  });
+
+  test("a modal land uses light lettering only on its dark reverse bars", () => {
+    const input = {
+      kind: "card_face", layout: "modal_dfc", rarity: "rare",
+      face: { name: "Dawn", typeLine: "Land", manaCost: "", oracleText: "{T}: Add {R}." },
+    } as const;
+    const front = resolveCardFrameSpec({ ...input, faceIndex: 0 });
+    const back = resolveCardFrameSpec({ ...input, faceIndex: 1 });
+    expect(back.geometry.titleInk).toBe("#fff9ed");
+    expect(back.geometry.typeInk).toBe(back.geometry.titleInk);
+    expect(back.geometry.hasHeaderShadow).toBe(true);
+    expect(front.geometry.titleInk).not.toBe(back.geometry.titleInk);
+    expect(back.layers).toContainEqual(expect.objectContaining({
+      kind: "dual_tint", regionMask: "masks/title-type-bars.png",
+    }));
   });
 
   test("bundles all 84 clean Scryfall vector symbols", () => {
@@ -323,7 +566,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(nyxGod.isLegendary).toBe(true);
     expect(nyxGod.layers.map((l) => (l.kind === "image" ? l.asset : l.kind))).toEqual([
       "modern/base/U.webp",
-      "nyx/U.webp",
+      "nyx/sides/U.webp",
       "borders/legendary-notch.webp",
       "crowns/nyx/U.webp",
       "holo-arch/U.webp",

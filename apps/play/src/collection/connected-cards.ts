@@ -98,8 +98,8 @@ export function usePageLabels(pages: readonly (readonly string[])[]) {
   });
 }
 
-/** Rich metadata (type, rules, mana value, colors, legality) for owned printing pages. */
-function usePageCardMetadata(pages: readonly (readonly string[])[]) {
+/** Rich metadata (type, rules, mana value, colors, legality) for printing pages. */
+export function usePageCardMetadata(pages: readonly (readonly string[])[]) {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.state !== "needs_registration"
@@ -509,6 +509,8 @@ export function useConnectedCards(enabled = true): CardsSource {
       type: hasRichTypes || facets.type,
       rarity: true,
       manaValue: hasRichMana || facets.manaValue,
+      finish: true,
+      universesBeyond: true,
     },
     isAppending: inventory.isAppending || labelsPending,
     failure:

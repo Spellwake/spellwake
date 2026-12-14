@@ -636,6 +636,7 @@ export function useConnectedDeckBuilder(
   const [sent, setSent] = useState("");
   const [colorFilter, setColorFilter] = useState<MtgColorFilterValue>("All");
   const [typeFilter, setTypeFilter] = useState("All");
+  const [includeUniversesBeyond, setIncludeUniversesBeyond] = useState(true);
   const [activeFormatName, setActiveFormatName] = useState("");
   const trimmedQuery = query.trim();
   const hasSearchQuery = trimmedQuery.length >= MIN_SEARCH_CHARS;
@@ -957,8 +958,15 @@ export function useConnectedDeckBuilder(
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
               : null,
+          ...((primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond) != null
+            ? {
+                isUniversesBeyond:
+                  primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond,
+              }
+            : {}),
         };
         if (
+          (!includeUniversesBeyond && facts.isUniversesBeyond === true) ||
           (activeFormatName && !isCardLegalInFormat(facts, activeFormatName)) ||
           !matchesBuilderColorFilter(facts, colorFilter) ||
           !matchesBuilderTypeFilter(facts, typeFilter)
@@ -1008,6 +1016,8 @@ export function useConnectedDeckBuilder(
             })
             .filter(
               (entry) =>
+                (includeUniversesBeyond ||
+                  entry.facts.isUniversesBeyond !== true) &&
                 (!activeFormatName ||
                   isCardLegalInFormat(entry.facts, activeFormatName)) &&
                 matchesBuilderColorFilter(entry.facts, colorFilter) &&
@@ -1060,6 +1070,8 @@ export function useConnectedDeckBuilder(
             })
             .filter(
               (entry) =>
+                (includeUniversesBeyond ||
+                  entry.facts.isUniversesBeyond !== true) &&
                 (!activeFormatName ||
                   isCardLegalInFormat(entry.facts, activeFormatName)) &&
                 matchesBuilderColorFilter(entry.facts, colorFilter) &&
@@ -1079,8 +1091,10 @@ export function useConnectedDeckBuilder(
             .filter(
               (entry) =>
                 !entry.facts ||
-                ((!activeFormatName ||
-                  isCardLegalInFormat(entry.facts, activeFormatName)) &&
+                ((includeUniversesBeyond ||
+                  entry.facts.isUniversesBeyond !== true) &&
+                  (!activeFormatName ||
+                    isCardLegalInFormat(entry.facts, activeFormatName)) &&
                   matchesBuilderColorFilter(entry.facts, colorFilter) &&
                   matchesBuilderTypeFilter(entry.facts, typeFilter)),
             );
@@ -1095,6 +1109,7 @@ export function useConnectedDeckBuilder(
     activeFormatName,
     colorFilter,
     typeFilter,
+    includeUniversesBeyond,
     isOpenPlayDeck,
     customVault.data,
     customFactsByRevisionId,
@@ -1225,6 +1240,8 @@ export function useConnectedDeckBuilder(
           setColor: setColorFilter,
           type: typeFilter,
           setType: setTypeFilter,
+          includeUniversesBeyond,
+          setIncludeUniversesBeyond,
         },
         state: searchState,
         results,
@@ -1407,6 +1424,8 @@ export function useConnectedDeckBuilder(
         setColor: setColorFilter,
         type: typeFilter,
         setType: setTypeFilter,
+        includeUniversesBeyond,
+        setIncludeUniversesBeyond,
       },
       state: searchState,
       results,

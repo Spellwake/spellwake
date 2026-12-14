@@ -3700,6 +3700,101 @@ impl Instruction {
         }
     }
 
+    /// Whether executing this instruction could move any card to or from a library (CR 605.1a, 2026-09-25).
+    #[must_use]
+    pub fn moves_library_cards(&self) -> bool {
+        use crate::toolbox::{
+            LibraryTopAction, ObjectMutation, ObjectQuery, PlayerKeywordAction, PlayerMutation,
+            QueryZone, RandomEventOp, ZoneDest,
+        };
+        fn query_touches_library(query: &ObjectQuery) -> bool {
+            match query {
+                ObjectQuery::ZoneScan { zone, .. } => matches!(zone, QueryZone::Library(_)),
+                ObjectQuery::Tagged { zone, .. } => matches!(zone, Some(QueryZone::Library(_))),
+                ObjectQuery::Union(parts) => parts.iter().any(query_touches_library),
+                ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+                    query_touches_library(source)
+                }
+                ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+                    query_touches_library(a) || query_touches_library(b)
+                }
+                ObjectQuery::NameExtremum { source, among, .. } => {
+                    query_touches_library(source)
+                        || among.as_deref().is_some_and(query_touches_library)
+                }
+                _ => false,
+            }
+        }
+        match self {
+            Self::DrawCards(_) | Self::SearchLibrary { .. } => true,
+            Self::ZoneOp(spec) => {
+                matches!(
+                    spec.destination,
+                    ZoneDest::Library { .. }
+                        | ZoneDest::SwapZones {
+                            other: QueryZone::Library(_)
+                        }
+                ) || (!matches!(
+                    spec.destination,
+                    ZoneDest::None | ZoneDest::RevealOnly | ZoneDest::LookOnly { .. }
+                ) && query_touches_library(&spec.source))
+            }
+            Self::MutatePlayer(spec) => match &spec.op {
+                PlayerMutation::LibraryTop(
+                    LibraryTopAction::Mill(_)
+                    | LibraryTopAction::Surveil(_)
+                    | LibraryTopAction::ManifestTop(_)
+                    | LibraryTopAction::ManifestDread,
+                )
+                | PlayerMutation::RevealTopTwoPiles { .. }
+                | PlayerMutation::KeywordAction(
+                    PlayerKeywordAction::Learn | PlayerKeywordAction::Ripple(_),
+                )
+                | PlayerMutation::VentureIntoDungeon { .. } => true,
+                PlayerMutation::OfferAnyPlayer {
+                    cost_body,
+                    paid_body,
+                    declined_body,
+                } => {
+                    cost_body.moves_library_cards()
+                        || paid_body.moves_library_cards()
+                        || declined_body
+                            .as_deref()
+                            .is_some_and(ExecutableBody::moves_library_cards)
+                }
+                PlayerMutation::RandomEvent(RandomEventOp::RollDie { bands, .. }) => {
+                    bands.iter().any(|b| b.body.moves_library_cards())
+                }
+                PlayerMutation::RandomEvent(RandomEventOp::FlipCoins {
+                    win_body,
+                    lose_body,
+                    ..
+                }) => {
+                    win_body
+                        .as_deref()
+                        .is_some_and(ExecutableBody::moves_library_cards)
+                        || lose_body
+                            .as_deref()
+                            .is_some_and(ExecutableBody::moves_library_cards)
+                }
+                _ => false,
+            },
+            Self::MutateObject(spec) => matches!(
+                spec.op,
+                ObjectMutation::Explore | ObjectMutation::Connive { .. }
+            ),
+            Self::PromptChoice(spec) => spec
+                .option_branches
+                .iter()
+                .any(ExecutableBody::moves_library_cards),
+            Self::RepeatLoop(spec) => spec.body.moves_library_cards(),
+            Self::ForEach { body, .. }
+            | Self::ForEachPlayerQuery { body, .. }
+            | Self::FixedTargetClause(body) => body.moves_library_cards(),
+            _ => false,
+        }
+    }
+
     /// Whether this instruction requires choosing a target (CR 115.6 / CR 605.1a / CR 605.1b).
     #[must_use]
     pub fn requires_target(&self) -> bool {
@@ -5031,6 +5126,25 @@ impl ExecutableBody {
                 modes.prefix.as_deref().is_some_and(Self::could_add_mana)
                     || modes.suffix.as_deref().is_some_and(Self::could_add_mana)
                     || modes.options.iter().any(Self::could_add_mana)
+            })
+    }
+
+    /// Whether this body could move any card to or from a library (CR 605.1a, 2026-09-25).
+    #[must_use]
+    pub fn moves_library_cards(&self) -> bool {
+        self.instructions
+            .iter()
+            .any(Instruction::moves_library_cards)
+            || self.triggered_modes.as_ref().is_some_and(|modes| {
+                modes
+                    .prefix
+                    .as_deref()
+                    .is_some_and(Self::moves_library_cards)
+                    || modes
+                        .suffix
+                        .as_deref()
+                        .is_some_and(Self::moves_library_cards)
+                    || modes.options.iter().any(Self::moves_library_cards)
             })
     }
 
@@ -6862,6 +6976,7 @@ impl ExecutableBody {
                             spec.destination,
                             crate::toolbox::ZoneDest::Graveyard {
                                 semantics: crate::toolbox::GraveyardSemantics::Discard
+                                    | crate::toolbox::GraveyardSemantics::DiscardCost
                             }
                         ) {
                             facts.definitely_discarded = true;
@@ -9856,6 +9971,7 @@ impl ExecutableBody {
                                 spec.destination,
                                 crate::toolbox::ZoneDest::Graveyard {
                                     semantics: crate::toolbox::GraveyardSemantics::Discard
+                                        | crate::toolbox::GraveyardSemantics::DiscardCost
                                 }
                             ) {
                                 facts.definitely_discarded = true;

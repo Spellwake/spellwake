@@ -1,0 +1,1297 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/wave9-kic-casting-shamans-trance-bestow-tayam-omnath-and-kindred",
+  "title": "Wave 9 KIC Casting & Costs: Shaman's Trance + Iroh + Narset's Reversal, Tayam + Wall of Roots 601.2h, Momentous Fall + Omnath 601.2h, Galea Bestow 601.3e, Dracogenesis vs Rooftop Storm on Crib Swap, Deathrite Shaman vs Chandra, Dryad Arbor Flash vs Leyline",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "205.3m",
+        "summary": "Changeling grants all creature subtypes to Kindred spells without making them Creature spells."
+      },
+      {
+        "rule": "305.9",
+        "summary": "Lands are played, not cast; Flash allows playing Dryad Arbor at instant speed on your turn while 'cast spells as though they had flash' does not."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "Only true CR 605.1a mana abilities can be activated during cost payment; targeted Deathrite Shaman cannot."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Costs can be paid in any order; SBAs are not checked mid-payment so removing counters or sacrificing Omnath before mana payment works."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "Casting permissions evaluate the spell's characteristics on the stack (Bestow makes Hopeful Eidolon an Aura spell for Galea)."
+      },
+      {
+        "rule": "611.3",
+        "summary": "Shaman's Trance grants play/cast permission from other graveyards without extending static 'cards in your graveyard have flashback' grants."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #122/#123 KLfKmI51S5k-01/02, #275 XB3XfcHRWCg-01, #481 dDR1SZx6SdQ-02, #408 KtlF7r78nHY-01, #523 w2K97CrHbpg-02, #242 nSRUBkg36FU-02, #424 PBgD39jAUDk-02)."
+  },
+  "required_capabilities": [
+    "casting.shamans-trance-does-not-extend-static-flashback-grant",
+    "casting.tayam-removes-wall-of-roots-counters-before-sba",
+    "casting.momentous-fall-sacrifices-omnath-before-spending-green",
+    "casting.galea-casts-bestow-aura-from-top-of-library-601-3e",
+    "casting.dracogenesis-vs-rooftop-storm-kindred-changeling",
+    "casting.deathrite-shaman-blocked-during-chandra-cast",
+    "casting.dryad-arbor-teferi-flash-vs-leyline-of-anticipation"
+  ],
+  "cards": {
+    "trance": {
+      "name": "Shaman's Trance",
+      "oracle_id": "619d8d81-9e10-4353-b30d-a0f9c3451cd2",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Other players can't play lands or cast spells from their graveyards this turn. You may play lands and cast spells from other players' graveyards this turn as though those cards were in your graveyard."
+    },
+    "iroh": {
+      "name": "Iroh, Grand Lotus",
+      "oracle_id": "ee8e6ef3-eb96-48bd-8619-8a9112b3d4f0",
+      "mana_cost": "{3}{G}{U}{R}",
+      "type_line": "Legendary Creature — Human Noble Ally",
+      "oracle_text": "Firebending 2\nDuring your turn, each non-Lesson instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost. (You may cast a card from your graveyard for its flashback cost. Then exile it.)\nDuring your turn, each Lesson card in your graveyard has flashback {1}.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "reversal": {
+      "name": "Narset's Reversal",
+      "oracle_id": "d55f6c70-321f-4fb4-bd33-0850ae1a7c36",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets for the copy."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "tayam": {
+      "name": "Tayam, Luminous Enigma",
+      "oracle_id": "84be8354-0bfa-4df1-868a-13197bd49191",
+      "mana_cost": "{1}{W}{B}{G}",
+      "type_line": "Legendary Creature — Nightmare Beast",
+      "oracle_text": "Each other creature you control enters with an additional vigilance counter on it.\n{3}, Remove three counters from among creatures you control: Mill three cards, then return a permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "wall": {
+      "name": "Wall of Roots",
+      "oracle_id": "3a21a6ae-b2f2-4f0c-acfd-5f3e8d63fd2f",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Plant Wall",
+      "oracle_text": "Defender\nPut a -0/-1 counter on this creature: Add {G}. Activate only once each turn.",
+      "power": "0",
+      "toughness": "5"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "mfall": {
+      "name": "Momentous Fall",
+      "oracle_id": "6a5ce1b0-ac78-4a74-9eb7-4064e1687bf1",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nYou draw cards equal to the sacrificed creature's power, then you gain life equal to its toughness."
+    },
+    "omnath": {
+      "name": "Omnath, Locus of Mana",
+      "oracle_id": "9da896e1-2256-425b-b801-1ae6f0470559",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Elemental",
+      "oracle_text": "You don't lose unspent green mana as steps and phases end.\nOmnath gets +1/+1 for each unspent green mana you have.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "galea": {
+      "name": "Galea, Kindler of Hope",
+      "oracle_id": "30c0df75-9822-4016-a52b-d2e69dd58124",
+      "mana_cost": "{1}{G}{W}{U}",
+      "type_line": "Legendary Creature — Elf Knight",
+      "oracle_text": "Vigilance\nYou may look at the top card of your library any time.\nYou may cast Aura and Equipment spells from the top of your library. When you cast an Equipment spell this way, it gains \"When this Equipment enters, attach it to target creature you control.\"",
+      "power": "4",
+      "toughness": "4"
+    },
+    "eidolon": {
+      "name": "Hopeful Eidolon",
+      "oracle_id": "13c1ca1e-cd17-49ef-bc31-97bff99ec1e3",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment Creature — Spirit",
+      "oracle_text": "Bestow {3}{W} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nEnchanted creature gets +1/+1 and has lifelink.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "dracogenesis": {
+      "name": "Dracogenesis",
+      "oracle_id": "9b06f2bf-146d-4b30-b467-e16f1a942253",
+      "mana_cost": "{6}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast Dragon spells without paying their mana costs."
+    },
+    "rooftop": {
+      "name": "Rooftop Storm",
+      "oracle_id": "6835bf6d-7197-481b-ac26-276ce363b4ad",
+      "mana_cost": "{5}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may pay {0} rather than pay the mana cost for Zombie creature spells you cast."
+    },
+    "crib_swap": {
+      "name": "Crib Swap",
+      "oracle_id": "2987c385-011a-4032-a516-a46d1e9dc9e8",
+      "mana_cost": "{2}{W}",
+      "type_line": "Kindred Instant — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nExile target creature. Its controller creates a 1/1 colorless Shapeshifter creature token with changeling."
+    },
+    "chandra": {
+      "name": "Chandra, Torch of Defiance",
+      "oracle_id": "12cc800c-c7be-4811-8207-fd01a99cc892",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Planeswalker — Chandra",
+      "oracle_text": "+1: Exile the top card of your library. You may cast that card. If you don't, Chandra deals 2 damage to each opponent.\n+1: Add {R}{R}.\n−3: Chandra deals 4 damage to target creature.\n−7: You get an emblem with \"Whenever you cast a spell, this emblem deals 5 damage to any target.\"",
+      "loyalty": "4"
+    },
+    "drs": {
+      "name": "Deathrite Shaman",
+      "oracle_id": "22f1a4a4-c423-4d1c-8775-0ed604a9fa51",
+      "mana_cost": "{B/G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "{T}: Exile target land card from a graveyard. Add one mana of any color. (Activate only as an instant.)\n{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life.\n{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "arbor": {
+      "name": "Dryad Arbor",
+      "oracle_id": "e996cd67-739c-40f4-b276-0042acf26c71",
+      "mana_cost": "",
+      "type_line": "Land Creature — Forest Dryad",
+      "oracle_text": "(This land isn't a spell, it's affected by summoning sickness, and it has \"{T}: Add {G}.\")",
+      "power": "1",
+      "toughness": "1"
+    },
+    "teferi": {
+      "name": "Teferi, Mage of Zhalfir",
+      "oracle_id": "2b6cbd55-5adc-4a34-ac45-8531705a7ee1",
+      "mana_cost": "{2}{U}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Flash\nCreature cards you own that aren't on the battlefield have flash.\nEach opponent can cast spells only any time they could cast a sorcery.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "leyline": {
+      "name": "Leyline of Anticipation",
+      "oracle_id": "9dc65ffe-17fc-4280-b4bd-78073ac7e12b",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nYou may cast spells as though they had flash."
+    }
+  },
+  "cases": [
+    {
+      "id": "shamans-trance-play-permission-vs-iroh-static-flashback-and-narsets-reversal",
+      "name": "Shaman's Trance does not extend P1's Iroh flashback to P2's graveyard, but P2 copying Shaman's Trance CAN use P1's Iroh flashback in P1's graveyard",
+      "summary": "P1 controls Iroh, Grand Lotus and casts Shaman's Trance. P1 still cannot flash back P2's Lightning Bolt because Iroh only grants flashback to cards in P1's graveyard. When P2 copies Shaman's Trance with Narset's Reversal, P2 CAN cast P1's Lightning Bolt from P1's graveyard using the flashback Iroh granted it.",
+      "rules": [
+        "601.3",
+        "611.3",
+        "702.34a",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "iroh",
+            "card": "iroh",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p1_bolt",
+            "card": "bolt",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "p2_bolt",
+            "card": "bolt",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "trance1",
+            "card": "trance",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "trance2",
+            "card": "trance",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reversal",
+            "card": "reversal",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "trance1",
+            "description": "P1 casts Shaman's Trance."
+          },
+          "checkpoint": {
+            "id": "trance1-resolved-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve trance1."
+          },
+          "checkpoint": {
+            "id": "trance1-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "trance1",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "p1",
+            "source": "p2_bolt",
+            "targets": [
+              "p2"
+            ],
+            "description": "P1 tries to cast P2's graveyard Lightning Bolt via Iroh + Shaman's Trance; rejected because Iroh only grants flashback to cards in P1's graveyard."
+          },
+          "checkpoint": {
+            "id": "p1-cannot-flashback-p2-bolt",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "p2_bolt",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "trance2",
+            "description": "P1 casts a second Shaman's Trance."
+          },
+          "checkpoint": {
+            "id": "trance2-on-stack",
+            "assertions": []
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "reversal",
+            "description": "P2 casts Narset's Reversal copying Shaman's Trance and bouncing P1's original.",
+            "targets": [
+              "trance2"
+            ]
+          },
+          "checkpoint": {
+            "id": "p2-copied-trance-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve reversal."
+          },
+          "checkpoint": {
+            "id": "p2-copied-trance",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "trance2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "p1_bolt",
+            "description": "P2 casts P1's Lightning Bolt from P1's graveyard using the flashback ability granted by P1's Iroh.",
+            "targets": [
+              "p1"
+            ],
+            "ability": "flashback"
+          },
+          "checkpoint": {
+            "id": "p2-flashed-back-p1-bolt-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve p1_bolt."
+          },
+          "checkpoint": {
+            "id": "p2-flashed-back-p1-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "p1_bolt",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tayam-removes-wall-of-roots-counters-in-601-2h-saving-zero-toughness-wall",
+      "name": "Activating Wall of Roots during Tayam's 601.2g window and removing 3 -0/-1 counters in 601.2h saves Wall of Roots before SBAs",
+      "summary": "Wall of Roots starts with four -0/-1 counters (0/1). While activating Tayam, Luminous Enigma, P1 activates Wall of Roots in CR 601.2g (adding a 5th -0/-1 counter, temporarily 0/0), then removes three -0/-1 counters from Wall of Roots in CR 601.2h. SBAs do not check mid-activation (CR 704.4), so Wall of Roots survives as 0/3.",
+      "rules": [
+        "601.2g",
+        "601.2h",
+        "602.2b",
+        "704.4",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tayam",
+            "card": "tayam",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wall",
+            "card": "wall",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "-0/-1": 4
+            }
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "tayam",
+            "mana_abilities": [
+              "wall"
+            ],
+            "description": "P1 activates Tayam, Luminous Enigma: in CR 601.2g P1 activates Wall of Roots placing a 5th -0/-1 counter (0/0) for {G}, then in CR 601.2h pays {2}{G} and removes 3 -0/-1 counters from Wall of Roots (leaving 2 -> 0/3) before SBAs check."
+          },
+          "checkpoint": {
+            "id": "wall-survived-at-0-3-after-tayam-cost",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wall",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "wall",
+                "power": 0,
+                "toughness": 3
+              },
+              {
+                "kind": "object-counters",
+                "object": "wall",
+                "counter": "-0/-1",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Tayam ability returning Grizzly Bears to the battlefield."
+          },
+          "checkpoint": {
+            "id": "tayam-returned-bears-wall-alive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wall",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "momentous-fall-601-2h-sacrifice-omnath-before-spending-floating-green",
+      "name": "CR 601.2h payment order: sacrificing Omnath, Locus of Mana BEFORE paying {2}{G}{G} for Momentous Fall locks LKI power at 11",
+      "summary": "With 10 floating {G}, Omnath, Locus of Mana is 11/11. Casting Momentous Fall and paying the sacrifice cost before the {2}{G}{G} mana cost (CR 601.2h) leaves 10 {G} in the pool at the moment Omnath dies (LKI 11/11 -> draw 11, gain 11).",
+      "rules": [
+        "601.2h",
+        "608.2h",
+        "500.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 10
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "omnath",
+            "card": "omnath",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mfall",
+            "card": "mfall",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f4",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f5",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f6",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f7",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f8",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f9",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f10",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f11",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f12",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "mfall",
+            "description": "P1 casts Momentous Fall paying the sacrifice cost (Omnath, Locus of Mana) BEFORE paying {2}{G}{G} (CR 601.2h), drawing 11 cards and gaining 11 life.",
+            "sacrifice": [
+              "omnath"
+            ]
+          },
+          "checkpoint": {
+            "id": "drew-11-gained-11-via-601-2h-order-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve mfall."
+          },
+          "checkpoint": {
+            "id": "drew-11-gained-11-via-601-2h-order",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "omnath",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 31
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 11
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "galea-casts-hopeful-eidolon-from-top-of-library-via-bestow-601-3e",
+      "name": "Galea, Kindler of Hope cannot cast Hopeful Eidolon as a creature from top of library, but CAN cast it via Bestow (CR 601.3e / 702.103b)",
+      "summary": "Hopeful Eidolon is an Enchantment Creature (not an Aura) in the library, so Galea cannot cast it normally. Choosing Bestow makes it an Aura spell on the stack (CR 702.103b), satisfying Galea's permission under CR 601.3e.",
+      "rules": [
+        "601.3b",
+        "601.3e",
+        "702.103a",
+        "702.103b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "galea",
+            "card": "galea",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "eidolon",
+            "card": "eidolon",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "p1",
+            "source": "eidolon",
+            "description": "P1 tries to cast Hopeful Eidolon normally (as a creature) from the top of the library; rejected because Galea only permits Aura and Equipment spells."
+          },
+          "checkpoint": {
+            "id": "normal-creature-cast-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "eidolon",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "eidolon",
+            "description": "P1 casts Hopeful Eidolon from the top of the library using Bestow {3}{W} targeting Grizzly Bears.",
+            "ability": "bestow",
+            "targets": [
+              "bears"
+            ]
+          },
+          "checkpoint": {
+            "id": "bestow-from-top-succeeded-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve eidolon."
+          },
+          "checkpoint": {
+            "id": "bestow-from-top-succeeded",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "eidolon",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "eidolon",
+                "attached_to": "bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "dracogenesis-vs-rooftop-storm-on-kindred-changeling-crib-swap",
+      "name": "Dracogenesis casts Kindred Changeling Crib Swap for free ('Dragon spells'), whereas Rooftop Storm ('Zombie creature spells') cannot",
+      "summary": "Changeling (CR 702.73a) gives Crib Swap all creature subtypes (Dragon and Zombie), so Dracogenesis lets P2 cast it without paying its mana cost. Because Crib Swap is a Kindred Instant and not a Creature card type, Rooftop Storm cannot apply.",
+      "rules": [
+        "205.3m",
+        "308.2",
+        "702.73a",
+        "118.9"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rooftop",
+            "card": "rooftop",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crib",
+            "card": "crib_swap",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "draco",
+            "card": "dracogenesis",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p2_crib",
+            "card": "crib_swap",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p1_bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "p1",
+            "source": "crib",
+            "targets": [
+              "bears"
+            ],
+            "description": "P1 tries to cast Crib Swap for {0} via Rooftop Storm with empty mana pool; rejected because Crib Swap is not a creature spell."
+          },
+          "checkpoint": {
+            "id": "rooftop-storm-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "crib",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "p2_crib",
+            "description": "P2 casts Crib Swap without paying its mana cost via Dracogenesis (Crib Swap is a Dragon spell via Changeling).",
+            "targets": [
+              "p1_bears"
+            ]
+          },
+          "checkpoint": {
+            "id": "dracogenesis-cast-crib-swap-free-cast",
+            "assertions": []
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve p2_crib."
+          },
+          "checkpoint": {
+            "id": "dracogenesis-cast-crib-swap-free",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "p2_crib",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "p1_bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "deathrite-shaman-non-mana-ability-cannot-fund-chandra-mid-resolution-cast",
+      "name": "Deathrite Shaman is not a mana ability (CR 605.1a) and cannot be activated mid-resolution to pay for Chandra, Torch of Defiance's +1 cast",
+      "summary": "Chandra's +1 exiles Lightning Bolt and grants immediate cast permission during resolution (no priority, CR 117.2e). Deathrite Shaman requires a target so it is not a mana ability (CR 605.1a) and cannot be activated during CR 601.2g; Bolt stays exiled and Chandra deals 2 damage instead.",
+      "rules": [
+        "117.2e",
+        "601.2g",
+        "605.1a",
+        "608.2g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "chandra",
+            "card": "chandra",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "drs",
+            "card": "drs",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gy_land",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "chandra",
+            "description": "P1 activates Chandra's exile +1 with only Deathrite Shaman available; cannot activate Deathrite Shaman mid-resolution so Bolt stays exiled and Chandra deals 2 damage to P2.",
+            "ability": "+1: Exile the top card"
+          },
+          "checkpoint": {
+            "id": "drs-not-used-bolt-stays-exiled-p2-takes-2-act",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve chandra ability."
+          },
+          "checkpoint": {
+            "id": "drs-not-used-bolt-stays-exiled-p2-takes-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_land",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "drs",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "dryad-arbor-granted-flash-by-teferi-vs-leyline-of-anticipation",
+      "name": "CR 702.8a vs 305.9: Teferi, Mage of Zhalfir grants Dryad Arbor actual Flash (playable with stack non-empty on own turn), while Leyline of Anticipation does not",
+      "summary": "Leyline of Anticipation only applies to casting spells, so P1 cannot play Dryad Arbor while a spell is on the stack. Teferi, Mage of Zhalfir grants Flash directly to creature cards owned by P2, allowing P2 to play Dryad Arbor at instant speed on P2's own turn with Bolt on the stack.",
+      "rules": [
+        "702.8a",
+        "305.1",
+        "305.2b",
+        "305.3",
+        "305.9"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leyline",
+            "card": "leyline",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "arbor1",
+            "card": "arbor",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt1",
+            "card": "bolt",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "teferi",
+            "card": "teferi",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "arbor2",
+            "card": "arbor",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt2",
+            "card": "bolt",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "bolt1",
+            "targets": [
+              "p2"
+            ],
+            "description": "P1 casts Lightning Bolt holding priority."
+          },
+          "checkpoint": {
+            "id": "bolt1-on-stack",
+            "assertions": []
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "p1",
+            "source": "arbor1",
+            "expect_rejected": true,
+            "description": "P1 tries to play Dryad Arbor with Leyline of Anticipation while stack is non-empty; rejected because Leyline only covers casting spells (CR 305.9)."
+          },
+          "checkpoint": {
+            "id": "leyline-blocks-instant-dryad-arbor",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "arbor1",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Bolt1."
+          },
+          "checkpoint": {
+            "id": "bolt1-resolved",
+            "assertions": []
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to P2's Precombat Main Phase (P2 controls Teferi, Mage of Zhalfir)."
+          },
+          "checkpoint": {
+            "id": "p2-turn",
+            "assertions": []
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "bolt2",
+            "targets": [
+              "p1"
+            ],
+            "description": "P2 casts Lightning Bolt holding priority."
+          },
+          "checkpoint": {
+            "id": "bolt2-on-stack",
+            "assertions": []
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "play-land",
+            "actor": "p2",
+            "source": "arbor2",
+            "description": "With Bolt on the stack on P2's own turn, P2 legally plays Dryad Arbor at instant speed via Teferi's actual Flash grant (CR 702.8a)."
+          },
+          "checkpoint": {
+            "id": "teferi-allows-instant-dryad-arbor-on-own-turn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arbor2",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

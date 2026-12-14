@@ -78,6 +78,33 @@ describe("the supply gallery", () => {
     expect(isCollectibleSupplySet({ name: "Foundations Art Series", setType: null })).toBe(false);
     expect(isCollectibleSupplySet({ name: "Jumpstart Front Cards", setType: "memorabilia" })).toBe(false);
   });
+
+  test("toggling Universes Beyond off hides UB sets and sealed products in supply", () => {
+    const withUb: SupplyTile[] = [
+      ...tiles,
+      product("fin", "Final Fantasy", "FIN", terms(100, 500)),
+      {
+        kind: "set",
+        id: "who",
+        setName: "Doctor Who",
+        setCode: "WHO",
+      },
+    ];
+    expect(ids(matchTiles(withUb, "", "all", "all", true))).toEqual([
+      "fdn",
+      "dsk",
+      "mh3",
+      "p15a",
+      "fin",
+      "who",
+    ]);
+    expect(ids(matchTiles(withUb, "", "all", "all", false))).toEqual([
+      "fdn",
+      "dsk",
+      "mh3",
+      "p15a",
+    ]);
+  });
 });
 
 describe("buying packs", () => {

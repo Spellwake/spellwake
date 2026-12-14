@@ -47,6 +47,8 @@ export type BuilderCard = {
   rarity?: string | null;
   /** Optional canonical color identity (includes basic land types & DFC back faces). */
   colorIdentity?: readonly string[] | null;
+  /** True when this card or printing belongs to Universes Beyond. */
+  isUniversesBeyond?: boolean;
 };
 export type FormatLegality = "legal" | "not-legal" | "unknown";
 

@@ -25,6 +25,18 @@
       }
     ]
   },
+  "00fdcc19-88ed-46c3-91f0-095806228105": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Waste Not",
+        "manaCost": "{1}{B}",
+        "typeLine": "Enchantment",
+        "oracleText": "Whenever an opponent discards a creature card, create a 2/2 black Zombie creature token.\nWhenever an opponent discards a land card, add {B}{B}.\nWhenever an opponent discards a noncreature, nonland card, draw a card."
+      }
+    ]
+  },
   "0140cf53-71ef-4d37-9197-48aab35ca4a2": {
     "layout": "normal",
     "rarity": "common",
@@ -424,6 +436,19 @@
       }
     ]
   },
+  "07d0b06b-80cb-4518-92c9-84ea87a7e08a": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Teferi, Temporal Archmage",
+        "manaCost": "{4}{U}{U}",
+        "typeLine": "Legendary Planeswalker — Teferi",
+        "oracleText": "+1: Look at the top two cards of your library. Put one of them into your hand and the other on the bottom of your library.\n−1: Untap up to four target permanents.\n−10: You get an emblem with \"You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant.\"\nTeferi, Temporal Archmage can be your commander.",
+        "loyalty": "5"
+      }
+    ]
+  },
   "087f9ad7-e74f-40e2-8102-1ed2925d0418": {
     "layout": "normal",
     "rarity": "rare",
@@ -513,6 +538,18 @@
         "oracleText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
         "power": "6",
         "toughness": "6"
+      }
+    ]
+  },
+  "08cb8a30-9cb4-4517-bee5-8848aa60d1a2": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Zuran Orb",
+        "manaCost": "{0}",
+        "typeLine": "Artifact",
+        "oracleText": "Sacrifice a land: You gain 2 life."
       }
     ]
   },
@@ -661,6 +698,18 @@
         "oracleText": "Morph {1}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, change the target of target spell or ability with a single target.",
         "power": "1",
         "toughness": "2"
+      }
+    ]
+  },
+  "0ab9539d-3461-4936-95cd-4c229308c4a4": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Incarnation Technique",
+        "manaCost": "{4}{B}",
+        "typeLine": "Sorcery",
+        "oracleText": "Demonstrate (When you cast this spell, you may copy it. If you do, choose an opponent to also copy it.)\nMill five cards, then return a creature card from your graveyard to the battlefield."
       }
     ]
   },
@@ -832,6 +881,18 @@
       }
     ]
   },
+  "0fa2cb01-476e-4e82-94e6-9639e53a7743": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Equinox",
+        "manaCost": "{W}",
+        "typeLine": "Enchantment — Aura",
+        "oracleText": "Enchant land\nEnchanted land has \"{T}: Counter target spell if it would destroy a land you control.\""
+      }
+    ]
+  },
   "0fd57894-b917-41c8-a394-360d1d31b236": {
     "layout": "normal",
     "rarity": "rare",
@@ -899,6 +960,19 @@
       }
     ]
   },
+  "12cc800c-c7be-4811-8207-fd01a99cc892": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Chandra, Torch of Defiance",
+        "manaCost": "{2}{R}{R}",
+        "typeLine": "Legendary Planeswalker — Chandra",
+        "oracleText": "+1: Exile the top card of your library. You may cast that card. If you don't, Chandra deals 2 damage to each opponent.\n+1: Add {R}{R}.\n−3: Chandra deals 4 damage to target creature.\n−7: You get an emblem with \"Whenever you cast a spell, this emblem deals 5 damage to any target.\"",
+        "loyalty": "4"
+      }
+    ]
+  },
   "135135f2-1643-40db-91f2-bb7b956d212c": {
     "layout": "normal",
     "rarity": "rare",
@@ -922,6 +996,20 @@
         "manaCost": "{2}{B}",
         "typeLine": "Artifact",
         "oracleText": "{T}: Until end of turn, target creature gains \"Whenever this creature is dealt damage, you draw that many cards and lose that much life.\" That creature's controller may have this artifact deal 1 damage to it. Activate only as a sorcery."
+      }
+    ]
+  },
+  "13c1ca1e-cd17-49ef-bc31-97bff99ec1e3": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Hopeful Eidolon",
+        "manaCost": "{W}",
+        "typeLine": "Enchantment Creature — Spirit",
+        "oracleText": "Bestow {3}{W} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nEnchanted creature gets +1/+1 and has lifelink.",
+        "power": "1",
+        "toughness": "1"
       }
     ]
   },
@@ -1099,6 +1187,20 @@
         "manaCost": "{5}{G}",
         "typeLine": "Legendary Enchantment — Background",
         "oracleText": "Commander creatures you own have base power and toughness 10/10 and are Giants in addition to their other types."
+      }
+    ]
+  },
+  "16856e22-6f9e-4f8e-b4ee-622a7c2ee453": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Mistblade Shinobi",
+        "manaCost": "{2}{U}",
+        "typeLine": "Creature — Human Ninja",
+        "oracleText": "Ninjutsu {U} ({U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may return target creature that player controls to its owner's hand.",
+        "power": "1",
+        "toughness": "1"
       }
     ]
   },
@@ -1374,6 +1476,34 @@
         "manaCost": "",
         "typeLine": "Land",
         "oracleText": "This land enters tapped.\nWhenever a Mountain you control enters, if you control at least five other Mountains, you may have this land deal 3 damage to any target.\n{T}: Add {R}."
+      }
+    ]
+  },
+  "1be13ede-98f8-497e-800c-03e5802932b3": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Reveillark",
+        "manaCost": "{4}{W}",
+        "typeLine": "Creature — Elemental",
+        "oracleText": "Flying\nWhen this creature leaves the battlefield, return up to two target creature cards with power 2 or less from your graveyard to the battlefield.\nEvoke {5}{W} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+        "power": "4",
+        "toughness": "3"
+      }
+    ]
+  },
+  "1bf06342-0d76-433b-9912-8af03b7e3bc3": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Feral Abomination",
+        "manaCost": "{5}{B}",
+        "typeLine": "Creature — Thrull",
+        "oracleText": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
+        "power": "5",
+        "toughness": "5"
       }
     ]
   },
@@ -2026,6 +2156,18 @@
       }
     ]
   },
+  "28fe909b-06e0-424c-9f75-c824a25f5865": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Branching Evolution",
+        "manaCost": "{2}{G}",
+        "typeLine": "Enchantment",
+        "oracleText": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead."
+      }
+    ]
+  },
   "2903bd66-6948-445b-a18a-12e2ce1a86c3": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -2586,6 +2728,18 @@
       }
     ]
   },
+  "30ac0f06-3dd3-4827-8136-4cf8adbf9b12": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Titania's Song",
+        "manaCost": "{3}{G}",
+        "typeLine": "Enchantment",
+        "oracleText": "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn."
+      }
+    ]
+  },
   "30b24e8e-3b0e-4d8e-90f3-f66eb7c1858c": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -2600,6 +2754,34 @@
       }
     ]
   },
+  "30c0df75-9822-4016-a52b-d2e69dd58124": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Galea, Kindler of Hope",
+        "manaCost": "{1}{G}{W}{U}",
+        "typeLine": "Legendary Creature — Elf Knight",
+        "oracleText": "Vigilance\nYou may look at the top card of your library any time.\nYou may cast Aura and Equipment spells from the top of your library. When you cast an Equipment spell this way, it gains \"When this Equipment enters, attach it to target creature you control.\"",
+        "power": "4",
+        "toughness": "4"
+      }
+    ]
+  },
+  "31009c45-afba-45f4-a6ca-9dfdb9990e72": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Ajani's Sunstriker",
+        "manaCost": "{W}{W}",
+        "typeLine": "Creature — Cat Cleric",
+        "oracleText": "Lifelink (Damage dealt by this creature also causes you to gain that much life.)",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
   "310f141c-7f37-4729-aed6-dd9c09db448d": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -2611,6 +2793,20 @@
         "oracleText": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
         "power": "0",
         "toughness": "1"
+      }
+    ]
+  },
+  "3191c6ca-4d25-4ba3-bfe1-4aeab1295573": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Rumbling Baloth",
+        "manaCost": "{2}{G}{G}",
+        "typeLine": "Creature — Beast",
+        "oracleText": "",
+        "power": "4",
+        "toughness": "4"
       }
     ]
   },
@@ -2867,6 +3063,18 @@
       }
     ]
   },
+  "3501a839-eef5-44e4-8637-b5754780454e": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Expedite",
+        "manaCost": "{R}",
+        "typeLine": "Instant",
+        "oracleText": "Target creature gains haste until end of turn.\nDraw a card."
+      }
+    ]
+  },
   "35101c6c-0bcc-4b1f-9cb5-a82e4d2f8220": {
     "layout": "normal",
     "rarity": "common",
@@ -3033,6 +3241,18 @@
       }
     ]
   },
+  "37a5ab64-12e4-4aad-9a09-46a26fe9953b": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Birthing Ritual",
+        "manaCost": "{1}{G}",
+        "typeLine": "Enchantment",
+        "oracleText": "At the beginning of your end step, if you control a creature, look at the top seven cards of your library. Then you may sacrifice a creature. If you do, you may put a creature card with mana value X or less from among those cards onto the battlefield, where X is 1 plus the sacrificed creature's mana value. Put the rest on the bottom of your library in a random order."
+      }
+    ]
+  },
   "37dc566e-a91a-448c-9967-b178a93ffb62": {
     "layout": "normal",
     "rarity": "mythic",
@@ -3100,6 +3320,18 @@
         "oracleText": "Whenever The Celestial Toymaker attacks, look at the top three cards of your library. Exile any number of them in a face-down pile and the rest in a face-up pile. Defending player chooses one of those piles. Put that pile into your hand.\nAt the beginning of each end step, each opponent loses 2 life for each spell or ability that caused one or more players to guess or to group cards or permanents into a pile this turn.",
         "power": "2",
         "toughness": "4"
+      }
+    ]
+  },
+  "38a12bd7-4394-44a8-91a0-6a4ff7fa4f71": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Maze of Ith",
+        "manaCost": "",
+        "typeLine": "Land",
+        "oracleText": "{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn."
       }
     ]
   },
@@ -3174,6 +3406,20 @@
       }
     ]
   },
+  "3a21a6ae-b2f2-4f0c-acfd-5f3e8d63fd2f": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Wall of Roots",
+        "manaCost": "{1}{G}",
+        "typeLine": "Creature — Plant Wall",
+        "oracleText": "Defender\nPut a -0/-1 counter on this creature: Add {G}. Activate only once each turn.",
+        "power": "0",
+        "toughness": "5"
+      }
+    ]
+  },
   "3a272fa9-5f28-43a4-95de-10cb511f1b43": {
     "layout": "normal",
     "rarity": "rare",
@@ -3188,6 +3434,19 @@
       }
     ]
   },
+  "3a30089d-cd2d-49be-9b06-7a2454117692": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Aminatou, the Fateshifter",
+        "manaCost": "{W}{U}{B}",
+        "typeLine": "Legendary Planeswalker — Aminatou",
+        "oracleText": "+1: Draw a card, then put a card from your hand on top of your library.\n−1: Exile another target permanent you own, then return it to the battlefield under your control.\n−6: Choose left or right. Each player gains control of all nonland permanents other than Aminatou controlled by the next player in the chosen direction.\nAminatou, the Fateshifter can be your commander.",
+        "loyalty": "3"
+      }
+    ]
+  },
   "3aa83ed2-f48b-4ce6-a614-2c54ddf50538": {
     "layout": "normal",
     "rarity": "mythic",
@@ -3197,6 +3456,32 @@
         "manaCost": "{4}",
         "typeLine": "Legendary Artifact",
         "oracleText": "Indestructible\nWhen The One Ring enters, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on The One Ring."
+      }
+    ]
+  },
+  "3b00068d-ad07-417c-bbb3-5f980615fb06": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Fraying Omnipotence",
+        "manaCost": "{3}{B}{B}",
+        "typeLine": "Sorcery",
+        "oracleText": "Each player loses half their life, then discards half the cards in their hand, then sacrifices half the creatures they control of their choice. Round up each time."
+      }
+    ]
+  },
+  "3b21abb0-9a58-4e62-9650-4b04ce2bfb12": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Dack Fayden, Helping Hand",
+        "manaCost": "{4}{W}{W}",
+        "typeLine": "Legendary Creature — Human Advisor",
+        "oracleText": "When Dack Fayden enters, reveal cards from the top of your library until you reveal X creature cards, where X is the number of opponents you have. Put those creature cards onto the battlefield, then shuffle. They're goaded for the rest of the game. For each of those permanents, choose a different opponent. Each opponent gains control of the permanent for which they were chosen.",
+        "power": "4",
+        "toughness": "6"
       }
     ]
   },
@@ -3524,6 +3809,18 @@
       }
     ]
   },
+  "42f1ccb8-eda0-4828-ac07-82d4e950d7e1": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Trenchpost",
+        "manaCost": "",
+        "typeLine": "Land — Locus",
+        "oracleText": "{T}: Add {C}.\n{3}, {T}: Target player mills a card for each Locus you control."
+      }
+    ]
+  },
   "437b2dab-15e0-4b9a-a204-58622d37a3b3": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -3782,6 +4079,20 @@
       }
     ]
   },
+  "47a0079f-3544-45bc-a32a-bd93844c8c43": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Endrek Sahr, Master Breeder",
+        "manaCost": "{4}{B}",
+        "typeLine": "Legendary Creature — Human Wizard",
+        "oracleText": "Whenever you cast a creature spell, create X 1/1 black Thrull creature tokens, where X is that spell's mana value.\nWhen you control seven or more Thrulls, sacrifice Endrek Sahr.",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
   "483c747a-b602-4747-95bc-72c2c17ed509": {
     "layout": "normal",
     "rarity": "mythic",
@@ -3818,6 +4129,20 @@
         "manaCost": "{W}",
         "typeLine": "Instant",
         "oracleText": "Target creature you control gains protection from the color of your choice until end of turn. (It can't be blocked, targeted, dealt damage, enchanted, or equipped by anything of that color.)\nScry 1."
+      }
+    ]
+  },
+  "49136bdc-bc50-49a2-999a-1ef9c16ea130": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Smuggler's Copter",
+        "manaCost": "{2}",
+        "typeLine": "Artifact — Vehicle",
+        "oracleText": "Flying\nWhenever this Vehicle attacks or blocks, you may draw a card. If you do, discard a card.\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)",
+        "power": "3",
+        "toughness": "3"
       }
     ]
   },
@@ -3963,6 +4288,18 @@
       }
     ]
   },
+  "4c340b82-22e1-445a-b236-82471b442031": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Frontline Heroism",
+        "manaCost": "{2}{R}",
+        "typeLine": "Enchantment",
+        "oracleText": "When this enchantment enters, create a 1/1 red Soldier creature token with haste.\nWhenever you cast a spell that targets only a single creature you control, create a 1/1 red Soldier creature token with haste, then copy that spell. The copy targets that token."
+      }
+    ]
+  },
   "4c3a865a-88b1-43e0-b326-17c45670da54": {
     "layout": "normal",
     "rarity": "rare",
@@ -4030,6 +4367,18 @@
         "manaCost": "{2}{R}",
         "typeLine": "Instant — Adventure",
         "oracleText": "Create a 0/1 black Wizard creature token with \"Whenever you cast a noncreature spell, this token deals 1 damage to each opponent.\""
+      }
+    ]
+  },
+  "4ce156f8-6b0b-41ce-9e8f-b2735c757406": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Flare of Malice",
+        "manaCost": "{2}{B}{B}",
+        "typeLine": "Instant",
+        "oracleText": "You may sacrifice a nontoken black creature rather than pay this spell's mana cost.\nEach opponent sacrifices a creature or planeswalker with the greatest mana value among creatures and planeswalkers they control."
       }
     ]
   },
@@ -4668,6 +5017,20 @@
       }
     ]
   },
+  "598e3ed2-659f-4400-b41d-3aee8068fba6": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Tenacious Underdog",
+        "manaCost": "{1}{B}",
+        "typeLine": "Creature — Human Warrior",
+        "oracleText": "Blitz—{2}{B}{B}, Pay 2 life. (If you cast this spell for its blitz cost, it gains haste and \"When this creature dies, draw a card.\" Sacrifice it at the beginning of the next end step.)\nYou may cast this card from your graveyard using its blitz ability.",
+        "power": "3",
+        "toughness": "2"
+      }
+    ]
+  },
   "59925461-99f5-4217-8343-49c9b1ce24c1": {
     "layout": "normal",
     "rarity": "rare",
@@ -4677,6 +5040,20 @@
         "manaCost": "{1}{U}",
         "typeLine": "Sorcery",
         "oracleText": "Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact that became a creature this way.\nOverload {4}{U}{U} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+      }
+    ]
+  },
+  "5a3fdf5a-bff8-4896-b288-3f43f9a72d9b": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Vorinclex, Monstrous Raider",
+        "manaCost": "{4}{G}{G}",
+        "typeLine": "Legendary Creature — Phyrexian Praetor",
+        "oracleText": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+        "power": "6",
+        "toughness": "6"
       }
     ]
   },
@@ -4754,6 +5131,30 @@
       }
     ]
   },
+  "5c5b308c-07d5-422a-8b45-b8b19cb967ca": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Blacksmith's Skill",
+        "manaCost": "{W}",
+        "typeLine": "Instant",
+        "oracleText": "Target permanent gains hexproof and indestructible until end of turn. If it's an artifact creature, it gets +2/+2 until end of turn."
+      }
+    ]
+  },
+  "5cdb69e5-9395-4ef6-be18-71e3dd70df66": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Swashbuckler's Whip",
+        "manaCost": "{1}",
+        "typeLine": "Artifact — Equipment",
+        "oracleText": "Equipped creature has reach, \"{2}, {T}: Tap target artifact or creature,\" and \"{8}, {T}: Discover 10.\" (Exile cards from the top of your library until you exile a nonland card with mana value 10 or less. Cast it without paying its mana cost or put it into your hand. Put the rest on the bottom in a random order.)\nEquip {1}"
+      }
+    ]
+  },
   "5cdc4654-b8c5-4599-a1d2-9e9d5f6509cb": {
     "layout": "normal",
     "rarity": "rare",
@@ -4766,6 +5167,18 @@
       }
     ]
   },
+  "5d47e820-913f-441a-a6cc-37ab3181d79a": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Swift Reconfiguration",
+        "manaCost": "{W}",
+        "typeLine": "Enchantment — Aura",
+        "oracleText": "Flash\nEnchant creature or Vehicle\nEnchanted permanent is a Vehicle artifact with crew 5 and it loses all other card types. (It's not a creature unless it's crewed.)"
+      }
+    ]
+  },
   "5e113f0f-4469-4276-82e1-0a804f3de444": {
     "layout": "normal",
     "rarity": "common",
@@ -4775,6 +5188,20 @@
         "manaCost": "{3}{G}",
         "typeLine": "Sorcery — Lesson",
         "oracleText": "Earthbend 4. (Target land you control becomes a 0/0 creature with haste that's still a land. Put four +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)"
+      }
+    ]
+  },
+  "5f079a75-899e-467d-b443-3b87ce2fb548": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Boros Reckoner",
+        "manaCost": "{R/W}{R/W}{R/W}",
+        "typeLine": "Creature — Minotaur Wizard",
+        "oracleText": "Whenever this creature is dealt damage, it deals that much damage to any target.\n{R/W}: This creature gains first strike until end of turn.",
+        "power": "3",
+        "toughness": "3"
       }
     ]
   },
@@ -4816,6 +5243,20 @@
       }
     ]
   },
+  "5fac139a-07d3-4e6c-98e3-d98b199f7a6f": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Young Pyromancer",
+        "manaCost": "{1}{R}",
+        "typeLine": "Creature — Human Shaman",
+        "oracleText": "Whenever you cast an instant or sorcery spell, create a 1/1 red Elemental creature token.",
+        "power": "2",
+        "toughness": "1"
+      }
+    ]
+  },
   "5ff4ef34-acb9-46c3-8530-f4b093807066": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -4853,6 +5294,18 @@
         "manaCost": "{X}{U}",
         "typeLine": "Instant",
         "oracleText": "X can't be 0.\nTarget spell's controller exiles it with X delay counters on it.\nAt the beginning of each of that player's upkeeps, if that card is exiled, remove a delay counter from it. If the card has no delay counters on it, the player puts it onto the stack as a copy of the original spell."
+      }
+    ]
+  },
+  "619d8d81-9e10-4353-b30d-a0f9c3451cd2": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Shaman's Trance",
+        "manaCost": "{2}{R}",
+        "typeLine": "Instant",
+        "oracleText": "Other players can't play lands or cast spells from their graveyards this turn. You may play lands and cast spells from other players' graveyards this turn as though those cards were in your graveyard."
       }
     ]
   },
@@ -5172,6 +5625,18 @@
       }
     ]
   },
+  "6835bf6d-7197-481b-ac26-276ce363b4ad": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Rooftop Storm",
+        "manaCost": "{5}{U}",
+        "typeLine": "Enchantment",
+        "oracleText": "You may pay {0} rather than pay the mana cost for Zombie creature spells you cast."
+      }
+    ]
+  },
   "68715465-6cf9-4006-87e9-31f227fe9ed3": {
     "layout": "normal",
     "rarity": "rare",
@@ -5323,6 +5788,18 @@
         "oracleText": "",
         "power": "6",
         "toughness": "4"
+      }
+    ]
+  },
+  "6a5ce1b0-ac78-4a74-9eb7-4064e1687bf1": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Momentous Fall",
+        "manaCost": "{2}{G}{G}",
+        "typeLine": "Instant",
+        "oracleText": "As an additional cost to cast this spell, sacrifice a creature.\nYou draw cards equal to the sacrificed creature's power, then you gain life equal to its toughness."
       }
     ]
   },
@@ -5525,6 +6002,18 @@
         "oracleText": "{T}: Untap target creature.",
         "power": "2",
         "toughness": "1"
+      }
+    ]
+  },
+  "7077ee9a-59c6-4b8e-bf33-9b094412ad38": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Null Profusion",
+        "manaCost": "{4}{B}{B}",
+        "typeLine": "Enchantment",
+        "oracleText": "Skip your draw step.\nWhenever you play a card, draw a card.\nYour maximum hand size is two."
       }
     ]
   },
@@ -5846,6 +6335,20 @@
       }
     ]
   },
+  "75131d75-0703-44d0-b503-35190be8e66f": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Academy Raider",
+        "manaCost": "{2}{R}",
+        "typeLine": "Creature — Human Warrior",
+        "oracleText": "Intimidate (This creature can't be blocked except by artifact creatures and/or creatures that share a color with it.)\nWhenever this creature deals combat damage to a player, you may discard a card. If you do, draw a card.",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
   "7514e401-7aa1-405d-9f7a-312b4e630cc2": {
     "layout": "transform",
     "rarity": "rare",
@@ -5932,6 +6435,18 @@
         "oracleText": "Trample\nAt the beginning of combat on your turn, you may pay {1}{U/R}{U/R}. If you do, gain control of target creature an opponent controls with power less than Yasova Dragonclaw's power until end of turn, untap that creature, and it gains haste until end of turn.",
         "power": "4",
         "toughness": "2"
+      }
+    ]
+  },
+  "7652f328-e142-494b-a869-772ced10c26a": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sulfuric Vortex",
+        "manaCost": "{1}{R}{R}",
+        "typeLine": "Enchantment",
+        "oracleText": "At the beginning of each player's upkeep, this enchantment deals 2 damage to that player.\nIf a player would gain life, that player gains no life instead."
       }
     ]
   },
@@ -6189,6 +6704,20 @@
       }
     ]
   },
+  "7b22f31c-9caa-4afd-8c44-f88346bfa79c": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Shu Yun, the Silent Tempest",
+        "manaCost": "{2}{U}",
+        "typeLine": "Legendary Creature — Human Monk",
+        "oracleText": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhenever you cast a noncreature spell, you may pay {R/W}{R/W}. If you do, target creature gains double strike until end of turn.",
+        "power": "3",
+        "toughness": "2"
+      }
+    ]
+  },
   "7b515c56-7b1e-42a8-82b0-1b30201fb162": {
     "layout": "normal",
     "rarity": "rare",
@@ -6228,6 +6757,18 @@
         "oracleText": "When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
         "power": "12",
         "toughness": "12"
+      }
+    ]
+  },
+  "7c340a39-4ee0-4ba1-bb66-6674f8020fda": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Gratuitous Violence",
+        "manaCost": "{2}{R}{R}{R}",
+        "typeLine": "Enchantment",
+        "oracleText": "If a creature you control would deal damage to a permanent or player, it deals double that damage instead."
       }
     ]
   },
@@ -6321,6 +6862,18 @@
       }
     ]
   },
+  "7e8c2a18-e404-40ff-a9e0-ec3eeb6d576e": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Command Beacon",
+        "manaCost": "",
+        "typeLine": "Land",
+        "oracleText": "{T}: Add {C}.\n{T}, Sacrifice this land: Put your commander into your hand from the command zone."
+      }
+    ]
+  },
   "7ef7d902-1f05-40b3-8997-dec197b0b678": {
     "layout": "normal",
     "rarity": "mythic",
@@ -6360,6 +6913,18 @@
       }
     ]
   },
+  "7f9a8845-d760-44a7-a4c9-8a20dba4e14a": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Mjölnir, Hammer of Thor",
+        "manaCost": "{3}{R}",
+        "typeLine": "Legendary Artifact — Equipment",
+        "oracleText": "When Mjölnir enters, it deals 4 damage to up to one target creature.\nDouble all damage equipped creature would deal.\nEquip worthy {1} (A creature is worthy if it's a legendary non-Villain that's red and/or white.)\n{2}{R}, Discard this card: It deals 2 damage to each creature."
+      }
+    ]
+  },
   "7fa5237e-dd79-4646-b935-cb8c6ee803ab": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -6385,6 +6950,20 @@
         "oracleText": "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.\nYou have no maximum hand size.\nWhenever this creature is dealt damage, draw that many cards.",
         "power": "*",
         "toughness": "*"
+      }
+    ]
+  },
+  "7fd6fe21-8fb8-499b-9dd4-806d0d660265": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Circling Vultures",
+        "manaCost": "{B}",
+        "typeLine": "Creature — Bird",
+        "oracleText": "Flying\nYou may discard this card any time you could cast an instant.\nAt the beginning of your upkeep, sacrifice this creature unless you exile the top creature card of your graveyard.",
+        "power": "3",
+        "toughness": "2"
       }
     ]
   },
@@ -6508,6 +7087,18 @@
         "manaCost": "{U}",
         "typeLine": "Instant",
         "oracleText": "Return target creature to its owner's hand."
+      }
+    ]
+  },
+  "8432729e-5fd4-4661-8b79-e41b1d03eb7b": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Travel Preparations",
+        "manaCost": "{1}{G}",
+        "typeLine": "Sorcery",
+        "oracleText": "Put a +1/+1 counter on each of up to two target creatures.\nFlashback {1}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
       }
     ]
   },
@@ -7275,6 +7866,18 @@
       }
     ]
   },
+  "939e6f71-185e-41f2-9d54-72cce06f1dce": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Thirst for Knowledge",
+        "manaCost": "{2}{U}",
+        "typeLine": "Instant",
+        "oracleText": "Draw three cards. Then discard two cards unless you discard an artifact card."
+      }
+    ]
+  },
   "93af8f9d-6877-4cb8-a744-c89186db22e1": {
     "layout": "normal",
     "rarity": "common",
@@ -7614,6 +8217,18 @@
       }
     ]
   },
+  "9b06f2bf-146d-4b30-b467-e16f1a942253": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Dracogenesis",
+        "manaCost": "{6}{R}{R}",
+        "typeLine": "Enchantment",
+        "oracleText": "You may cast Dragon spells without paying their mana costs."
+      }
+    ]
+  },
   "9b084cd4-cc21-4f3a-9ac5-1e1160a31aa6": {
     "layout": "normal",
     "rarity": "rare",
@@ -7636,6 +8251,20 @@
         "typeLine": "Legendary Creature — Human Soldier",
         "oracleText": "Whenever Haliya or another creature or artifact you control enters, you gain 1 life.\nAt the beginning of your end step, draw a card if you've gained 3 or more life this turn.\nWarp {W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
         "power": "3",
+        "toughness": "3"
+      }
+    ]
+  },
+  "9b1ae6d8-0cf3-4a67-9241-37f4bc5ddbdd": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Venser, Fervent Forger",
+        "manaCost": "{4}{R}{R}",
+        "typeLine": "Legendary Creature — Human Sorcerer",
+        "oracleText": "Flash\nWhen Venser enters, choose one —\n• Copy target instant or sorcery spell an opponent controls twice. You may choose new targets for the copies.\n• Create two tokens that are copies of target permanent an opponent controls. They gain haste. At the beginning of the next end step, sacrifice them.",
+        "power": "5",
         "toughness": "3"
       }
     ]
@@ -7780,6 +8409,20 @@
       }
     ]
   },
+  "9da896e1-2256-425b-b801-1ae6f0470559": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Omnath, Locus of Mana",
+        "manaCost": "{2}{G}",
+        "typeLine": "Legendary Creature — Elemental",
+        "oracleText": "You don't lose unspent green mana as steps and phases end.\nOmnath gets +1/+1 for each unspent green mana you have.",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
   "9dbc3530-b278-4c8d-b2cc-a09dfac9d5e5": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -7886,6 +8529,20 @@
       }
     ]
   },
+  "9f7d5e1c-bf5b-4ab9-bd6e-2627b4d22b36": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Zada, Hedron Grinder",
+        "manaCost": "{3}{R}",
+        "typeLine": "Legendary Creature — Goblin Ally",
+        "oracleText": "Whenever you cast an instant or sorcery spell that targets only Zada, copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures.",
+        "power": "3",
+        "toughness": "3"
+      }
+    ]
+  },
   "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0": {
     "layout": "normal",
     "rarity": "rare",
@@ -7951,6 +8608,18 @@
         "oracleText": "At the beginning of each end step, if you gained 3 or more life this turn, draw a card.",
         "power": "2",
         "toughness": "3"
+      }
+    ]
+  },
+  "a1f3da21-af6d-450e-bf0b-985d158418e6": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Hardened Scales",
+        "manaCost": "{G}",
+        "typeLine": "Enchantment",
+        "oracleText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead."
       }
     ]
   },
@@ -8093,6 +8762,18 @@
         "manaCost": "{2}{G}",
         "typeLine": "Enchantment",
         "oracleText": "At the beginning of your upkeep, you may mill two cards. (You may put the top two cards of your library into your graveyard.)\nWhenever one or more creature cards are put into your graveyard from anywhere during your turn, create a 1/1 green Insect creature token. This ability triggers only once each turn."
+      }
+    ]
+  },
+  "a4580a1d-141e-449b-9018-e0258130634b": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Mikokoro, Center of the Sea",
+        "manaCost": "",
+        "typeLine": "Legendary Land",
+        "oracleText": "{T}: Add {C}.\n{2}, {T}: Each player draws a card."
       }
     ]
   },
@@ -8416,6 +9097,20 @@
       }
     ]
   },
+  "aa704b26-729a-4d0f-b92d-56aadb1e20b9": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Dockworker Drone",
+        "manaCost": "{1}{W}",
+        "typeLine": "Artifact Creature — Robot",
+        "oracleText": "This creature enters with a +1/+1 counter on it.\nWhen this creature dies, put its counters on target creature you control.",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
   "aa959340-c869-4caa-92c7-572bd8d23eef": {
     "layout": "normal",
     "rarity": "rare",
@@ -8572,6 +9267,18 @@
         "oracleText": "{2}, Exile a nonland card from your hand: Put four time counters on the exiled card. If it doesn't have suspend, it gains suspend. (At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost. If it's a creature, it has haste.)",
         "power": "2",
         "toughness": "2"
+      }
+    ]
+  },
+  "ad44cf74-b717-48fb-9fa2-77512024d76a": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Mind Rot",
+        "manaCost": "{2}{B}",
+        "typeLine": "Sorcery",
+        "oracleText": "Target player discards two cards."
       }
     ]
   },
@@ -8970,6 +9677,20 @@
       }
     ]
   },
+  "b817bc56-9b4d-4c50-bafa-3c652b99578f": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Ulamog, the Infinite Gyre",
+        "manaCost": "{11}",
+        "typeLine": "Legendary Creature — Eldrazi",
+        "oracleText": "When you cast this spell, destroy target permanent.\nIndestructible\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Ulamog is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+        "power": "10",
+        "toughness": "10"
+      }
+    ]
+  },
   "b828ba28-e98d-498b-9ab4-d4aa7143e407": {
     "layout": "normal",
     "rarity": "mythic",
@@ -9039,6 +9760,18 @@
         "oracleText": "Flying, first strike, vigilance, trample\nAt the beginning of each combat, until end of turn, each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, vigilance, and partner.\nPartner",
         "power": "6",
         "toughness": "6"
+      }
+    ]
+  },
+  "ba0082fb-2d4c-489e-8140-93a6fa693fd0": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Lazotep Plating",
+        "manaCost": "{1}{U}",
+        "typeLine": "Instant",
+        "oracleText": "Amass Zombies 1. (Put a +1/+1 counter on an Army you control. It's also a Zombie. If you don't control an Army, create a 0/0 black Zombie Army creature token first.)\nYou and permanents you control gain hexproof until end of turn. (You and they can't be the targets of spells or abilities your opponents control.)"
       }
     ]
   },
@@ -9536,6 +10269,18 @@
       }
     ]
   },
+  "c505d304-9428-4532-87a2-167c69f16969": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Pox Plague",
+        "manaCost": "{B}{B}{B}{B}{B}",
+        "typeLine": "Sorcery",
+        "oracleText": "Each player loses half their life, then discards half the cards in their hand, then sacrifices half the permanents they control of their choice. Round down each time."
+      }
+    ]
+  },
   "c5ab6dc9-34af-434f-ae8e-b2389ee6c5ae": {
     "layout": "normal",
     "rarity": "rare",
@@ -9588,6 +10333,20 @@
       }
     ]
   },
+  "c739e180-2f14-41ed-8e7e-50b7df985f35": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Rabbit Battery",
+        "manaCost": "{R}",
+        "typeLine": "Artifact Creature — Equipment Rabbit",
+        "oracleText": "Haste\nEquipped creature gets +1/+1 and has haste.\nReconfigure {R} ({R}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
   "c73a9939-0742-4919-94d6-c3b537697f17": {
     "layout": "normal",
     "rarity": "mythic",
@@ -9599,6 +10358,20 @@
         "oracleText": "Flying, vigilance\nThe first card you foretell each turn costs {0} to foretell.\nWhenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, create a 1/1 white Spirit creature token with flying.",
         "power": "2",
         "toughness": "3"
+      }
+    ]
+  },
+  "c749f23c-40c0-4159-b84c-a70cbb062c14": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Grand Abolisher",
+        "manaCost": "{W}{W}",
+        "typeLine": "Creature — Human Cleric",
+        "oracleText": "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.",
+        "power": "2",
+        "toughness": "2"
       }
     ]
   },
@@ -9840,6 +10613,20 @@
       }
     ]
   },
+  "cb814e16-acf7-41d5-a357-1323dcc369f3": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Devoted Druid",
+        "manaCost": "{1}{G}",
+        "typeLine": "Creature — Elf Druid",
+        "oracleText": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.",
+        "power": "0",
+        "toughness": "2"
+      }
+    ]
+  },
   "cb8ec2e4-8223-4172-8f2c-37c918a573fa": {
     "layout": "normal",
     "rarity": "rare",
@@ -9849,6 +10636,20 @@
         "manaCost": "",
         "typeLine": "Land",
         "oracleText": "{T}: Add {C}.\n{T}: Each player gains control of all creatures they own."
+      }
+    ]
+  },
+  "cb9994b9-924b-4e10-9075-9cfbec88f2bf": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Luminarch Aspirant",
+        "manaCost": "{1}{W}",
+        "typeLine": "Creature — Human Cleric",
+        "oracleText": "At the beginning of combat on your turn, put a +1/+1 counter on target creature you control.",
+        "power": "1",
+        "toughness": "1"
       }
     ]
   },
@@ -10258,6 +11059,18 @@
       }
     ]
   },
+  "d55f6c70-321f-4fb4-bd33-0850ae1a7c36": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Narset's Reversal",
+        "manaCost": "{U}{U}",
+        "typeLine": "Instant",
+        "oracleText": "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets for the copy."
+      }
+    ]
+  },
   "d599a38c-7719-443e-bb59-55bd43a8fee6": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -10604,6 +11417,18 @@
       }
     ]
   },
+  "dc1c0e8c-d0c1-445c-968f-7dec91e5d5fc": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Relentless Assault",
+        "manaCost": "{2}{R}{R}",
+        "typeLine": "Sorcery",
+        "oracleText": "Untap all creatures that attacked this turn. After this main phase, there is an additional combat phase followed by an additional main phase."
+      }
+    ]
+  },
   "dc4a4996-108a-4aac-850f-2d9f76403446": {
     "layout": "normal",
     "rarity": "common",
@@ -10679,6 +11504,20 @@
         "oracleText": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
         "power": "2",
         "toughness": "2"
+      }
+    ]
+  },
+  "de23275e-e9c1-4151-aed8-f79ead03d5d4": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Adriana, Captain of the Guard",
+        "manaCost": "{3}{R}{W}",
+        "typeLine": "Legendary Creature — Human Knight",
+        "oracleText": "Melee (Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)\nOther creatures you control have melee. (If a creature has multiple instances of melee, each triggers separately.)",
+        "power": "4",
+        "toughness": "4"
       }
     ]
   },
@@ -10829,6 +11668,20 @@
         "oracleText": "Companion — Your starting deck contains at least twenty cards more than the minimum deck size. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nFlying\nWhen Yorion enters, exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the beginning of the next end step.",
         "power": "4",
         "toughness": "5"
+      }
+    ]
+  },
+  "e1a2bd31-b800-47cd-8866-1b849a601b09": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Agate Instigator",
+        "manaCost": "{1}{R}",
+        "typeLine": "Creature — Lizard Rogue",
+        "oracleText": "Offspring {1}{R} (You may pay an additional {1}{R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nWhenever another creature you control enters, this creature deals 1 damage to each opponent.",
+        "power": "1",
+        "toughness": "3"
       }
     ]
   },
@@ -11052,6 +11905,18 @@
       }
     ]
   },
+  "e6bef0c4-3dfc-49a8-8fec-22b2570b704b": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Aftershock",
+        "manaCost": "{2}{R}{R}",
+        "typeLine": "Sorcery",
+        "oracleText": "Destroy target artifact, creature, or land. Aftershock deals 3 damage to you."
+      }
+    ]
+  },
   "e740ce2f-2134-473c-afa1-1b6d2d1e38ef": {
     "layout": "normal",
     "rarity": "common",
@@ -11109,6 +11974,18 @@
         "oracleText": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
         "power": "11",
         "toughness": "11"
+      }
+    ]
+  },
+  "e81da4a7-4b03-4107-b7d9-4b635faa615d": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Lich's Mirror",
+        "manaCost": "{5}",
+        "typeLine": "Artifact",
+        "oracleText": "If you would lose the game, instead shuffle your hand, your graveyard, and all permanents you own into your library, then draw seven cards and your life total becomes 20."
       }
     ]
   },
@@ -11541,6 +12418,20 @@
       }
     ]
   },
+  "f1352a81-6fd5-4c4d-ada4-b81d3a9f74c0": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Dagger Caster",
+        "manaCost": "{3}{R}",
+        "typeLine": "Creature — Lizard Rogue",
+        "oracleText": "When this creature enters, it deals 1 damage to each opponent and 1 damage to each creature your opponents control.",
+        "power": "2",
+        "toughness": "3"
+      }
+    ]
+  },
   "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786": {
     "layout": "normal",
     "rarity": "rare",
@@ -11659,6 +12550,18 @@
       }
     ]
   },
+  "f3f01fe8-0a2c-4afa-94d2-268d27c0d252": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Extinction",
+        "manaCost": "{4}{B}",
+        "typeLine": "Sorcery",
+        "oracleText": "Destroy all creatures of the creature type of your choice."
+      }
+    ]
+  },
   "f434e266-d9d6-4058-96ff-a1bd4029d8dc": {
     "layout": "normal",
     "rarity": "rare",
@@ -11669,6 +12572,20 @@
         "typeLine": "Artifact — Vehicle",
         "oracleText": "You may have this Vehicle enter as a copy of a creature an opponent controls, except it's a Vehicle artifact with crew 3 and it loses all other card types.\nCrew 3",
         "power": "3",
+        "toughness": "1"
+      }
+    ]
+  },
+  "f47e4c56-0a0b-422d-bf3d-7a20ee289f15": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Bartolomé del Presidio",
+        "manaCost": "{W}{B}",
+        "typeLine": "Legendary Creature — Vampire Knight",
+        "oracleText": "Sacrifice another creature or artifact: Put a +1/+1 counter on Bartolomé del Presidio.",
+        "power": "2",
         "toughness": "1"
       }
     ]
@@ -12065,6 +12982,18 @@
       }
     ]
   },
+  "fb88fb3d-6a85-4bb1-b316-7f759b45a0fa": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "The Chain Veil",
+        "manaCost": "{4}",
+        "typeLine": "Legendary Artifact",
+        "oracleText": "At the beginning of your end step, if you didn't activate a loyalty ability of a planeswalker this turn, you lose 2 life.\n{4}, {T}: For each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn."
+      }
+    ]
+  },
   "fbb04a21-e513-4317-aac8-fa6df91c3438": {
     "layout": "normal",
     "rarity": "mythic",
@@ -12220,6 +13149,32 @@
         "manaCost": "{1}{B}{R}",
         "typeLine": "Enchantment",
         "oracleText": "All Goblins get +1/+1.\nAll Goblins are black and are Zombies in addition to their other creature types."
+      }
+    ]
+  },
+  "9da50130-3f83-4968-983c-7dcba257cf1b": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Basal Thrull",
+        "manaCost": "{B}{B}",
+        "typeLine": "Creature — Thrull",
+        "oracleText": "{T}, Sacrifice this creature: Add {B}{B}.",
+        "power": "1",
+        "toughness": "2"
+      }
+    ]
+  },
+  "481c3bfe-2293-447d-aa03-3ea6ed9321aa": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Ancestral Hot Dog Minotaur",
+        "manaCost": "",
+        "typeLine": "Stickers",
+        "oracleText": "{TK}{TK} — Afflict 2 (Whenever this creature becomes blocked, defending player loses 2 life.)\n{TK}{TK}{TK} — Flying\n{TK}{TK} — 1/4\n{TK}{TK}{TK}{TK}{TK} — 8/6"
       }
     ]
   }

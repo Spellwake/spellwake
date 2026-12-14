@@ -232,7 +232,12 @@ impl EffectWindow {
                     .into_iter()
                     .collect()
             }
-            DamageGroup::Opponents => self.combat_rules.opponents(participants, controller)?,
+            DamageGroup::Opponents => self
+                .combat_rules
+                .opponents(participants, controller)?
+                .into_iter()
+                .filter(|&p| !crate::variants::are_teammates(&self.seat_teams, controller, p))
+                .collect(),
             DamageGroup::Players | DamageGroup::CreaturesAndPlayers => participants.to_vec(),
             DamageGroup::FilteredAndPlayers { players, .. }
             | DamageGroup::AffectedPlayers(players) => {
@@ -3795,7 +3800,9 @@ impl EffectWindow {
                     return Ok(DamageProgressStep::ManaChoice(frame));
                 }
                 self.pending_work = match parent {
-                    ManaParent::Priority | ManaParent::Casting(_) => None,
+                    ManaParent::Priority
+                    | ManaParent::AbilityActivation
+                    | ManaParent::Casting(_) => None,
                     ManaParent::CombatPayment(cursor) => Some(PendingWork::Combat(*cursor)),
                     ManaParent::Recovery(frame, _) => {
                         Some(PendingWork::CastRecovery(Box::new(frame)))

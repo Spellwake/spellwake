@@ -502,7 +502,12 @@ fn has_additional_cast_cost_ir(program: &Program) -> bool {
         || program.conditional_cost.is_some()
 }
 
-fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Vec<LintHit> {
+fn run_static_ir_lints(
+    card: &InventoryCard,
+    program: &Program,
+    dbg: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Vec<LintHit> {
     let mut hits = Vec::new();
     let oracle_raw = combined_oracle_text(card);
     let oracle_lower = oracle_raw.to_ascii_lowercase();
@@ -1279,6 +1284,294 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         });
     }
 
+    // Collect every executable instruction slice across all sub-programs for body-scoped lints.
+    let mut body_slices: Vec<&[Instruction]> = Vec::new();
+    for prog in &all_programs {
+        if let ProgramKind::Spell(sp) = &prog.kind {
+            body_slices.push(&sp.body.instructions);
+            if let Some(modes) = &sp.modes {
+                if let Some(prefix) = &modes.prefix {
+                    body_slices.push(&prefix.instructions);
+                }
+                for body in &modes.additional {
+                    body_slices.push(&body.instructions);
+                }
+                if let Some(suffix) = &modes.suffix {
+                    body_slices.push(&suffix.instructions);
+                }
+            }
+        }
+        for ab in &prog.activated {
+            body_slices.push(&ab.body.instructions);
+        }
+        for tr in &prog.triggered {
+            body_slices.push(&tr.body.instructions);
+        }
+    }
+
+    // Lint 44 (Ratchet: "loses all other card types" without "abilities" must not remove abilities):
+    // Catches type-overwriting continuous effects (e.g. Swift Reconfiguration) that accidentally
+    // emitted AbilityRemoval::All or NonMana when Oracle text only strips card types, not abilities.
+    if (oracle_clean_lower.contains("loses all other card types")
+        || oracle_clean_lower.contains("lose all other card types"))
+        && !oracle_clean_lower.contains("types and abilities")
+        && !oracle_clean_lower.contains("loses all abilities")
+        && !oracle_clean_lower.contains("lose all abilities")
+        && !oracle_clean_lower.contains("loses all other abilities")
+        && !oracle_clean_lower.contains("lose all other abilities")
+        && !oracle_clean_lower.contains("with no abilities")
+        && (dbg.contains("ability_removal: Some(All)")
+            || dbg.contains("ability_removal: Some(NonMana)"))
+    {
+        hits.push(LintHit {
+            bug_tag: "loses_other_types_drops_abilities",
+            summary: "Oracle text says 'loses all other card types' without removing abilities, yet compiled IR emits AbilityRemoval::All or NonMana.".to_owned(),
+            ir_clue: "ability_removal: Some(All|NonMana) on type-only removal card".to_owned(),
+        });
+    }
+
+    // Lint 45 (Ratchet: BoundStat(Power|Toughness) must not read a DrawCards.bind_drawn binding):
+    // Catches cards like Momentous Fall / Life's Legacy where DrawCards overwrote the last-moved
+    // binding so a subsequent toughness/power read inspected the drawn cards instead of the creature.
+    let reads_drawn_as_pt = body_slices.iter().any(|insns| {
+        let drawn_ids: Vec<u16> = insns
+            .iter()
+            .filter_map(|ins| match ins {
+                Instruction::DrawCards(spec) => spec.bind_drawn.map(|b| b.0),
+                _ => None,
+            })
+            .collect();
+        if drawn_ids.is_empty() {
+            return false;
+        }
+        let body_dbg = format!("{insns:?}");
+        drawn_ids.iter().any(|id| {
+            let prefix = format!("BoundStat {{ binding: BindingId({id}), stat: ");
+            body_dbg.contains(&format!("{prefix}Power"))
+                || body_dbg.contains(&format!("{prefix}Toughness"))
+                || body_dbg.contains(&format!("{prefix}BasePower"))
+                || body_dbg.contains(&format!("{prefix}BaseToughness"))
+        })
+    });
+    if reads_drawn_as_pt {
+        hits.push(LintHit {
+            bug_tag: "bound_stat_reads_drawn_binding",
+            summary: "Body reads Power/Toughness via BoundStat from a BindingId produced by DrawCards.bind_drawn instead of the referenced creature.".to_owned(),
+            ir_clue: "BoundStat { binding: <DrawCards.bind_drawn>, stat: Power|Toughness }".to_owned(),
+        });
+    }
+
+    // Lint 46 (Ratchet: ImmediateCast with bind_succeeded: None followed by BoundBool BranchCondition):
+    // Catches "You may cast that card. If you don't, ..." (e.g. Chandra, Torch of Defiance) where
+    // ImmediateCast failed to bind its cast outcome so the branch checked an earlier Exile binding.
+    // Scans forward across pre-init ZoneOp(ZoneDest::None) instructions emitted by lower_if_previous.
+    let stale_cast_branch = body_slices.iter().any(|insns| {
+        insns.iter().enumerate().any(|(idx, ins)| {
+            let is_unbound_immediate_cast = matches!(
+                ins,
+                Instruction::StackOp(spec)
+                    if matches!(
+                        &spec.op,
+                        spellwake_engine::toolbox::StackOpKind::ImmediateCast(imm)
+                            if imm.bind_succeeded.is_none() && imm.bind_cast_as_spell.is_none()
+                    )
+            );
+            if !is_unbound_immediate_cast {
+                return false;
+            }
+            for next_ins in &insns[idx + 1..] {
+                match next_ins {
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::None
+                        ) =>
+                    {
+                        continue;
+                    }
+                    Instruction::BranchCondition { condition, .. } => {
+                        let cond_dbg = format!("{condition:?}");
+                        return cond_dbg.contains("BoundBool");
+                    }
+                    _ => return false,
+                }
+            }
+            false
+        })
+    });
+    if stale_cast_branch {
+        hits.push(LintHit {
+            bug_tag: "immediate_cast_branch_uses_stale_bool",
+            summary: "StackOp(ImmediateCast) leaves bind_succeeded: None before a BranchCondition testing BoundBool, causing the branch to test a prior instruction instead of whether the cast happened.".to_owned(),
+            ir_clue: "ImmediateCast { bind_succeeded: None } followed by BranchCondition(BoundBool)".to_owned(),
+        });
+    }
+
+    // Lint 47 (Ratchet: "from among those cards" after LookOnly/RevealOnly + Sacrifice/Destroy):
+    // Catches Birthing Ritual-style bodies where PromptChoice(BoundFiltered) references the
+    // sacrificed permanent's binding instead of the earlier LookOnly/RevealOnly card pool.
+    if oracle_clean_lower.contains("from among those cards")
+        || oracle_clean_lower.contains("from among them")
+    {
+        let binds_sac_instead_of_look = body_slices.iter().any(|insns| {
+            let mut look_ids: Vec<u16> = Vec::new();
+            let mut sac_ids: Vec<u16> = Vec::new();
+            for ins in *insns {
+                if let Instruction::ZoneOp(spec) = ins
+                    && let Some(b) = spec.bind_moved
+                {
+                    match &spec.destination {
+                        spellwake_engine::toolbox::ZoneDest::LookOnly { .. }
+                        | spellwake_engine::toolbox::ZoneDest::RevealOnly => {
+                            look_ids.push(b.0);
+                        }
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics:
+                                spellwake_engine::toolbox::GraveyardSemantics::Sacrifice
+                                | spellwake_engine::toolbox::GraveyardSemantics::Destroy { .. },
+                        } => {
+                            sac_ids.push(b.0);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if look_ids.is_empty() || sac_ids.is_empty() {
+                return false;
+            }
+            let body_dbg = format!("{insns:?}");
+            sac_ids.iter().any(|sid| {
+                !look_ids.contains(sid)
+                    && body_dbg.contains(&format!("BoundFiltered {{ binding: BindingId({sid})"))
+            })
+        });
+        if binds_sac_instead_of_look {
+            hits.push(LintHit {
+                bug_tag: "among_those_cards_bound_to_sacrifice_instead_of_look",
+                summary: "PromptChoice(BoundFiltered) for 'from among those cards' binds a Sacrifice/Destroy binding instead of the earlier LookOnly/RevealOnly card pool.".to_owned(),
+                ir_clue: "BoundFiltered referencing Sacrifice/Destroy bind_moved while LookOnly/RevealOnly exists".to_owned(),
+            });
+        }
+    }
+
+    // Lint 48 (Ratchet: canonical non-creature subtype shadowed by playtest/Un-set creature vocab):
+    // Catches unqualified subtype references like "for each Locus you control" (Trenchpost,
+    // Cloudpost, Glimmerpost) lowering to a CreatureTypeId when the same token exists in
+    // EXTRA_CREATURE_SUBTYPES (e.g. Swarm of Locus).
+    let face_type_tokens: Vec<Vec<String>> = card
+        .faces
+        .iter()
+        .filter_map(|f| f.type_line.as_deref())
+        .map(|tl| {
+            tl.to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '\'')
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .collect();
+    let shadowed_noncreature_subtype =
+        vocabulary
+            .members()
+            .iter()
+            .enumerate()
+            .find_map(|(ord, label)| {
+                let lower = label.to_ascii_lowercase();
+                let is_canonical_noncreature = matches!(
+                    lower.as_str(),
+                    "plains"
+                        | "island"
+                        | "swamp"
+                        | "mountain"
+                        | "forest"
+                        | "desert"
+                        | "dimension"
+                        | "gate"
+                        | "lair"
+                        | "locus"
+                        | "mine"
+                        | "power-plant"
+                        | "sphere"
+                        | "tower"
+                        | "urza's"
+                        | "cave"
+                        | "town"
+                        | "planet"
+                        | "attraction"
+                        | "blood"
+                        | "bobblehead"
+                        | "book"
+                        | "clue"
+                        | "communicator"
+                        | "contraption"
+                        | "equipment"
+                        | "food"
+                        | "fortification"
+                        | "gold"
+                        | "incubator"
+                        | "junk"
+                        | "lander"
+                        | "map"
+                        | "mutagen"
+                        | "powerstone"
+                        | "shard"
+                        | "spacecraft"
+                        | "treasure"
+                        | "vehicle"
+                        | "aura"
+                        | "background"
+                        | "plan"
+                        | "cartouche"
+                        | "case"
+                        | "class"
+                        | "curse"
+                        | "role"
+                        | "room"
+                        | "rune"
+                        | "saga"
+                        | "shrine"
+                        | "adventure"
+                        | "arcane"
+                        | "lesson"
+                        | "trap"
+                        | "omen"
+                )
+                    || spellwake_engine::program::PlaneswalkerSubtype::ALL
+                        .iter()
+                        .any(|pw| pw.label().eq_ignore_ascii_case(&lower));
+                if !is_canonical_noncreature {
+                    return None;
+                }
+                // Skip genuine playtest/Un-set creatures that intentionally carry that creature subtype
+                // on the same face (e.g. Swarm of Locus: "Creature — Insect Locus") or explicitly say
+                // "<sub_lower> creature".
+                let is_creature_face_with_sub = face_type_tokens.iter().any(|tokens| {
+                    tokens.iter().any(|t| t == "creature" || t == "kindred")
+                        && tokens.iter().any(|t| t == &lower)
+                });
+                let mentions_as_creature = oracle_clean_lower
+                    .contains(&format!("{lower} creature"))
+                    || oracle_clean_lower.contains(&format!("{lower} creatures"));
+                if is_creature_face_with_sub || mentions_as_creature {
+                    return None;
+                }
+                let needle = format!("CreatureTypeId {{ ordinal: {ord} }}");
+                if dbg.contains(&needle) {
+                    Some((label.as_str(), ord))
+                } else {
+                    None
+                }
+            });
+    if let Some((label, ord)) = shadowed_noncreature_subtype {
+        hits.push(LintHit {
+            bug_tag: "noncreature_subtype_shadowed_by_creature_vocab",
+            summary: format!(
+                "Canonical non-creature subtype '{label}' lowered as CreatureTypeId {{ ordinal: {ord} }} instead of its non-creature subtype."
+            ),
+            ir_clue: format!("CreatureTypeId {{ ordinal: {ord} }} for '{label}'"),
+        });
+    }
+
     hits
 }
 
@@ -1426,7 +1719,7 @@ fn run_triage(
                 summary.stage2_ok += 1;
                 let dbg = format!("{program:?}");
                 let tier = classify_complexity(card, Some(&dbg));
-                let hits = run_static_ir_lints(card, &program, &dbg);
+                let hits = run_static_ir_lints(card, &program, &dbg, &vocabulary);
                 (true, None, tier, hits)
             }
             Err(err_str) => {

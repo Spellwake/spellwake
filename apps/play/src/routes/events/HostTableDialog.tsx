@@ -1291,7 +1291,7 @@ export function HostTableDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Host Table"
+      title="Create table"
       className={s.hostModalDialog}
       actions={
         <div className={s.hostModalActions}>
@@ -1305,7 +1305,7 @@ export function HostTableDialog({
             disabled={!selectedProfile || missingCube || missingPack}
             onClick={handleSubmit}
           >
-            <span>Create Table</span>
+            <span>Create table</span>
             <ArrowRight size={15} aria-hidden="true" />
           </ActionButton>
         </div>

@@ -8070,8 +8070,11 @@ impl EffectWindow {
                                 semantics,
                                 crate::toolbox::GraveyardSemantics::Destroy { .. }
                             );
-                            let is_discard =
-                                matches!(semantics, crate::toolbox::GraveyardSemantics::Discard);
+                            let is_discard = matches!(
+                                semantics,
+                                crate::toolbox::GraveyardSemantics::Discard
+                                    | crate::toolbox::GraveyardSemantics::DiscardCost
+                            );
                             let mut moved_ids = Vec::with_capacity(targets.len());
                             let mut random_discarders = BTreeSet::new();
                             for id in targets {
@@ -8123,7 +8126,8 @@ impl EffectWindow {
                                             player: rep.controller,
                                         }
                                     }
-                                    crate::toolbox::GraveyardSemantics::Discard => {
+                                    crate::toolbox::GraveyardSemantics::Discard
+                                    | crate::toolbox::GraveyardSemantics::DiscardCost => {
                                         ZoneReason::Discard {
                                             player: discard_owner.unwrap_or(rep.affected_player),
                                         }

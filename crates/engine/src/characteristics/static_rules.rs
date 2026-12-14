@@ -3276,15 +3276,81 @@ impl StaticContinuousAbility {
                 }
                 _ => {}
             },
-            Self::Battlefield { parts, .. } => {
-                for part in &mut parts.0 {
-                    if let StaticPart::Color(
-                        super::ColorOperation::Add(super::StaticColorOperand::Literal(colors))
-                        | super::ColorOperation::Remove(super::StaticColorOperand::Literal(colors))
-                        | super::ColorOperation::Set(super::StaticColorOperand::Literal(colors)),
-                    ) = part
+            Self::Battlefield {
+                selector, parts, ..
+            } => {
+                match (&mut selector.color, from) {
+                    (super::ColorFilter::Has(c) | super::ColorFilter::Lacks(c), Some(f))
+                        if *c == f =>
                     {
-                        rewrite_color_set(colors);
+                        *c = to;
+                    }
+                    (super::ColorFilter::Has(c) | super::ColorFilter::Lacks(c), None) => {
+                        *c = to;
+                    }
+                    (super::ColorFilter::AnyOf(m) | super::ColorFilter::LacksAll(m), Some(f)) => {
+                        if (*m & f.bit()) != 0 {
+                            *m &= !f.bit();
+                            *m |= to.bit();
+                        }
+                    }
+                    (super::ColorFilter::AnyOf(m) | super::ColorFilter::LacksAll(m), None)
+                        if *m != 0 =>
+                    {
+                        *m = to.bit();
+                    }
+                    _ => {}
+                }
+                let rewrite_prot_kws = |kws: &mut BTreeSet<super::KeywordAbility>| {
+                    let prot_kw = |c: super::Color| match c {
+                        super::Color::White => super::KeywordAbility::ProtectionFromWhite,
+                        super::Color::Blue => super::KeywordAbility::ProtectionFromBlue,
+                        super::Color::Black => super::KeywordAbility::ProtectionFromBlack,
+                        super::Color::Red => super::KeywordAbility::ProtectionFromRed,
+                        super::Color::Green => super::KeywordAbility::ProtectionFromGreen,
+                    };
+                    match from {
+                        Some(f) => {
+                            if kws.remove(&prot_kw(f)) {
+                                kws.insert(prot_kw(to));
+                            }
+                        }
+                        None => {
+                            let mut any = false;
+                            for c in [
+                                super::Color::White,
+                                super::Color::Blue,
+                                super::Color::Black,
+                                super::Color::Red,
+                                super::Color::Green,
+                            ] {
+                                if c != to && kws.remove(&prot_kw(c)) {
+                                    any = true;
+                                }
+                            }
+                            if any {
+                                kws.insert(prot_kw(to));
+                            }
+                        }
+                    }
+                };
+                for part in &mut parts.0 {
+                    match part {
+                        StaticPart::Color(
+                            super::ColorOperation::Add(super::StaticColorOperand::Literal(colors))
+                            | super::ColorOperation::Remove(super::StaticColorOperand::Literal(
+                                colors,
+                            ))
+                            | super::ColorOperation::Set(super::StaticColorOperand::Literal(colors)),
+                        ) => {
+                            rewrite_color_set(colors);
+                        }
+                        StaticPart::Abilities(change) => {
+                            rewrite_prot_kws(&mut change.granted_keywords);
+                            rewrite_prot_kws(&mut change.removed_keywords);
+                            rewrite_prot_kws(&mut change.suppressed_keywords);
+                        }
+                        _ => {}
                     }
                 }
             }

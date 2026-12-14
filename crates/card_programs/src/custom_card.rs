@@ -733,6 +733,7 @@ fn validate_face_type_line(
     let mut has_land = false;
     let mut has_battle = false;
     let mut has_kindred = false;
+    let mut has_stickers = false;
 
     for word in left.split_whitespace() {
         match word {
@@ -745,6 +746,7 @@ fn validate_face_type_line(
             "Land" => has_land = true,
             "Battle" => has_battle = true,
             "Kindred" | "Tribal" => has_kindred = true,
+            "Stickers" => has_stickers = true,
             other => {
                 *metadata_valid = false;
                 diagnostics.push(CompileDiagnostic {
@@ -766,6 +768,7 @@ fn validate_face_type_line(
         && !has_instant_or_sorcery
         && !has_land
         && !has_battle
+        && !has_stickers
     {
         *metadata_valid = false;
         diagnostics.push(CompileDiagnostic {

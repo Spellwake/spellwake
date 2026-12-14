@@ -261,6 +261,8 @@ pub(super) fn validate_ability(
     if actions.is_empty() || ability.destination == ability.replace_with {
         return Err(DefinitionError::InvalidZoneReplacementDefinition);
     }
+    let is_discard_actions = actions == &BTreeSet::from([ZoneActionKind::EffectDiscard])
+        || actions == &BTreeSet::from([ZoneActionKind::EffectDiscard, ZoneActionKind::DiscardCost]);
     let discard_to_bf = ability.replace_with == PublicZoneDestination::Battlefield
         && matches!(
             ability.subject,
@@ -268,7 +270,7 @@ pub(super) fn validate_ability(
                 | ZoneReplacementSubject::SourceSelfDiscardByOpponent
         )
         && ability.destination == PublicZoneDestination::Graveyard
-        && actions == &BTreeSet::from([ZoneActionKind::EffectDiscard]);
+        && is_discard_actions;
     if ability.destination == PublicZoneDestination::Command
         || ability.replace_with == PublicZoneDestination::Command
         || (ability.replace_with == PublicZoneDestination::Library
@@ -278,7 +280,7 @@ pub(super) fn validate_ability(
                 && (ability.choice == ZoneReplacementChoice::Mandatory
                     || (ability.choice == ZoneReplacementChoice::OptionalAffectedPlayer
                         && ability.destination == PublicZoneDestination::Graveyard
-                        && actions == &BTreeSet::from([ZoneActionKind::EffectDiscard])))))
+                        && is_discard_actions))))
         || (ability.destination == PublicZoneDestination::Library
             && !actions.iter().all(|action| {
                 matches!(

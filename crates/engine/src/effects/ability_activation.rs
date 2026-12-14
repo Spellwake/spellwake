@@ -12,6 +12,23 @@ impl EffectWindow {
         restricted: &[crate::mana::RestrictedManaSpend],
         turn: Option<&TurnScheduler>,
     ) -> Result<AbilityActivationTransition, EffectError> {
+        self.activate_ability_on_turn_restricted_inner(
+            expected, actor, request, payment, restricted, turn, false,
+        )
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn activate_ability_on_turn_restricted_inner(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        request: ActivationRequest,
+        payment: Option<ManaPayment>,
+        restricted: &[crate::mana::RestrictedManaSpend],
+        turn: Option<&TurnScheduler>,
+        used_inline_mana_abilities: bool,
+    ) -> Result<AbilityActivationTransition, EffectError> {
         let ActivationRequest {
             granting_effect,
             chosen_x,
@@ -19,6 +36,87 @@ impl EffectWindow {
             ability,
             origin,
         } = request;
+        if let crate::activated::ActivationOrigin::WithManaAbilities {
+            inner,
+            mana_abilities,
+        } = origin
+        {
+            if !mana_abilities.is_empty() {
+                let mut staged = self.clone();
+                let mut pre_journal = RulesJournal::default();
+                let mut staged_expected = expected;
+                for activation in &mana_abilities {
+                    let (mut next, result, journal) = staged
+                        .begin_mana_with_parent(
+                            staged_expected,
+                            actor,
+                            activation.source,
+                            activation.ability,
+                            Some(super::ManaParent::AbilityActivation),
+                            ManaActivationChoices {
+                                payment: activation.payment.as_ref(),
+                                bundle: activation.bundle.as_ref(),
+                                cost_objects: Some(&activation.cost_objects),
+                                recipient: activation.recipient,
+                                restricted: Some(&activation.restricted_mana),
+                            },
+                        )?
+                        .into_parts();
+                    pre_journal.append(journal);
+                    match (result, activation.color) {
+                        (ManaActivationResult::Complete { .. }, None) => {}
+                        (ManaActivationResult::Pending { frame }, Some(color)) => {
+                            let (chosen, _, cj) = next
+                                .resume_mana_color(next.revision, &frame, actor, color)?
+                                .into_parts();
+                            next = chosen;
+                            pre_journal.append(cj);
+                        }
+                        _ => return Err(EffectError::InvalidCastResource),
+                    }
+                    staged_expected = next.revision;
+                    staged = next;
+                }
+                let (next_state, act_res, act_journal) = staged
+                    .activate_ability_on_turn_restricted_inner(
+                        staged_expected,
+                        actor,
+                        ActivationRequest {
+                            granting_effect,
+                            chosen_x,
+                            source,
+                            ability,
+                            origin: *inner,
+                        },
+                        payment,
+                        restricted,
+                        turn,
+                        true,
+                    )?
+                    .into_parts();
+                pre_journal.append(act_journal);
+                return Ok(AbilityActivationTransition::new(
+                    next_state,
+                    act_res,
+                    pre_journal,
+                ));
+            }
+            return self.activate_ability_on_turn_restricted_inner(
+                expected,
+                actor,
+                ActivationRequest {
+                    granting_effect,
+                    chosen_x,
+                    source,
+                    ability,
+                    origin: *inner,
+                },
+                payment,
+                restricted,
+                turn,
+                used_inline_mana_abilities,
+            );
+        }
         let target = match &origin {
             crate::activated::ActivationOrigin::Targeted(t) => Some(*t),
             crate::activated::ActivationOrigin::SelectedCost { target, .. } => *target,
@@ -453,7 +551,10 @@ impl EffectWindow {
                 | ActivationOrigin::Contributors(_)
                 | ActivationOrigin::Ninjutsu(_)
                 | ActivationOrigin::Cycling
-                | ActivationOrigin::Transmute => return Err(EffectError::TargetRequired),
+                | ActivationOrigin::Transmute
+                | ActivationOrigin::WithManaAbilities { .. } => {
+                    return Err(EffectError::TargetRequired);
+                }
             };
             Some(self.expand_fixed_clauses(&selected.body, targets, actor, &evaluated, current)?)
         } else {
@@ -666,7 +767,30 @@ impl EffectWindow {
             return Err(EffectError::ActivationConditionNotMet);
         }
         let is_loyalty = loyalty_cost.is_some() || variable_loyalty;
-        let is_mana_ability = selected.is_mana_ability(is_loyalty);
+        let cost_moves_library = extra_activation_costs
+            .iter()
+            .any(crate::activated::ExtraActivationCost::moves_library_cards)
+            || (granting_effect.is_none()
+                && current
+                    .printed_text
+                    .activation_tables
+                    .put_zone_costs
+                    .get(&ability)
+                    .is_some_and(|costs| {
+                        costs.iter().any(|pzc| {
+                            matches!(
+                                pzc.to_dest,
+                                crate::object_identity::ObjectDestination::LibraryTop
+                                    | crate::object_identity::ObjectDestination::LibraryBottom
+                                    | crate::object_identity::ObjectDestination::LibraryFromTop(_)
+                            )
+                        })
+                    }));
+        let is_mana_ability = if granting_effect.is_none() {
+            current.is_printed_activated_mana_ability(selected)
+        } else {
+            selected.is_mana_ability(is_loyalty) && !cost_moves_library
+        };
         let matches_category_filter = |kind: crate::program::ActivatedAbilityKindFilter| -> bool {
             use crate::program::ActivatedAbilityKindFilter;
             match kind {
@@ -3383,6 +3507,14 @@ impl EffectWindow {
             let spend = pay(&quoted)?;
             (quoted, spend, None)
         };
+        // CR 602.2b / CR 601.2g: A mana-ability activation window during ability activation is
+        // only granted when the total cost includes a mana payment.
+        if used_inline_mana_abilities
+            && !quoted.generic.is_positive()
+            && !quoted.required.values().any(RulesInteger::is_positive)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         if let [Instruction::MutateObject(spec)] = selected.body.instructions.as_slice()
             && self
                 .copiable_program(source)
@@ -3696,7 +3828,12 @@ impl EffectWindow {
         if let Some(x) = effective_x {
             next.window.set_chosen_x(entry, x.clone())?;
         }
-        let is_mana_ability_body = !is_loyalty && !body.requires_target() && body.could_add_mana();
+        let is_mana_ability_body = !is_loyalty
+            && !cost_moves_library
+            && !selected.source_cost.moves_library_cards()
+            && !body.requires_target()
+            && body.could_add_mana()
+            && !body.moves_library_cards();
         let mut payload = StackPayload::from_body(body, None);
         if let StackPayload::Instructions(value) = &mut payload {
             value.is_activated_mana_ability = is_mana_ability_body;

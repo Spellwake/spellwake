@@ -57,6 +57,9 @@ function cubeCardFromMetadata(meta: CardMetadata): CubeCard {
     promoTypes: facts.promoTypes ?? null,
     setCode: meta.setCode ?? null,
     collectorNumber: parseCardCharacteristics(meta).collectorNumber ?? null,
+    ...(facts.isUniversesBeyond != null
+      ? { isUniversesBeyond: facts.isUniversesBeyond }
+      : {}),
   };
 }
 
@@ -334,6 +337,7 @@ export function CubeBuilderRoute(): ReactElement {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchColor, setSearchColor] = useState<MtgColorFilterValue>("All");
   const [searchType, setSearchType] = useState("All");
+  const [includeUniversesBeyond, setIncludeUniversesBeyond] = useState(true);
   const trimmedQuery = searchQuery.trim();
   const hasSearchQuery = trimmedQuery.length >= MIN_SEARCH_CHARS;
   const debouncedQuery = useDebouncedValue(
@@ -401,6 +405,7 @@ export function CubeBuilderRoute(): ReactElement {
     const q = debouncedQuery.toLowerCase();
     if (q.length === 0) return [];
     const matchesFilters = (card: CubeCard): boolean =>
+      (includeUniversesBeyond || card.isUniversesBeyond !== true) &&
       matchesBuilderColorFilter(
         {
           colors: card.colors as ("W" | "U" | "B" | "R" | "G")[],
@@ -433,6 +438,12 @@ export function CubeBuilderRoute(): ReactElement {
           promoTypes: primary.promoTypes ?? null,
           setCode: primary.setCode ?? null,
           collectorNumber: primary.number ?? null,
+          ...((primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond) != null
+            ? {
+                isUniversesBeyond:
+                  primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond,
+              }
+            : {}),
         });
       }
       if (matchesUnlimitedBasicQuery) {
@@ -472,6 +483,7 @@ export function CubeBuilderRoute(): ReactElement {
     richSearch.data,
     searchColor,
     searchType,
+    includeUniversesBeyond,
   ]);
 
   const entryDefinitionIds = useMemo(() => {
@@ -803,6 +815,8 @@ export function CubeBuilderRoute(): ReactElement {
         setColor: setSearchColor,
         type: searchType,
         setType: setSearchType,
+        includeUniversesBeyond,
+        setIncludeUniversesBeyond,
         state: searchState(),
         results: searchResults,
       },
@@ -824,6 +838,7 @@ export function CubeBuilderRoute(): ReactElement {
     trimmedQuery,
     searchColor,
     searchType,
+    includeUniversesBeyond,
     debouncedQuery,
     isCollectionCube,
     collectionCards.status,
