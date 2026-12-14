@@ -12,6 +12,7 @@ import {
   CARD_HEIGHT,
   CARD_WIDTH,
   renderCardFrameSvg,
+  resolveCollectorIcon,
   type CardFaceFrameInput,
   type CardFrameRenderInput,
 } from "./card-frame-svg";
@@ -184,6 +185,18 @@ async function inlineArtUrl(url: string | null | undefined): Promise<string | nu
   });
 }
 
+/** Portrait uploads may already include the bleed, unlike landscape art crops. */
+async function inlinePrimaryArt(input: CardFaceFrameInput) {
+  const artUrl = await inlineArtUrl(input.face.artUrl);
+  const style = input.frameStyle;
+  if (artUrl?.startsWith("data:") && input.face.artAspectRatio == null &&
+      (style === "borderless" || style === "extended" || style === "full_art" || input.layout === "token")) {
+    const art = await loadImage(artUrl);
+    return { ...input.face, artUrl, artAspectRatio: art.naturalWidth / art.naturalHeight };
+  }
+  return { ...input.face, artUrl };
+}
+
 async function resolveCompositedLayer(
   input: CardFaceFrameInput,
   frameAssetBaseUrl?: string,
@@ -223,28 +236,21 @@ async function resolveInlineArtInput(
     return { ...input, artUrl, embeddedFontCss };
   }
   const [faceArt, secondaryArt, composited, embeddedFontCss, copyrightIconUrl] = await Promise.all([
-    inlineArtUrl(input.face.artUrl),
+    inlinePrimaryArt(input),
     input.secondaryFace ? inlineArtUrl(input.secondaryFace.artUrl) : Promise.resolve(null),
     resolveCompositedLayer(input, frameAssetBaseUrl),
     input.embeddedFontCss !== undefined
       ? Promise.resolve(input.embeddedFontCss)
       : loadEmbeddedFontCss(fontBaseUrl),
-    inlineStaticAssetUrl(input.collector?.copyrightIconUrl),
+    inlineStaticAssetUrl(resolveCollectorIcon(input.collector)),
   ]);
   return {
     ...input,
     compositedFrameUrl: composited.compositedFrameUrl,
     compositedFrameGeometry: composited.compositedFrameGeometry,
     embeddedFontCss,
-    ...(input.collector
-      ? {
-          collector: {
-            ...input.collector,
-            copyrightIconUrl,
-          },
-        }
-      : {}),
-    face: { ...input.face, artUrl: faceArt },
+    collector: { ...input.collector, copyrightIconUrl },
+    face: faceArt,
     ...(input.secondaryFace
       ? { secondaryFace: { ...input.secondaryFace, artUrl: secondaryArt } }
       : {}),
@@ -275,7 +281,7 @@ export async function renderCardFrameToCanvas(
     const spec = resolveCardFrameSpec(input);
     const [faceArt, secondaryArt, frameCanvas, fontRules, copyrightIconUrl] =
       await Promise.all([
-        inlineArtUrl(input.face.artUrl),
+        inlinePrimaryArt(input),
         input.secondaryFace
           ? inlineArtUrl(input.secondaryFace.artUrl)
           : Promise.resolve(null),
@@ -288,7 +294,7 @@ export async function renderCardFrameToCanvas(
         input.embeddedFontCss !== undefined
           ? Promise.resolve(null)
           : loadEmbeddedFontRules(options.fontBaseUrl),
-        inlineStaticAssetUrl(input.collector?.copyrightIconUrl),
+        inlineStaticAssetUrl(resolveCollectorIcon(input.collector)),
       ]);
 
     if (frameCanvas) {
@@ -297,15 +303,8 @@ export async function renderCardFrameToCanvas(
         compositedFrameUrl: FRAME_LAYER_SENTINEL,
         compositedFrameGeometry: spec.geometry,
         embeddedFontCss: null,
-        ...(input.collector
-          ? {
-              collector: {
-                ...input.collector,
-                copyrightIconUrl,
-              },
-            }
-          : {}),
-        face: { ...input.face, artUrl: faceArt },
+        collector: { ...input.collector, copyrightIconUrl },
+        face: faceArt,
         ...(input.secondaryFace
           ? { secondaryFace: { ...input.secondaryFace, artUrl: secondaryArt } }
           : {}),

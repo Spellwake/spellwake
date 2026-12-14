@@ -448,7 +448,7 @@ export interface ImportedPrintingSeed {
   layout?: CustomCardLayout;
   frameStyle?: CardFrameStyle;
   borderColor?: CardFrameBorder;
-  frameEffects?: CardFrameEffect[];
+  frameEffects?: (CardFrameEffect | "enchantment")[];
   securityStamp?: CardSecurityStamp;
   watermark?: CardWatermarkId | null;
   setCode?: string | null;
@@ -524,6 +524,10 @@ export function hydrateImportedPrintingAndSet(params: {
 
   const a0 = params.imported.faces[0]?.frameAccent ?? "auto";
   const a1 = params.imported.faces[1]?.frameAccent ?? "auto";
+  // Store the catalogue's enchantment marker as the creator's existing Nyx toggle.
+  const frameEffects = new Set(
+    params.imported.frameEffects?.map((effect) => effect === "enchantment" ? "nyxtouched" : effect),
+  );
   const rawArt0 = params.imported.faces[0]?.artUrl ?? null;
   const rawArt1 = params.imported.faces[1]?.artUrl ?? null;
 
@@ -552,9 +556,7 @@ export function hydrateImportedPrintingAndSet(params: {
     ...(params.imported.borderColor
       ? { borderColor: params.imported.borderColor }
       : {}),
-    ...(params.imported.frameEffects && params.imported.frameEffects.length > 0
-      ? { frameEffects: [...params.imported.frameEffects] }
-      : {}),
+    ...(frameEffects.size ? { frameEffects: [...frameEffects] } : {}),
     ...(params.imported.securityStamp
       ? { securityStamp: params.imported.securityStamp }
       : {}),

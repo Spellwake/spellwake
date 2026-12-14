@@ -307,6 +307,65 @@ function collectLayerAssetPaths(layers: readonly CompositorLayer[]): string[] {
 }
 
 /**
+ * The original border calibration stops short of the curved feet of
+ * portrait frames and misses the footer on rotated battle plates. Work
+ * only on the cached frame, before adding illustration or lettering.
+ */
+function matchBorderInk(ctx: CanvasRenderingContext2D, spec: ResolvedCardFrameSpec): void {
+  const battle = spec.layers[0]?.kind === "battle_landscape";
+  const legacy = spec.geometry.isRetroTypography;
+  // A single readback per cached stack. Leave all interior black bevels,
+  // translucent layers and the illustration opening untouched.
+  const y0 = legacy ? 0 : 1240;
+  const image = ctx.getImageData(0, y0, CARD_WIDTH, CARD_HEIGHT - y0);
+  const data = image.data;
+  let changed = false;
+  const tint = (y: number, x0: number, x1: number) => {
+    const row = (y - y0) * CARD_WIDTH;
+    for (let i = (row + x0) * 4; i < (row + x1) * 4; i += 4) {
+      if (data[i + 3]! < 240 || data[i]! > 12 || data[i + 1]! > 12 || data[i + 2]! > 12) continue;
+      data[i] = 20;
+      data[i + 1] = 18;
+      data[i + 2] = 14;
+      changed = true;
+    }
+  };
+  for (let y = y0; y < CARD_HEIGHT; y++) {
+    if (battle || (legacy ? y < 58 || y >= 1417 : y >= 1366)) {
+      tint(y, 0, CARD_WIDTH);
+    } else {
+      const side = legacy ? 58 : 72;
+      tint(y, 0, side);
+      tint(y, CARD_WIDTH - side, CARD_WIDTH);
+    }
+  }
+  if (changed) ctx.putImageData(image, 0, y0);
+}
+
+/** Older frames have square inner corners. Use the textured straight
+ * strips of the border instead of exposing a flat fill under an M15 rim. */
+function drawClassicBorder(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | HTMLCanvasElement,
+  inset: number,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(0, 0, CARD_WIDTH, CARD_HEIGHT, 50);
+  ctx.clip();
+  for (const right of [false, true]) {
+    const x = right ? CARD_WIDTH - inset : 0;
+    const y = right ? CARD_HEIGHT - inset : 0;
+    ctx.drawImage(img, right ? CARD_WIDTH - 32 : 2, 80, 30, CARD_HEIGHT - 160, x, 0, inset, CARD_HEIGHT);
+    ctx.drawImage(img, 80, right ? CARD_HEIGHT - 32 : 2, CARD_WIDTH - 160, 30, 0, y, CARD_WIDTH, inset);
+  }
+  ctx.strokeStyle = "#26201d";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(inset + 1, inset + 1, CARD_WIDTH - 2 * inset - 2, CARD_HEIGHT - 2 * inset - 2);
+  ctx.restore();
+}
+
+/**
  * Composite a resolved frame spec into a cached transparent-art-window
  * `HTMLCanvasElement` (1062x1482) without running a synchronous PNG data-URL
  * encode. Canvas callers should prefer this over `composeResolvedCardFrameUrl`.
@@ -328,9 +387,44 @@ export function composeResolvedCardFrameCanvas(
   const task = (async (): Promise<HTMLCanvasElement | null> => {
     const assetPaths = collectLayerAssetPaths(spec.layers);
     const loadedEntries = await Promise.all(
-      assetPaths.map(async (rel) => [rel, await loadFrameImage(`${baseUrl}/${rel}`)] as const),
+      assetPaths.map(async (rel) => {
+        let image = await loadFrameImage(`${baseUrl}/${rel}`);
+        // Older frame packs only have the narrow Nyx trim.
+        if (!image && rel.startsWith("nyx/sides/")) {
+          image = await loadFrameImage(`${baseUrl}/nyx/${rel.slice("nyx/sides/".length)}`);
+        }
+        return [rel, image] as const;
+      }),
     );
-    const images = new Map<string, HTMLImageElement | null>(loadedEntries);
+    const images = new Map<string, HTMLImageElement | HTMLCanvasElement | null>(loadedEntries);
+    for (const layer of spec.layers) {
+      if (layer.kind !== "image" || !layer.fallback || images.get(layer.asset)) continue;
+      const img = await loadFrameImage(`${baseUrl}/${layer.fallback.asset}`);
+      if (!img) continue;
+      const plate = createOffscreenCanvas(CARD_WIDTH, CARD_HEIGHT);
+      const target = plate?.getContext("2d");
+      if (!target || !plate) return null;
+      target.drawImage(img, ...layer.fallback.rect);
+      images.set(layer.asset, plate);
+    }
+    // Only a three-ability borderless master is available. Move its type
+    // bar up and extend the straight rails for a four-ability panel.
+    if (spec.layout === "planeswalker" && (spec.style === "borderless" || spec.style === "full_art")) {
+      const lift = 926 - spec.geometry.rulesRect[1];
+      for (const [asset, img] of loadedEntries) {
+        if (!lift || !img || !asset.startsWith("planeswalker/borderless/")) continue;
+        const plate = createOffscreenCanvas(CARD_WIDTH, CARD_HEIGHT);
+        const target = plate?.getContext("2d");
+        if (!target || !plate) return null;
+        const strip = (y: number, h: number, destY: number, destH: number) =>
+          target.drawImage(img, 0, y, CARD_WIDTH, h, 0, destY, CARD_WIDTH, destH);
+        strip(0, 200, 0, 200);
+        strip(800, 200, 800 - lift, 200);
+        strip(1000, 200, 1000 - lift, 200 + lift);
+        strip(1200, CARD_HEIGHT - 1200, 1200, CARD_HEIGHT - 1200);
+        images.set(asset, plate);
+      }
+    }
 
     // Require at least the primary base layer to avoid rendering a broken partial stack.
     const firstLayer = spec.layers[0];
@@ -374,11 +468,22 @@ export function composeResolvedCardFrameCanvas(
       if (layer.kind === "image") {
         const img = images.get(layer.asset);
         if (!img) continue;
+        if ((spec.geometry.isRetroTypography || spec.style === "modern_2003") && layer.asset.startsWith("borders/")) {
+          drawClassicBorder(ctx, img, spec.style === "modern_2003" ? 50 : 59);
+          continue;
+        }
         const [dx, dy, dw, dh] = layer.rect ?? [0, 0, CARD_WIDTH, CARD_HEIGHT];
         const alpha = layer.opacity ?? 1;
         const rot = layer.rotationDeg ?? 0;
         const regionImg = layer.regionMask ? images.get(layer.regionMask) : null;
-        if (regionImg) {
+        if (layer.regions) {
+          ctx.save();
+          ctx.beginPath();
+          for (const [x, y, w, h] of layer.regions) ctx.roundRect(x, y, w, h, 22);
+          ctx.clip();
+          ctx.drawImage(img, 0, 0, CARD_WIDTH, CARD_HEIGHT);
+          ctx.restore();
+        } else if (regionImg) {
           const maskedCanvas = createOffscreenCanvas(dw, dh);
           const mCtx = maskedCanvas?.getContext("2d");
           if (!maskedCanvas || !mCtx) continue;
@@ -403,6 +508,15 @@ export function composeResolvedCardFrameCanvas(
           ctx.restore();
         } else {
           ctx.drawImage(img, dx, dy, dw, dh);
+        }
+        if (layer.tints && "naturalWidth" in img) {
+          ctx.save();
+          ctx.globalCompositeOperation = "source-atop";
+          for (const tint of layer.tints) {
+            ctx.fillStyle = tint.fill;
+            ctx.fillRect(...tint.rect);
+          }
+          ctx.restore();
         }
         continue;
       }
@@ -632,6 +746,12 @@ export function composeResolvedCardFrameCanvas(
       }
     }
 
+    // Borderless and white-border M15 frames still have a black collector
+    // strip. Only a classic nonblack rim replaces the entire footer.
+    const classicRim = spec.geometry.isRetroTypography || spec.style === "modern_2003";
+    if (!classicRim || spec.borderColor === "black") {
+      matchBorderInk(ctx, spec);
+    }
     return canvas;
   })().catch(() => null);
 
