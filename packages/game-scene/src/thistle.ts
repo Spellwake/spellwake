@@ -43,10 +43,10 @@ function station(point: T.Vector3, s: number) {
 
 async function resources(base: string) {
   const [data, ground] = await Promise.all([
-    readPetPart(base, "thistle", "model", 16397432),
+    readPetPart(base, "thistle", "model", 16771592),
     readPetPart(base, "thistle", "shadow", 512 * 512),
   ]);
-  const geometry = petGeometry(data, 232891, 201997),
+  const geometry = petGeometry(data, 237871, 208277),
     contact = contactTexture(ground, 512);
   const positions = geometry.getAttribute("position"),
     props = geometry.getAttribute("props");
@@ -222,7 +222,11 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     lighting*=1.-.93*crease*lidArea*smoothstep(.52,.83,lids);
  }
  outgoingLight*=lighting;
- outgoingLight+=vec3(.175,.112,.057)*velvet*fur*(.44+.56*B.z);
+ if(abs(F.y-.69)<.007){
+   float lip=.29+.71*velvet;
+   outgoingLight+=diffuseColor.rgb*(.34+.59*lip)*(.54+.46*B.x);
+ }
+ outgoingLight+=vec3(.31,.19,.083)*velvet*fur*(.44+.56*B.z);
  outgoingLight+=vec3(1.,.55,.147)*F.x*(.53+glint*1.37)*((F.z>3.5&&F.z<5.5)?1.-smoothstep(.1,.64,lids):1.);
  if(F.z==2. && p.y>1.72 && F.y<.7){
   float q=(p.y-1.695)-wave*1.135;

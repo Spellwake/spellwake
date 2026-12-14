@@ -21,13 +21,13 @@ export const opal = companion({
   scale: 1.08,
   pick: [0.974, 1.08, 1.03, 1.05],
   async load(base) {
-    const data = await loadParts(base, "opal", 116348, 219980, 16);
+    const data = await loadParts(base, "opal", 116910, 221104, 16);
     return {
       dispose: data.dispose,
       create(table) {
         const scene = new T.Group();
         const innerCamera = new T.PerspectiveCamera(29, 1, 0.04, 24);
-        const side = table ? 128 : 256;
+        const side = table ? 128 : 512;
         const contents = new T.Scene();
         contents.add(...petLights());
         contents.background = new T.Color(0.006, 0.084, 0.101);
@@ -81,21 +81,26 @@ export const opal = companion({
  vec2 uv=samplePos.xy/samplePos.w*.5+.5;
  vec2 k=uv-bend*(.025+.019*edge);
  vec3 inner=texture2D(textureIn,k).rgb;
- inner.r=texture2D(textureIn,k+.005*bend).r;
- inner.b=texture2D(textureIn,k-.005*bend).b;
- vec3 tea=mix(vec3(.008,.28,.265),vec3(.013,.65,.338),smoothstep(0.,1.63,y));
+ inner.r=texture2D(textureIn,k+.002*bend).r;
+ inner.b=texture2D(textureIn,k-.002*bend).b;
+ vec3 tea=mix(vec3(.023,.19,.36),vec3(.025,.72,.45),smoothstep(0.,1.63,y));
  float warp=sin(7.*W.x+4.*W.z+3.*W.y+tm*.8)+sin(7.*W.z-2.*W.x+3.*W.y-tm*.7);
  float vein=peak(warp,.113);
  float meniscus=peak(y-.116,.047)+.37*peak(y-.22,.041);
  float glow=.041+.104*(1.+warp*.35)+.42*meniscus+.11*pulse;
- vec3 c=inner*vec3(.88,1.,.93)+tea*glow;
+ vec3 c=inner*vec3(1.06,1.13,1.08)+tea*glow*.87;
  c+=vec3(.014,.215,.157)*peak(y-.093,.062)*(1.+warp*.32);
  c+=tea*(.27*pow(1.-abs(n.y),4.)*edge+.59*edge+.34*vein*edge);
  c=mix(c,vec3(.027,.219,.281)+.6*tea,edge*.38);
  float s=3.1*glint(r,vec3(-.55,.69,.63),145.)+1.47*glint(r,vec3(.8,.55,-.24),244.);
  s+=.19*glint(r,vec3(-.55,.73,.66),7.);
  s+=1.75*glint(r,vec3(-.21,.72,.664),365.)+.72*glint(r,vec3(-.71,.52,.32),83.);
- c+=vec3(.72,1.,.96)*s;
+ float film=dot(n,eye)*12.+warp*.42+1.3*y;
+ vec3 nacre=.5+.5*cos(film+vec3(0.,2.09,4.18));
+ c+=nacre*(.015+.29*edge)*(.53+.47*vein);
+ float web=peak(sin(7.*W.x+4.*W.z+warp*.49+tm*.5)+.54*cos(6.*W.z+5.*W.y-tm*.77),.14);
+ c+=vec3(.034,.26,.20)*web*(.23+.61*pulse)*(1.-smoothstep(.05,.67,y));
+ c+=vec3(.76,1.,.96)*s;
  c+=vec3(.19,.85,1.)*(.45*edge+.25*glint(r,vec3(-.27,.53,-.85),11.));
  c+=vec3(.22,.95,1.)*.18*peak(r.y-.34,.033)*smoothstep(.2,.71,r.z);
  c+=vec3(.59,1.,.74)*.109*peak(y-1.702,.032)*(.42+.58*max(0.,n.y));
@@ -118,7 +123,7 @@ export const opal = companion({
  vec3 n=normalize(N);
  float edge=1.-max(0.,dot(n,normalize(cameraPosition-W)));
  float s=pow(max(0.,dot(n,normalize(vec3(-.17,.59,.82)))),29.);
- gl_FragColor=vec4(vec3(.18,.83,.75)*edge+vec3(2.)*s,min(1.,.24+.66*edge+.86*s));}`,
+ gl_FragColor=vec4(vec3(.26,.95,.87)*edge+vec3(2.)*s,min(1.,.24+.66*edge+.86*s));}`,
         });
         const { parts, set } = model(contents, data, (i) =>
           i === 16 ? gel : i >= 10 ? bubble : inside,

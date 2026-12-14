@@ -23,10 +23,10 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
 // Gilt's Blackwell bake includes the hinge, clasp, handles, jaws and minted coins.
 async function resources(base: string) {
   const [model, ground] = await Promise.all([
-    readPetPart(base, "gilt", "model", 4348496),
+    readPetPart(base, "gilt", "model", 4476224),
     readPetPart(base, "gilt", "shadow", 512 * 512),
   ]);
-  const geometry = petGeometry(model, 54574, 89504),
+  const geometry = petGeometry(model, 56162, 92208),
     contact = contactTexture(ground, 512);
   return {
     geometry,
@@ -109,12 +109,14 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
  vec3 q=vec3(1.2*p.x,9.*p.y,9.*p.z);
  float swirl=noise3(q+noise3(.52*q)*1.52);
  float strand=sin(185.*(p.y+.42*p.z)+18.*swirl+2.*sin(p.x*3.)+2.*noise3(q*2.7));
+ float curl=swirl+.063*sin(p.x*8.+p.z);
+ float ring=sin(74.*p.y+10.*curl+4.*p.z);
  float scratch=pow(max(0.,1.-abs(strand)),4.);
  float streak=noise3(vec3(7.,118.,81.)*p);
  float patina=(1.-minted)*smoothstep(.62,.86,.36*noise3(p*7.)+.38*fleck+.26*grain);
  diffuseColor.rgb*=.78+.21*fleck+.18*grain;
- diffuseColor.rgb*=mix(1.,.55+.63*swirl+.39*streak-.42*scratch,timber);
- diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.142,.111),gold*patina*.77);
+ diffuseColor.rgb*=mix(1.,.53+.61*swirl+.33*streak-.29*scratch+.17*ring,timber);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.142,.111),gold*patina*.53);
  roughnessFactor=clamp(F.y+mix(.188,.048,minted)*(grain-.44)+.16*patina,.14,.94);`,
         )
         .replace(
@@ -139,7 +141,12 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
  float visibility=mix(smoothstep(.06,1.,B.x),1.,(.37*gape+.23)*moving+.33*gape*float(F.z<2.1)*smoothstep(.8,1.,p.y)*(1.-smoothstep(1.025,1.168,p.y)));
  outgoingLight*=mix(.136,1.,visibility)*(.8+.44*B.z+.04*fleck);
  outgoingLight*=1.-.46*imprint;
- outgoingLight+=vec3(.017,.736,.604)*F.x*(1.+gape);
+ outgoingLight+=vec3(.013,.67,.72)*F.x*(1.+gape);
+ if(F.x>.01){
+   float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+   outgoingLight+=vec3(.021,.75,.53)*F.x*(.5+3.*edge*edge);
+ }
+ outgoingLight+=vec3(.13,.055,.013)*gold*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.)*visibility;
  #include <opaque_fragment>`,
         );
   };

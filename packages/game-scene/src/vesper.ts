@@ -82,11 +82,15 @@ export const vesper = companion({
  outgoingLight*=.52+.43*B.x;
  if(F.z>1.5&&F.z<5.5){
    float sh=.5+.5*sin(8.*p.y+3.*abs(p.x)+7.*rim+time*2.2);
-   outgoingLight=mix(outgoingLight,c,.44)*(.54+.41*fleck);
+   float turn=dot(normal,normalize(vViewPosition));
+   float shift=.5+.5*cos(12.*turn+.87*time+abs(p.x)*4.-p.y*3.);
+   vec3 iridescence=mix(vec3(.093,.024,.269),vec3(.014,.185,.205),shift);
+   outgoingLight=mix(outgoingLight,c,.47)*(.58+.28*fleck);
+   outgoingLight+=iridescence*(.34+.66*sh)*(.31+.67*rim+min(.35,c.b));
    outgoingLight+=c*(F.x*1.12+.105+sh*.14)+vec3(.061,.15,.31)*rim+.029*sh*vec3(.21,1.,.87);
    diffuseColor.a=clamp(.77+.65*F.x+.19*rim,0.,1.);
  }else outgoingLight=outgoingLight*.69+c*F.x;
- outgoingLight+=vec3(.073,.71,.64)*g*1.9;
+ outgoingLight+=mix(vec3(.13,.88,.86),vec3(.79,.43,1.),fleck)*g*1.9;
  #include <opaque_fragment>`,
             );
         };
