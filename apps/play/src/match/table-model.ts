@@ -142,6 +142,11 @@ const MAT_HEIGHT = 14;
 const SLEEVE_WIDTH = 2.62;
 const SLEEVE_HEIGHT = 3.65;
 const ROW_OFFSET = MAT_HEIGHT / 2 - SLEEVE_HEIGHT * 0.75;
+// Seat-local back corner, mirrored across the table. Leave a small inset so
+// the pile edges sit inside the mat even with the library at full height.
+const GRAVEYARD_X = -MAT_WIDTH / 2 + SLEEVE_WIDTH / 2 + 0.36;
+const LIBRARY_X = GRAVEYARD_X + SLEEVE_WIDTH + 0.3;
+const PILE_Y = MAT_HEIGHT / 2 - SLEEVE_HEIGHT / 2 - 0.36;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
 
@@ -316,8 +321,8 @@ function placeBoard(
       kind,
       seatId: board.seatId,
       object: pile?.at(-1) ?? null,
-      x: xAt(kind === "library" ? -6.76 : -9.87),
-      y: yAt(kind === "exile" ? 0 : ROW_OFFSET),
+      x: xAt(kind === "library" ? LIBRARY_X : GRAVEYARD_X),
+      y: yAt(kind === "exile" ? 0 : PILE_Y),
       width,
       rotate: 0,
       zone: "pile",
@@ -387,7 +392,7 @@ function placeBoard(
   // Only the front row shares a corner with the seat’s pet.
   row(rows.front, -ROW_OFFSET, -11.25, hasPet ? 7.5 : 11.25, 0, 0.39);
   row(rows.others, 0, -7.94, 11.25, 0, 0.31);
-  row(rows.lands, ROW_OFFSET, -5.03, 11.25, 2.75, 0.18);
+  row(rows.lands, ROW_OFFSET, LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42, 11.25, 2.75, 0.18);
 }
 
 /** Shared by physical zones and inspection. An authorized identity can still be face down. */

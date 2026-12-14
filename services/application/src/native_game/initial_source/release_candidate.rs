@@ -965,9 +965,49 @@ fn deterministic_uuid(seed: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-/// Emit a cryptographically verified Constructed `AdmissionManifest` (`spellwake-accepted-constructed-v2`)
-/// and matching PostgreSQL seed SQL for Standard (or multi-format 1v1 Ranked Collection BO1 & BO3)
-/// compiled from the live `DynamicCatalog` runtime.
+/// Table policies bind exactly one roster. Keep them out of the ranked queue's
+/// matchmaking configuration and let event admission select by mode and roster.
+fn standard_table_profiles(
+    format_id: Uuid,
+    rules_ref: &str,
+) -> impl Iterator<Item = (serde_json::Value, String)> {
+    ["collection", "open"].into_iter().flat_map(move |mode| {
+        [false, true].into_iter().map(move |has_ai| {
+            let roster = if has_ai { "ai" } else { "human" };
+            let key = format!("standard-{mode}-bo1-{roster}-v1");
+            let evidence = digest(format!("local-{key}/{format_id}/{rules_ref}").as_bytes());
+            let id = deterministic_uuid(evidence.as_str());
+            let revision = format!("{key}-{}", &evidence.hex()[..12]);
+            let controllers: &[&str] = if has_ai { &["human", "ai"] } else { &["human"] };
+            let profile = serde_json::json!({
+                "formatId": format_id,
+                "formatKey": "standard",
+                "profileId": id,
+                "profileRevision": revision,
+                "profileRules": rules_ref,
+                "profileEvidence": evidence.as_str(),
+                "tablePolicy": {
+                    "mode": mode,
+                    "structure": "bo1",
+                    "competitive": false,
+                    "controllers": controllers,
+                    "aiSeats": has_ai.then_some(1),
+                    "betweenGameSeconds": null
+                },
+                "minimumSeats": "2",
+                "seatCapacity": "2"
+            });
+            let row = format!(
+                "  ('{id}', 'duel_1v1', '{revision}', '{rules_ref}', 2, 2,\n   '{}', NULL, 'solo', 2, 2, 2, false, true, false, false, false, true)",
+                evidence.as_str()
+            );
+            (profile, row)
+        })
+    })
+}
+
+/// Emit a verified Constructed admission manifest and matching PostgreSQL seed
+/// for ranked profiles and unranked Standard BO1 tables from the live catalogue.
 /// # Errors
 /// Fails if any source artifact, input JSON, or output write fails.
 pub fn export_local_standard_admission(
@@ -1008,21 +1048,6 @@ pub fn export_local_standard_admission(
         .as_str()
         .to_owned();
     let program_manifest_ref = source.identity().as_str().to_owned();
-
-    let format_keys_sig: Vec<&str> = target_formats
-        .iter()
-        .map(|f| f.format_key.as_str())
-        .collect();
-    let release_seed_str = format!(
-        "local-constructed-ranked-v2/{kernel_ref}/{rules_ref}/{program_manifest_ref}/{}/{}",
-        input.legality_revision_id,
-        format_keys_sig.join(",")
-    );
-    let release_id = deterministic_uuid(&release_seed_str);
-    let release_ref = format!(
-        "local-ranked-{}",
-        &digest(release_seed_str.as_bytes()).hex()[..12]
-    );
 
     let mut manifest_profiles: Vec<serde_json::Value> = Vec::new();
     let mut profile_sql_rows: Vec<String> = Vec::new();
@@ -1128,6 +1153,12 @@ pub fn export_local_standard_admission(
                 serde_json::to_string(&mm_bo3)?,
             ));
         }
+        if key == "standard" && seats == 2 {
+            for (profile, row) in standard_table_profiles(fmt.format_id, &rules_ref) {
+                manifest_profiles.push(profile);
+                profile_sql_rows.push(row);
+            }
+        }
     }
 
     let only_standard = target_formats.len() == 1 && target_formats[0].format_key == "standard";
@@ -1171,6 +1202,19 @@ pub fn export_local_standard_admission(
         })
         .collect();
 
+    // A reused release ID would silently retain stale evidence under ON CONFLICT.
+    // Bind the exact profile policies and ordered definition/program pairs too.
+    let content = digest(&serde_json::to_vec(&(&manifest_profiles, &manifest_cards))?);
+    let release_seed = format!(
+        "local-constructed-v3/{kernel_ref}/{rules_ref}/{program_manifest_ref}/{}/{}",
+        input.legality_revision_id,
+        content.as_str()
+    );
+    let release_id = deterministic_uuid(&release_seed);
+    let release_ref = format!(
+        "local-ranked-{}",
+        &digest(release_seed.as_bytes()).hex()[..12]
+    );
     let manifest_json = serde_json::json!({
         "schema": "spellwake-accepted-constructed-v2",
         "releaseId": release_id,
@@ -1237,6 +1281,51 @@ mod tests {
 
     const FOREST: &str = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6";
     const BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
+
+    #[test]
+    fn standard_tables_pin_a_distinct_duel_for_each_mode_and_roster() {
+        use crate::{decks::PlayMode, rooms::configuration::MatchStructure};
+        let rules = digest(b"rules");
+        let rows: Vec<_> = standard_table_profiles(Uuid::new_v4(), rules.as_str()).collect();
+        assert_eq!(rows.len(), 4);
+        for (profile, sql) in &rows {
+            for field in [
+                "profileId",
+                "profileRevision",
+                "profileRules",
+                "profileEvidence",
+            ] {
+                assert!(sql.contains(profile[field].as_str().unwrap()));
+            }
+            assert!(sql.contains("NULL, 'solo'"));
+        }
+        let profiles: Vec<_> = rows.iter().map(|(profile, _)| profile).collect();
+        let bytes = serde_json::to_vec(&json!({
+            "schema": "spellwake-accepted-constructed-v2",
+            "releaseId": Uuid::new_v4(),
+            "legalityRevisionId": Uuid::new_v4(),
+            "profiles": profiles,
+            "cards": [{"oracleId": FOREST, "definitionRevisionId": Uuid::new_v4(),
+                       "program": rules.as_str(), "behaviorEvidence": rules.as_str()}]
+        }))
+        .unwrap();
+        let manifest = AdmissionManifest::from_bytes(&bytes, digest(&bytes).as_str()).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for mode in [PlayMode::Open, PlayMode::Collection] {
+            for ai in [false, true] {
+                let (id, structure) = manifest
+                    .select_profile_for_event("standard", mode, false, ai)
+                    .unwrap();
+                assert_eq!(structure, MatchStructure::Bo1);
+                assert!(seen.insert(id));
+                assert!(
+                    manifest
+                        .select_profile_for_event("standard", mode, true, ai)
+                        .is_none()
+                );
+            }
+        }
+    }
     fn row(id: &str, section: &str, qty: u64) -> Value {
         json!({"oracleRef":id,"section":section,"quantity":qty.to_string()})
     }

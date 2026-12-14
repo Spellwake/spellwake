@@ -1401,6 +1401,12 @@ export function useConnectedMatch(
           setCommandError("Spellwake couldn’t confirm that action.");
         } else {
           onAccepted?.();
+          // A concession may end this game before the match handoff completes.
+          // Read its result immediately, including when no new turn is issued.
+          // In multiplayer the game can continue with the viewer spectating.
+          if (finalAction.kind === "concede" && target.matchId) {
+            void readResult({ cancelRefetch: false });
+          }
         }
         // An unavailable response doesn't tell us whether the command committed.
         // Read back the authoritative state without replaying the action.
@@ -1415,7 +1421,7 @@ export function useConnectedMatch(
         setSending(false);
       }
     },
-    [owner, services, target, snapshot, commandPending, receiveSnapshot, autoTap],
+    [owner, services, target, snapshot, commandPending, receiveSnapshot, autoTap, readResult],
   );
 
   const sessionMatch = target

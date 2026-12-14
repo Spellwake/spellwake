@@ -222,6 +222,7 @@ pub struct ActorClient {
     http: HttpTransport,
     issuer: String,
     commander_pins: Option<(Uuid, Uuid)>,
+    constructed_pins: Option<(Uuid, Uuid)>,
 }
 impl ActorClient {
     pub fn new(config: ActorConfig) -> Result<Self, ActorError> {
@@ -235,6 +236,7 @@ impl ActorClient {
             .map_err(|_| ActorError::Configuration)?,
             issuer: config.issuer,
             commander_pins: None,
+            constructed_pins: None,
         })
     }
     pub fn resolve(&self, original_bearer: &str) -> Result<RequestActor, ActorError> {
@@ -1437,10 +1439,12 @@ impl ActorClient {
 
     /// Pass the game service's release to lobby preflight. These hints never
     /// authorize admission; reservation still verifies the trusted manifest.
-    pub(crate) fn with_commander_pins(
+    pub(crate) fn with_lobby_pins(
         mut self,
         manifest: Option<&crate::native_game::CommanderRelease>,
+        constructed: Option<&crate::native_game::AdmissionManifest>,
     ) -> Self {
+        self.constructed_pins = constructed.map(|m| (m.release_id(), m.legality_revision_id()));
         self.commander_pins = manifest.map(|m| (m.release_id, m.legality_revision_id));
         self
     }
@@ -1463,6 +1467,11 @@ impl ActorClient {
             request = request
                 .header("x-commander-release", release.to_string())
                 .header("x-commander-legality", legality.to_string());
+        }
+        if let Some((release, legality)) = self.constructed_pins {
+            request = request
+                .header("x-constructed-release", release.to_string())
+                .header("x-constructed-legality", legality.to_string());
         }
         let response = request
             .json(payload)
