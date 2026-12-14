@@ -45,7 +45,7 @@ const SUBJECT = makeUuid(1);
 const ACCOUNT = makeUuid(2);
 const SESSION_ID = makeUuid(3);
 const STANDARD = { id: makeUuid(10), key: "standard", name: "Standard" };
-const MATCH_ID = makeUuid(517);
+const MATCH_ID = makeUuid(602);
 const OWNER_TOKEN = "stand-in-qualify-3d-token";
 const APPEARANCE = {
   backId: "00000000-0000-4000-8000-000000000001",
@@ -62,7 +62,7 @@ const CONTEXT_ID = SNAPSHOT.basis.contextId;
 async function waitForTabletopDraw(page: Page): Promise<void> {
   await page.locator("[data-match-table][data-room-id]:not([inert])").waitFor({ timeout: 60_000 });
   const room = await page.locator("[data-match-table]").getAttribute("data-room-id");
-  assertCondition(room === "dragons-vault", "Expected The Dragon’s Vault, received " + room);
+  assertCondition(room === "moonveil-shrine", "Expected Moonveil Shrine, received " + room);
   await page.waitForFunction(
     () => {
       const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
