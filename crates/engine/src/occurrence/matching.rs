@@ -3194,7 +3194,10 @@ fn match_single_trigger_event(
                         }
                     }
                 }
-                AttackTriggerMode::OpponentsAtController { minimum } => {
+                AttackTriggerMode::OpponentsAtController {
+                    minimum,
+                    include_planeswalkers,
+                } => {
                     let min = usize::from(minimum);
                     if player_matches(
                         PlayerRelation::Opponent,
@@ -3203,7 +3206,11 @@ fn match_single_trigger_event(
                         after,
                     ) && selected
                         .iter()
-                        .filter(|attack| attack.defender == controller)
+                        .filter(|attack| {
+                            attack.defender == controller
+                                && (include_planeswalkers
+                                    || attack.defending_planeswalker.is_none())
+                        })
                         .take(min)
                         .count()
                         == min

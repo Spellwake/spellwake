@@ -3765,6 +3765,10 @@ fn lower_as_enters(
                             ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["1", "2", "3"])
                         }
+                        v2::CharacteristicKind::NumberRange { min: 2, max: 4, .. } => {
+                            ctx.has_entry_chosen_number = true;
+                            EntryTap::ChooseOptions(&["2", "3", "4"])
+                        }
                         v2::CharacteristicKind::BasicLandTypes(2) => EntryTap::ChooseOptions(
                             &spellwake_engine::land::BASIC_LAND_TYPE_PAIR_LABELS,
                         ),
@@ -3779,6 +3783,7 @@ fn lower_as_enters(
                         | v2::CharacteristicKind::LandCardName
                         | v2::CharacteristicKind::NonartifactNonlandCardName
                         | v2::CharacteristicKind::NumberInRange { .. }
+                        | v2::CharacteristicKind::NumberRange { .. }
                         | v2::CharacteristicKind::NumberAtLeast(_)
                         | v2::CharacteristicKind::NumberAtMost(_) => {
                             if try_lower_as_enters_body(&effects[i..], program, ctx)? {
@@ -6873,7 +6878,7 @@ fn lower_replacement_to_static_ability_inner(
                 {
                     return Ok(StaticContinuousAbility::Modifier {
                         id: ctx.alloc_static_id(),
-                        rule: StaticModifierRule::DoublePlacedCounters,
+                        rule: StaticModifierRule::DoubleActorPlacedCounters,
                     });
                 }
                 let players = match filter.controller {
@@ -11301,6 +11306,15 @@ fn try_lower_zone_replacement(
                     None
                 };
                 let base_f = cleaned_f.as_ref().unwrap_or(f);
+                if objects == ZoneObjectKind::Either
+                    && base_f.any_card
+                    && !base_f.any_card_or_token
+                    && !base_f.any_permanent
+                    && !base_f.any_spell
+                    && base_f.token.is_none()
+                {
+                    objects = ZoneObjectKind::Card;
+                }
                 if base_f.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD)
                     && exclude_from_zone.is_none()
                 {
@@ -11621,7 +11635,7 @@ fn try_lower_event_replacement_static(
                 Some(f) => Some(lower_object_filter(f, ctx)?),
             },
         },
-        v2::TriggerEvent::CounterPlaced { subject, kind } => {
+        v2::TriggerEvent::CounterPlaced { subject, kind, .. } => {
             let ek = match kind {
                 None | Some(v2::CounterKind::Any) => None,
                 Some(k) => Some(lower_counter_kind(k)?),

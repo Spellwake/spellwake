@@ -130,6 +130,9 @@ impl EffectWindow {
                             .iter()
                             .find(|candidate| candidate.id() == countered)
                             .and_then(|candidate| self.window.spell_object(candidate));
+                        let target_lki = target_card_id
+                            .and_then(|id| view.evaluated.get(id).cloned())
+                            .map(Box::new);
                         let target_mv = self.entry_spell_mana_value(countered);
                         {
                             let results = &mut self
@@ -139,6 +142,7 @@ impl EffectWindow {
                             results.counter_target_types = target_type_set;
                             results.counter_target_entry = Some(countered);
                             results.counter_target_card = target_card_id;
+                            results.counter_target_lki = target_lki;
                             results.counter_target_mana_value = target_mv;
                         }
                         if self.spell_cannot_be_countered_by(countered, Some(&entry))? {

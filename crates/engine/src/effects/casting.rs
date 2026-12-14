@@ -7401,6 +7401,9 @@ impl EffectWindow {
         if cast_for_madness {
             next.window.mark_cast_with_madness(entry);
         }
+        if via_escape {
+            next.window.mark_cast_with_escape(entry);
+        }
         if flash_extra_cost_active {
             next.window.mark_cast_with_flash_extra_cost(entry);
         }

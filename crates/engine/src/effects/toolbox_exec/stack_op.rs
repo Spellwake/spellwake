@@ -1823,11 +1823,70 @@ impl EffectWindow {
                 else {
                     continue;
                 };
+                let eval_discount_amount =
+                    |amount: &crate::characteristics::SpellDiscount, perm_obj: ObjectId| -> i64 {
+                        match amount {
+                            crate::characteristics::SpellDiscount::Fixed(n) => i64::from(n.get()),
+                            crate::characteristics::SpellDiscount::Dynamic(expr) => {
+                                let delta = if expr.is_world_evaluable() {
+                                    let ctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &evaluated.objects,
+                                        source: perm_obj,
+                                        controller: caster,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject: Some(card_id),
+                                        related_player: None,
+                                        defending_player: None,
+                                        mana: Some(&self.mana),
+                                    };
+                                    crate::characteristics::eval_world_value_expr(&ctx, expr)
+                                        .max(0.into())
+                                } else {
+                                    self.resolve_value_expr_with_source(
+                                        caster,
+                                        expr,
+                                        None,
+                                        Some(perm_obj),
+                                    )
+                                    .unwrap_or_else(|_| 0.into())
+                                    .max(0.into())
+                                };
+                                delta.to_usize().unwrap_or(0) as i64
+                            }
+                            crate::characteristics::SpellDiscount::SourcePlusOneCounters => {
+                                self.characteristics
+                                    .counters(perm_obj)
+                                    .plus_one
+                                    .to_usize()
+                                    .unwrap_or(0) as i64
+                            }
+                            crate::characteristics::SpellDiscount::PerExperienceCounter(n) => {
+                                let exp = self
+                                    .characteristics
+                                    .player_counter_count(
+                                        caster,
+                                        &crate::effects::CounterKind::Experience,
+                                    )
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                (exp as i64).saturating_mul(i64::from(n.get()))
+                            }
+                            _ => 0,
+                        }
+                    };
                 match modifier {
                     crate::characteristics::SpellCostModifier::Increase {
                         controller: ctrl_sel,
                         matching,
-                        amount: crate::characteristics::SpellDiscount::Fixed(n),
+                        amount,
                     } => {
                         let applies = match ctrl_sel {
                             crate::characteristics::ControllerSelector::Any => true,
@@ -1841,14 +1900,14 @@ impl EffectWindow {
                             _ => false,
                         };
                         if applies && matches_spell_filter(matching, perm, p_ctrl) {
-                            total_increase += i64::from(n.get());
+                            total_increase += eval_discount_amount(amount, perm.object);
                         }
                     }
                     crate::characteristics::SpellCostModifier::Discount {
                         any_player,
                         opponents_only,
                         matching,
-                        amount: crate::characteristics::SpellDiscount::Fixed(n),
+                        amount,
                     } => {
                         let applies = if *any_player {
                             true
@@ -1860,7 +1919,7 @@ impl EffectWindow {
                             p_ctrl == caster
                         };
                         if applies && matches_spell_filter(matching, perm, p_ctrl) {
-                            total_discount += i64::from(n.get());
+                            total_discount += eval_discount_amount(amount, perm.object);
                         }
                     }
                     _ => {}

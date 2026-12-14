@@ -9013,6 +9013,7 @@ fn temporary_static_allowed_in_context(
                 rule,
                 StaticModifierRule::DoubleCreatedTokens
                     | StaticModifierRule::DoublePlacedCounters
+                    | StaticModifierRule::DoubleActorPlacedCounters
                     | StaticModifierRule::OthersEnterWithCounters { .. }
                     | StaticModifierRule::OthersEnterWithCountersExpr { .. }
                     | StaticModifierRule::ModifyCounters { .. }
@@ -14137,7 +14138,13 @@ fn lower_cost_modifier_into_program(
             ));
         }
     };
-    let matching = lower_spell_filter(effective_subject, ctx)?;
+    let matching = if is_damping_sphere_scale {
+        let mut any_player_subject = effective_subject.clone();
+        any_player_subject.controller = None;
+        lower_spell_filter(&any_player_subject, ctx)?
+    } else {
+        lower_spell_filter(effective_subject, ctx)?
+    };
     let cond = lower_opt_static_cond(effective_cond, ctx)?;
 
     let modifier = if less {

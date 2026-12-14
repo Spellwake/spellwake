@@ -9751,7 +9751,8 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::PrintedCounterKind
                         | crate::toolbox::PromptDomain::YesNo { against: None, .. }
                         | crate::toolbox::PromptDomain::Text { .. }
-                        | crate::toolbox::PromptDomain::RandomOption { .. } => {}
+                        | crate::toolbox::PromptDomain::RandomOption { .. }
+                        | crate::toolbox::PromptDomain::RandomNumber { .. } => {}
                     }
                     for branch in &spec.option_branches {
                         if branch.target != BodyTarget::None {
@@ -11826,6 +11827,7 @@ impl ExecutableBody {
                         rule,
                         StaticModifierRule::DoubleCreatedTokens
                             | StaticModifierRule::DoublePlacedCounters
+                            | StaticModifierRule::DoubleActorPlacedCounters
                             | StaticModifierRule::AdditionalTrigger(_)
                             | StaticModifierRule::OthersEnterWithCounters { .. }
                             | StaticModifierRule::OthersEnterWithCountersExpr { .. }

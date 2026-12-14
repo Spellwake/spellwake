@@ -1886,6 +1886,9 @@ pub enum PowerAbilityContribution {
 pub enum StaticModifierRule {
     DoubleCreatedTokens,
     DoublePlacedCounters,
+    /// Double all counters placed by the controller on any permanent or player
+    /// (e.g., Innkeeper's Talent Level 3, Vorinclex, Monstrous Raider).
+    DoubleActorPlacedCounters,
     /// Controller's devotion to each color and combination of colors is increased by this amount (Altar of the Pantheon).
     DevotionBonus(u8),
     /// This permanent isn't legendary if it's a token (Aeve, Progenitor Ooze).
@@ -3136,6 +3139,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
+                        | StaticModifierRule::DoubleActorPlacedCounters
                         | StaticModifierRule::DoubleCreatedTokens
                         | StaticModifierRule::DevotionBonus(_)
                         | StaticModifierRule::NotLegendaryIfToken

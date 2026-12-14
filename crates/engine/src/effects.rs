@@ -1662,7 +1662,7 @@ pub struct EffectWindow {
     additional_steps: std::collections::VecDeque<crate::turn::Step>,
     additional_step_after_phase: bool,
     additional_step_resume: Option<crate::turn::Step>,
-    pending_turn_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
+    pending_turn_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope, bool)>,
     active_turn_controller: Option<(SeatId, SeatId, crate::toolbox::TurnControlScope)>,
     /// Resolution-scoped player controls: `(stack_entry_id, controlled_seat, controller_seat)`
     /// active strictly while `stack_entry_id` is the currently resolving entry (CR 718, Word of Command).
@@ -2484,6 +2484,7 @@ struct ResolutionResults {
     counter_target_types: BTreeSet<CardType>,
     counter_target_entry: Option<StackEntryId>,
     counter_target_card: Option<ObjectId>,
+    counter_target_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     counter_target_mana_value: Option<RulesInteger>,
     shuffled_source_owner: Option<SeatId>,
     destroyed_target_controller: Option<SeatId>,
@@ -2612,6 +2613,7 @@ impl Default for ResolutionResults {
             counter_target_types: BTreeSet::new(),
             counter_target_entry: None,
             counter_target_card: None,
+            counter_target_lki: None,
             counter_target_mana_value: None,
             shuffled_source_owner: None,
             destroyed_target_controller: None,
@@ -3232,6 +3234,12 @@ impl EffectWindow {
             .turns_started_by_seat
             .entry(active)
             .or_insert(1);
+        if self.characteristics.active_player_seat.is_none() {
+            self.characteristics.active_player_seat = Some(active);
+        }
+        if self.characteristics.starting_player_seat.is_none() {
+            self.characteristics.starting_player_seat = Some(active);
+        }
     }
 
     /// Expire all continuous effects, temporary rules, delayed event triggers, and timed combat/step
@@ -3763,7 +3771,7 @@ impl EffectWindow {
                 p.triggered.iter().any(|trigger|trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::SpellCast {filter,..} if filter.ordinal_this_turn.is_some())))
             )).then(BTreeMap::new),
             departed_attack_defenders:programs.values().any(|program| entry_counters::definition_or_token_matches(program,|definition|
-                definition.triggered.iter().any(|trigger|trigger.body.instructions.iter().any(|op| matches!(op, Instruction::MutateObject(spec) if matches!(spec.op, crate::toolbox::ObjectMutation::Myriad))) || trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::Attacks { mode: crate::program::AttackTriggerMode::OpponentsAtController { minimum: 2 } | crate::program::AttackTriggerMode::FirstThisTurn { highest_life: true }, .. })))
+                definition.triggered.iter().any(|trigger|trigger.body.instructions.iter().any(|op| matches!(op, Instruction::MutateObject(spec) if matches!(spec.op, crate::toolbox::ObjectMutation::Myriad))) || trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::Attacks { mode: crate::program::AttackTriggerMode::OpponentsAtController { minimum: 2, .. } | crate::program::AttackTriggerMode::FirstThisTurn { highest_life: true }, .. })))
                 || definition.continuous.iter().chain(definition.additional_battlefield_abilities.iter()).any(|ab| {
                     matches!(
                         ab,
@@ -7887,6 +7895,9 @@ impl EffectWindow {
         next.characteristics.activated_sources_this_turn.clear();
         next.characteristics
             .ability_resolutions_by_source_this_turn
+            .clear();
+        next.characteristics
+            .ability_resolutions_by_trigger_this_turn
             .clear();
         next.characteristics.players_dealt_damage_this_turn.clear();
         next.characteristics.eot_chosen_artists.clear();
@@ -12598,6 +12609,18 @@ impl EffectWindow {
                         .entry(source.id())
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    if let Some(def) = next
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| t.definition)
+                    {
+                        let tcount = next
+                            .characteristics
+                            .ability_resolutions_by_trigger_this_turn
+                            .entry((source.id(), def))
+                            .or_insert(0);
+                        *tcount = tcount.saturating_add(1);
+                    }
                 }
                 let mut results = ResolutionResults::default();
                 let mut exiled_target = None;
@@ -12843,6 +12866,18 @@ impl EffectWindow {
                 .entry(source.id())
                 .or_insert(0);
             *count = count.saturating_add(1);
+            if let Some(def) = next
+                .execution_bindings(entry.id())
+                .and_then(|b| b.trigger.as_ref())
+                .map(|t| t.definition)
+            {
+                let tcount = next
+                    .characteristics
+                    .ability_resolutions_by_trigger_this_turn
+                    .entry((source.id(), def))
+                    .or_insert(0);
+                *tcount = tcount.saturating_add(1);
+            }
         }
         next.apply_stack_spell_layer3_text_changes(&entry);
         let mut results = ResolutionResults::default();
@@ -20109,11 +20144,28 @@ impl EffectWindow {
                     }
                 }
                 RelationReference::Target => {
+                    let resolve_target_ref = |target: TargetRef| -> Option<&ObjectCharacteristics> {
+                        match target {
+                            TargetRef::Object(tid) => evaluated.get(tid),
+                            TargetRef::Stack(sid) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|se| se.id() == sid)
+                                .and_then(|se| self.window.spell_object(se))
+                                .and_then(|oid| evaluated.get(oid))
+                                .or_else(|| {
+                                    self.resolution_cursor()
+                                        .filter(|c| c.results.counter_target_entry == Some(sid))
+                                        .and_then(|c| c.results.counter_target_lki.as_deref())
+                                }),
+                            TargetRef::Player(_) => None,
+                        }
+                    };
                     if let Some(assessment) = self.window.target_assessment() {
                         for row in assessment.results() {
                             if row.legality == crate::targets::TargetLegality::Legal
-                                && let TargetRef::Object(tid) = row.choice.target
-                                && let Some(o) = evaluated.get(tid)
+                                && let Some(o) = resolve_target_ref(row.choice.target)
                             {
                                 refs.push(o);
                             }
@@ -20124,10 +20176,7 @@ impl EffectWindow {
                             .window
                             .resolving()
                             .and_then(|e| self.instruction_target(e).ok())
-                            .and_then(|t| match t.choice().target {
-                                TargetRef::Object(tid) => evaluated.get(tid),
-                                _ => None,
-                            })
+                            .and_then(|t| resolve_target_ref(t.choice().target))
                     {
                         refs.push(o);
                     }

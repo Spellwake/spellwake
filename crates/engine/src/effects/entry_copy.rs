@@ -1006,6 +1006,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
             kind,
             EventValueKind::KickerCount(_)
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::Bargained
                 | EventValueKind::CastDuringOwnMain
                 | EventValueKind::CastFromGraveyard

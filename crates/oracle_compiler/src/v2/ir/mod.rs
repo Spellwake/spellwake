@@ -732,8 +732,11 @@ pub enum ObjectMutation {
         from: Box<SubjectRef>,
         to: Box<SubjectRef>,
         kind: CounterKind,
-        /// Number of counters to move, or `None` to move all matching counters.
+        /// Number of counters to move, or `None` to move all matching counters (or any number when `any_number` is true).
         count: Option<ValueExpr>,
+        /// True for "move any number of [kind] counters from X onto Y" (e.g. Forgotten Ancient, Bioshift).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        any_number: bool,
     },
     DistributeCounters {
         kind: CounterKind,
@@ -1291,6 +1294,14 @@ pub enum CharacteristicKind {
     },
     NumberAtLeast(u8),
     NumberAtMost(u8),
+    /// Inclusive integer range, optionally chosen at random (e.g. Tibalt's Trickery:
+    /// "Choose 1, 2, or 3 at random").
+    NumberRange {
+        min: i32,
+        max: i32,
+        #[serde(default)]
+        random: bool,
+    },
     Artist,
     Watermark,
     Rarity,
@@ -5292,6 +5303,8 @@ pub enum TriggerEvent {
     PermanentSacrificed {
         player: PlayerRef,
         subject: SubjectRef,
+        #[serde(default)]
+        one_or_more: bool,
     },
     LifeChanged {
         player: PlayerRef,
@@ -5304,6 +5317,8 @@ pub enum TriggerEvent {
     CounterPlaced {
         subject: SubjectRef,
         kind: Option<CounterKind>,
+        #[serde(default)]
+        by_controller_only: bool,
     },
     CounterEvent {
         subject: SubjectRef,

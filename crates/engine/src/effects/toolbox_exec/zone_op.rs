@@ -3487,8 +3487,16 @@ impl EffectWindow {
                     });
                 }
             }
-            cur.results.last_action_lki = before_lki;
-            cur.results.last_action_snapshots = snapshots;
+            let is_first_append = spec
+                .bind_moved
+                .is_some_and(|slot| cur.env.objects(slot).is_empty());
+            if spec.append_bindings && !is_first_append {
+                cur.results.last_action_lki.extend(before_lki);
+                cur.results.last_action_snapshots.extend(snapshots);
+            } else {
+                cur.results.last_action_lki = before_lki;
+                cur.results.last_action_snapshots = snapshots;
+            }
             let first_bf_moved = if matches!(spec.destination, ZoneDest::Battlefield { .. }) {
                 moved_ids.first().copied()
             } else {

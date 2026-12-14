@@ -179,6 +179,10 @@ pub enum PromptDomain {
     /// Uniformly select one option at random from `labels` via the deterministic `EntropyTape`,
     /// binding `ExecValue::OptionIndex(idx)` into `bind_to` and recording `chosen_option_index`.
     RandomOption { labels: Vec<String> },
+    /// Uniformly select one integer at random from `values` via the deterministic `EntropyTape`,
+    /// binding `ExecValue::Int(val)` into `bind_to` and recording `chosen_number` (e.g.
+    /// "Choose 1, 2, or 3 at random").
+    RandomNumber { values: Vec<i32> },
 }
 
 /// English alphabet consonant labels (`Y` counts as a consonant per Unfinity rules).
@@ -375,7 +379,8 @@ impl PromptDomain {
             | Self::Letter { .. }
             | Self::PrintedCounterKind
             | Self::Text { .. }
-            | Self::RandomOption { .. } => false,
+            | Self::RandomOption { .. }
+            | Self::RandomNumber { .. } => false,
             Self::YesNo { against, .. } => {
                 against.as_ref().is_some_and(PlayerSelector::uses_target)
             }
@@ -485,6 +490,11 @@ impl PromptDomain {
             | Self::Text { .. } => {}
             Self::RandomOption { labels } => {
                 if labels.is_empty() || labels.len() > usize::from(u8::MAX) {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+            }
+            Self::RandomNumber { values } => {
+                if values.is_empty() || values.len() > usize::from(u8::MAX) {
                     return Err(DefinitionError::InvalidInstruction);
                 }
             }

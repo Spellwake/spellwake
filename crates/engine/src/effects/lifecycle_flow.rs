@@ -445,15 +445,87 @@ impl EffectWindow {
                 self.window.entries().iter().any(|e| e.id() == *eid)
                     || self.window.resolving().is_some_and(|r| r.id() == *eid)
             });
-        if let Some(pos) = self
-            .pending_turn_controls
-            .iter()
-            .rposition(|(controlled, _, scope)| {
-                *controlled == active && *scope == crate::toolbox::TurnControlScope::NextTurn
-            })
-        {
-            let entry = self.pending_turn_controls.remove(pos);
-            self.active_turn_controller = Some(entry);
+        let mut matched_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope, bool)> =
+            Vec::new();
+        let mut remaining_controls = Vec::with_capacity(self.pending_turn_controls.len());
+        for entry in self.pending_turn_controls.drain(..) {
+            if entry.0 == active && entry.2 == crate::toolbox::TurnControlScope::NextTurn {
+                matched_controls.push(entry);
+            } else {
+                remaining_controls.push(entry);
+            }
+        }
+        self.pending_turn_controls = remaining_controls;
+        if let Some(&(controlled, controller, scope, _)) = matched_controls.last() {
+            self.active_turn_controller = Some((controlled, controller, scope));
+            let extra_turns_to_add = matched_controls
+                .iter()
+                .filter(|(_, _, _, extra)| *extra)
+                .count();
+            if extra_turns_to_add > 0 {
+                let skip_extra_turn =
+                    self.evaluated_characteristics()
+                        .ok()
+                        .is_some_and(|current| {
+                            current.objects.values().any(|perm| {
+                                let Some(ctrl) = perm.controller else {
+                                    return false;
+                                };
+                                perm.zone == ObjectZone::Battlefield
+                                    && perm.has_battlefield_rule(|ab| {
+                                        matches!(
+                                            ab,
+                                            crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                                event: crate::characteristics::ReplaceableEvent::ExtraTurn {
+                                                    player: rel
+                                                },
+                                                action: crate::characteristics::StaticReplacementAction::Skip,
+                                                ..
+                                            } if match rel {
+                                                crate::program::AffectedPlayers::One(
+                                                    crate::program::ResolvingPlayer::Controller,
+                                                ) => active == ctrl,
+                                                crate::program::AffectedPlayers::EachOtherPlayer => {
+                                                    active != ctrl
+                                                }
+                                                crate::program::AffectedPlayers::EachOpponent => {
+                                                    !crate::variants::are_teammates(
+                                                        &self.seat_teams,
+                                                        ctrl,
+                                                        active,
+                                                    )
+                                                }
+                                                crate::program::AffectedPlayers::YourTeam => {
+                                                    crate::variants::are_teammates(
+                                                        &self.seat_teams,
+                                                        ctrl,
+                                                        active,
+                                                    )
+                                                }
+                                                crate::program::AffectedPlayers::StonedPlayers => {
+                                                    self.is_player_stoned(active)
+                                                }
+                                                crate::program::AffectedPlayers::OpponentsOf(_)
+                                                | crate::program::AffectedPlayers::EachPlayerExcept(_)
+                                                | crate::program::AffectedPlayers::EachPlayer
+                                                | crate::program::AffectedPlayers::One(_)
+                                                | crate::program::AffectedPlayers::BoundSlot(_) => {
+                                                    true
+                                                }
+                                            }
+                                        )
+                                    })
+                            })
+                        });
+                if !skip_extra_turn {
+                    for _ in 0..extra_turns_to_add {
+                        self.extra_turns.push(crate::effects::QueuedExtraTurn {
+                            seat: active,
+                            schemes_cant_be_set_in_motion: false,
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -477,13 +549,13 @@ impl EffectWindow {
             && let Some(pos) =
                 self.pending_turn_controls
                     .iter()
-                    .rposition(|(controlled, _, scope)| {
+                    .rposition(|(controlled, _, scope, _)| {
                         *controlled == active
                             && *scope == crate::toolbox::TurnControlScope::NextCombatPhase
                     })
         {
-            let entry = self.pending_turn_controls.remove(pos);
-            self.active_turn_controller = Some(entry);
+            let (controlled, controller, scope, _) = self.pending_turn_controls.remove(pos);
+            self.active_turn_controller = Some((controlled, controller, scope));
         }
     }
 

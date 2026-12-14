@@ -76,6 +76,18 @@ fn try_parse_mana_color_domain(ts: &mut TokenStream<'_>) -> Option<ManaColorDoma
         return Some(ManaColorDomain::Among(Box::new(flt)));
     }
     ts.restore(cp);
+    // Try `parse_subject_ref` BEFORE consuming a relative `"that"` so demonstrative
+    // anaphora like `"that permanent produced"` / `"that land produced"` stay `Anaphora`
+    // rather than losing `"that"` and degenerating to `Group(any_permanent)`.
+    if let Ok(subj) = try_parse(ts, parse_subject_ref)
+        && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
+    {
+        return Some(ManaColorDomain::ProducedBySubject {
+            subject: Box::new(subj),
+            include_colorless: false,
+        });
+    }
+    ts.restore(cp);
     if ts.eat_word("that")
         && let Ok(subj) = try_parse(ts, parse_subject_ref)
         && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
@@ -303,8 +315,21 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
     {
         let prod_cp = ts.checkpoint();
         if ts.eat_phrase(&["one", "mana", "of", "any", "type"]) {
-            let _ = ts.eat_word("that");
+            let after_type_cp = ts.checkpoint();
             if let Ok(subj) = try_parse(ts, parse_subject_ref)
+                && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
+            {
+                return Ok(ManaSpec::ColorFromDomain {
+                    amount: ValueExpr::Const(1),
+                    domain: ManaColorDomain::ProducedBySubject {
+                        subject: Box::new(subj),
+                        include_colorless: true,
+                    },
+                });
+            }
+            ts.restore(after_type_cp);
+            if ts.eat_word("that")
+                && let Ok(subj) = try_parse(ts, parse_subject_ref)
                 && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
             {
                 return Ok(ManaSpec::ColorFromDomain {

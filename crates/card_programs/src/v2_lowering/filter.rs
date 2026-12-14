@@ -11506,11 +11506,28 @@ pub(crate) fn lower_filter_to_permanent_selector(
         SelectorZoneScope::Battlefield
     };
 
+    let mut any_types = lower_card_type_set(filter.any_types);
+    let required_types = lower_card_type_set(filter.all_types);
+    if filter.any_permanent
+        && required_types.is_empty()
+        && any_types.is_empty()
+        && zone_scope != SelectorZoneScope::Battlefield
+    {
+        any_types.extend([
+            CardType::Artifact,
+            CardType::Battle,
+            CardType::Creature,
+            CardType::Enchantment,
+            CardType::Land,
+            CardType::Planeswalker,
+        ]);
+    }
+
     let mut sel = PermanentSelector {
         zone_scope,
         // Card types.
-        required_types: lower_card_type_set(filter.all_types),
-        any_types: lower_card_type_set(filter.any_types),
+        required_types,
+        any_types,
         forbidden_types: lower_card_type_set(filter.forbidden_types),
         ..Default::default()
     };

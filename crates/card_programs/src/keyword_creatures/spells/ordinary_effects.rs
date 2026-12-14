@@ -850,24 +850,20 @@ pub(in crate::keyword_creatures) fn exile_followup(
         }
         destruction.instructions = vec![
             crate::keyword_creatures::toolbox_emit::zone_op(
-                spellwake_engine::toolbox::ZoneOpSpec {
-                    bind_snapshots: Some(spellwake_engine::toolbox::BindingId(0)),
-                    ..spellwake_engine::toolbox::ZoneOpSpec::move_all(
-                        spellwake_engine::toolbox::ObjectQuery::Targets,
-                        spellwake_engine::toolbox::ZoneDest::Graveyard {
-                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
-                                allow_regenerate: true,
-                            },
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Graveyard {
+                        semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                            allow_regenerate: true,
                         },
-                    )
-                },
+                    },
+                ),
             ),
             crate::keyword_creatures::toolbox_emit::lose_life(
                 spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                spellwake_engine::program::ValueExpr::BoundStat {
-                    binding: spellwake_engine::toolbox::BindingId(0),
+                spellwake_engine::program::ValueExpr::ObjectStat {
+                    subject: spellwake_engine::program::ValueObjectRef::TargetObject,
                     stat: spellwake_engine::program::ObjectStatKind::ManaValue,
-                    op: spellwake_engine::program::StatAggregate::Sum,
                 },
             ),
         ];

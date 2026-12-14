@@ -469,6 +469,9 @@ pub enum TrackedPlayerStat {
     /// Number of extra turns this player has begun during the current game.
     ExtraTurnsBegunThisGame,
     CurrentTurnNumber,
+    /// Per-seat turn count if it is currently this seat's turn, otherwise `i64::MAX`
+    /// (for "unless it's your first, second, or third turn of the game", e.g. Starting Town).
+    OwnTurnNumberIfActive,
     AttackedControllerThisTurn {
         include_planeswalkers: bool,
     },
@@ -719,6 +722,13 @@ pub enum PlayerStatExpr {
     MaxPlayerLifeLostThisTurn,
     /// Number of spells matching `filter` cast by `players` this turn (optionally from `from_zone`).
     SpellsCastMatchingThisTurn {
+        players: super::AffectedPlayers,
+        filter: Box<ObjectFilter>,
+        from_zone: Option<super::SourceZoneFilter>,
+    },
+    /// Number of spells matching `filter` cast by `players` this turn strictly BEFORE the triggering spell
+    /// (CR 603.2 / Thousand-Year Storm).
+    SpellsCastBeforeTriggerMatchingThisTurn {
         players: super::AffectedPlayers,
         filter: Box<ObjectFilter>,
         from_zone: Option<super::SourceZoneFilter>,
@@ -1019,6 +1029,7 @@ pub enum EventValueKind {
     EnteredKickerCount(usize),
     KickerCount(usize),
     PaidAlternative,
+    Escaped,
     Bargained,
     CastDuringOwnMain,
     CastFromGraveyard,
@@ -2272,6 +2283,9 @@ impl ValueExpr {
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players, filter, ..
                 }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players, filter, ..
+                }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
                 | PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let players_ok = match players {
@@ -2402,6 +2416,7 @@ impl ValueExpr {
                     | EventValueKind::Cleaved
                     | EventValueKind::EvidenceCollected
                     | EventValueKind::PaidAlternative
+                    | EventValueKind::Escaped
                     | EventValueKind::KickerCount(_)
                     | EventValueKind::AdditionalCostPaid
                     | EventValueKind::DistinctCardTypesCastThisTurn
@@ -2752,6 +2767,9 @@ impl ValueExpr {
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players, filter, ..
                 }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players, filter, ..
+                }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
                 | PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let players_ok = match players {
@@ -2889,6 +2907,7 @@ impl ValueExpr {
                 | EventValueKind::Cleaved
                 | EventValueKind::EvidenceCollected
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::TriggeringSpellManaSpent
                 | EventValueKind::ManaSpentFromTrait {
@@ -2963,6 +2982,7 @@ impl ValueExpr {
             | Self::ObjectMatches { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -3032,6 +3052,7 @@ impl ValueExpr {
             | Self::ObjectMatches { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -3835,6 +3856,9 @@ impl ValueExpr {
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players, filter, ..
                 }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players, filter, ..
+                }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
                 | PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let mut out = if let super::AffectedPlayers::One(r) = players {
@@ -4009,6 +4033,7 @@ impl ValueExpr {
             }
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -4682,6 +4707,7 @@ impl ValueExpr {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction),
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. } => filter
@@ -5195,6 +5221,7 @@ impl ValueExpr {
                 }
                 EventValueKind::KickerCount(_)
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::Bargained
                 | EventValueKind::CastDuringOwnMain
                 | EventValueKind::CastFromGraveyard
@@ -5291,6 +5318,7 @@ impl ValueExpr {
             Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -5490,7 +5518,10 @@ impl ValueExpr {
                             matches!(
                                 event,
                                 TriggerEvent::Attacks {
-                                    mode: AttackTriggerMode::OpponentsAtController { minimum: 2 },
+                                    mode: AttackTriggerMode::OpponentsAtController {
+                                        minimum: 2,
+                                        ..
+                                    },
                                     ..
                                 }
                             )
@@ -5512,6 +5543,7 @@ impl ValueExpr {
                 | EventValueKind::CastDuringOwnMain
                 | EventValueKind::CastFromGraveyard
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::Bargained
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::CreaturesDiedThisTurn

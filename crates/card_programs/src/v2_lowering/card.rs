@@ -2685,6 +2685,7 @@ fn clear_ctx_body_state(ctx: &mut LowerCtx<'_>) {
     ctx.last_succeeded_binding = None;
     ctx.self_antecedent = false;
     ctx.attached_host_antecedent = false;
+    ctx.trigger_host_is_attached = false;
     ctx.delayed_tag_key = None;
     ctx.is_spell_body = false;
     ctx.last_damage_was_self = false;
@@ -4912,6 +4913,108 @@ fn lower_face_v2_inner(
             } else {
                 last_battlefield_static_ids.clear();
             }
+        }
+    }
+
+    // Fold card-level "If a spell cast this way would be put into your graveyard, exile it instead"
+    // zone replacements directly onto an accompanying graveyard cast permission (CR 614.1, e.g.
+    // Kess, Dissident Mage) so the replacement stays bound to that cast even if the source leaves
+    // the battlefield and does not leak onto unrelated spells cast from outside hand.
+    {
+        let mut fold_indices: Vec<usize> = Vec::new();
+        for (idx, zr) in program.zone_replacements.iter().enumerate() {
+            let is_cast_this_way_gy_exile = zr.destination
+                == spellwake_engine::program::PublicZoneDestination::Graveyard
+                && zr.replace_with == spellwake_engine::program::PublicZoneDestination::Exile
+                && zr.choice == spellwake_engine::program::ZoneReplacementChoice::Mandatory
+                && matches!(
+                    &zr.subject,
+                    spellwake_engine::program::ZoneReplacementSubject::Matching { filter, .. }
+                        if matches!(
+                            &**filter,
+                            spellwake_engine::program::ObjectFilter::Clause(c)
+                                if c.flags.contains(
+                                    spellwake_engine::program::ObjectFilterFlags::CAST_FROM_OUTSIDE_HAND
+                                )
+                        )
+                );
+            if !is_cast_this_way_gy_exile {
+                continue;
+            }
+            let mut folded = false;
+            for st in program
+                .continuous
+                .iter_mut()
+                .chain(program.additional_battlefield_abilities.iter_mut())
+            {
+                if let StaticContinuousAbility::CastPermission { permission, .. } = st {
+                    match permission {
+                        spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec)
+                            if spec.zones.contains(
+                                &spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                            ) =>
+                        {
+                            spec.exile_on_gy = true;
+                            folded = true;
+                        }
+                        spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
+                            lands_allowed,
+                            filter,
+                            once_each_turn,
+                        } => {
+                            *permission =
+                                spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                    Box::new(
+                                        spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                                            zones: vec![
+                                                spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                                            ],
+                                            filter: filter.clone(),
+                                            lands_allowed: *lands_allowed,
+                                            once_each_turn: *once_each_turn,
+                                            own_turn_only: false,
+                                            without_paying_mana_cost: false,
+                                            pay_life_equal_to_mv: false,
+                                            spend_mana_as_any_color: false,
+                                            linked_to_source: false,
+                                            exiled_this_turn: false,
+                                            additional_cost: None,
+                                            max_mv: None,
+                                            enters_tapped: false,
+                                            entry_counter: None,
+                                            grant_haste_eot: false,
+                                            put_into_gy_this_turn_non_bf: false,
+                                            milled_this_turn: false,
+                                            from_library_this_turn: false,
+                                            any_player: false,
+                                            snow_mana_as_any_color: false,
+                                            on_cast_trigger: None,
+                                            alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::None,
+                                            enters_with_counter: None,
+                                            exile_on_gy: true,
+                                            exile_on_leave_battlefield: false,
+                                            any_type: false,
+                                            bound_zone_owner: false,
+                                            any_zone_owner: false,
+                                            plot_from_zone: false,
+                                            grant_plot_equal_to_mana_cost: false,
+                                            per_permanent_type_each_turn: false,
+                                            exiled_with_source_named: None,
+                                        },
+                                    ),
+                                );
+                            folded = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if folded {
+                fold_indices.push(idx);
+            }
+        }
+        for idx in fold_indices.into_iter().rev() {
+            program.zone_replacements.remove(idx);
         }
     }
 

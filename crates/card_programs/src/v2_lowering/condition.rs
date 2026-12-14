@@ -2090,6 +2090,10 @@ fn try_lower_prior_action_condition_expr(
                     v2::PriorActionKind::DrawnThisWay => {
                         ctx.bindings.last_drawn_binding.or(ctx.last_moved_binding)
                     }
+                    v2::PriorActionKind::DiscardedThisWay => ctx
+                        .bindings
+                        .last_discarded_binding
+                        .or(ctx.last_moved_binding),
                     v2::PriorActionKind::ChosenThisWay => ctx
                         .bindings
                         .last_player_chosen_object_binding
@@ -4168,6 +4172,10 @@ pub(crate) fn lower_resolution_condition(
                     v2::PriorActionKind::DrawnThisWay => {
                         ctx.bindings.last_drawn_binding.or(ctx.last_moved_binding)
                     }
+                    v2::PriorActionKind::DiscardedThisWay => ctx
+                        .bindings
+                        .last_discarded_binding
+                        .or(ctx.last_moved_binding),
                     v2::PriorActionKind::ChosenThisWay => ctx
                         .bindings
                         .last_player_chosen_object_binding
@@ -9590,7 +9598,7 @@ fn lower_player_check_condition(
         v2::PlayerConditionKind::WithinFirstThreeTurns => Ok(ResolutionCondition {
             left: EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                 ResolvingPlayer::Controller,
-                spellwake_engine::program::TrackedPlayerStat::CurrentTurnNumber,
+                spellwake_engine::program::TrackedPlayerStat::OwnTurnNumberIfActive,
             )),
             comparison: Comparison::LessOrEqual,
             right: EngineValueExpr::literal(3),
@@ -10948,11 +10956,13 @@ fn lower_event_check_condition(
                 EventValueKind::GiftPromised,
             ))),
 
+            v2::KeywordKind::Escape => Ok(rc_ge_one(EngineValueExpr::EventValue(
+                EventValueKind::Escaped,
+            ))),
             v2::KeywordKind::Evoke
             | v2::KeywordKind::Dash
             | v2::KeywordKind::Blitz
             | v2::KeywordKind::Warp
-            | v2::KeywordKind::Escape
             | v2::KeywordKind::Bestow
             | v2::KeywordKind::Surge
             | v2::KeywordKind::Spectacle
@@ -11330,9 +11340,7 @@ pub(super) fn try_lower_unless_controller_chosen_color(
     });
     let dest = spellwake_engine::toolbox::ZoneDest::Exile {
         face_down: *face_down,
-        viewer: (*face_down).then_some(spellwake_engine::toolbox::PlayerSelector::Resolving(
-            ResolvingPlayer::Controller,
-        )),
+        viewer: None,
         link_to_source: ctx.link_exiles_to_source,
         delayed_return: None,
         link_group: None,

@@ -859,6 +859,10 @@ pub struct EntryModifiers {
     /// (e.g. Flash Foliage).
     #[serde(default)]
     pub blocking: Option<Box<SubjectRef>>,
+    /// CR 508.4: Specific player (and optional "or a planeswalker they control") that a token or
+    /// permanent enters tapped and attacking (e.g. Adeline, Resplendent Cathar).
+    #[serde(default)]
+    pub attacking_defender: Option<(PlayerRef, bool)>,
 }
 
 /// Bitflags for `ObjectFilter`.

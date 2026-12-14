@@ -496,18 +496,30 @@ pub(super) fn try_parse_choose_ext(
             }
         }
         ts.restore(cp);
-        if ts.next_number(false).is_some() && ts.eat_comma() && ts.next_number(false).is_some() {
+        if let Some(first) = ts.next_number(false)
+            && ts.eat_comma()
+            && let Some(second) = ts.next_number(false)
+        {
+            let mut values = vec![first, second];
             while ts.eat_comma() {
                 if ts.eat_word("or") {
-                    let _ = ts.next_number(false);
+                    if let Some(last) = ts.next_number(false) {
+                        values.push(last);
+                    }
                     break;
                 }
-                if ts.next_number(false).is_none() {
+                if let Some(n) = ts.next_number(false) {
+                    values.push(n);
+                } else {
                     break;
                 }
             }
-            let _ = ts.eat_phrase(&["at", "random"]);
-            return choose(ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number));
+            let random = ts.eat_phrase(&["at", "random"]);
+            let min = values.iter().copied().min().unwrap_or(0);
+            let max = values.iter().copied().max().unwrap_or(min);
+            return choose(ChoiceKind::ChooseCharacteristic(
+                CharacteristicKind::NumberRange { min, max, random },
+            ));
         }
         ts.restore(cp);
     }

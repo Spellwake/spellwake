@@ -437,6 +437,7 @@ pub(super) fn try_parse_put_ext(
                         to: Box::new(to),
                         kind: CounterKind::Any,
                         count: Some(ValueExpr::PriorActionCount(PriorActionKind::ThatMany)),
+                        any_number: false,
                     },
                     Duration::Instant,
                 )],
@@ -979,6 +980,7 @@ pub(super) fn try_parse_put_ext(
                             to: Box::new(to),
                             kind,
                             count: None,
+                            any_number: false,
                         },
                         Duration::Instant,
                     )],
@@ -1772,12 +1774,14 @@ pub(super) fn try_parse_move_ext(ts: &mut TokenStream<'_>) -> Option<PResult<(Ve
         )));
     }
     ts.restore(cp);
-    let count = if ts.eat_word("all") || ts.eat_phrase(&["any", "number", "of"]) {
-        None
+    let (count, any_number) = if ts.eat_phrase(&["any", "number", "of"]) {
+        (None, true)
+    } else if ts.eat_word("all") {
+        (None, false)
     } else if ts.eat_any_word(&["a", "an"]) {
-        Some(ValueExpr::Const(1))
+        (Some(ValueExpr::Const(1)), false)
     } else if let Ok(v) = try_parse(ts, parse_value_expr) {
-        Some(v)
+        (Some(v), false)
     } else {
         ts.restore(cp);
         return None;
@@ -1829,6 +1833,7 @@ pub(super) fn try_parse_move_ext(ts: &mut TokenStream<'_>) -> Option<PResult<(Ve
                 to: Box::new(to),
                 kind,
                 count,
+                any_number,
             },
             Duration::Instant,
         )],

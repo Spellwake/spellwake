@@ -1541,6 +1541,26 @@ impl EffectWindow {
                             }),
                     )
                     .into(),
+                    SourceStateExpr::AbilityResolvedCountThisTurn => {
+                        let trigger_def = cursor
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.definition);
+                        let count = if let Some(def) = trigger_def {
+                            self.characteristics
+                                .ability_resolutions_by_trigger_this_turn
+                                .get(&(source_id, def))
+                                .copied()
+                                .unwrap_or(0)
+                        } else {
+                            self.characteristics
+                                .ability_resolutions_by_source_this_turn
+                                .get(&source_id)
+                                .copied()
+                                .unwrap_or(0)
+                        };
+                        i64::from(count).into()
+                    }
                     _ => {
                         self.eval_via_world_at(controller, expr, Some(source_id), step_override)?
                     }
@@ -4117,7 +4137,29 @@ impl EffectWindow {
                     players,
                     filter,
                     from_zone,
+                }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players,
+                    filter,
+                    from_zone,
                 } => {
+                    let before_trigger_obj = if matches!(
+                        stat,
+                        PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { .. }
+                    ) {
+                        cursor
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| match &m.related {
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    Some(cast.spell().object.id())
+                                }
+                                _ => None,
+                            })
+                    } else {
+                        None
+                    };
                     let seats = match *players {
                         crate::program::AffectedPlayers::BoundSlot(slot) => cursor
                             .map(|c| c.env.players(slot).to_vec())
@@ -4181,12 +4223,23 @@ impl EffectWindow {
                                 .collect()
                         }
                     };
+                    let before_trigger_seq = before_trigger_obj.and_then(|trig_obj| {
+                        self.characteristics
+                            .cast_spells_this_turn
+                            .values()
+                            .flatten()
+                            .find(|rec| rec.object == trig_obj)
+                            .map(|rec| rec.cast_seq)
+                    });
                     let mut count = 0usize;
                     for seat in seats {
                         if let Some(records) = self.characteristics.cast_spells_this_turn.get(&seat)
                         {
                             count += records
                                 .iter()
+                                .filter(|rec| {
+                                    before_trigger_seq.is_none_or(|seq| rec.cast_seq < seq)
+                                })
                                 .filter(|rec| {
                                     matches_cast_spell_record(
                                         **filter,
@@ -6916,7 +6969,11 @@ impl EffectWindow {
                         else {
                             return Err(EffectError::InconsistentProgram);
                         };
-                        if let Some(lki) = payload.sacrificed_lki.as_deref() {
+                        if let Some(lki) = payload
+                            .sacrificed_lki
+                            .as_deref()
+                            .or_else(|| cursor.and_then(|c| c.results.last_action_lki.first()))
+                        {
                             let evaluated = self.evaluated_characteristics()?;
                             let excluded = BTreeSet::new();
                             self.matches_object_filter(
@@ -7453,6 +7510,27 @@ impl EffectWindow {
                     });
                     Ok(i64::from(paid).into())
                 }
+                EventValueKind::Escaped => {
+                    let src_id = explicit_source.or_else(|| {
+                        self.window.resolving().and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source, .. }
+                            | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
+                            _ => None,
+                        })
+                    });
+                    let escaped = self
+                        .window
+                        .resolving()
+                        .is_some_and(|entry| entry.cast_summary().cast_with_escape)
+                        || src_id.is_some_and(|id| {
+                            self.characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.cast_with_escape)
+                        });
+                    Ok(i64::from(escaped).into())
+                }
                 EventValueKind::Bargained => {
                     let bargained = if let Some(id) = explicit_source {
                         match self.window.resolving() {
@@ -7817,19 +7895,17 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
+                    // CR 603.4: Check creatures currently attacking controller (or controller's
+                    // planeswalkers) on resolution; creatures that left combat no longer satisfy
+                    // the intervening-if condition.
                     let count = creatures
                         .iter()
                         .filter(|object| {
-                            let current = self
-                                .combat
+                            self.combat
                                 .as_ref()
                                 .and_then(|combat| combat.attacker(**object))
-                                .map(|attacker| attacker.defender());
-                            current.or_else(|| {
-                                self.departed_attack_defenders
-                                    .as_ref()
-                                    .and_then(|values| values.get(*object).map(|(seat, _)| *seat))
-                            }) == Some(controller)
+                                .map(|attacker| attacker.defender())
+                                == Some(controller)
                         })
                         .count();
                     Ok(RulesInteger::from_usize(count))
