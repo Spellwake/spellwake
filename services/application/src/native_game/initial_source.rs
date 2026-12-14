@@ -373,7 +373,7 @@ impl NativeProgramSource {
         if encoded.len() > MAX_PROGRAM_IDENTITY_BYTES {
             return Err(NativeInitialError::Size);
         }
-        let printed_index = printed::PrintedCardIndex::build(&catalogue, &registry, &meld_results);
+        let printed_index = printed::PrintedCardIndex::build(&catalogue, &registry, &native)?;
         Ok(Self {
             registry,
             commander_inventory,

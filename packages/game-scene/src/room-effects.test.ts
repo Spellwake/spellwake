@@ -34,8 +34,8 @@ test("the star and planets turn around a fixed pivot and return to their rest po
   effects.beginFrame(0);
   const material = (star.children[0] as Mesh).material as MeshBasicMaterial;
   const initial = material.color.clone();
-  effects.beginFrame(18);
-  expect(carriage.rotation.y).toBeCloseTo(-Math.PI / 2);
+  effects.beginFrame(18.75);
+  expect(carriage.rotation.y).toBeCloseTo(-Math.PI / 8);
   expect(star.rotation.y).toBeGreaterThan(0);
   expect(material.color.equals(initial)).toBeFalse();
   effects.beginFrame(0);
@@ -142,7 +142,7 @@ test("the full hourglass clears the table, turns over and drains downwards on bo
     const offset = cycle * 300;
     const from = inverted ? lower : upper;
     const to = inverted ? upper : lower;
-    effects.beginFrame(offset + (cycle === 0 ? 75 : 76.5));
+    effects.beginFrame(offset + (cycle === 0 ? 75 : 97.5));
     expect(fraction(from)).toBeCloseTo(.75);
     expect(fraction(to)).toBeCloseTo(.25);
     expect(stream.visible).toBeTrue();
@@ -159,21 +159,21 @@ test("the full hourglass clears the table, turns over and drains downwards on bo
     expect(stream.visible).toBeFalse();
     expect(cage.position.equals(start)).toBeTrue();
     for (let i = 0; i < 150; i++) {
-      effects.beginFrame(offset + 300.34 + i / 100);
+      effects.beginFrame(offset + 300.34 + i * .197);
       const angle = cage.rotation.z;
       const extent = .066 * Math.abs(Math.cos(angle)) + .0442 * Math.abs(Math.sin(angle));
       expect(cage.position.y - extent).toBeGreaterThan(0);
       expect(stream.visible).toBeFalse();
       expect(from.visible).toBeFalse();
     }
-    effects.beginFrame(offset + 301.08);
+    effects.beginFrame(offset + 315);
     expect(Math.abs(Math.sin(cage.rotation.z))).toBeCloseTo(1);
-    effects.beginFrame(offset + 301.95);
+    effects.beginFrame(offset + 329.95);
     expect(Math.cos(cage.rotation.z)).toBeCloseTo(inverted ? 1 : -1);
     expect(cage.position.equals(start)).toBeTrue();
     expect(setting.rotation.z).toBe(0);
   }
-  effects.beginFrame(602);
+  effects.beginFrame(630);
   expect(cage.rotation.z).toBe(0);
   expect(fraction(upper)).toBe(1);
   effects.dispose();
@@ -186,14 +186,33 @@ test("the Loft gear train meshes and the three hands advance at clock rates", as
   const effects = (await mountRoomEffects(new Group().add(rig)))!;
   effects.beginFrame(0);
   const initial = [hour, minute, second].map(node => node.rotation.y);
-  effects.beginFrame(.125);
-  expect(balance.rotation.y).toBeCloseTo(1.12);
+  effects.beginFrame(3);
+  expect(balance.rotation.y).toBeCloseTo(.06);
   effects.beginFrame(15);
-  expect(drive.rotation.y).toBeCloseTo(-Math.PI / 2);
+  expect(drive.rotation.y).toBeCloseTo(-Math.PI / 8);
   expect(pinion.rotation.y * 20).toBeCloseTo(-drive.rotation.y * 32);
   for (const [i, node] of [hour, minute, second].entries()) {
     const advance = (initial[i]! - node.rotation.y + 2 * Math.PI) % (2 * Math.PI);
     expect(advance).toBeCloseTo(2 * Math.PI * 15 / [43200, 3600, 60][i]!, 6);
+  }
+  effects.dispose();
+});
+
+test("ambient props move gently, including across former tick boundaries", async () => {
+  const props = [
+    "clock-balance", "clock-drive", "clock-pinion", "clock-second",
+    "compass", "lantern", "orrery", "star",
+  ].map(kind => prop(kind));
+  const effects = (await mountRoomEffects(new Group().add(new Group().add(...props))))!;
+  effects.beginFrame(0);
+  const previous = props.map(node => node.quaternion.clone());
+  for (let frame = 1; frame <= 600; frame++) {
+    effects.beginFrame(frame / 30);
+    props.forEach((node, i) => {
+      // Even the second hand should move no faster than six degrees per second.
+      expect(previous[i]!.angleTo(node.quaternion) * 30).toBeLessThan(.106);
+      previous[i]!.copy(node.quaternion);
+    });
   }
   effects.dispose();
 });

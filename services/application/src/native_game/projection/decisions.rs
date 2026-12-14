@@ -2474,6 +2474,7 @@ impl Projection<'_, '_> {
                 let category = match frame.category {
                     ChoiceCategory::Generic
                     | ChoiceCategory::SourceChosenPermanent
+                    | ChoiceCategory::LifeRedistribution
                     | ChoiceCategory::Guess => PlayerPromptCategory::Generic,
                     ChoiceCategory::Modal => PlayerPromptCategory::Modal,
                     ChoiceCategory::VillainousChoice => PlayerPromptCategory::VillainousChoice,

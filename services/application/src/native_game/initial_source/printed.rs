@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 /// `names`, any matching definition is guaranteed to appear in the bucket, while
 /// `printed_card` still enforces exact `Program == Program` equality.
 pub(super) struct PrintedCardIndex {
+    pub(super) tokens: token_display::TokenIndex,
     missing_binding: bool,
     has_unsupported_placement: bool,
     by_name: BTreeMap<Option<String>, Vec<OracleId>>,
@@ -21,12 +22,14 @@ impl PrintedCardIndex {
     pub(super) fn build(
         catalogue: &BTreeMap<OracleId, InventoryCard>,
         registry: &Registry,
-        _meld_results: &BTreeMap<OracleId, (OracleId, spellwake_content::CatalogFace)>,
-    ) -> Self {
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<Self, NativeInitialError> {
+        let mut tokens = token_display::TokenIndex::default();
         let mut missing_binding = false;
         let mut has_unsupported_placement = false;
         let mut by_name: BTreeMap<Option<String>, Vec<OracleId>> = BTreeMap::new();
-        let mut record = |program: &Program, oracle: &OracleId| {
+        let mut record = |program: &Program, oracle: &OracleId| -> Result<(), NativeInitialError> {
+            tokens.record(program, vocabulary)?;
             let key = program
                 .names
                 .iter()
@@ -36,6 +39,7 @@ impl PrintedCardIndex {
             if bucket.last() != Some(oracle) {
                 bucket.push(oracle.clone());
             }
+            Ok(())
         };
         for oracle in catalogue.keys() {
             let Some(bound) = registry.resolve(oracle) else {
@@ -46,32 +50,33 @@ impl PrintedCardIndex {
                 has_unsupported_placement = true;
             }
             let root = bound.program();
-            record(root, oracle);
+            record(root, oracle)?;
             if let Some(proto) = root.prototype.as_deref() {
-                record(proto, oracle);
+                record(proto, oracle)?;
             }
             if let Some(split) = root.split.as_ref() {
-                record(&split.left, oracle);
-                record(&split.right, oracle);
+                record(&split.left, oracle)?;
+                record(&split.right, oracle)?;
                 for extra in &split.extra_faces {
-                    record(extra, oracle);
+                    record(extra, oracle)?;
                 }
             }
             if let Some(back) = root.back_face() {
-                record(back, oracle);
+                record(back, oracle)?;
             }
             if let Some(adventure) = root.adventure.as_deref() {
-                record(adventure, oracle);
+                record(adventure, oracle)?;
             }
             if let Some(prepare) = root.prepare_spell.as_deref() {
-                record(prepare, oracle);
+                record(prepare, oracle)?;
             }
         }
-        Self {
+        Ok(Self {
+            tokens,
             missing_binding,
             has_unsupported_placement,
             by_name,
-        }
+        })
     }
 }
 

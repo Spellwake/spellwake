@@ -494,6 +494,7 @@ export const playerSnapshotSchema = z.strictObject({
   decisions: z.array(playerDecisionSchema).max(PLAYER_ITEMS),
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
   landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
+  hasPriorityAction: z.boolean().optional(),
   throughEventSequence: amountSchema,
 });
 export type PlayerSnapshot = z.infer<typeof playerSnapshotSchema>;

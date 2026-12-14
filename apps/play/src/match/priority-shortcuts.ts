@@ -237,6 +237,8 @@ export function resetYieldsOnNewTurn(
 
 export interface AutoPassContext {
   readonly hasPriority: boolean;
+  /** Only an explicit negative from this priority window permits implicit passing. */
+  readonly hasPriorityAction?: boolean | undefined;
   readonly stackTopSourceKey: string | null;
   readonly opponentActedOnStack: boolean;
   readonly blockersRequired: boolean;
@@ -259,22 +261,15 @@ export function shouldAutoPassPriority(
   if (state.fullControl || state.holdFullControlOnce) return false;
 
   if (state.yieldMode === "hard_eot") return true;
-  if (state.yieldMode === "smart_eot") {
-    if (
-      (context.currentPhaseKey && state.stops.has(context.currentPhaseKey)) ||
-      (context.currentStepKey && state.stops.has(context.currentStepKey))
-    ) {
-      return false;
-    }
-    return !context.opponentActedOnStack;
-  }
   if (
-    context.stackTopSourceKey !== null &&
-    state.alwaysYieldSources.has(context.stackTopSourceKey)
+    (context.currentPhaseKey && state.stops.has(context.currentPhaseKey)) ||
+    (context.currentStepKey && state.stops.has(context.currentStepKey))
   ) {
-    return true;
+    return false;
   }
-  return false;
+  if (context.hasPriorityAction === false) return true;
+  if (state.yieldMode === "smart_eot") return !context.opponentActedOnStack;
+  return context.stackTopSourceKey !== null && state.alwaysYieldSources.has(context.stackTopSourceKey);
 }
 
 export type ManaColor = "W" | "U" | "B" | "R" | "G" | "C";
@@ -446,7 +441,6 @@ export function previewAutoTapMana(
   const usedSet = new Set<number>(chosenIndices);
   const tappedIds = chosenIndices.map((idx) => normalized[idx]!.id);
 
-  let genericUnpaid = 0;
   let remainingGeneric = genericNeeded;
   for (let idx = 0; idx < normalized.length && remainingGeneric > 0; idx += 1) {
     if (usedSet.has(idx)) continue;
@@ -454,9 +448,8 @@ export function previewAutoTapMana(
     tappedIds.push(normalized[idx]!.id);
     remainingGeneric -= 1;
   }
-  genericUnpaid = remainingGeneric;
 
-  const totalUnpaid = coloredUnpaid + genericUnpaid;
+  const totalUnpaid = coloredUnpaid + remainingGeneric;
   return {
     canPay: totalUnpaid === 0,
     tappedIds,

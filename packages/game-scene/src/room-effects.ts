@@ -210,7 +210,7 @@ function hourglass(cage: T.Object3D): Tick {
   });
   const restingY = cage.position.y;
   const interval = 5 * 60;
-  const turnaround = 2;
+  const turnaround = 30;
   return seconds => {
     // The first pour lasts five minutes. Turn at each five-minute boundary,
     // counting the motion inside the next interval so it never adds drift.
@@ -221,9 +221,9 @@ function hourglass(cage: T.Object3D): Tick {
     const delay = cycle > 0 ? turnaround : 0;
     const pourTime = phase - delay;
     const fill = turning ? 1 : pourTime / (interval - delay);
-    const turn = turning ? T.MathUtils.smootherstep(phase, .52, 1.64) : 0;
-    const lift = turning ? T.MathUtils.smootherstep(phase, .34, .86)
-      * (1 - T.MathUtils.smootherstep(phase, 1.30, 1.82)) : 0;
+    const turn = turning ? T.MathUtils.smootherstep(phase, 2, turnaround - 2) : 0;
+    const lift = turning ? T.MathUtils.smootherstep(phase, .5, 3)
+      * (1 - T.MathUtils.smootherstep(phase, turnaround - 3, turnaround - .5)) : 0;
     cage.position.y = restingY + .035 * lift;
     cage.rotation.z = Math.PI * ((inverted ? 1 : 0) + turn);
     bulbs[inverted ? 1 : 0](1 - fill, 1);
@@ -250,14 +250,14 @@ function animateProp(node: T.Object3D, dialStart: number): Tick {
     case "clock-minute":
       return t => { node.rotation.y = -2 * Math.PI * ((dialStart + t) % 3600) / 3600; };
     case "clock-second":
-      return t => { node.rotation.y = -2 * Math.PI * Math.floor((dialStart + t) % 60) / 60; };
+      return t => { node.rotation.y = -2 * Math.PI * ((dialStart + t) % 60) / 60; };
     case "clock-drive":
-      return t => { node.rotation.y = -2 * Math.PI * t / 60; };
+      return t => { node.rotation.y = -2 * Math.PI * t / 240; };
     case "clock-pinion":
       // 32 teeth driving 20. The half-tooth offset is built into the pinion.
-      return t => { node.rotation.y = 2 * Math.PI * t / 60 * (32 / 20); };
+      return t => { node.rotation.y = 2 * Math.PI * t / 240 * (32 / 20); };
     case "clock-balance":
-      return t => { node.rotation.y = Math.sin(4 * Math.PI * t) * 1.12; };
+      return t => { node.rotation.y = Math.sin(Math.PI * t / 6) * .06; };
     case "lantern": {
       // The hanger is fixed above the wick. Only the cage follows the swell.
       const wick = new T.Group();
@@ -266,17 +266,13 @@ function animateProp(node: T.Object3D, dialStart: number): Tick {
       const light = glow(wick, .29, 0xffa43e);
       const phase = node.position.x * 2.9;
       return t => {
-        node.rotation.z = .076 * Math.sin(1.39 * t) + .025 * Math.sin(2.46 * t + phase);
-        node.rotation.x = .044 * Math.sin(1.39 * t + .72);
-        light.value = .61 + .072 * Math.sin(4.37 * t + phase) + .034 * Math.sin(11.5 * t);
+        node.rotation.z = .035 * Math.sin(.46 * t) + .008 * Math.sin(.68 * t + phase);
+        node.rotation.x = .018 * Math.sin(.46 * t + .72);
+        light.value = .61 + .035 * Math.sin(1.2 * t + phase) + .012 * Math.sin(2.1 * t);
       };
     }
     case "compass":
-      return t => {
-        const age = (t + 1.28) % 8;
-        node.rotation.y = .32 * Math.exp(-age * .96) * Math.sin(age * Math.PI * 1.5)
-          + .054 * Math.sin(1.39 * t);
-      };
+      return t => { node.rotation.y = .035 * Math.sin(.48 * t); };
     case "hourglass":
       return hourglass(node);
     case "tide": {
@@ -304,17 +300,17 @@ function animateProp(node: T.Object3D, dialStart: number): Tick {
     case "orrery":
       // The wires and their planets share one pivot inside the engraved scale.
       node.scale.setScalar(.94);
-      return t => { node.rotation.y = -t * (Math.PI / 36); };
+      return t => { node.rotation.y = -t * (Math.PI / 150); };
     case "drop":
       return distillation(node, mesh);
     case "star": {
       const light = glow(node, .204, 0x4cbdff);
       const material = mesh.material as T.MeshBasicMaterial;
       return t => {
-        const pulse = .5 + .34 * Math.sin(1.48 * t) + .16 * Math.sin(2.71 * t + .51);
+        const pulse = .5 + .17 * Math.sin(.42 * t) + .08 * Math.sin(.73 * t + .51);
         light.value = .33 + .37 * pulse;
         material.color.setRGB(.67 + .55 * pulse, .74 + .55 * pulse, 1.35);
-        node.rotation.y = .31 * t;
+        node.rotation.y = .025 * t;
       };
     }
     case "lava": {

@@ -608,6 +608,15 @@ fn populate_cast_offers(
             .map(|play| play.source.clone())
             .collect(),
     );
+    // Looking at a revealed library card does not need an engine command.
+    // Only count cards already visible to this participant.
+    let can_inspect_library = projected
+        .snapshot
+        .zones
+        .iter()
+        .any(|zone| zone.zone_type() == PlayerZoneKind::Library && !zone.objects().is_empty());
+    projected.snapshot.has_priority_action =
+        Some(surface.has_any_legal_non_pass || can_inspect_library);
     projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
@@ -973,6 +982,7 @@ impl Projection<'_, '_> {
             decisions,
             cast_offers: None,
             land_play_offers: None,
+            has_priority_action: None,
             through_event_sequence: self.metadata.through_event_sequence.clone(),
         };
         snapshot

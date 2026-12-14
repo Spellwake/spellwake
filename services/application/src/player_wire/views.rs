@@ -792,6 +792,10 @@ pub struct PlayerSnapshot {
     /// Land plays from the same priority probe. An empty list rules out all land plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub land_play_offers: Option<Vec<PlayerHandle>>,
+    /// Non-mana plays, activations, library inspection and special actions for this viewer at this revision.
+    /// Omitted when the live priority probe did not run. Absence never permits a pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_priority_action: Option<bool>,
     pub through_event_sequence: Amount,
 }
 impl PlayerSnapshot {

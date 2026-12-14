@@ -70,7 +70,7 @@ import {
   togglePhaseStop,
   type PriorityShortcutState,
 } from "../../match/priority-shortcuts";
-import { matchControlsAtom, readMatchControls } from "../../match/controls";
+import { formatKeyBinding, matchControlsAtom, readMatchControls } from "../../match/controls";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import { useMatchGamepad } from "../../match/use-match-gamepad";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
@@ -545,6 +545,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   const [priorityShortcuts, setPriorityShortcuts] =
     useState<PriorityShortcutState>(() => createInitialPriorityState());
   const lastAutoPassedSeqRef = useRef<string | null>(null);
+  const [failedPassSeq, setFailedPassSeq] = useState<string | null>(null);
   const passInFlightRef = useRef<boolean>(false);
   const ctrlModifierChordRef = useRef<{
     ctrlDown: boolean;
@@ -557,6 +558,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   useEffect(() => {
     setPriorityShortcuts(createInitialPriorityState());
     lastAutoPassedSeqRef.current = null;
+    setFailedPassSeq(null);
     passInFlightRef.current = false;
   }, [source.gameId]);
 
@@ -569,7 +571,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
 
   useEffect(() => {
     if (source.commandError) {
-      lastAutoPassedSeqRef.current = null;
+      // Leave a manual retry available if the automatic pass was rejected.
+      setFailedPassSeq(lastAutoPassedSeqRef.current);
       passInFlightRef.current = false;
       setPriorityShortcuts((current) =>
         current.yieldMode === "none" ? current : { ...current, yieldMode: "none" },
@@ -1379,69 +1382,32 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     },
   });
 
-  // Execute auto-pass once per accepted event sequence when yielding priority.
-  useEffect(() => {
-    if (devEnabled && settingsOpen) return;
-    if (!tableReady || watching || result || source.commandPending || passInFlightRef.current) {
-      return;
-    }
-    const topStackItem = snapshot.stack[snapshot.stack.length - 1] ?? null;
-    const opponentActedOnStack =
-      topStackItem !== null &&
-      topStackItem.controllerSeatId !== snapshot.viewerSeatId;
-    const stackTopSourceKey =
-      topStackItem?.sourceObject ?? topStackItem?.handle ?? null;
-    const autoPass = shouldAutoPassPriority(priorityShortcuts, {
+  // Keep the prompt hidden while the automatic pass is in flight.
+  const topStackItem = snapshot.stack.at(-1);
+  const autoPass = !modalBlockingShortcuts && !casting.activeSource &&
+    !source.commandError && failedPassSeq !== snapshot.throughEventSequence &&
+    !previewView && !effectiveFreeLook &&
+    shouldAutoPassPriority(priorityShortcuts, {
       hasPriority,
-      stackTopSourceKey,
-      opponentActedOnStack,
+      hasPriorityAction: snapshot.hasPriorityAction,
+      stackTopSourceKey: topStackItem?.sourceObject ?? topStackItem?.handle ?? null,
+      opponentActedOnStack: !!topStackItem &&
+        topStackItem.controllerSeatId !== snapshot.viewerSeatId,
       blockersRequired: Boolean(declaring),
-      mandatoryChoicePending:
-        Boolean(activeDecision) ||
-        Boolean(activationSource) ||
-        Boolean(releaseHeld) ||
-        Boolean(casting.dividing) ||
-        Boolean(casting.modeChoice) ||
-        Boolean(source.chooseOpening),
+      mandatoryChoicePending: Boolean(activeDecision || casting.dividing || pendingLand),
       currentPhaseKey: snapshot.turn?.phase ?? null,
       currentStepKey: snapshot.turn?.step ?? null,
     });
-    if (
-      autoPass && !modalBlockingShortcuts && !casting.activeSource &&
-      lastAutoPassedSeqRef.current !== snapshot.throughEventSequence
-    ) {
-      lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
-      passInFlightRef.current = true;
-      void source.sendAction({ kind: "pass" }).finally(() => {
-        passInFlightRef.current = false;
-      });
-    }
-  }, [
-    watching,
-    tableReady,
-    result,
-    source,
-    devEnabled,
-    settingsOpen,
-    snapshot.stack,
-    snapshot.viewerSeatId,
-    snapshot.throughEventSequence,
-    snapshot.turn?.phase,
-    snapshot.turn?.step,
-    priorityShortcuts,
-    hasPriority,
-    declaring,
-    activeDecision,
-    activationSource,
-    releaseHeld,
-    modalBlockingShortcuts,
-    casting.activeSource,
-    casting.dividing,
-    casting.modeChoice,
-  ]);
 
+  useEffect(() => {
+    if (!autoPass || pendingPass || source.commandPending || passInFlightRef.current ||
+        lastAutoPassedSeqRef.current === snapshot.throughEventSequence) return;
+    handlePassPriority();
+  }, [autoPass, handlePassPriority, pendingPass, source.commandPending, snapshot.throughEventSequence]);
+
+  const fullControlKey = formatKeyBinding(matchControls.bindings.toggle_full_control.keyboard);
   const priorityStatusNote = priorityShortcuts.fullControl
-    ? "Full Control (Shift+Ctrl)"
+    ? `Full Control (${fullControlKey})`
     : priorityShortcuts.holdFullControlOnce
       ? "Full Control (next action)"
       : priorityShortcuts.yieldMode === "hard_eot"
@@ -1813,7 +1779,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                       ? { label: "Cancel", onActivate: releaseHeld }
                     : declaring
                       ? declaring.primary
-                      : hasPriority && !activeDecision && !source.chooseOpening
+                      : hasPriority && !autoPass && !activeDecision && !source.chooseOpening
                         ? {
                             label: pendingPass
                               ? snapshot.stack.length > 0
@@ -2107,6 +2073,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
       <ModeChoice choice={casting.modeChoice} />
       <MatchSettings
         open={settingsOpen}
+        fullControl={watching || result ? undefined : {
+          enabled: priorityShortcuts.fullControl,
+          shortcut: fullControlKey,
+          toggle: () => setPriorityShortcuts((current) =>
+            applyPriorityShortcut(current, { kind: "toggle_full_control" }),
+          ),
+        }}
         developerSource={watching || result ? undefined : source}
         onClose={() => setSettingsOpen(false)}
         rooms={availableRooms}

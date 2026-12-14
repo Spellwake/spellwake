@@ -1942,6 +1942,7 @@ mod tests {
                 decisions: vec![decision.clone()],
                 cast_offers: None,
                 land_play_offers: None,
+                has_priority_action: None,
             };
             let cmd = fallback_command(&snap)
                 .unwrap_or_else(|| panic!("fallback_command returned None for {label}"));

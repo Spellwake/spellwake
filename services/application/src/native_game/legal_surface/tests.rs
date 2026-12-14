@@ -325,6 +325,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         decisions: vec![],
         cast_offers: None,
         land_play_offers: None,
+        has_priority_action: None,
         through_event_sequence: 1u64.into(),
     }
 }
@@ -953,6 +954,7 @@ fn choose_color_any_color_land_proves_spell_castable_in_both_surface_and_cast_of
     assert!(surface.has_any_legal_non_pass);
     assert_eq!(surface.castable_spells.len(), 1);
     assert_eq!(projected.snapshot().cast_offers.as_ref().unwrap().len(), 1);
+    assert_eq!(projected.snapshot().has_priority_action, Some(true));
 }
 
 #[test]
@@ -1131,6 +1133,7 @@ fn empty_hand_with_only_untapped_land_has_no_legal_non_pass_play() {
         .expect("project");
     let surface = projected.legal_surface().expect("legal_surface");
     assert!(!surface.has_any_legal_non_pass);
+    assert_eq!(projected.snapshot().has_priority_action, Some(false));
     assert!(surface.castable_spells.is_empty());
     assert!(surface.activatable_abilities.is_empty());
     assert!(surface.land_plays.is_empty());

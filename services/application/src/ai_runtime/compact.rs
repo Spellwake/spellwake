@@ -2304,6 +2304,7 @@ mod tests {
             decisions: vec![],
             cast_offers: None,
             land_play_offers: None,
+            has_priority_action: None,
         }
     }
 

@@ -16,6 +16,7 @@ import {
   Camera,
   LogOut,
   Droplet,
+  Pause,
   Eye,
   Globe,
   Monitor,
@@ -312,6 +313,7 @@ export function MatchSettings({
   open,
   onClose,
   onConcede,
+  fullControl,
   developerSource,
   rooms = [],
   roomChoice,
@@ -319,6 +321,7 @@ export function MatchSettings({
 }: {
   open: boolean;
   onClose: () => void;
+  fullControl?: { enabled: boolean; shortcut: string; toggle: () => void } | undefined;
   /** Absent for a player who is watching. */
   onConcede?: (() => void) | undefined;
   /** Available 3D room scenes from the configured room catalog. */
@@ -406,6 +409,22 @@ export function MatchSettings({
                 onCheckedChange={(autoTap) => change({ autoTap })}
               />
             </div>
+            {fullControl && (
+              <div className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Pause aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>Full control</span>
+                </span>
+                <span>{fullControl.shortcut}</span>
+                <SettingSwitch
+                  label="Full control"
+                  checked={fullControl.enabled}
+                  onCheckedChange={fullControl.toggle}
+                />
+              </div>
+            )}
             <div className={account.staticRow}>
               <span className={account.rowLeft}>
                 <span className={account.rowIcon}>

@@ -604,6 +604,7 @@ mod retained_tests {
             decisions: vec![],
             cast_offers: None,
             land_play_offers: None,
+            has_priority_action: None,
             through_event_sequence: 9.into(),
         };
         let value = json!({
