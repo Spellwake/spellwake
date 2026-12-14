@@ -1090,8 +1090,6 @@ const cases: Case[] = [
   },
 ];
 
-const library = (_decks: Decks): string | null => null;
-
 type Finding = { check: string; detail: string };
 
 /** Measurements taken inside the page. Kept free of closures so it can be serialised. */
@@ -1328,7 +1326,7 @@ function inspect({
 }
 
 async function run(browser: Browser, test: Case): Promise<Finding[]> {
-  const { viewport, art, decks, state } = test;
+  const { viewport, art, state } = test;
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: viewport.touch && viewport.width < 600 ? 2 : 1,
@@ -1380,11 +1378,6 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       }),
     );
   }, basePath);
-  const saved = library(decks);
-  if (saved !== null)
-    await page.addInitScript((value: string) => {
-      window.localStorage.setItem("spellwake:decks:demo:v1:collection", value);
-    }, saved);
   if (state === "reduced-transparency") {
     const session = await context.newCDPSession(page);
     await session.send("Emulation.setEmulatedMedia", {

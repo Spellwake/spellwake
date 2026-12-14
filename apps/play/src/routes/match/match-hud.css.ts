@@ -196,6 +196,11 @@ export const seatCard = style({
       gap: "9px",
       padding: "0 13px",
     },
+    // Preserve a full name beside two-digit life in a six-seat desktop row.
+    "(max-width: 190px)": {
+      gridTemplateColumns: "36px minmax(0,1fr) auto",
+      padding: "0 10px",
+    },
   },
   "@media": {
     [standardMotion]: {

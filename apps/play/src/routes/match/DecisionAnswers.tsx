@@ -57,6 +57,7 @@ import { LibrarySearch, LibraryTop } from "./LibraryAnswers";
 import { PromptChoicePanel } from "./PromptChoicePanel";
 import * as s from "./match.css";
 import * as p from "./prompt-choice.css";
+import * as fields from "./decision-fields.css";
 
 /** Counter kinds as printed on cards. */
 const COUNTER_NAMES: Record<string, string> = {
@@ -949,7 +950,9 @@ function AttackCost({
         onConfirm={() => { if (payment) onChoose(payment); }}>
         <NumberChoice label="Symbols paid with life" minimum="0" maximum={String(symbols)}
           disabled={pending} value={life} onChange={setLife} />
-        {payment && <span><RulesText text={label(split)} /></span>}
+        <output className={fields.total}>
+          {payment && <span><RulesText text={label(split)} /></span>}
+        </output>
       </DecisionWorkspace>
     );
   }

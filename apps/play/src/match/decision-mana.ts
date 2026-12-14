@@ -7,12 +7,15 @@ const symbols = Object.values(manaSymbols);
  * Keep unusually large taxes bounded even if the prompt cannot be paid. */
 export function attackCostLabel(generic: number, white: number, life: number) {
   const token = `{${generic}}`;
-  const genericCost = generic === 0 ? "" : lookupManaSymbolSvg(token) ? token : `${generic} generic mana`;
+  const genericCost = generic === 0
+    ? ""
+    : lookupManaSymbolSvg(token) ? token : `${generic} generic mana`;
   const whiteCost = white > 10 ? `${white} × {W}` : "{W}".repeat(white);
-  const mana = genericCost.endsWith("}") && whiteCost.startsWith("{")
-    ? genericCost + whiteCost
-    : [genericCost, whiteCost].filter(Boolean).join(" and ");
-  const cost = [mana, life > 0 ? `${life} life` : ""].filter(Boolean).join(" and ");
+  const parts = genericCost.endsWith("}") && whiteCost.startsWith("{")
+    ? [genericCost + whiteCost]
+    : [genericCost, whiteCost].filter(Boolean);
+  if (life > 0) parts.push(`${life} life`);
+  const cost = parts.length === 3 ? `${parts[0]}, ${parts[1]}, and ${parts[2]}` : parts.join(" and ");
   return `Pay ${cost || "{0}"}`;
 }
 
