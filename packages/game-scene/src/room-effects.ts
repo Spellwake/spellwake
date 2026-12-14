@@ -241,10 +241,23 @@ function hourglass(cage: T.Object3D): Tick {
 }
 
 
-function animateProp(node: T.Object3D): Tick {
+function animateProp(node: T.Object3D, dialStart: number): Tick {
   const mesh = node.children[0];
   if (!(mesh instanceof T.Mesh)) throw new Error("Missing animated room mesh");
   switch (node.userData.spellwakeMotion) {
+    case "clock-hour":
+      return t => { node.rotation.y = -2 * Math.PI * ((dialStart + t) % 43200) / 43200; };
+    case "clock-minute":
+      return t => { node.rotation.y = -2 * Math.PI * ((dialStart + t) % 3600) / 3600; };
+    case "clock-second":
+      return t => { node.rotation.y = -2 * Math.PI * Math.floor((dialStart + t) % 60) / 60; };
+    case "clock-drive":
+      return t => { node.rotation.y = -2 * Math.PI * t / 60; };
+    case "clock-pinion":
+      // 32 teeth driving 20. The half-tooth offset is built into the pinion.
+      return t => { node.rotation.y = 2 * Math.PI * t / 60 * (32 / 20); };
+    case "clock-balance":
+      return t => { node.rotation.y = Math.sin(4 * Math.PI * t) * 1.12; };
     case "lantern": {
       // The hanger is fixed above the wick. Only the cage follows the swell.
       const wick = new T.Group();
@@ -347,12 +360,15 @@ export async function mountRoomEffects(
   loadFlow?: () => Promise<Uint8Array>,
 ): Promise<RoomEffects | undefined> {
   const ticks: Tick[] = [];
+  const now = new Date();
+  const dialStart = (now.getHours() % 12) * 3600 + now.getMinutes() * 60
+    + now.getSeconds() + now.getMilliseconds() / 1000;
   let drawn = false;
   const markDrawn = () => { drawn = true; };
   for (const setting of model.children) {
     for (const node of setting.children) {
       if (node.userData.spellwakeMotion === undefined) continue;
-      ticks.push(animateProp(node));
+      ticks.push(animateProp(node, dialStart));
       node.traverse(part => {
         if (part instanceof T.Mesh) part.onBeforeRender = markDrawn;
       });

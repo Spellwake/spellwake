@@ -161,3 +161,22 @@ test("the full hourglass clears the table, turns over and drains downwards on bo
   expect(fraction(upper)).toBe(1);
   effects.dispose();
 });
+
+test("the Loft gear train meshes and the three hands advance at clock rates", async () => {
+  const hour = prop("clock-hour"), minute = prop("clock-minute"), second = prop("clock-second");
+  const drive = prop("clock-drive"), pinion = prop("clock-pinion"), balance = prop("clock-balance");
+  const rig = new Group().add(hour, minute, second, drive, pinion, balance);
+  const effects = (await mountRoomEffects(new Group().add(rig)))!;
+  effects.beginFrame(0);
+  const initial = [hour, minute, second].map(node => node.rotation.y);
+  effects.beginFrame(.125);
+  expect(balance.rotation.y).toBeCloseTo(1.12);
+  effects.beginFrame(15);
+  expect(drive.rotation.y).toBeCloseTo(-Math.PI / 2);
+  expect(pinion.rotation.y * 20).toBeCloseTo(-drive.rotation.y * 32);
+  for (const [i, node] of [hour, minute, second].entries()) {
+    const advance = (initial[i]! - node.rotation.y + 2 * Math.PI) % (2 * Math.PI);
+    expect(advance).toBeCloseTo(2 * Math.PI * 15 / [43200, 3600, 60][i]!, 6);
+  }
+  effects.dispose();
+});
