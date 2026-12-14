@@ -45,6 +45,7 @@ export const siteBrandAssets = [
   "logo-morph.json",
   "logo-step.json",
   "logo-morph.webp",
+  "logo-morph.webm",
   "favicon-32x32.png",
   "apple-touch-icon.png",
   "icon-192.png",
