@@ -2040,6 +2040,96 @@ fn run_static_ir_lints(
         });
     }
 
+    // Lint 63 (Ratchet: CR 702.176a Impending class — noncreature static & end-step time-counter
+    // removal must check SourceStateExpr::ImpendingPaid, not merely time counters >= 1):
+    let impending_missing_guard = all_programs.iter().any(|p| {
+        if !matches!(
+            p.conditional_cost,
+            Some(spellwake_engine::program::ConditionalCastCost::Impending { .. })
+        ) {
+            return false;
+        }
+        fn cond_checks_impending_paid(cond: &spellwake_engine::toolbox::ConditionExpr) -> bool {
+            use spellwake_engine::program::{SourceStateExpr, ValueExpr};
+            use spellwake_engine::toolbox::ConditionExpr;
+            match cond {
+                ConditionExpr::And(items) | ConditionExpr::Or(items) => {
+                    items.iter().any(cond_checks_impending_paid)
+                }
+                ConditionExpr::Not(inner) => cond_checks_impending_paid(inner),
+                ConditionExpr::Compare { left, right, .. } => {
+                    matches!(
+                        left.as_ref(),
+                        ValueExpr::SourceState(SourceStateExpr::ImpendingPaid)
+                    ) || matches!(
+                        right.as_ref(),
+                        ValueExpr::SourceState(SourceStateExpr::ImpendingPaid)
+                    )
+                }
+                _ => false,
+            }
+        }
+        let has_guarded_static = p
+            .continuous
+            .iter()
+            .chain(p.additional_battlefield_abilities.iter())
+            .any(|sa| {
+                matches!(
+                    sa,
+                    spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                        selector,
+                        ..
+                    } if selector
+                        .source_condition
+                        .as_ref()
+                        .is_some_and(cond_checks_impending_paid)
+                )
+            });
+        let has_guarded_trigger = p.triggered.iter().any(|tr| {
+            tr.condition
+                .intervening_if
+                .as_ref()
+                .is_some_and(cond_checks_impending_paid)
+        });
+        !has_guarded_static || !has_guarded_trigger
+    });
+    if impending_missing_guard {
+        hits.push(LintHit {
+            bug_tag: "impending_missing_paid_guard",
+            summary: "Impending permanent static or end-step trigger omits SourceStateExpr::ImpendingPaid (CR 702.176a).".to_owned(),
+            ir_clue: "ConditionalCastCost::Impending without SourceStateExpr::ImpendingPaid guard".to_owned(),
+        });
+    }
+
+    // Lint 64 (Ratchet: CR 119.7 Reverse the Sands class — LifeOp::RedistributeTotals must pair
+    // with ChoiceCategory::LifeRedistribution so forbidden life gains/losses are rejected):
+    let unguarded_redistribution = body_slices.iter().any(|insns| {
+        insns.iter().any(|ins| {
+            if let Instruction::AdjustLife(spec) = ins
+                && let spellwake_engine::toolbox::LifeOp::RedistributeTotals { assignment } =
+                    spec.op
+            {
+                !insns.iter().any(|other| {
+                    matches!(
+                        other,
+                        Instruction::PromptChoice(p)
+                            if p.bind_to == assignment
+                                && p.category == spellwake_engine::toolbox::ChoiceCategory::LifeRedistribution
+                    )
+                })
+            } else {
+                false
+            }
+        })
+    });
+    if unguarded_redistribution {
+        hits.push(LintHit {
+            bug_tag: "redistribute_life_totals_missing_category",
+            summary: "LifeOp::RedistributeTotals paired with non-LifeRedistribution PromptChoice (CR 119.7).".to_owned(),
+            ir_clue: "LifeOp::RedistributeTotals without ChoiceCategory::LifeRedistribution".to_owned(),
+        });
+    }
+
     hits
 }
 

@@ -3364,6 +3364,11 @@
     "arguments": "p_actor uuid, p_restriction_id uuid, p_explanation text"
   },
   {
+    "name": "submit_tournament_deck",
+    "arguments": "p_event_id uuid, p_round integer, p_expected uuid, p_main uuid[], p_basics jsonb, p_side_basics jsonb",
+    "roles": ["authenticated"]
+  },
+  {
     "name": "sweep_due_crucible_releases",
     "arguments": "",
     "roles": [

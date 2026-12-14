@@ -408,6 +408,10 @@ export function useCrucibleManifest({ watchingEvents = false } = {}) {
     },
   });
 
+  const rateLimited =
+    query.error instanceof ManifestHttpError && query.error.status === 429;
+  const showFallback = !query.isFetching && !query.isSuccess && !rateLimited;
+
   return {
     // Resolve again after failed refreshes so scheduled changes still take
     // effect when a tab stays open across midnight and the API is offline.
@@ -416,18 +420,17 @@ export function useCrucibleManifest({ watchingEvents = false } = {}) {
       resolveSourceManifest(PARSED_SOURCE_MANIFEST, Date.now()),
     apiEndpoint,
     body: query.data?.body,
-    status:
-      query.error instanceof ManifestHttpError
+    // A rate limit only affects retry timing. Keep the displayed response's
+    // status, or leave it blank when we only have the bundled manifest.
+    status: showFallback
+      ? query.error instanceof ManifestHttpError
         ? query.error.status
-        : query.isError
-          ? null
-          : query.data?.status,
+        : null
+      : query.data?.status,
+    showFallback,
     pending: query.isFetching,
     refresh: () => query.refetch({ cancelRefetch: false }),
-    retryAt:
-      query.error instanceof ManifestHttpError && query.error.status === 429
-        ? query.errorUpdatedAt + 60_000
-        : query.dataUpdatedAt + 60_000,
+    retryAt: (rateLimited ? query.errorUpdatedAt : query.dataUpdatedAt) + 60_000,
   };
 }
 

@@ -1,804 +1,550 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { shellTokens } from "../../components/shell/shell.css";
+import * as builder from "../builder/builder.css";
+import * as messages from "../messages/messages.css";
 
-const compact = ':root[data-shell="compact"] &';
-const phone = ':root[data-device="phone"] &';
-const ONE_PANE = "builder (inline-size < 75rem)";
-const TOUCH = "(pointer: coarse)";
-
-const scroll = style({
+const { font, ink, glass, type, radius, shadow } = t;
+const phone = "(max-width: 760px)";
+const narrow = "(max-width: 1120px)";
+const short = "(max-height: 710px) and (min-width: 761px)";
+const row = { display: "flex", alignItems: "center", minWidth: 0 } as const;
+const center = { ...row, justifyContent: "center" } as const;
+const column = {
+  display: "flex",
+  flexDirection: "column",
+  minWidth: 0,
   minHeight: 0,
+} as const;
+const truncate = {
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  minWidth: 0,
+} as const;
+const hairline = "1px solid " + glass.divider;
+const glow = "0 2px 6px " + ink.inverse + ", 0 5px 20px " + glass.elevated;
+const number = { fontVariantNumeric: "tabular-nums" } as const;
+// The hub fills a viewport. Keep its reference type sizes across desktop
+// densities while preserving the reader's preferred font size.
+const screen = (size: string) => `calc(${size} / var(--sw-display-scale, 1))`;
+
+export const page = style({
+  ...column,
+  flex: 1,
+  color: ink.primary,
+  font: "500 " + screen(type.sm) + "/1.3 " + font.face,
   overflow: "auto",
-  overscrollBehavior: "contain",
-  scrollbarGutter: "stable",
-  scrollbarWidth: "thin",
-  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  padding: "0 3.3% 3.5%",
+  gap: "12px",
+  "@media": {
+    [narrow]: { padding: "0 2.5% 2%" },
+    [phone]: { padding: "0 4% 24px" },
+  },
 });
-
-/* Split-Stage Layout (Exact 416px rail mirror of TableLobbyView & Standings) */
-
-export const hubPanes = style({
-  flex: 1,
-  minHeight: 0,
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) 416px",
+export const header = style({
+  ...row,
   gap: "24px",
-  alignItems: "stretch",
-  "@container": {
-    [ONE_PANE]: {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      gap: "14px",
-    },
-  },
-});
-
-export const hubMainCol = style({
-  minWidth: 0,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "18px",
-  "@container": {
-    [ONE_PANE]: {
-      selectors: {
-        '[data-hub-pane="info"] &': { display: "none" },
-      },
-    },
-  },
-});
-
-export const hubSideCol = style({
-  minWidth: 0,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  "@container": {
-    [ONE_PANE]: {
-      selectors: {
-        '[data-hub-pane="event"] &': { display: "none" },
-      },
-    },
-  },
-});
-
-/* Header helpers ----------------------------------------------------------- */
-
-export const roundSubtitle = style({
-  color: t.ink.muted,
-  font: `400 ${t.type.sm}/1.2 ${shellTokens.sans}`,
-  whiteSpace: "nowrap",
+  minHeight: "clamp(92PX, 12.5vh, 114PX)",
+  textShadow: glow,
   "@media": {
-    "(max-width: 52rem)": { display: "none" },
+    [narrow]: { gap: "16px", minHeight: "102px" },
+    [short]: { minHeight: "84px" },
+    [phone]: { minHeight: "84PX", gap: "8px" },
   },
 });
-
-export const demoBar = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  padding: "4px 6px 4px 10px",
-  borderRadius: t.radius.md,
-  border: `1px dashed ${t.glass.border}`,
-  background: t.glass.recessed,
-  "@media": {
-    "(max-width: 72rem)": { display: "none" },
-  },
+export const mark = style({
+  width: "68px",
+  height: "54px",
+  paddingRight: "24px",
+  borderRight: "1px solid " + glass.border,
+  "@media": { [phone]: { display: "none" } },
 });
-
-export const demoLabel = style({
-  color: t.ink.quiet,
-  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  whiteSpace: "nowrap",
-});
-
-export const demoSelectWrap = style({
-  width: "176px",
-});
-
-/* Round Matchup Card (Spacious, warm portraits matching TableLobbyView) ---- */
-
-export const heroPane = style({
-  flexShrink: 0,
-});
-
-export const heroHead = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "14px",
-  flexWrap: "wrap",
-  padding: "18px 28px 14px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  selectors: {
-    [phone]: { padding: "14px 16px 12px" },
-  },
-});
-
-export const heroTitleGroup = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "12px",
-  flexWrap: "wrap",
-  minWidth: 0,
-});
-
-export const heroTitle = style({
+export const identity = style({ ...column, flex: 1, gap: "4px" });
+export const title = style({
+  ...truncate,
   margin: 0,
-  color: t.ink.primary,
-  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
-  letterSpacing: "-0.01em",
-  selectors: {
-    [phone]: { fontSize: t.type.xl },
+  font: "500 " + screen(type.hero) + "/1.14 " + font.display,
+  letterSpacing: "-.025em",
+  "@media": {
+    [narrow]: { fontSize: screen(type.display) },
+    [phone]: { fontSize: screen(type.lg) },
   },
 });
-
-export const statusPill = style({
-  display: "inline-flex",
+export const subtitle = style({
+  ...truncate,
+  color: ink.secondary,
+  "@media": { [phone]: { fontSize: screen(type.xs) } },
+});
+export const layout = style({
+  display: "grid",
+  flex: 1,
+  gridTemplateColumns: "minmax(0,1fr) minmax(415px,39%)",
+  minHeight: "552px",
+  gap: "2.8%",
+  "@media": {
+    [narrow]: {
+      gridTemplateColumns: "minmax(0,1fr) minmax(365px,42%)",
+      gap: "2%",
+    },
+    [short]: { minHeight: "440px" },
+    [phone]: {
+      flex: "none",
+      minHeight: 0,
+      gridTemplateColumns: "minmax(0,1fr)",
+      gap: "18PX",
+    },
+  },
+});
+export const arena = style({
+  ...column,
+  alignItems: "center",
+  textShadow: glow,
+  justifyContent: "space-between",
+  "@media": { [phone]: { minHeight: "min(55dvh,455PX)", gap: "22PX" } },
+});
+export const stage = style({
+  ...column,
   alignItems: "center",
   justifyContent: "center",
-  gap: "6px",
-  height: "28px",
-  padding: "0 12px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  color: t.ink.secondary,
-  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
-  whiteSpace: "nowrap",
-  selectors: {
-    '&[data-tone="ready"]': {
-      borderColor: t.status.successBorder,
-      background: t.status.successFill,
-      color: t.status.successInk,
-    },
-    '&[data-tone="warn"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
-      color: t.ink.goldBright,
-    },
-    '&[data-tone="danger"]': {
-      borderColor: t.status.dangerBorder,
-      background: t.status.dangerFill,
-      color: t.status.dangerInk,
-    },
-  },
-});
-
-export const heroBody = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "20px",
-  flexWrap: "wrap",
-  padding: "20px 28px 22px",
-  selectors: {
-    [phone]: { padding: "16px" },
-  },
-});
-
-export const heroMatchup = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-  minWidth: 0,
-  flex: "1 1 340px",
-});
-
-export const versusRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "18px",
-  flexWrap: "wrap",
-});
-
-export const seatItem = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "14px",
-  minWidth: 0,
-});
-
-export const seatMeta = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "3px",
-  minWidth: 0,
-});
-
-export const seatName = style({
-  color: t.ink.primary,
-  font: `500 ${t.type.xl}/1.15 ${shellTokens.serif}`,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const seatSub = style({
-  color: t.ink.muted,
-  font: `400 ${t.type.sm}/1.2 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-});
-
-export const vsDivider = style({
-  color: t.ink.muted,
-  font: `600 ${t.type.md}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.04em",
+  flex: 1,
+  width: "100%",
   textAlign: "center",
-  flexShrink: 0,
+  "@media": { [phone]: { padding: "10px 0" } },
 });
-
-export const podSeatGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "10px",
-  width: "100%",
-  maxWidth: "560px",
-  selectors: {
-    [phone]: { gridTemplateColumns: "1fr" },
-  },
-});
-
-export const podSeatCard = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  padding: "10px 14px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  minWidth: 0,
-  selectors: {
-    '&[data-self="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
-    },
-  },
-});
-
-export const checkDot = style({
-  width: "8px",
-  height: "8px",
-  borderRadius: t.radius.pill,
-  background: t.ink.quiet,
-  flexShrink: 0,
-  selectors: {
-    '&[data-checked="true"]': {
-      background: t.status.successInk,
-    },
-  },
-});
-
-export const heroHint = style({
-  margin: 0,
-  color: t.ink.muted,
-  font: `400 ${t.type.sm}/1.4 ${shellTokens.sans}`,
-});
-
-export const heroActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  flexShrink: 0,
-});
-
-export const progressTrack = style({
-  width: "100%",
-  maxWidth: "380px",
-  height: "6px",
-  borderRadius: t.radius.pill,
-  background: t.glass.recessed,
-  overflow: "hidden",
-});
-
-export const progressFill = style({
-  height: "100%",
-  borderRadius: t.radius.pill,
-  background: t.ink.gold,
-  transition: "width 240ms ease",
-});
-
-export const completeRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "18px",
-  flexWrap: "wrap",
-});
-
-export const placementMedallion = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "52px",
-  height: "52px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  background: t.chrome.selected,
-  color: t.ink.goldBright,
-  flexShrink: 0,
-});
-
-/* Standings / Pairings Board (Matches TablesBrowserPage & StandingsPage) --- */
-
-export const mainBoardPane = style({
-  flex: 1,
-  minHeight: 0,
-});
-
-export const paneTabHead = style({
-  flexShrink: 0,
-  padding: "16px 24px 0",
-  selectors: {
-    [phone]: { padding: "12px 16px 0" },
-  },
-});
-
-export const boardHead = style({
-  flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: "48px minmax(0, 1fr) 110px 104px",
-  alignItems: "center",
-  gap: "16px",
-  padding: "13px 28px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  font: `600 ${t.type.xs}/1.2 ${shellTokens.sans}`,
-  color: t.ink.muted,
-  selectors: {
-    [phone]: {
-      gridTemplateColumns: "36px minmax(0, 1fr) 86px",
-      gap: "10px",
-      padding: "12px 16px",
-    },
-  },
-});
-
-export const boardHeadLabel = style({
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-});
-
-export const boardHeadTrigger = style({
-  appearance: "none",
-  background: "transparent",
-  border: 0,
-  padding: 0,
-  color: "inherit",
-  font: "inherit",
-  justifySelf: "end",
-  textAlign: "right",
-  cursor: "help",
-});
-
-export const tiebreakHeader = style({
-  appearance: "none",
-  background: "transparent",
-  border: 0,
-  padding: 0,
-  color: "inherit",
-  font: "inherit",
-  justifySelf: "end",
-  textAlign: "right",
-  cursor: "help",
-  selectors: {
-    [phone]: { display: "none" },
-  },
-});
-
-export const boardBody = style([
-  scroll,
-  {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-  },
-]);
-
-export const standingRow = style({
-  display: "grid",
-  gridTemplateColumns: "48px minmax(0, 1fr) 110px 104px",
-  alignItems: "center",
-  gap: "16px",
-  minHeight: "68px",
-  padding: "10px 28px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  backgroundColor: "transparent",
-  transition: "background-color 140ms ease",
-  selectors: {
-    "&:last-child": { borderBottom: "none" },
-    "&:hover": { backgroundColor: t.chrome.hover },
-    '&[data-self="true"]': {
-      backgroundColor: t.chrome.selected,
-    },
-    '&[data-dropped="true"]': {
-      opacity: 0.54,
-    },
-    [phone]: {
-      gridTemplateColumns: "36px minmax(0, 1fr) 86px",
-      gap: "10px",
-      minHeight: "62px",
-      padding: "10px 16px",
-    },
-  },
-});
-
-export const rankNum = style({
-  color: t.ink.muted,
-  font: `600 ${t.type.lg}/1 ${shellTokens.serif}`,
-  fontVariantNumeric: "tabular-nums",
-  selectors: {
-    '&[data-medal="gold"]': { color: t.ink.goldBright },
-    '&[data-medal="silver"]': { color: t.ink.primary },
-    '&[data-medal="bronze"]': { color: t.ink.gold },
-  },
-});
-
-export const playerCell = style({
-  display: "flex",
-  alignItems: "center",
+export const round = style({
+  ...center,
   gap: "14px",
-  minWidth: 0,
-});
-
-export const playerName = style({
-  color: t.ink.primary,
-  font: `500 ${t.type.lg}/1.2 ${shellTokens.serif}`,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  selectors: {
-    '&[data-winner="true"]': { color: t.ink.goldBright },
-    '&[data-loser="true"]': { opacity: 0.6 },
-    [phone]: { fontSize: t.type.md },
-  },
-});
-
-export const quietTag = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  height: "22px",
-  padding: "0 8px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.recessed,
-  color: t.ink.muted,
-  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
-  flexShrink: 0,
-  selectors: {
-    '&[data-tone="self"]': {
-      borderColor: t.chrome.selectedBorder,
-      color: t.ink.goldBright,
-    },
-    '&[data-tone="danger"]': {
-      borderColor: t.status.dangerBorder,
-      background: t.status.dangerFill,
-      color: t.status.dangerInk,
-    },
-  },
-});
-
-export const recordCell = style({
-  color: t.ink.primary,
-  font: `500 ${t.type.md}/1.2 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-  textAlign: "right",
-});
-
-export const tiebreakCell = style({
-  color: t.ink.muted,
-  font: `400 ${t.type.sm}/1.2 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-  textAlign: "right",
-  selectors: {
-    [phone]: { display: "none" },
-  },
-});
-
-/* Pairings & Bracket views ------------------------------------------------- */
-
-export const roundFilterRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  padding: "14px 28px 12px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  flexWrap: "wrap",
-  selectors: {
-    [phone]: { padding: "12px 16px" },
-  },
-});
-
-export const roundPill = style({
-  appearance: "none",
-  minHeight: "34px",
-  padding: "0 14px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  color: t.ink.secondary,
-  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
-  cursor: "pointer",
-  "@media": {
-    [TOUCH]: { minHeight: "44px", padding: "0 16px" },
-  },
-  selectors: {
-    [phone]: { minHeight: "44px", padding: "0 16px" },
-    '&[aria-pressed="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
-      color: t.ink.goldBright,
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
-export const pairingRow = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) 64px minmax(0, 1fr) 168px",
-  alignItems: "center",
-  gap: "20px",
-  minHeight: "86px",
-  padding: "16px 28px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  selectors: {
-    "&:last-child": { borderBottom: "none" },
-    '&[data-self="true"]': {
-      backgroundColor: t.chrome.selected,
-    },
-    '&[data-pod="true"]': {
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) 152px",
-      alignItems: "center",
-      gap: "24px",
-      padding: "20px 28px",
-    },
-    [phone]: {
-      gridTemplateColumns: "minmax(0, 1fr) 36px minmax(0, 1fr)",
-      gap: "10px",
-      minHeight: "72px",
-      padding: "14px 16px",
-    },
-  },
-});
-
-export const pairingPlayerLeft = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  gap: "16px",
-  minWidth: 0,
-});
-
-export const pairingPlayerRight = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-start",
-  gap: "16px",
-  minWidth: 0,
-});
-
-export const pairingPlayerName = style({
-  color: t.ink.primary,
-  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  selectors: {
-    '&[data-winner="true"]': { color: t.ink.goldBright },
-    '&[data-loser="true"]': { opacity: 0.6 },
-    [phone]: { fontSize: t.type.md },
-  },
-});
-
-export const pairingPodGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "12px",
-  minWidth: 0,
-  selectors: {
-    [phone]: {
-      gridTemplateColumns: "1fr",
-      gridColumn: "1 / -1",
-    },
-  },
-});
-
-export const pairingPodSeat = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  padding: "12px 16px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  minWidth: 0,
-  selectors: {
-    '&[data-self="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      background: t.chrome.selected,
-    },
-  },
-});
-
-export const pairingStatusWrap = style({
-  display: "flex",
-  justifyContent: "flex-end",
-  paddingLeft: "12px",
-  selectors: {
-    [phone]: {
-      gridColumn: "1 / -1",
-      justifyContent: "flex-start",
-      paddingLeft: 0,
-    },
-  },
-});
-
-export const bracketWrap = style([
-  scroll,
-  {
-    flex: 1,
-    overflowX: "auto",
-    padding: "20px 28px 24px",
-    selectors: {
-      '&[data-pannable="true"]': {
-        cursor: "grab",
-      },
-      '&[data-dragging="true"]': {
-        cursor: "grabbing",
-        userSelect: "none",
-      },
-      [phone]: { padding: "16px" },
-    },
-  },
-]);
-
-export const bracketGrid = style({
-  display: "grid",
-  alignItems: "stretch",
-  width: "max-content",
-});
-
-export const bracketConnectorCol = style({
-  position: "relative",
-});
-
-export const bracketConnectorSvg = style({
-  position: "absolute",
-  top: "24px",
-  left: 0,
-  right: 0,
-  bottom: 0,
-  width: "100%",
-  height: "calc(100% - 24px)",
-  overflow: "visible",
-});
-
-export const bracketSlotPlayer = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  minWidth: 0,
-  overflow: "hidden",
-});
-
-export const bracketTbdDot = style({
-  width: "24px",
-  height: "24px",
-  borderRadius: t.radius.pill,
-  border: `1px dashed ${t.glass.border}`,
-  background: t.glass.recessed,
-  flexShrink: 0,
-});
-
-export const bracketRoundCol = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-});
-
-export const bracketRoundTitle = style({
-  color: t.ink.muted,
-  font: `600 ${t.type.xs}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.08em",
+  font: "600 " + screen(type.xs) + "/1.4 " + font.face,
   textTransform: "uppercase",
-  paddingBottom: "4px",
+  color: ink.goldBright,
+  letterSpacing: ".14em",
+  "@media": { [phone]: { fontSize: type.sm } },
 });
-
-export const bracketMatchStack = style({
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "space-around",
-  gap: "12px",
+globalStyle(round + "::before," + round + "::after", {
+  content: '""',
+  width: "min(10vw,78px)",
+  height: "1px",
+  background: "linear-gradient(90deg,transparent," + ink.gold + ")",
 });
-
-export const bracketMatch = style({
-  display: "flex",
-  flexDirection: "column",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.control,
-  overflow: "hidden",
-  selectors: {
-    '&[data-self="true"]': {
-      borderColor: t.chrome.selectedBorder,
-    },
+globalStyle(round + "::after", { transform: "rotate(180deg)" });
+export const headline = style({
+  font: "500 calc(" + screen(type.hero) + " * 1.58)/1.14 " + font.display,
+  margin: "0.16em 0 0.47em",
+  letterSpacing: "-.035em",
+  "@media": {
+    [narrow]: { fontSize: screen(type.hero) },
+    [short]: { marginBottom: "8px", fontSize: screen(type.hero) },
+    [phone]: { marginBottom: "16PX" },
   },
 });
-
-export const bracketSlot = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
+export const duel = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(2,minmax(0,1fr))",
+  width: "100%",
+  maxWidth: "620PX",
+  columnGap: "12%",
+  alignItems: "start",
+});
+export const pod = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(2,minmax(0,1fr))",
   gap: "10px",
-  padding: "10px 14px",
-  color: t.ink.secondary,
-  font: `500 ${t.type.md}/1.2 ${shellTokens.serif}`,
+  width: "100%",
+  maxWidth: "620px",
+});
+export const seat = style({
+  ...column,
+  alignItems: "center",
+  gap: "6px",
+  position: "relative",
+  maxWidth: "100%",
+  vars: { "--hub-seal": "min(17.6vw,26vh,232PX)" },
+  "@media": {
+    [narrow]: { vars: { "--hub-seal": "min(17vw,23vh,170PX)" } },
+    [phone]: { vars: { "--hub-seal": "min(34vw,158PX)" } },
+  },
+});
+globalStyle(pod + " " + seat, {
+  vars: { "--hub-seal": "min(12vw,13vh,128px)" },
+  "@media": { [phone]: { vars: { "--hub-seal": "min(25vw,100px)" } } },
+});
+globalStyle(seat + " [data-seal]", {
+  width: "var(--hub-seal)",
+  height: "var(--hub-seal)",
+});
+export const vs = style({
+  ...center,
+  ...number,
+  position: "absolute",
+  left: "100%",
+  top: 0,
+  width: "27.27%",
+  height: "var(--hub-seal)",
+  color: ink.goldBright,
+  font: "500 " + screen(type.hero) + " " + font.display,
+  whiteSpace: "nowrap",
+  "@media": { [narrow]: { fontSize: screen(type.xl) } },
+});
+export const name = style({
+  ...truncate,
+  maxWidth: "100%",
+  font: "500 calc(" + screen(type.display) + " * 1.1)/1.25 " + font.display,
+  letterSpacing: "-.02em",
+  "@media": {
+    [narrow]: { fontSize: screen(type.xl) },
+    [phone]: { fontSize: screen(type.lg) },
+  },
+});
+globalStyle(pod + " " + name, { fontSize: type.lg });
+export const record = style({
+  ...number,
+  fontSize: screen(type.sm),
+  color: ink.secondary,
+  "@media": { [phone]: { fontSize: screen(type.xs) } },
+});
+export const you = style({ color: ink.goldBright });
+export const action = style({
+  ...center,
+  marginTop: "30PX",
+  minHeight: "48PX",
+  "@media": {
+    [short]: { marginTop: "14px" },
+    [phone]: { marginTop: "22PX" },
+  },
+});
+export const join = style({
   selectors: {
-    "& + &": {
-      borderTop: `1px solid ${t.glass.divider}`,
-    },
-    '&[data-winner="true"]': {
-      color: t.ink.goldBright,
-      background: t.chrome.selected,
-    },
-    '&[data-self="true"]': {
-      color: t.ink.primary,
+    "&&": { minWidth: "184PX", minHeight: "48PX", fontSize: screen(type.md) },
+  },
+});
+export const tools = style({
+  ...center,
+  flexWrap: "wrap",
+  maxWidth: "100%",
+  gap: "10px 22PX",
+  padding: "10PX 0",
+  "@media": {
+    [phone]: { gap: "6px 12px", padding: 0 },
+    [short]: { padding: 0 },
+  },
+});
+export const tool = style({
+  ...center,
+  gap: "7px",
+  color: ink.primary,
+  textShadow: "inherit",
+  font: "600 " + screen(type.sm) + "/1.3 " + font.face,
+  background: "transparent",
+  border: "none",
+  borderRadius: radius.sm,
+  padding: "0 4px",
+  cursor: "pointer",
+  minHeight: "44PX",
+  whiteSpace: "nowrap",
+  ":hover": { color: ink.goldBright },
+  ":disabled": { opacity: 0.35, cursor: "default" },
+  ":focus-visible": {
+    outline: "2px solid " + t.color.focus,
+    outlineOffset: "2px",
+  },
+  "@media": { [narrow]: { fontSize: screen(type.xs) } },
+});
+globalStyle(tools + " button + button", {
+  borderLeft: hairline,
+  paddingLeft: "22PX",
+  borderRadius: 0,
+  "@media": { [narrow]: { paddingLeft: "10px" } },
+});
+// On small screens give the registered deck a row above Edit Deck and Prizes.
+globalStyle(tools + " > button:first-child:nth-last-child(3)", {
+  "@media": { "(max-width: 460px)": { flexBasis: "100%" } },
+});
+globalStyle(tools + " > button:nth-child(2):nth-last-child(2)", {
+  "@media": {
+    "(max-width: 460px)": { borderLeft: "none", paddingLeft: "4px" },
+  },
+});
+export const box = style({
+  width: "104px",
+  height: "104px",
+  margin: "-24px -7px -14px -12px",
+  objectFit: "contain",
+  pointerEvents: "none",
+  "@media": {
+    [narrow]: {
+      width: "80px",
+      height: "80px",
+      margin: "-16px -6px -10px -9px",
     },
   },
 });
-
-export const bracketScore = style({
-  font: `600 ${t.type.sm}/1 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
+export const deckLabel = style({
+  ...column,
+  gap: "3px",
+  textAlign: "left",
+  maxWidth: "min(21vw,260px)",
+  "@media": { [phone]: { maxWidth: "38vw" } },
+});
+export const deckName = style({
+  ...truncate,
+  font: "500 " + screen(type.md) + "/1.25 " + font.display,
+  "@media": { [narrow]: { fontSize: screen(type.sm) } },
+});
+export const view = style({
+  ...row,
+  gap: "5px",
+  fontSize: screen(type.xs),
+  color: ink.secondary,
 });
 
-/* Right Side Rail: Prizes / Chat / Deck (416px matching TableLobbyView) ---- */
-
-export const sideTabBody = style({
+export const board = style({
+  ...column,
+  background: glass.panel,
+  backdropFilter: glass.blurPanel,
+  borderRadius: radius.xl,
+  border: "1px solid " + glass.border,
+  boxShadow: shadow.panel,
+  overflow: "hidden",
+  "@media": { [phone]: { height: "clamp(536PX,68dvh,660PX)" } },
+});
+export const tabs = style({
+  flexShrink: 0,
+  paddingInline: "5%",
+});
+globalStyle(tabs + " [role=tab]", {
+  padding: "0.72em 0",
+  fontSize: screen(type.xl),
+  lineHeight: 1.3,
+  "@media": {
+    [narrow]: { fontSize: screen(type.lg), paddingBlock: "0.82em" },
+  },
+});
+// Keep chat aligned with the standings, scoped to this board only.
+globalStyle(board + " ." + messages.body, {
+  vars: { "--chat-avatar-size": "32PX" },
+  padding: "1.25em 5% 0.5em",
+  justifyContent: "safe flex-end",
+});
+globalStyle(board + " ." + messages.day, {
+  fontSize: screen(type.xs),
+  marginBottom: "1.25em",
+});
+globalStyle(board + " ." + messages.message + ":not([data-grouped])", {
+  marginBottom: "0.9em",
+});
+globalStyle(board + " ." + messages.body + " [data-seal]", {
+  width: "var(--chat-avatar-size)",
+  height: "var(--chat-avatar-size)",
+});
+globalStyle(board + " ." + messages.bubble, {
+  fontSize: screen(type.sm),
+  padding: "0.65em 1em",
+});
+globalStyle(board + " ." + messages.composerWrap, {
+  padding: "0.75em 5% 1.25em",
+});
+globalStyle(board + " ." + messages.composer, {
+  padding: "6PX 6PX 6PX 1em",
+});
+globalStyle(board + " ." + messages.textarea, {
+  fontSize: screen(type.md),
+  lineHeight: 1.4,
+  paddingBlock: "0.4em",
+});
+globalStyle(board + " ." + messages.sendButton, {
+  width: "36PX",
+  height: "36PX",
+});
+export const rows = style({
+  ...column,
   flex: 1,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
+  overflowY: "auto",
+  scrollbarWidth: "thin",
+  ...number,
 });
-
-export const prizesWrap = style([
-  scroll,
+const grid = style({
+  display: "grid",
+  gridTemplateColumns: "21PX minmax(0,1fr) 58PX",
+  alignItems: "center",
+  gap: "10PX",
+  padding: "6PX 5%",
+  borderBottom: hairline,
+  textAlign: "right",
+  selectors: {
+    '&[data-ties="true"]': {
+      gridTemplateColumns: "21PX minmax(0,1fr) 58PX 48PX",
+    },
+  },
+  "@media": {
+    [narrow]: {
+      gridTemplateColumns: "14PX minmax(0,1fr) 45PX",
+      padding: "5PX 4%",
+      gap: "6PX",
+      selectors: {
+        '&[data-ties="true"]': {
+          gridTemplateColumns: "14PX minmax(0,1fr) 45PX 44PX",
+        },
+      },
+    },
+  },
+});
+globalStyle(grid + " > :nth-child(-n+2)", { textAlign: "left" });
+export const columns = style([
+  grid,
+  { fontSize: screen(type.xs), minHeight: "40PX", color: ink.muted },
+]);
+export const tiebreak = style({
+  background: "none",
+  border: 0,
+  padding: 0,
+  color: "inherit",
+  font: "inherit",
+  textAlign: "right",
+  cursor: "help",
+  ":hover": { color: ink.primary },
+});
+export const standing = style([
+  grid,
+  {
+    flex: "1 0 auto",
+    minHeight: "54PX",
+    maxHeight: "98PX",
+    "@media": { [narrow]: { minHeight: "47PX" } },
+  },
+]);
+export const person = style({
+  ...row,
+  gap: "11PX",
+  "@media": { [narrow]: { gap: "8PX" } },
+});
+globalStyle(person + " [data-seal]", {
+  width: "clamp(31PX,3.15vw,39PX)",
+  height: "clamp(31PX,3.15vw,39PX)",
+});
+export const player = style({
+  ...truncate,
+  flex: 1,
+  font: "500 " + screen(type.lg) + "/1.3 " + font.display,
+  letterSpacing: "-.015em",
+  "@media": { [narrow]: { fontSize: screen(type.sm) } },
+});
+export const quiet = style({ fontSize: screen(type.xs), color: ink.muted });
+export const footer = style({
+  ...row,
+  ...number,
+  justifyContent: "space-between",
+  padding: "4PX 5%",
+  borderTop: hairline,
+  color: ink.secondary,
+  fontSize: screen(type.xs),
+  "@media": { [narrow]: { paddingInline: "4%" } },
+});
+globalStyle(footer + " button", { color: ink.goldBright });
+export const roundNav = style({
+  ...row,
+  justifyContent: "space-between",
+  padding: "10px 4%",
+  borderBottom: hairline,
+});
+export const steps = style({
+  ...row,
+  gap: "7px",
+  marginLeft: "auto",
+  fontSize: screen(type.sm),
+});
+const pairGrid = style({
+  display: "grid",
+  alignItems: "center",
+  gridTemplateColumns: "44PX minmax(0, 1fr) 24%",
+  gap: "4%",
+  borderBottom: hairline,
+  paddingInline: "5%",
+  "@media": {
+    [narrow]: {
+      gridTemplateColumns: "34PX minmax(0, 1fr) 25%",
+      gap: "3%",
+      paddingInline: "4%",
+    },
+  },
+});
+globalStyle(pairGrid + " > :first-child", { textAlign: "center" });
+globalStyle(pairGrid + " > :last-child", { textAlign: "right" });
+export const pairColumns = style([pairGrid, quiet, { minHeight: "40PX" }]);
+export const pairing = style([
+  pairGrid,
+  {
+    flex: "1 0 auto",
+    paddingBlock: "14PX",
+    selectors: { '&[data-pod="false"]': { maxHeight: "166PX" } },
+  },
+]);
+export const tableNumber = style({
+  font: "500 " + screen(type.xl) + "/1.2 " + font.display,
+});
+export const seats = style({ ...column, gap: "10PX" });
+globalStyle(seats + ' [data-winner="true"]', { color: ink.goldBright });
+export const pairStatus = style({
+  ...column,
+  gap: "4PX",
+  overflowWrap: "anywhere",
+  color: ink.secondary,
+  selectors: { '&[data-playing="true"]': { color: t.status.successInk } },
+  "@media": { [narrow]: { fontSize: screen(type.xs) } },
+});
+export const score = style({ fontSize: screen(type.lg), color: ink.primary });
+globalStyle(standing + '[data-self="true"],' + pairing + '[data-self="true"]', {
+  background: t.chrome.selected,
+  color: ink.goldBright,
+  boxShadow: "inset 2px 0 " + ink.gold,
+});
+// Show the payout list on the same frame as the native modal backdrop.
+export const prizeDialog = style({
+  selectors: { '&[data-presentation="dialog"]': { transition: "none" } },
+});
+export const prize = style({
+  ...row,
+  paddingBlock: "12px",
+  gap: "18px",
+  borderBottom: hairline,
+});
+export const deckDialog = style({
+  selectors: { '&[data-presentation="dialog"]': { width: "min(600PX,96vw)" } },
+});
+globalStyle(deckDialog + " [data-dialog-body]", { padding: 0 });
+// Give both pickers room for "Mana value", including when sorting by mana.
+const stackControls = "deck (inline-size < 40rem)";
+globalStyle(deckDialog + " ." + builder.sortBox, {
+  flex: "0 1 14rem",
+  minWidth: 0,
+  "@container": { [stackControls]: { flex: "1 1 0" } },
+});
+globalStyle(deckDialog + " ." + builder.viewToggle, {
+  "@container": {
+    [stackControls]: {
+      flexBasis: "100%",
+      display: "flex",
+      justifyContent: "center",
+    },
+  },
+});
+globalStyle(deckDialog + " [data-segment-label]", { display: "inline" });
+globalStyle(deckDialog + ' [role="radiogroup"][data-size] label', {
+  "@container": { [stackControls]: { paddingInline: t.space.md } },
+});
+export const deckBody = style({ ...column, height: "min(72dvh,800PX)" });
+export const deckTabPane = style([
+  column,
   {
     flex: 1,
-    padding: "20px 24px 24px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "14px",
     selectors: {
-      [compact]: { padding: "16px" },
+      "&&": {
+        border: 0,
+        borderRadius: 0,
+        boxShadow: "none",
+        backdropFilter: "none",
+        WebkitBackdropFilter: "none",
+        background: "transparent",
+      },
     },
   },
 ]);
-
-export const deckTabFooter = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  padding: "12px 18px 16px",
-  borderTop: `1px solid ${t.glass.divider}`,
-});
-
-export const deckTabPane = style({
-  flex: 1,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  background: "transparent",
-  border: 0,
-  borderRadius: 0,
-});

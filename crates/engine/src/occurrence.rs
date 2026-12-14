@@ -2486,7 +2486,10 @@ pub(crate) fn validate_event_shape(values: &[RulesOccurrence]) -> Result<(), Tri
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DelayedStepAction {
-    ReturnExiledWithCounters(Vec<ObjectId>),
+    ReturnExiledWithCounters {
+        objects: Vec<ObjectId>,
+        owner_controls: bool,
+    },
     Exile {
         step: crate::turn::Step,
         objects: Vec<ObjectId>,
@@ -2541,7 +2544,10 @@ pub(crate) enum AbilityCopyWatch {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DelayedCopyAction {
-    ReturnExiledWithCounters(Vec<ObjectId>),
+    ReturnExiledWithCounters {
+        objects: Vec<ObjectId>,
+        owner_controls: bool,
+    },
     Sacrifice(Vec<ObjectId>),
     SpellTwice(Box<CastOccurrence>, BTreeSet<crate::characteristics::Color>),
     AbilityTwice(
@@ -2821,11 +2827,15 @@ impl TriggerState {
         source: SupportedAppearance,
         controller: SeatId,
         objects: Vec<ObjectId>,
+        owner_controls: bool,
     ) {
         self.delayed_steps.push(DelayedStepTrigger {
             source,
             controller,
-            action: DelayedStepAction::ReturnExiledWithCounters(objects),
+            action: DelayedStepAction::ReturnExiledWithCounters {
+                objects,
+                owner_controls,
+            },
         });
     }
     pub(crate) fn delay_copy_return_with_counters(
@@ -2833,12 +2843,16 @@ impl TriggerState {
         original: StackEntryId,
         controller: SeatId,
         objects: Vec<ObjectId>,
+        owner_controls: bool,
     ) {
         self.delayed_copy_steps.push((
             controller,
             original,
             crate::turn::Step::End,
-            DelayedCopyAction::ReturnExiledWithCounters(objects),
+            DelayedCopyAction::ReturnExiledWithCounters {
+                objects,
+                owner_controls,
+            },
         ));
     }
     pub(crate) fn delay_copy_sacrifice(
@@ -4893,7 +4907,7 @@ impl TriggerState {
                     .extract_if(.., |delay| match &delay.action {
                         DelayedStepAction::Exile { step, .. }
                         | DelayedStepAction::Sacrifice { step, .. } => position.step == *step,
-                        DelayedStepAction::ReturnExiledWithCounters(_)
+                        DelayedStepAction::ReturnExiledWithCounters { .. }
                         | DelayedStepAction::ReturnPermanentToHand(_)
                         | DelayedStepAction::Cast { .. }
                         | DelayedStepAction::Unearth(_) => position.step == Step::End,
@@ -4980,10 +4994,14 @@ impl TriggerState {
                                     ),
                                 ))]
                             }
-                            DelayedStepAction::ReturnExiledWithCounters(objects) => {
+                            DelayedStepAction::ReturnExiledWithCounters {
+                                objects,
+                                owner_controls,
+                            } => {
                                 vec![Instruction::ZoneOp(Box::new(
                                     crate::toolbox::ZoneOpSpec::return_delayed_exile_with_counters(
                                         objects,
+                                        owner_controls,
                                     ),
                                 ))]
                             }

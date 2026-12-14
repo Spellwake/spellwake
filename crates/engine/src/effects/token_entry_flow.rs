@@ -1349,9 +1349,12 @@ impl EffectWindow {
             *count =
                 self.adjusted_token_count(current, *entering_ctrl, *count, Some(definition))?;
             if *count > 0 {
+                // CR 616.1b: Bonus-token replacements ("would be created under your control",
+                // e.g. Chatterfang / Peregrin Took) check the post-control-replacement entering
+                // controller, while the token's owner stays `owner_creator` per CR 111.2.
                 for (bonus_prog, bonus_count) in self.bonus_tokens_for_creation_with_program(
                     current,
-                    *owner_creator,
+                    *entering_ctrl,
                     *count,
                     Some(definition),
                 )? {

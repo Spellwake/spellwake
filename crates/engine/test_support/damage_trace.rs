@@ -227,7 +227,7 @@ pub enum DamageOriginView {
 }
 pub fn damage_origin_view(origin: DamageOrigin) -> DamageOriginView {
     match origin {
-        DamageOrigin::PreventionFollowup { batch, creator } => {
+        DamageOrigin::PreventionFollowup { batch, creator, .. } => {
             DamageOriginView::PreventionFollowup {
                 batch: format!("{batch:?}"),
                 creator: format!("{creator:?}"),

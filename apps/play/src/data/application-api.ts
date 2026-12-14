@@ -4471,6 +4471,21 @@ export class ApplicationApi {
     );
   }
 
+  submitTournamentDeck(bearer: string, eventId: string, input: {
+    round: number;
+    revisionId: string;
+    main: string[];
+    basics: Record<string, number>;
+    sideBasics: Record<string, number>;
+  }) {
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/between-rounds`,
+      bearer,
+      z.object({ deckRevisionId: identifierSchema }),
+      input,
+    );
+  }
+
   /** Read one unified event with participants, prize slots, lent decks, and chat messages. */
   readEventDetail(bearer: string, eventId: string, signal?: AbortSignal) {
     const detailSchema = z.strictObject({

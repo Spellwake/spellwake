@@ -1714,7 +1714,7 @@ impl EffectWindow {
                         }
                         | crate::toolbox::DelayedZoneAction::SacrificeObjects(_)
                         | crate::toolbox::DelayedZoneAction::ReturnPermanentToHand(_)
-                        | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters { .. }
                         | crate::toolbox::DelayedZoneAction::ReturnExile(_) => Ok(true),
                     };
                 }

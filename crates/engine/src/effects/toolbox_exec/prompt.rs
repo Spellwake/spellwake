@@ -1126,6 +1126,30 @@ impl EffectWindow {
                 }
             }
             PromptChoiceReply::Players(seats) => {
+                if spec.category == crate::toolbox::ChoiceCategory::LifeRedistribution
+                    && let ResolvedPromptDomain::Players { candidates, .. } = resolved_domain
+                    && seats.len() == candidates.len()
+                {
+                    // CR 119.7 / CR 608.2d: When redistributing life totals, a player who can't
+                    // gain, lose, or change life cannot legally be assigned a forbidden total.
+                    let evaluated = self.evaluated_characteristics()?;
+                    let gain_prohibited = self.life_gain_prohibitions(&evaluated)?;
+                    let loss_prohibited = self.life_loss_prohibitions();
+                    let cant_change = self.life_total_cant_change_players(&evaluated);
+                    for (&recipient, &donor) in candidates.iter().zip(seats.iter()) {
+                        if let (Some(old_life), Some(new_life)) =
+                            (self.life.get(recipient), self.life.get(donor))
+                        {
+                            let illegal = (new_life != old_life
+                                && cant_change.contains(&recipient))
+                                || (new_life > old_life && gain_prohibited.contains(&recipient))
+                                || (new_life < old_life && loss_prohibited.contains(&recipient));
+                            if illegal {
+                                return Err(EffectError::SelectionOutsideDomain);
+                            }
+                        }
+                    }
+                }
                 let append_to = match &spec.domain {
                     PromptDomain::Players { append_to, .. } => *append_to,
                     _ => None,

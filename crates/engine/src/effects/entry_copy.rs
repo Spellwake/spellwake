@@ -997,6 +997,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::EvidenceCollected
                 | SourceStateExpr::EnteredFromGraveyard
                 | SourceStateExpr::PaidAlternative
+                | SourceStateExpr::ImpendingPaid
                 | SourceStateExpr::WasCast { .. }
                 | SourceStateExpr::EnteredFromZone(_)
                 | SourceStateExpr::PlayedFromZone(_)

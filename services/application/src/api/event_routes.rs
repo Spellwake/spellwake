@@ -340,6 +340,12 @@ pub(super) async fn detail(
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
             if let ApiResponse::Success { data: handle_data } = handle_resp {
+                if let (Some(row), Some(deck)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("limitedDeck").filter(|v| v.is_object()),
+                ) {
+                    row.insert("limitedDeck".to_owned(), deck.clone());
+                }
                 if let (Some(row), Some(view)) = (
                     event_row.as_object_mut(),
                     handle_data.get("phantom").filter(|v| v.is_object()),
@@ -531,7 +537,14 @@ pub(super) async fn detail(
                 }
             }
             enrich_tournament_standings(&mut participants, &pairings, &pod_seats, &ev_state);
-            let my_deck = if matches!(ev_state.as_str(), "running" | "completed")
+            let my_deck = if let Some(cards) = event_row
+                .get_mut("limitedDeck")
+                .and_then(Value::as_object_mut)
+                .and_then(|deck| deck.remove("cards"))
+                .filter(Value::is_array)
+            {
+                cards
+            } else if matches!(ev_state.as_str(), "running" | "completed")
                 && let Some(ref rev_id) = self_deck_revision_id
             {
                 client
@@ -1549,6 +1562,59 @@ pub(super) async fn update_visibility(
                         &json!({
                             "p_event_id": event_id,
                             "p_visibility": input.visibility,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TournamentDeck {
+    round: u16,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    revision_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid_list")]
+    main: Vec<Uuid>,
+    basics: std::collections::BTreeMap<String, u8>,
+    side_basics: std::collections::BTreeMap<String, u8>,
+}
+
+/// Save the caller's registered pool for the next tournament round.
+pub(super) async fn submit_tournament_deck(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, TournamentDeck) = match parse_event_body(request, 16384).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.round == 0 || input.main.len() > 256 {
+        return fail(StatusCode::BAD_REQUEST, "deck", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "submit_tournament_deck",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_round": input.round,
+                            "p_expected": input.revision_id,
+                            "p_main": input.main,
+                            "p_basics": input.basics,
+                            "p_side_basics": input.side_basics,
                         }),
                     )
                 }),

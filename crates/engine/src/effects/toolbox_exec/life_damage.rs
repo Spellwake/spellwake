@@ -348,8 +348,15 @@ impl EffectWindow {
                         {
                             let use_power = *stat == crate::program::ObjectStatKind::Power;
                             let stat_val = if use_power { pwr } else { tgh.clone() };
-                            let blocked = stat_val > life
-                                && self.life_gain_prohibitions(current)?.contains(&seat);
+                            let gain_prohibited = self.life_gain_prohibitions(current)?;
+                            let loss_prohibited = self.life_loss_prohibitions();
+                            let cant_change = self.life_total_cant_change_players(current);
+                            // CR 119.7 / 701.12a: An exchange is atomic; if the player cannot
+                            // gain, lose, or change their life total to match the stat, neither
+                            // the player's life total nor the creature's stat changes.
+                            let blocked = (stat_val != life && cant_change.contains(&seat))
+                                || (stat_val > life && gain_prohibited.contains(&seat))
+                                || (stat_val < life && loss_prohibited.contains(&seat));
                             if !blocked {
                                 let part = if use_power {
                                     crate::characteristics::ResolvedPart::SetPower(life)
@@ -362,12 +369,6 @@ impl EffectWindow {
                                     crate::characteristics::ResolvedParts(vec![part]),
                                     crate::characteristics::ResolvedDuration::NoStatedDuration,
                                 )?;
-                                let life_changes = self
-                                    .life
-                                    .apply_adjustments(
-                                        &[(seat, LifeAdjustment::Set(stat_val))].into(),
-                                    )
-                                    .map_err(|_| EffectError::InconsistentProgram)?;
                                 self.emit_from(
                                     EventCause::Instruction {
                                         entry: entry.id(),
@@ -383,16 +384,20 @@ impl EffectWindow {
                                                 new,
                                                 effect.affected.iter().copied(),
                                             )?;
-                                        let mut occs = life_changes
-                                            .into_iter()
-                                            .map(RulesOccurrence::LifeChanged)
-                                            .collect::<Vec<_>>();
-                                        occs.push(RulesOccurrence::ContinuousEffectCreated {
+                                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
                                             effect,
                                             appearances,
-                                        });
-                                        Ok(occs)
+                                        }])
                                     },
+                                )?;
+                                // CR 119.5 / 701.12a: Setting a player's life total during an
+                                // exchange is life gain or life loss and applies life replacements
+                                // (e.g. Boon Reflection, Rain of Gore, Tainted Remedy).
+                                self.adjust_players_at_cut(
+                                    entry.id(),
+                                    index,
+                                    BTreeMap::from([(seat, LifeAdjustment::Set(stat_val))]),
+                                    ctx.append,
                                 )?;
                             }
                         }
@@ -410,17 +415,29 @@ impl EffectWindow {
                 if let Some(assigned) = assigned
                     && assigned.len() == seats.len()
                 {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let gain_prohibited = self.life_gain_prohibitions(&evaluated)?;
+                    let loss_prohibited = self.life_loss_prohibitions();
+                    let cant_change = self.life_total_cant_change_players(&evaluated);
                     let mut adjustments = BTreeMap::new();
+                    let mut forbidden = false;
                     for (&recipient, &donor) in seats.iter().zip(assigned.iter()) {
                         if let (Some(old_life), Some(new_life)) = (
                             self.life.get(recipient).cloned(),
                             self.life.get(donor).cloned(),
                         ) && old_life != new_life
                         {
+                            if cant_change.contains(&recipient)
+                                || (new_life > old_life && gain_prohibited.contains(&recipient))
+                                || (new_life < old_life && loss_prohibited.contains(&recipient))
+                            {
+                                forbidden = true;
+                                break;
+                            }
                             adjustments.insert(recipient, LifeAdjustment::Set(new_life));
                         }
                     }
-                    if !adjustments.is_empty() {
+                    if !forbidden && !adjustments.is_empty() {
                         self.adjust_players_at_cut(entry.id(), index, adjustments, ctx.append)?;
                     }
                 }

@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ActionButton, Dialog, Divider, SelectMenu } from "@spellwake/ui";
+import {
+  ActionButton,
+  Divider,
+  SelectMenu,
+  SplitStageDialog,
+} from "@spellwake/ui";
 import {
   ArrowLeft,
-  ArrowRight,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
   ChevronRight,
-  ChevronDown,
   Paintbrush,
+  PartyHorn,
 } from "@spellwake/ui/icons";
 import { useAccount } from "../../auth/AccountProvider";
 import { SetBadge } from "../../components/SetBadge";
@@ -21,6 +25,7 @@ import {
 } from "../../data/crucible-manifest";
 import { scryfallImage } from "../../data/scryfall-images";
 import { seasonCodeOf } from "../../league/league-sources";
+import { CardFace } from "../cards/CardFace";
 import { resolveFormatShowcaseCard } from "../packs/pack-assets";
 import { CrucibleApi } from "./CrucibleApi";
 import * as s from "./crucible.css";
@@ -59,31 +64,56 @@ function legacyRotationDate(label: string) {
     : undefined;
 }
 
+function legalSetsByRotation({
+  activeBlocks,
+  rotationQueue,
+}: CrucibleManifest) {
+  return activeBlocks
+    .flatMap((block) => {
+      const blockDate =
+        block.rotatesOutAt ?? legacyRotationDate(block.rotatesOutLabel);
+      return block.sets.map((set) => {
+        const iso =
+          rotationQueue.find((season) =>
+            season.rotatingOutSetCodes.includes(set.code),
+          )?.effectiveAt ?? blockDate;
+        const timestamp = iso ? Date.parse(iso) : NaN;
+        const rotatesAt = Number.isFinite(timestamp) ? timestamp : null;
+        return { block, set, rotatesAt };
+      });
+    })
+    .sort(
+      (a, b) =>
+        (a.rotatesAt ?? Number.MAX_SAFE_INTEGER) -
+        (b.rotatesAt ?? Number.MAX_SAFE_INTEGER),
+    );
+}
+
 function RotationQuarter({
-  manifest,
+  rotatesAt,
   block,
   code,
-}: SectionProps & { block: Blocks[number]; code: string }) {
-  const iso =
-    manifest.rotationQueue.find((season) =>
-      season.rotatingOutSetCodes.includes(code),
-    )?.effectiveAt ??
-    block.rotatesOutAt ??
-    legacyRotationDate(block.rotatesOutLabel);
-  if (!iso || !Number.isFinite(Date.parse(iso)))
+}: {
+  rotatesAt: number | null;
+  block: Blocks[number];
+  code: string;
+}) {
+  if (rotatesAt === null)
     return (
       <span className={s.code} title={block.rotatesOutLabel}>
         TBA
       </span>
     );
+  const rotation = new Date(rotatesAt);
+  const label = `Rotates ${dateFormat.format(rotation)} UTC`;
   return (
     <time
       className={s.code}
-      dateTime={iso}
-      aria-label={`Rotates ${date(iso)} UTC`}
-      title={`${code} · Rotates ${date(iso)} UTC`}
+      dateTime={rotation.toISOString()}
+      aria-label={label}
+      title={`${code} · ${label}`}
     >
-      {seasonCodeOf(new Date(iso))}
+      {seasonCodeOf(rotation)}
     </time>
   );
 }
@@ -99,7 +129,7 @@ const artSources = [1024, 1536, 2048, 3200, 4480]
   .join(", ");
 
 function Overview({ manifest }: SectionProps) {
-  const { deckRules, activeBlocks } = manifest;
+  const { deckRules } = manifest;
   const rules = [
     ["Main deck", `${deckRules.minMain}+ cards`],
     ["Sideboard", `Up to ${deckRules.maxSideboard}`],
@@ -118,29 +148,23 @@ function Overview({ manifest }: SectionProps) {
       <section>
         <h2 className={s.heading}>
           Legal sets <Divider />
-          <span className={s.legend}>Rotates out</span>
+          <span className={s.legend}>Rotates</span>
         </h2>
         <ul className={s.sets}>
-          {activeBlocks.flatMap((block) =>
-            block.sets.map((set) => (
-              <li
-                className={s.pair}
-                key={set.code}
-                title={block.name + " · " + block.era}
-              >
-                <SetBadge
-                  setCode={set.code}
-                  setName={set.name}
-                  variant="full"
-                />
-                <RotationQuarter
-                  manifest={manifest}
-                  block={block}
-                  code={set.code}
-                />
-              </li>
-            )),
-          )}
+          {legalSetsByRotation(manifest).map(({ block, set, rotatesAt }) => (
+            <li
+              className={s.pair}
+              key={set.code}
+              title={block.name + " · " + block.era}
+            >
+              <SetBadge setCode={set.code} setName={set.name} variant="full" />
+              <RotationQuarter
+                rotatesAt={rotatesAt}
+                block={block}
+                code={set.code}
+              />
+            </li>
+          ))}
         </ul>
       </section>
       <section>
@@ -160,27 +184,28 @@ function Overview({ manifest }: SectionProps) {
   );
 }
 
-function CardArt({
-  printingId,
-  full = false,
-}: {
-  printingId?: string | undefined;
-  full?: boolean;
-}) {
-  const src =
-    printingId && scryfallImage(printingId, full ? "normal" : "art_crop");
-  if (!src) return null;
+function CardArt({ printingId }: { printingId?: string | undefined }) {
+  const src = printingId && scryfallImage(printingId, "art_crop");
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return null;
   return (
     <img
       key={src}
-      className={full ? s.face : s.thumbnail}
+      className={s.thumbnail}
       src={src}
       alt=""
       loading="lazy"
-      onError={(e) => {
-        e.currentTarget.hidden = true;
-      }}
+      onError={() => setFailed(true)}
     />
+  );
+}
+
+function EmptyCardList({ children }: { children: string }) {
+  return (
+    <p className={s.emptyList}>
+      <span>{children}</span>
+      <PartyHorn size="1.15em" aria-hidden="true" />
+    </p>
   );
 }
 
@@ -195,19 +220,11 @@ function Banlist({ manifest }: SectionProps) {
           </time>
         )}
       </h2>
-      {!manifest.banlist.entries.length && (
-        <p>No cards are banned this season.</p>
+      {manifest.banlist.entries.length > 0 ? (
+        <CardList list={manifest.banlist} />
+      ) : (
+        <EmptyCardList>No cards are banned this season</EmptyCardList>
       )}
-      {manifest.banlist.entries.map((entry) => (
-        <article className={s.ruling} key={entry.cardName}>
-          <CardArt printingId={entry.printingId} />
-          <CardArt printingId={entry.printingId} full />
-          <div>
-            <h3 className={s.title}>{entry.cardName}</h3>
-            <p>{entry.reason}</p>
-          </div>
-        </article>
-      ))}
     </section>
   );
 }
@@ -217,50 +234,97 @@ function Watchlist({ manifest, linked }: SectionProps & { linked: boolean }) {
   useEffect(() => {
     if (linked) section.current?.scrollIntoView({ block: "start" });
   }, [linked]);
-  const { entries } = manifest.watchlist;
-  const [selected, setSelected] = useState<string | null>(null);
-  const card = entries.find((entry) => entry.cardName === selected);
   return (
     <section ref={section}>
       <h2 className={s.heading}>
         Watchlist <Divider />
         <span className={s.legend}>Legal to play</span>
       </h2>
-      {!entries.length && <p>No cards are under review.</p>}
-      <div className={s.list}>
-        {entries.map((entry) => (
-          <button
-            type="button"
-            className={s.watch}
-            key={entry.cardName}
-            aria-haspopup="dialog"
-            onClick={() => setSelected(entry.cardName)}
-          >
-            <CardArt printingId={entry.printingId} />
-            <span className={s.watchLabel}>
-              {entry.cardName}
-              <ChevronRight size={16} />
-            </span>
-          </button>
-        ))}
-      </div>
-      {card && (
-        <Dialog open title={card.cardName} onClose={() => setSelected(null)}>
-          <div className={s.review}>
-            <CardArt printingId={card.printingId} full />
-            <div>
-              <span className={s.gold}>Legal in Crucible</span>
-              <h3 className={s.title}>Under review</h3>
-              <p>{card.reason}</p>
-              <Divider />
-              <span className={s.priority}>
-                Review priority <strong>{card.priority}</strong>
-              </span>
-            </div>
-          </div>
-        </Dialog>
+      {manifest.watchlist.entries.length ? (
+        <CardList list={manifest.watchlist} />
+      ) : (
+        <EmptyCardList>No cards are watchlisted this season</EmptyCardList>
       )}
     </section>
+  );
+}
+
+type RulingList = CrucibleManifest["banlist" | "watchlist"];
+
+function CardList({ list }: { list: RulingList }) {
+  const entries: RulingList["entries"][number][] = list.entries;
+  const [selected, setSelected] = useState<string | null>(null);
+  const card = entries.find((entry) => entry.cardName === selected);
+  return (
+    <div className={s.list}>
+      {entries.map((entry) => (
+        <button
+          type="button"
+          className={s.watch}
+          key={entry.cardName}
+          aria-haspopup="dialog"
+          onClick={() => setSelected(entry.cardName)}
+        >
+          <span className={s.watchArt}>
+            <CardArt printingId={entry.printingId} />
+          </span>
+          <span className={s.watchLabel}>
+            {entry.cardName}
+            <ChevronRight size={16} />
+          </span>
+        </button>
+      ))}
+      {card && (
+        <SplitStageDialog
+          open
+          title={card.cardName}
+          onClose={() => setSelected(null)}
+          className={s.cardDialog}
+          backdropArtUrl={
+            card.printingId ? scryfallImage(card.printingId, "art_crop") : null
+          }
+          showcase={
+            <CardFace
+              url={
+                card.printingId
+                  ? scryfallImage(card.printingId, "normal")
+                  : null
+              }
+              name={card.cardName}
+              interactiveFoil
+              hideFinishTag
+              loading="eager"
+            />
+          }
+        >
+          <div className={s.review}>
+            <span className={s.gold}>
+              {"priority" in card
+                ? "Watchlist · Legal to play"
+                : "Banned in Crucible"}
+            </span>
+            <h3 className={s.title}>{card.cardName}</h3>
+            <Divider />
+            <p>{card.reason}</p>
+            <Divider />
+            <div className={s.priority}>
+              {"priority" in card ? (
+                <>
+                  Review priority <strong>{card.priority}</strong>
+                </>
+              ) : (
+                <>
+                  Effective{" "}
+                  <time dateTime={list.effectiveAt}>
+                    {date(list.effectiveAt)}
+                  </time>
+                </>
+              )}
+            </div>
+          </div>
+        </SplitStageDialog>
+      )}
+    </div>
   );
 }
 
@@ -277,8 +341,8 @@ function SetGroup({
   return (
     <div className={label === "Staying" ? s.staying : s.change}>
       <dt className={s.title}>
-        {label === "Leaving" && <ArrowDown size={20} />}
-        {label === "Joining" && <ArrowUp size={20} />}
+        {label === "Leaving" && <ArrowUp size={20} />}
+        {label === "Joining" && <ArrowDown size={20} />}
         {label}
         {label === "Staying" && <Divider />}
       </dt>
@@ -300,6 +364,8 @@ function SetGroup({
 
 function Rotation({ manifest }: SectionProps) {
   const { rotation, rotationQueue } = manifest;
+  const [expanded, setExpanded] = useState(false);
+  const explanationId = useId();
   return (
     <div className={s.columns}>
       <section>
@@ -336,13 +402,27 @@ function Rotation({ manifest }: SectionProps) {
           </article>
         ))}
       </section>
-      <details className={s.details}>
-        <summary className={s.more}>
-          How rotation works <ChevronDown size={15} />
-        </summary>
-        <p>{rotation.summary}</p>
-        <p>{rotation.quarterAlignment}</p>
-      </details>
+      <section>
+        <h2>
+          <button
+            className={s.more}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={explanationId}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            How rotation works
+            <Divider />
+            <span className={s.foldChevron} aria-hidden="true" />
+          </button>
+        </h2>
+        <div id={explanationId} className={s.disclosure} inert={!expanded}>
+          <div>
+            <p>{rotation.summary}</p>
+            <p>{rotation.quarterAlignment}</p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -363,7 +443,6 @@ function OrganizedPlay({
   destination,
   pending,
 }: SectionProps & { destination: string; pending: boolean }) {
-  const navigate = useNavigate();
   const showcase = resolveFormatShowcaseCard(manifest.formatKey);
   const upcoming = manifest.upcomingEvents;
   return (
@@ -385,9 +464,11 @@ function OrganizedPlay({
           <h3 className={s.title}>Upcoming tournaments</h3>
           <ActionButton
             emphasis="primary"
-            onClick={() => navigate(destination)}
+            onClick={() =>
+              window.open(destination, "_blank", "noopener,noreferrer")
+            }
           >
-            Open Spellwake <ArrowRight size={15} />
+            Open Spellwake <ArrowUpRight size={15} />
           </ActionButton>
         </div>
         {upcoming?.length ? (
@@ -423,9 +504,12 @@ function OrganizedPlay({
           Paper Play &amp; Proxies <Divider />
         </h2>
         <p>
-          Crucible welcomes proxies in tabletop tournaments. Organizers decide
-          whether to allow them, so check the event rules before you build your
-          deck.
+          <strong>
+            Crucible welcomes proxies in tabletop tournaments but encourages
+            using real cards when it&apos;s practical. Organizers decide whether
+            to allow proxies, so check the event rules before you build your
+            deck.
+          </strong>
         </p>
       </section>
     </>
@@ -446,7 +530,7 @@ function Updates({ api }: { api: ReturnType<typeof useCrucibleManifest> }) {
   }
   if (docs) {
     return (
-      <section>
+      <section key="api">
         <div className={s.newsHeader}>
           <h2 className={s.heading}>
             Public API <Divider />
@@ -540,7 +624,7 @@ export function CrucibleFormatPage(): ReactElement {
         {art && (
           <div className={credit} data-ready="true">
             <Paintbrush className={creditIcon} strokeWidth={1.75} />
-            <span>Banishing Light · Will Murai</span>
+            <span>Will Murai</span>
           </div>
         )}
       </div>
@@ -579,23 +663,33 @@ export function CrucibleFormatPage(): ReactElement {
             {s.captionBlur.map((layer) => (
               <span key={layer} className={layer} aria-hidden="true" />
             ))}
-            <h1 className={s.name}>{manifest.name}</h1>
-            <p>{manifest.tagline}</p>
-            <div className={s.calendar}>
-              <div className={s.season}>{manifest.rotation.seasonLabel}</div>
-              <button
-                type="button"
-                className={s.next}
-                onClick={() => selectTab("rotation")}
-              >
-                Next rotation{" "}
-                <span>{date(manifest.rotation.nextRotationAt)}</span>
-              </button>
-              {!api.body && !api.pending && (
-                <span className={s.fallback} role="status">
-                  Live data unavailable · Showing saved schedule
-                </span>
-              )}
+            <div className={s.masthead}>
+              <h1 className={s.name}>{manifest.name}</h1>
+              <p className={s.tagline}>
+                <Divider tone="accent" />
+                <span>{manifest.tagline}</span>
+                <Divider tone="accent" />
+              </p>
+              <div className={s.calendar}>
+                <div className={s.season}>{manifest.rotation.seasonLabel}</div>
+                <Divider />
+                <button
+                  type="button"
+                  className={s.next}
+                  onClick={() => selectTab("rotation")}
+                >
+                  Next rotation
+                  <time dateTime={manifest.rotation.nextRotationAt}>
+                    {date(manifest.rotation.nextRotationAt)}
+                    <ChevronRight size="1em" aria-hidden="true" />
+                  </time>
+                </button>
+                {!api.body && api.showFallback && (
+                  <span className={s.fallback} role="status">
+                    Showing saved schedule
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div

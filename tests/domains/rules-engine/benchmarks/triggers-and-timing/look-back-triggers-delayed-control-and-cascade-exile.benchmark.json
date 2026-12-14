@@ -299,9 +299,12 @@
     {
       "id": "sway-of-the-stars-triggers-wan-shi-tong-library-look-back",
       "name": "Sway of the Stars shuffling Wan Shi Tong into its owner's library DOES trigger Wan Shi Tong under CR 603.10a",
-      "summary": "Unlike 'put into a graveyard from anywhere', CR 603.10a explicitly includes abilities that trigger when an object is put into a library as look-back-in-time triggers. With 7 starting library cards each so neither player decks on the draw-7, Sway of the Stars shuffles Wan Shi Tong and other permanents into libraries, sets life totals to 7, and Wan Shi Tong looks back in time to trigger once and create two 1/1 Spirit tokens.",
+      "summary": "Unlike 'put into a graveyard from anywhere', CR 603.10a explicitly includes abilities that trigger when an object is put into a library as look-back-in-time triggers. With 7 starting library cards each so neither player decks on the draw-7, Sway of the Stars simultaneously shuffles Player A's Mountain into A's library and Player B's Wan Shi Tong into B's library (CR 608.2f), sets life totals to 7, and Wan Shi Tong looks back in time (CR 603.10a) to trigger once per library (CR 401.1, 603.2c) for 2 triggers and 4 Spirit tokens.",
       "rules": [
-        "603.10a"
+        "401.1",
+        "603.2c",
+        "603.10a",
+        "608.2f"
       ],
       "initial_state": {
         "players": [
@@ -480,7 +483,7 @@
                 "kind": "trigger-count",
                 "source": "wan",
                 "ability": "put-into-library-trigger",
-                "count": 1
+                "count": 2
               },
               {
                 "kind": "player-alive",
@@ -510,7 +513,7 @@
           "action": {
             "kind": "resolve-all",
             "actor": "game",
-            "description": "Wan Shi Tong's look-back trigger resolves, creating two 1/1 colorless Spirit tokens under Player B's control."
+            "description": "Wan Shi Tong's look-back triggers resolve (one for Player A's library and one for Player B's library), creating four 1/1 colorless Spirit tokens under Player B's control."
           },
           "checkpoint": {
             "id": "wan-shi-tong-creates-two-spirit-tokens",
@@ -519,7 +522,7 @@
                 "kind": "token-count",
                 "controller": "B",
                 "name": "Spirit",
-                "count": 2
+                "count": 4
               },
               {
                 "kind": "player-alive",

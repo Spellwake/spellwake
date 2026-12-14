@@ -291,7 +291,7 @@ pub enum SpellTargetShape {
     TargetingOnlySource,
     /// Targets at least one object matching [`SpellTargetObjectFilter`].
     TargetingObject(SpellTargetObjectFilter),
-    /// Targets only objects matching [`SpellTargetObjectFilter`] (and at least one target).
+    /// Targets only a single object matching [`SpellTargetObjectFilter`] (CR 115.9b, e.g. Precursor Golem).
     TargetingOnlyObject(SpellTargetObjectFilter),
     /// Targets a player matching `player` or an object matching `object` (optionally requiring a single target).
     TargetingPlayerOrObject {

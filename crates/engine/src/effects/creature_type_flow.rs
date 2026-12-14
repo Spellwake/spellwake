@@ -1454,6 +1454,9 @@ impl EffectWindow {
                             _ => 0.into(),
                         }
                     }
+                    SourceStateExpr::ImpendingPaid => {
+                        i64::from(self.characteristics.impending_paid.contains(&source_id)).into()
+                    }
                     SourceStateExpr::PaidAlternative => i64::from(
                         self.characteristics
                             .paid_alternative_objects

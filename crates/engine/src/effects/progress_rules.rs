@@ -865,7 +865,7 @@ impl EffectWindow {
             };
             let objects = std::mem::take(&mut cursor.impulse.flickered);
             if next_end_step {
-                self.delay_spell_return_with_counters(entry, objects)?;
+                self.delay_spell_return_with_counters(entry, objects, owner_controls)?;
             } else {
                 let origin = LinkedReturnOrigin::ChosenExile {
                     controller: (!owner_controls).then(|| entry.controller()),
@@ -884,7 +884,7 @@ impl EffectWindow {
                 if matches!(
                     spec.destination,
                     crate::toolbox::ZoneDest::Delayed(
-                        crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
+                        crate::toolbox::DelayedZoneAction::ReturnExileWithCounters { .. }
                     )
                 )
         ) {
@@ -892,13 +892,17 @@ impl EffectWindow {
                 unreachable!();
             };
             let crate::toolbox::ZoneDest::Delayed(
-                crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(objects),
+                crate::toolbox::DelayedZoneAction::ReturnExileWithCounters {
+                    objects,
+                    owner_controls,
+                },
             ) = spec.destination
             else {
                 unreachable!();
             };
             self.begin_linked_cohort_return(
                 LinkedReturnOrigin::ExileWithCounters {
+                    controller: (!owner_controls).then(|| entry.controller()),
                     entry: entry.id(),
                     instruction: index,
                 },

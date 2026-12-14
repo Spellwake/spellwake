@@ -1328,6 +1328,10 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/events/{event}/deck", post(event_routes::select_deck))
         .route(
+            "/v1/events/{event}/between-rounds",
+            post(event_routes::submit_tournament_deck),
+        )
+        .route(
             "/v1/events/{event}/phantom",
             post(event_routes::submit_phantom),
         )

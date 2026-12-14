@@ -5477,7 +5477,7 @@ fn lower_player_mutation_inner(
                     random: false,
                     append_to: None,
                 },
-                category: ChoiceCategory::Generic,
+                category: ChoiceCategory::LifeRedistribution,
                 bind_to,
                 bind_unchosen: None,
                 tag_partition: None,

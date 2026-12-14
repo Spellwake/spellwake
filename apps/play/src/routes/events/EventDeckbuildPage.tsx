@@ -12,16 +12,19 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ActionButton,
+  EmptyState,
   QuantityControl,
   Tooltip,
   toast,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
+import { StageEmpty } from "../../components/StageEmpty";
 import { movePoolCopies, poolKey, type PoolCard } from "./limited-pool";
 import { phantomSeatView } from "./phantom";
+import { limitedRegistration, parseHubDeckCards, registeredSection } from "./tournament-hub-data";
 import { CardSearchPane, type CardSearchItem } from "../../components/CardSearchPane";
 import {
   PrintingPicker,
@@ -197,6 +200,7 @@ type LimitedListRow = BuilderListItem & { raw: LimitedEntry };
 
 type BasicSearchRow = CardSearchItem & {
   spec: BasicLandSpec;
+  artUrl: string | null;
 };
 
 type Selection =
@@ -205,12 +209,12 @@ type Selection =
 
 function buildBasicSearchRows(
   printings: Partial<Record<BasicSymbol, PrintingChoice>>,
+  registeredFaces: ReadonlyMap<string, string>,
 ): BasicSearchRow[] {
   return BASIC_LANDS.map((spec) => {
-    const chosen = printings[spec.symbol];
-    const faceUrl = chosen?.faceUrl ?? null;
-    const artUrl = chosen?.faceUrl
-      ? chosen.faceUrl.replace(
+    const faceUrl = printings[spec.symbol]?.faceUrl ?? registeredFaces.get(spec.name) ?? null;
+    const artUrl = faceUrl
+      ? faceUrl.replace(
           /\/(small|normal|large|png|border_crop)\/(front|back)\//,
           "/art_crop/$2/",
         )
@@ -272,7 +276,8 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const params = useParams();
   const eventId = match ? undefined : params.eventId;
   const [searchParams] = useSearchParams();
-  const isBetweenRounds = searchParams.get("betweenRounds") === "1";
+  const isBetweenRounds = !match && searchParams.get("betweenRounds") === "1";
+  const queryClient = useQueryClient();
 
   const { state: accountState, services } = useAccount();
   const session =
@@ -289,7 +294,8 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       if (!services || !session || !eventId) return null;
       const bearer = await ownerBearer(services, session);
       const res = await services.api.readEventDetail(bearer, eventId, signal);
-      return res.status === "success" ? res.data : null;
+      if (res.status !== "success") throw new Error("Could not read event.");
+      return res.data;
     },
   });
 
@@ -298,6 +304,10 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     unknown
   > | null;
   const phantom = useMemo(() => phantomSeatView(rawLiveEvent?.phantom), [rawLiveEvent]);
+  const registration = useMemo(() => isBetweenRounds ? limitedRegistration(rawLiveEvent) : null,
+    [isBetweenRounds, rawLiveEvent]);
+  const [editing, setEditing] = useState<typeof registration>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const liveTable = useMemo(
     () => (rawLiveEvent ? parseTableSummary(rawLiveEvent) : null),
     [rawLiveEvent],
@@ -325,7 +335,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     draftedSide?: EventCard[];
   } | null;
   const hasDraftedHandoff = Boolean(
-    draftedHandoff &&
+    !isBetweenRounds && draftedHandoff &&
       ((draftedHandoff.draftedMain?.length ?? 0) > 0 ||
         (draftedHandoff.draftedSide?.length ?? 0) > 0),
   );
@@ -354,21 +364,46 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const [basicPrintings, setBasicPrintings] = useState<
     Partial<Record<BasicSymbol, PrintingChoice>>
   >({});
+  const [registeredFaces, setRegisteredFaces] = useState<ReadonlyMap<string, string>>(new Map());
 
   // Restore the authoritative pool on refresh or if navigation raced the last pick.
   const loadedPool = useRef<string | null>(null);
   useEffect(() => {
-    if (!phantom || !eventId || loadedPool.current === eventId || liveEventState !== "deckbuilding") return;
+    if (!isBetweenRounds || !eventId || !eventDetailQuery.data || isSubmitting) return;
+    if (!registration?.editMinimum || (editing && (editing.round !== registration.round ||
+        editing.revisionId !== registration.revisionId))) {
+      toast("Deck editing closed. Returning to the tournament.");
+      void navigate(`/events/${eventId}/hub`, { replace: true });
+      return;
+    }
+    // Polls must never replace the player's in-progress edits.
+    if (editing) return;
+    const cards = parseHubDeckCards(eventDetailQuery.data.myDeck);
+    const main = registeredSection(cards.main);
+    const side = registeredSection(cards.sideboard);
+    const faces = new Map<string, string>();
+    for (const card of [...cards.sideboard, ...cards.main]) {
+      if (card.faceUrl && BASIC_LAND_BY_NAME.has(card.name)) faces.set(card.name, card.faceUrl);
+    }
+    setRegisteredFaces(faces);
+    setMainboard(main.pool);
+    setSideboard(side.pool);
+    setBasics(main.basics);
+    setSideBasics(side.basics);
+    setEditing(registration);
+  }, [editing, eventDetailQuery.data, eventId, isBetweenRounds, isSubmitting, navigate, registration]);
+  useEffect(() => {
+    if (isBetweenRounds || !phantom || !eventId || loadedPool.current === eventId || liveEventState !== "deckbuilding") return;
     loadedPool.current = eventId;
     const sideIds = new Set(draftedHandoff?.draftedSide?.map((c) => c.id));
     setMainboard(phantom.pool.filter((c) => !sideIds.has(c.id)));
     setSideboard(phantom.pool.filter((c) => sideIds.has(c.id)));
     setBasics({ W: 0, U: 0, B: 0, R: 0, G: 0 });
-  }, [phantom, eventId, liveEventState, draftedHandoff]);
+  }, [phantom, eventId, liveEventState, draftedHandoff, isBetweenRounds]);
 
   const basicDefIdsQuery = useQuery({
     queryKey: ["limited-basic-land-defs", session?.accountId],
-    enabled: Boolean(!match && session && services),
+    enabled: Boolean(!match && !isBetweenRounds && session && services),
     staleTime: 30 * 60_000,
     queryFn: async ({ signal }): Promise<Partial<Record<BasicSymbol, string>>> => {
       if (!session || !services) return {};
@@ -402,7 +437,6 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const [basicQuery, setBasicQuery] = useState("");
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
   const [quantityError, setQuantityError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
   const autoSubmittedRef = useRef(false);
   const accountDefaults = useAccountDefaultSelection();
@@ -427,8 +461,8 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   }, [secondsLeft === null]);
 
   const allBasicSearchRows = useMemo(
-    () => buildBasicSearchRows(basicPrintings),
-    [basicPrintings],
+    () => buildBasicSearchRows(basicPrintings, registeredFaces),
+    [basicPrintings, registeredFaces],
   );
   const filteredBasicRows = useMemo(() => {
     const q = basicQuery.trim().toLowerCase();
@@ -442,17 +476,9 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
 
   const mainEntries = useMemo<LimitedEntry[]>(() => {
     const drafted = groupCardsToEntries(mainboard, "main");
-    const basicEntries: LimitedEntry[] = BASIC_LANDS.filter(
-      (land) => basics[land.symbol] > 0,
-    ).map((land) => {
-      const chosen = basicPrintings[land.symbol];
-      const faceUrl = chosen?.faceUrl ?? null;
-      const artUrl = chosen?.faceUrl
-        ? chosen.faceUrl.replace(
-            /\/(small|normal|large|png|border_crop)\/(front|back)\//,
-            "/art_crop/$2/",
-          )
-        : null;
+    const basicEntries: LimitedEntry[] = allBasicSearchRows.filter(
+      ({ spec }) => basics[spec.symbol] > 0,
+    ).map(({ spec: land, faceUrl, artUrl }) => {
       return {
         id: `main:basic:${land.symbol}`,
         section: "main",
@@ -471,21 +497,13 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       };
     });
     return [...drafted, ...basicEntries];
-  }, [mainboard, basics, basicPrintings]);
+  }, [mainboard, basics, allBasicSearchRows]);
 
   const sideEntries = useMemo<LimitedEntry[]>(() => {
     const drafted = groupCardsToEntries(sideboard, "sideboard");
-    const basicEntries: LimitedEntry[] = BASIC_LANDS.filter(
-      (land) => sideBasics[land.symbol] > 0,
-    ).map((land) => {
-      const chosen = basicPrintings[land.symbol];
-      const faceUrl = chosen?.faceUrl ?? null;
-      const artUrl = chosen?.faceUrl
-        ? chosen.faceUrl.replace(
-            /\/(small|normal|large|png|border_crop)\/(front|back)\//,
-            "/art_crop/$2/",
-          )
-        : null;
+    const basicEntries: LimitedEntry[] = allBasicSearchRows.filter(
+      ({ spec }) => sideBasics[spec.symbol] > 0,
+    ).map(({ spec: land, faceUrl, artUrl }) => {
       return {
         id: `sideboard:basic:${land.symbol}`,
         section: "sideboard",
@@ -504,7 +522,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       };
     });
     return [...drafted, ...basicEntries];
-  }, [sideboard, sideBasics, basicPrintings]);
+  }, [sideboard, sideBasics, allBasicSearchRows]);
 
   const allEntries = useMemo(
     () => [...mainEntries, ...sideEntries],
@@ -516,7 +534,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     return first ? { origin: "deck", entryId: `main:${poolKey(first)}` } : null;
   });
 
-  const locked = !!(match?.pending || match?.retryStart);
+  const locked = !!(match?.pending || match?.retryStart || isSubmitting || (isBetweenRounds && !editing));
   const activeEntries = section === "main" ? mainEntries : sideEntries;
 
   const groupedEntries = useMemo<readonly BuilderListGroup<LimitedListRow>[]>(() => {
@@ -623,7 +641,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   );
   const spellCount = mainboard.length - nonbasicLandCount;
   const totalLands = nonbasicLandCount + totalBasics;
-  const minDeckSize = match?.minimumMain ?? (isCommanderCube ? 60 : 40);
+  const minDeckSize = match?.minimumMain ?? editing?.editMinimum ?? (isCommanderCube ? 60 : 40);
   const isLegalCount = match?.fixedSize
     ? totalMainboard === minDeckSize
     : totalMainboard >= minDeckSize;
@@ -776,6 +794,33 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       if (!eventId) {
         toast.error("No active event.");
         return false;
+      }
+      if (isBetweenRounds) {
+        if (!services || !session || !editing?.editMinimum || isSubmitting) return false;
+        const counts = (values: Record<BasicSymbol, number>) =>
+          Object.fromEntries(BASIC_LANDS.map((land) => [land.name, values[land.symbol]]));
+        try {
+          const bearer = await ownerBearer(services, session);
+          const result = await services.api.submitTournamentDeck(bearer, eventId, {
+            revisionId: editing.revisionId,
+            round: editing.round,
+            main: mainboard.map((card) => card.id.split(":")[0]!),
+            basics: counts(basics),
+            sideBasics: counts(sideBasics),
+          });
+          if (result.status !== "success") {
+            toast.error("Deck not saved. Check your cards and round status.");
+            void eventDetailQuery.refetch();
+            return false;
+          }
+        } catch {
+          toast.error("Could not confirm the save. Try again.");
+          return false;
+        }
+        toast.success("Deck saved");
+        void queryClient.invalidateQueries({ queryKey: ["event-detail", eventId] });
+        void navigate(`/events/${eventId}/hub`, { replace: true });
+        return true;
       }
       if (phantom) {
         if (!services || !session || isSubmitting) return false;
@@ -957,8 +1002,18 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     }
   }, [eventId, isBetweenRounds, liveEventState, navigate, tablesPath]);
 
+  if (isBetweenRounds && !editing) {
+    return (
+      <StageEmpty>
+        {eventDetailQuery.isError ? (
+          <ActionButton onClick={() => void eventDetailQuery.refetch()}>Retry loading deck</ActionButton>
+        ) : <EmptyState title="Loading registered deck…" />}
+      </StageEmpty>
+    );
+  }
+
   const pageTitle =
-    match ? match.title : liveEventTitle
+    match ? match.title : editing ? `Edit deck for Round ${editing.round + 1}` : liveEventTitle
         ? [liveEventTitle, phantom?.label, "Deckbuild"].filter(Boolean).join(" · ")
         : isCommanderCube
           ? "Commander Limited Deckbuild"
@@ -969,7 +1024,8 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       kind="deck"
       isNew={false}
       backLabel={match ? "Result" : "Event"}
-      {...(match && { onBack: match.close, hideAppearance: true })}
+      hideAppearance={!!match || isBetweenRounds}
+      {...(match && { onBack: match.close })}
       shelfPath={eventId ? `/events/${eventId}/hub` : tablesPath}
       name={pageTitle}
       isDirty={false}
@@ -982,7 +1038,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             ? "Save Deck"
             : "Submit"
       }
-      canSave={isLegalCount}
+      canSave={isLegalCount && (!isBetweenRounds || (!!editing && !locked))}
       paneLabels={{
         deck: "Deck",
         search: match ? (section === "main" ? "Sideboard" : "Main") : "Basic lands",
@@ -1102,7 +1158,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                   {quantityError}
                 </p>
               )}
-              {basicDefIds[selectedEntry.basicSymbol] && (
+              {!isBetweenRounds && basicDefIds[selectedEntry.basicSymbol] && (
                 <PrintingPicker
                   definitionId={basicDefIds[selectedEntry.basicSymbol]}
                   selectedPrintingId={
@@ -1123,6 +1179,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             (() => {
               const oppositeSection: LimitedSection =
                 selectedEntry.section === "main" ? "sideboard" : "main";
+              const destination = oppositeSection === "main" ? "Main" : "Sideboard";
               const oppositeCount = (
                 oppositeSection === "main" ? mainboard : sideboard
               ).filter((c) => poolKey(c) === selectedEntry.poolKey).length;
@@ -1171,6 +1228,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                   <div className={s.moves}>
                     <ActionButton
                       treatment="compact-form"
+                      aria-label={`Move every copy to ${destination}`}
                       disabled={locked}
                       onClick={() =>
                         moveDraftedCopies(
@@ -1180,8 +1238,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                         )
                       }
                     >
-                      {selectedEntry.quantity > 1 ? `Move all ${selectedEntry.quantity}` : "Move"} to{" "}
-                      {selectedEntry.section === "main" ? "Sideboard" : "Main"}
+                      {destination}
                     </ActionButton>
                   </div>
                 </>
@@ -1217,7 +1274,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                 Add to Sideboard
               </ActionButton>
             </div>
-            {basicDefIds[selectedBasicRow.spec.symbol] && (
+            {!isBetweenRounds && basicDefIds[selectedBasicRow.spec.symbol] && (
               <PrintingPicker
                 definitionId={basicDefIds[selectedBasicRow.spec.symbol]}
                 selectedPrintingId={
