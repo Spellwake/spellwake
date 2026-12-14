@@ -1,14 +1,20 @@
+import { artDrift } from "../../components/shell/backdrop.css";
 import {
   navigationGlass,
   glassEdge,
   solid,
 } from "../../components/shell/glass.css";
-import { globalStyle, style } from "@vanilla-extract/css";
+import {
+  standardMotion,
+  settleTransition,
+  feedbackTransition,
+} from "@spellwake/ui/motion";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerTokens,
   dividerRight,
-  dividerTop,
+  dividerBottom,
   dividerBottomUnlessLast,
 } from "@spellwake/ui/tokens";
 
@@ -97,6 +103,7 @@ export const backdrop = style({
   position: "absolute",
   isolation: "isolate",
   inset: 0,
+  overflow: "hidden",
   pointerEvents: "none",
   background: t.ink.inverse,
   "::after": {
@@ -117,6 +124,7 @@ export const painting = style({
   objectFit: "cover",
   objectPosition: "center top",
   "@media": {
+    [standardMotion]: { animation: `${artDrift} reverse` },
     [tablet]: {
       objectPosition: "42% center",
       height: "max(680px,80vw)",
@@ -139,6 +147,7 @@ export const caption = style([
     padding: "11.8% 7% 5% 11%",
     color: t.ink.ivory,
     fontFamily: t.font.display,
+    fontSize: "5.02cqw",
     textShadow: `0 2px 12px ${t.ink.inverse}`,
     /* token-allow: shade text locally and keep the lower illustration clear */
     background:
@@ -154,6 +163,7 @@ export const caption = style([
     "@media": {
       [tablet]: {
         minHeight: "max(510px,58vw)",
+        fontSize: "clamp(56px,10cqw,84px)",
         padding: "7%",
         "::before": { display: "none" },
         "::after": { display: "none" },
@@ -185,7 +195,7 @@ export const captionBlur = [
   blurLayer(3, 25, 53),
   blurLayer(7, 4, 37),
 ];
-globalStyle(`${caption} > :is(h1, p, div)`, { position: "relative" });
+globalStyle(`${caption} > div`, { position: "relative" });
 globalStyle(`${caption}[data-compact=true]`, {
   "@media": {
     [tablet]: {
@@ -196,72 +206,103 @@ globalStyle(`${caption}[data-compact=true]`, {
     },
   },
 });
-globalStyle(`${caption}[data-compact=true] > p`, {
-  "@media": { [tablet]: { display: "none" } },
+export const masthead = style({
+  display: "grid",
+  maxWidth: "100%",
 });
 export const name = style({
   ...serif,
   letterSpacing: "-.01em",
-  fontSize: "5.02cqw",
+  fontSize: "1em",
   fontWeight: 600,
-  "@media": { [tablet]: { fontSize: "clamp(48px,10cqw,84px)" } },
 });
-globalStyle(`${caption} p`, {
-  fontSize: "1.99cqw",
+export const tagline = style({
+  // Let the title set the width, with equal space for the two tapered cuts.
+  contain: "inline-size",
+  display: "grid",
+  gridTemplateColumns: "1fr auto 1fr",
+  alignItems: "center",
+  gap: ".38em",
+  textAlign: "center",
+  fontSize: ".34em",
   fontStyle: "italic",
   fontWeight: 400,
   lineHeight: 1.33,
-  maxWidth: "31cqw",
   textWrap: "balance",
-  paddingBlock: "0.7cqw 1.4cqw",
+  paddingBlock: "0.4cqw 1.4cqw",
   "@media": {
-    [tablet]: {
-      fontSize: t.type.xl,
-      maxWidth: "25ch",
-      paddingBlock: "8px 20px",
-    },
+    [tablet]: { paddingBlock: "5px 20px" },
   },
 });
-export const calendar = style({
-  fontSize: "max(19px,1.46cqw)",
-  fontWeight: 400,
-  lineHeight: 1.4,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
+globalStyle(`${tagline} [role=separator]`, { backgroundSize: "160% 100%" });
+globalStyle(`${tagline} [role=separator]:last-child`, {
+  backgroundPosition: "right",
 });
-export const season = style({ letterSpacing: ".055em", wordSpacing: ".12em" });
-globalStyle(`${caption}[data-compact=true] ${calendar}`, {
-  "@media": { [tablet]: { fontSize: t.type.lg, marginTop: t.space.sm } },
+globalStyle(`${caption}[data-compact=true] ${tagline}`, {
+  "@media": { [tablet]: { display: "none" } },
+});
+export const surface = {
+  border: `1px solid ${t.glass.border}`,
+  borderRadius: t.radius.lg,
+  background: `color-mix(in srgb, ${t.glass.control} 70%, transparent)`,
+} as const;
+export const calendar = style({
+  ...surface,
+  contain: "inline-size",
+  display: "grid",
+  gridTemplateColumns: "minmax(0,1fr)",
+  textAlign: "center",
+  marginTop: ".14em",
+  padding: `${t.space.md} ${t.space.md} 0`,
+  "@media": { [phone]: { paddingInline: t.space.sm } },
+});
+export const season = style({
+  fontSize: `max(${t.type.lg},.305em)`,
+  fontWeight: 500,
+  letterSpacing: ".025em",
+  lineHeight: 1.4,
+  paddingBottom: ".5em",
+  textWrap: "balance",
 });
 export const fallback = style({
+  paddingBottom: t.space.md,
   font: `500 ${t.type.md}/1.5 ${t.font.face}`,
-  color: t.ink.ivory,
+  color: t.ink.secondary,
+  textWrap: "balance",
 });
 export const next = style({
-  position: "relative",
   display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
   alignItems: "center",
-  gap: "1.8cqw",
+  gap: ".12em .6em",
   border: 0,
-  padding: "1.45cqw 0",
-  marginTop: "1.5cqw",
-  font: "inherit",
-  color: t.ink.ivory,
+  padding: ".85em 0",
+  fontFamily: t.font.face,
+  fontSize: `max(${t.type.md},.235em)`,
+  fontWeight: 500,
+  color: t.ink.secondary,
   textShadow: "inherit",
   background: "transparent",
   cursor: "pointer",
-  "::before": {
-    content: '""',
-    position: "absolute",
-    inset: "0 15% auto 0",
-    height: "1px",
-    background: dividerTokens.cutX,
-  },
-  ":hover": { color: t.ink.goldBright },
+  ":hover": { color: t.ink.ivory },
+});
+globalStyle(`${next} time`, {
+  ...serif,
+  display: "inline-flex",
+  alignItems: "center",
+  gap: ".18em",
+  fontSize: "1.15em",
+  color: t.ink.goldBright,
+  whiteSpace: "nowrap",
+});
+globalStyle(`${next} svg`, {
   "@media": {
-    [tablet]: { marginTop: "14px", paddingBlock: "12px", gap: t.space.md },
+    [standardMotion]: { transition: `transform ${feedbackTransition}` },
   },
+});
+globalStyle(`${next}:is(:hover,:focus-visible) svg`, {
+  "@media": { [standardMotion]: { transform: "translateX(.16em)" } },
 });
 export const content = style({
   ...panelGlass,
@@ -282,8 +323,18 @@ export const content = style({
     [tablet]: { overflowY: "visible", padding: "34px 6%", gap: "32px" },
   },
 });
+export const sectionArrival = keyframes({
+  from: { opacity: 0, transform: "translateY(5px)" },
+  to: { opacity: 1, transform: "translateY(0)" },
+});
+globalStyle(`${content} > *`, {
+  "@media": {
+    [standardMotion]: { animation: `${sectionArrival} ${settleTransition}` },
+  },
+});
 export const heading = style({
   ...serif,
+  overflowWrap: "normal",
   fontSize: "max(30px,2.47cqw)",
   fontWeight: 600,
   display: "flex",
@@ -297,7 +348,6 @@ globalStyle(`${heading} [role=separator][data-tone]`, {
   flex: 1,
   backgroundSize: "140% 100%",
   backgroundPosition: "right center",
-  marginTop: ".25em",
 });
 export const pair = style({ ...between, minWidth: 0 });
 export const sets = style({
@@ -361,63 +411,24 @@ globalStyle(`${rules} dd`, {
 export const legend = style({
   font: `500 ${t.type.md}/1.4 ${t.font.face}`,
   color: t.ink.secondary,
-  textAlign: "right",
+  textWrap: "balance",
   letterSpacing: ".025em",
+});
+globalStyle(`${heading} ${legend}`, { maxWidth: "46%", textAlign: "right" });
+globalStyle(`${legend} svg`, {
+  display: "inline-block",
+  verticalAlign: "-.18em",
+  marginLeft: t.space.xs,
 });
 export const columns = style({
   display: "grid",
   gridTemplateColumns: "minmax(0,1fr)",
-});
-export const surface = {
-  border: `1px solid ${t.glass.border}`,
-  borderRadius: t.radius.lg,
-  background: `color-mix(in srgb, ${t.glass.control} 70%, transparent)`,
-} as const;
-export const ruling = style({
-  ...surface,
-  isolation: "isolate",
-  position: "relative",
-  overflow: "hidden",
-  display: "flex",
-  alignItems: "center",
-  gap: "max(24px,2cqw)",
-  padding: "max(16px,1.35cqw)",
-  color: t.ink.primary,
-  selectors: { "& + &": { marginTop: t.space.lg } },
-  "@media": { [phone]: { flexDirection: "column", gap: t.space.md } },
-});
-globalStyle(`${ruling} > div`, { flex: 1, width: "100%" });
-globalStyle(`${ruling} img:last-of-type`, {
-  width: "clamp(105px,9.3cqw,184px)",
-  "@media": { [phone]: { width: "42%" } },
-});
-globalStyle(`${ruling} h3`, {
-  ...serif,
-  fontSize: `max(${t.type.display},2.13cqw)`,
 });
 export const thumbnail = style({
   width: "max(70px,5cqw)",
   aspectRatio: "1.5",
   objectFit: "cover",
   borderRadius: t.radius.sm,
-});
-globalStyle(`${ruling} ${thumbnail}`, {
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  opacity: 0.46,
-  maskImage: "linear-gradient(90deg,black,transparent 80%)",
-  zIndex: -1,
-  "@media": {
-    [phone]: { maskImage: "linear-gradient(black,transparent 75%)" },
-  },
-});
-export const face = style({
-  width: "min(45%,290px)",
-  borderRadius: t.radius.lg,
-  boxShadow: t.shadow.card,
-  "@media": { [phone]: { width: "65%", margin: "auto" } },
 });
 export const title = style({
   ...serif,
@@ -429,7 +440,10 @@ export const gold = style({
   fontSize: `max(${t.type.md},1.1cqw)`,
   fontWeight: 600,
 });
-globalStyle(`${content} p`, { maxWidth: "70ch", lineHeight: 1.62 });
+globalStyle(`${content} p:not(${legend})`, {
+  maxWidth: "70ch",
+  lineHeight: 1.62,
+});
 globalStyle(`${content} :is(p,dl,h3) + p`, { marginTop: t.space.sm });
 export const list = style({
   display: "grid",
@@ -451,22 +465,31 @@ export const watch = style({
   color: t.ink.primary,
   ":hover": { borderColor: t.ink.secondary, color: t.ink.ivoryHover },
 });
-globalStyle(`${watch} img`, {
+// Keep the crop and feathered edge fixed while the artwork moves underneath.
+export const watchArt = style({
   width: "39%",
-  height: "100%",
   position: "absolute",
   inset: 0,
-  objectPosition: "50% 28%",
+  overflow: "hidden",
+  pointerEvents: "none",
   maskImage: "linear-gradient(90deg,black 53%,transparent)",
   zIndex: -1,
+});
+globalStyle(`${watchArt} img`, {
+  display: "block",
+  width: "100%",
+  height: "100%",
+  borderRadius: 0,
+  objectPosition: "50% 28%",
   "@media": {
-    "(prefers-reduced-motion: no-preference)": {
+    [standardMotion]: {
+      willChange: "transform",
       transition: "transform 240ms ease-out",
     },
   },
 });
-globalStyle(`${watch}:is(:hover,:focus-visible) img`, {
-  transform: "scale(1.045)",
+globalStyle(`${watch}:is(:hover,:focus-visible) ${watchArt} img`, {
+  "@media": { [standardMotion]: { transform: "scale(1.045)" } },
 });
 export const watchLabel = style({
   ...between,
@@ -476,47 +499,72 @@ export const watchLabel = style({
   fontSize: `max(${t.type.lg},1.28cqw)`,
   padding: `${t.space.sm} ${t.space.md}`,
 });
-globalStyle(`${watch} img:not([hidden]) + ${watchLabel}`, {
+globalStyle(`${watchArt}:not(:empty) + ${watchLabel}`, {
   paddingLeft: "36%",
 });
 globalStyle(`${watchLabel} svg`, { flexShrink: 0, color: t.ink.secondary });
+export const cardDialog = style({
+  selectors: {
+    ':root[data-shell="wide"] &': {
+      width: "min(860px, 92vw)",
+      // The native dialog already inherits the page's desktop scale.
+      zoom: 1.14,
+    },
+    ':root[data-shell="compact"] &[data-presentation="drawer"]': {
+      width: "100%",
+      marginInline: "auto",
+    },
+  },
+});
+globalStyle(`${cardDialog} [data-dialog-body]`, { overflowY: "auto" });
+globalStyle(`${cardDialog} [data-card-face]`, {
+  width: "auto",
+  maxWidth: "100%",
+  height: "126%",
+  cursor: "grab",
+});
+globalStyle(`:root[data-shell="compact"] ${cardDialog} [data-card-face]`, {
+  height: "108%",
+});
 export const review = style({
   display: "flex",
-  alignItems: "center",
-  gap: t.space.xl,
+  flexDirection: "column",
+  marginBlock: "auto",
+  paddingInline: t.space.sm,
+  gap: t.space.lg,
+  overflowY: "auto",
   color: t.ink.secondary,
   lineHeight: 1.6,
-  "@media": { [phone]: { flexDirection: "column", gap: t.space.md } },
+  fontSize: t.type.lg,
 });
 globalStyle(`${review} h3`, {
-  margin: `${t.space.xs} 0 ${t.space.md}`,
+  margin: 0,
   fontSize: t.type.display,
 });
-globalStyle(`${review} p`, { margin: `0 0 ${t.space.lg}` });
-export const priority = style({
-  display: "flex",
-  gap: t.space.md,
-  paddingTop: t.space.md,
-});
-globalStyle(`${priority} strong`, {
+globalStyle(`${review} p`, { margin: 0 });
+export const priority = style({ ...between });
+globalStyle(`${priority} :is(strong, time)`, {
   textTransform: "capitalize",
   color: t.ink.ivory,
 });
-export const details = style([dividerTop, { marginTop: t.space.sm }]);
-globalStyle(`${details} summary::-webkit-details-marker`, { display: "none" });
-globalStyle(`${details}[open] summary > svg`, { transform: "rotate(180deg)" });
-globalStyle(`${details} > p:last-child`, { paddingBottom: t.space.lg });
+const calendarInset = `max(${t.space.lg}, 1.55cqw)`;
 export const seasonChange = style({
-  selectors: { "& + &": { marginTop: t.space.xl } },
+  ...surface,
+  padding: calendarInset,
+  selectors: { "& + &": { marginTop: t.space.lg } },
 });
-export const seasonHeading = style({
-  display: "flex",
-  alignItems: "center",
-  gap: t.space.lg,
-  paddingBlock: `${t.space.xs} ${t.space.lg}`,
-  fontSize: `max(${t.type.lg},1.28cqw)`,
-  color: t.ink.primary,
-});
+export const seasonHeading = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    gap: t.space.lg,
+    paddingBottom: t.space.md,
+    marginBottom: t.space.lg,
+    fontSize: `max(${t.type.lg},1.28cqw)`,
+    color: t.ink.primary,
+  },
+]);
 export const quarter = style({
   fontSize: `max(${t.type.xl},1.72cqw)`,
   fontWeight: 600,
@@ -532,7 +580,6 @@ export const transition = style({
   "@media": { "screen and (max-width: 470px)": { gridTemplateColumns: "1fr" } },
 });
 export const change = style({
-  paddingBlock: t.space.md,
   selectors: {
     "& + &": {
       "@media": {
@@ -546,8 +593,7 @@ export const change = style({
 });
 export const staying = style({
   gridColumn: "1 / -1",
-
-  paddingBlock: "max(20px,1.6cqw)",
+  paddingTop: t.space.sm,
 });
 globalStyle(`${transition} dt`, {
   display: "flex",
@@ -568,6 +614,8 @@ globalStyle(`${transition} dd`, {
   gap: t.space.sm,
   gridTemplateColumns: "minmax(0,1fr)",
   color: t.ink.secondary,
+  fontSize: `max(${t.type.lg},1.19cqw)`,
+  lineHeight: 1.4,
 });
 globalStyle(`${staying} dd`, {
   gridTemplateColumns: "repeat(3,minmax(0,1fr))",
@@ -582,13 +630,10 @@ globalStyle(`${staying} dd`, {
 globalStyle(`${transition} dd > span`, {
   justifyContent: "start",
   gap: t.space.md,
-  color: t.ink.primary,
+  lineHeight: "inherit",
 });
 globalStyle(`${transition} dd > span > span`, {
   whiteSpace: "normal",
-  lineHeight: 1.4,
-  fontSize: `max(${t.type.lg},1.19cqw)`,
-  fontWeight: 400,
 });
 globalStyle(`${transition} img`, {
   width: t.space.xl,
@@ -596,14 +641,66 @@ globalStyle(`${transition} img`, {
   opacity: 1,
 });
 export const more = style({
-  ...between,
+  ...serif,
+  display: "flex",
+  gap: t.space.md,
+  alignItems: "center",
+  width: "100%",
+  border: 0,
+  background: "transparent",
+  textAlign: "left",
   cursor: "pointer",
-  listStyle: "none",
-  color: t.ink.primary,
-  paddingBlock: t.space.lg,
+  fontSize: `max(${t.type.xl},1.65cqw)`,
+  padding: `${t.space.lg} 0`,
   ":hover": { color: t.ink.goldBright },
+  "@media": { [standardMotion]: { transition: `color ${feedbackTransition}` } },
 });
-globalStyle(`${more} svg`, { color: t.ink.gold, flexShrink: 0 });
+globalStyle(`${more} [role=separator]`, { flex: 1 });
+export const foldChevron = style({
+  position: "relative",
+  flex: "0 0 18px",
+  height: "18px",
+});
+// Keep both strokes visible as they meet in a flat line halfway through the fold.
+globalStyle(`${foldChevron}::before, ${foldChevron}::after`, {
+  content: '""',
+  position: "absolute",
+  top: "calc(50% - 1px)",
+  width: "50%",
+  height: "2px",
+  borderRadius: t.radius.pill,
+  background: t.ink.primary,
+  "@media": {
+    [standardMotion]: { transition: `transform ${settleTransition}` },
+  },
+});
+globalStyle(`${foldChevron}::before`, {
+  left: "8%",
+  transform: "rotate(45deg)",
+});
+globalStyle(`${foldChevron}::after`, {
+  right: "8%",
+  transform: "rotate(-45deg)",
+});
+globalStyle(`${more}[aria-expanded=true] ${foldChevron}::before`, {
+  transform: "rotate(-45deg)",
+});
+globalStyle(`${more}[aria-expanded=true] ${foldChevron}::after`, {
+  transform: "rotate(45deg)",
+});
+export const disclosure = style({
+  display: "grid",
+  gridTemplateRows: "1fr",
+  opacity: 1,
+  selectors: { "&[inert]": { gridTemplateRows: "0fr", opacity: 0 } },
+  "@media": {
+    [standardMotion]: {
+      transition: `grid-template-rows ${settleTransition}, opacity ${settleTransition}`,
+    },
+  },
+});
+globalStyle(`${disclosure} > div`, { minHeight: 0, overflow: "hidden" });
+globalStyle(`${disclosure} p:last-child`, { paddingBottom: t.space.md });
 export const playBanner = style({
   ...surface,
   display: "flex",
@@ -638,10 +735,12 @@ globalStyle(`${playBanner} h3`, {
   textShadow: `0 1px 5px ${t.ink.inverse}`,
 });
 export const schedule = style({
+  ...surface,
   listStyle: "none",
-  padding: 0,
+  paddingInline: calendarInset,
 });
-globalStyle(`${content} ${schedule}`, { marginTop: t.space.sm });
+globalStyle(`${content} ${schedule}`, { marginTop: t.space.md });
+globalStyle(`p${schedule}`, { paddingBlock: t.space.lg });
 export const event = style([
   dividerBottomUnlessLast,
   {

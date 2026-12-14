@@ -1,8 +1,9 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import { ActionButton, SelectMenu, TextField, toast } from "@spellwake/ui";
 import { ArrowRight, Copy, Search } from "@spellwake/ui/icons";
 import type { useCrucibleManifest } from "../../data/crucible-manifest";
 import * as s from "./crucible-api.css";
+import { disclosure } from "./crucible.css";
 
 type Api = ReturnType<typeof useCrucibleManifest>;
 const fields = [
@@ -35,7 +36,7 @@ function readField(body: unknown, path: string): unknown {
 async function copy(value: string, label: string) {
   try {
     await navigator.clipboard.writeText(value);
-    toast.success(`${label} copied.`);
+    toast.success(`${label.charAt(0).toUpperCase()}${label.slice(1)} copied.`);
   } catch {
     toast.error("Clipboard unavailable. Select the text to copy it.");
   }
@@ -44,16 +45,15 @@ async function copy(value: string, label: string) {
 function useCooldown(retryAt: number) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    setNow(Date.now());
-    if (retryAt <= Date.now()) return;
-    const timer = window.setInterval(() => {
-      const current = Date.now();
-      setNow(current);
-      if (current >= retryAt) window.clearInterval(timer);
-    }, 1000);
-    return () => window.clearInterval(timer);
+    const remaining = retryAt - Date.now();
+    if (remaining <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    const timer = window.setTimeout(() => setNow(retryAt), remaining);
+    return () => window.clearTimeout(timer);
   }, [retryAt]);
-  return Math.max(0, Math.ceil((retryAt - now) / 1000));
+  return now < retryAt;
 }
 
 function CopyButton({ value, label }: { value: string; label: string }) {
@@ -71,10 +71,26 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
+const requestExamples = [
+  { language: "cURL", before: "curl ", after: "" },
+  {
+    language: "JavaScript",
+    before: "const res = await fetch(\n  ",
+    after: "\n);\nconst { data } = await res.json();",
+  },
+  {
+    language: "Python",
+    before: "import json\nfrom urllib import request\n\nurl = ",
+    after:
+      '\nwith request.urlopen(\n    url, timeout=15\n) as res:\n    data = json.load(res)["data"]',
+  },
+] as const;
+
 function RequestExample({ endpoint }: { endpoint: URL }) {
-  const [js, setJs] = useState(false);
-  const before = js ? "const res = await fetch(\n  " : "curl ";
-  const after = js ? "\n);\nconst { data } = await res.json();" : "";
+  const [example, setExample] = useState<(typeof requestExamples)[number]>(
+    requestExamples[0],
+  );
+  const { before, after } = example;
   const command = before + JSON.stringify(endpoint.href) + after;
   return (
     <section className={s.codePanel}>
@@ -83,14 +99,23 @@ function RequestExample({ endpoint }: { endpoint: URL }) {
         <CopyButton value={command} label="request" />
       </div>
       <div className={s.languages}>
-        <button type="button" aria-pressed={!js} onClick={() => setJs(false)}>
-          cURL
-        </button>
-        <button type="button" aria-pressed={js} onClick={() => setJs(true)}>
-          JavaScript
-        </button>
+        {requestExamples.map((option) => (
+          <button
+            key={option.language}
+            type="button"
+            aria-pressed={example === option}
+            onClick={() => setExample(option)}
+          >
+            {option.language}
+          </button>
+        ))}
       </div>
-      <pre className={s.output}>
+      <pre
+        key={example.language}
+        className={s.output}
+        tabIndex={0}
+        aria-label={`${example.language} request`}
+      >
         <code>
           {before}
           <span className={s.literal}>
@@ -135,9 +160,10 @@ const JsonOutput = memo(function JsonOutput({ json }: { json: string }) {
 export function CrucibleApi({ api }: { api: Api }) {
   const [field, setField] = useState("");
   const [filtering, setFiltering] = useState(false);
+  const filtersId = useId();
   const customPath =
     field !== "" && !fields.some((option) => option.value === field);
-  const seconds = useCooldown(api.retryAt);
+  const coolingDown = useCooldown(api.retryAt);
   const endpoint = new URL(api.apiEndpoint, window.location.origin);
   const value = readField(
     api.body ?? { status: "success", data: api.manifest },
@@ -168,21 +194,16 @@ export function CrucibleApi({ api }: { api: Api }) {
           emphasis="primary"
           treatment="compact-form"
           pending={api.pending}
-          disabled={seconds > 0}
+          disabled={coolingDown}
+          aria-label="Try it"
           onClick={() => void api.refresh()}
           title={
-            seconds
-              ? "The page already requested the format. You can retry when the timer ends."
+            coolingDown
+              ? "One request per minute. Try again shortly."
               : "Send request"
           }
         >
-          {seconds ? (
-            (ok ? "Try it · " : "Retry in ") + seconds + "s"
-          ) : (
-            <>
-              Try it <ArrowRight size={14} />
-            </>
-          )}
+          Try it <ArrowRight size={14} />
         </ActionButton>
       </div>
       <div className={s.examples}>
@@ -198,6 +219,7 @@ export function CrucibleApi({ api }: { api: Api }) {
               className={s.tool}
               title="Filter response"
               aria-label="Filter response"
+              aria-controls={filtersId}
               aria-expanded={filtering}
               onClick={() => {
                 setFiltering(!filtering);
@@ -208,39 +230,41 @@ export function CrucibleApi({ api }: { api: Api }) {
             </button>
             {value !== undefined && <CopyButton value={json} label="JSON" />}
           </div>
-          {filtering && (
-            <div className={s.filters}>
-              <SelectMenu
-                label="Response section"
-                size="compact"
-                options={
-                  customPath
-                    ? [
-                        ...fields,
-                        {
-                          value: "custom",
-                          label: "Custom path",
-                          disabled: true,
-                        },
-                      ]
-                    : fields
-                }
-                value={customPath ? "custom" : field || "all"}
-                onValueChange={(key) => setField(key === "all" ? "" : key)}
-              />
-              <TextField
-                label="JSON path"
-                hideLabel
-                placeholder="data.banlist.entries[0]"
-                autoComplete="off"
-                spellCheck={false}
-                value={field}
-                onValueChange={setField}
-                type="search"
-                {...(value === undefined && { error: "No matching field." })}
-              />
+          <div className={disclosure} id={filtersId} inert={!filtering}>
+            <div>
+              <div className={s.filters}>
+                <SelectMenu
+                  label="Response section"
+                  size="compact"
+                  options={
+                    customPath
+                      ? [
+                          ...fields,
+                          {
+                            value: "custom",
+                            label: "Custom path",
+                            disabled: true,
+                          },
+                        ]
+                      : fields
+                  }
+                  value={customPath ? "custom" : field || "all"}
+                  onValueChange={(key) => setField(key === "all" ? "" : key)}
+                />
+                <TextField
+                  label="JSON path"
+                  hideLabel
+                  placeholder="data.banlist.entries[0]"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={field}
+                  onValueChange={setField}
+                  type="search"
+                  {...(value === undefined && { error: "No matching field." })}
+                />
+              </div>
             </div>
-          )}
+          </div>
           {!ok && (
             <div className={s.notice}>
               {api.status === 429 ? "Rate limited. " : ""}

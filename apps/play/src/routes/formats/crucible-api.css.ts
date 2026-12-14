@@ -1,10 +1,11 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { settleTransition, standardMotion } from "@spellwake/ui/motion";
 import {
   controlTokens as t,
   dividerBottom,
   dividerTop,
 } from "@spellwake/ui/tokens";
-import { focus, phone, surface } from "./crucible.css";
+import { focus, phone, sectionArrival, surface } from "./crucible.css";
 export const api = style({
   display: "grid",
   gridTemplateColumns: "minmax(0,1fr)",
@@ -26,10 +27,13 @@ export const request = style({
   },
 });
 globalStyle(`${request} button:last-child`, {
+  width: "7em",
   background: `linear-gradient(${t.ink.goldBright}, ${t.ink.gold})`,
   color: t.ink.inverse,
   borderRadius: t.radius.sm,
-  "@media": { "screen and (max-width: 520px)": { gridColumn: "1 / -1" } },
+  "@media": {
+    "screen and (max-width: 520px)": { gridColumn: "1 / -1", width: "100%" },
+  },
 });
 globalStyle(`${request} button:last-child:disabled`, {
   opacity: 1,
@@ -52,7 +56,9 @@ globalStyle(`${request} code`, {
 });
 export const examples = style({
   display: "grid",
-  gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)",
+  gridTemplateColumns: "minmax(0, 46fr) minmax(0, 54fr)",
+  // Reserve the same space for both panes, even when they stack on phones.
+  gridAutoRows: "28em",
   gap: t.space.md,
   "@media": {
     "screen and (min-width:941px) and (max-width:1210px), screen and (max-width:660px)":
@@ -116,31 +122,48 @@ export const tool = style({
 });
 export const languages = style({
   display: "flex",
-  gap: t.space.md,
-  marginInline: t.space.lg,
+  flexShrink: 0,
+  flexWrap: "wrap",
+  gap: `0 ${t.space.md}`,
+  marginInline: t.space.md,
 });
 globalStyle(`${languages} button`, {
   ...codeButton,
+  position: "relative",
   padding: `${t.space.sm} 0`,
   fontSize: t.type.md,
+  "@media": { [standardMotion]: { transition: `color ${settleTransition}` } },
+});
+globalStyle(`${languages} button::after`, {
+  content: '""',
+  position: "absolute",
+  inset: "auto 0 0",
+  height: "1px",
+  background: t.ink.gold,
+  transform: "scaleX(0)",
+  "@media": {
+    [standardMotion]: { transition: `transform ${settleTransition}` },
+  },
 });
 globalStyle(`${languages} button:hover, ${tool}:hover`, {
   color: t.ink.primary,
   background: t.glass.control,
 });
 globalStyle(`${languages} [aria-pressed=true]`, {
-  borderBottom: `1px solid ${t.ink.gold}`,
   color: t.ink.ivory,
+});
+globalStyle(`${languages} [aria-pressed=true]::after`, {
+  transform: "scaleX(1)",
 });
 export const metadata = style([
   dividerTop,
   {
-    padding: t.space.lg,
+    padding: `${t.space.sm} ${t.space.md}`,
     fontSize: t.type.md,
   },
 ]);
 globalStyle(`${metadata} dd`, { color: t.ink.primary });
-globalStyle(`${metadata} dd + dt`, { marginTop: t.space.md });
+globalStyle(`${metadata} dd + dt`, { marginTop: t.space.xs });
 export const filters = style([
   dividerBottom,
   {
@@ -156,15 +179,19 @@ export const notice = style({
 export const output = style({
   flex: 1,
   margin: 0,
-  padding: t.space.lg,
-  maxHeight: "min(342px,34dvh)",
-  minHeight: "96px",
+  padding: t.space.md,
+  minHeight: 0,
   overflow: "auto",
-  font: `400 ${t.type.md}/1.65 ${t.font.mono}`,
+  font: `400 ${t.type.md}/1.55 ${t.font.mono}`,
   color: t.ink.primary,
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
   ":focus-visible": { ...focus, outlineOffset: "-4px" },
+});
+globalStyle(`${languages} + ${output}`, {
+  "@media": {
+    [standardMotion]: { animation: `${sectionArrival} ${settleTransition}` },
+  },
 });
 globalStyle(`${output} code`, { font: "inherit" });
 export const property = style({ color: t.status.infoInk });
