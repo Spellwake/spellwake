@@ -178,8 +178,13 @@ export const tableOpeningSchema = z.strictObject({
     aiTier: z.string().nullable(),
     diceId: identifierSchema,
   })).min(2).max(6),
-  rollRounds: z.array(z.array(z.number().int().min(1).max(20)).min(2).max(6)).min(1),
-});
+  fromPreviousGame: z.literal(true).optional(),
+  rollRounds: z.array(z.array(z.number().int().min(1).max(20)).min(2).max(6)),
+}).refine(({ seats, chooserSeatId, firstSeatId, fromPreviousGame, rollRounds }) =>
+  seats.some(s => s.seatId === chooserSeatId) &&
+  (!firstSeatId || seats.some(s => s.seatId === firstSeatId)) &&
+  (fromPreviousGame ? seats.length === 2 && rollRounds.length === 0 : rollRounds.length > 0),
+);
 export type TableOpening = z.infer<typeof tableOpeningSchema>;
 
 export const activeMatchSummarySchema = z.strictObject({
@@ -190,7 +195,7 @@ export const activeMatchSummarySchema = z.strictObject({
   structure: z.enum(["bo1", "bo3"]),
   eventId: identifierSchema.nullable(),
   eventPairingId: identifierSchema.nullable(),
-});
+}).refine(match => !match.opening?.fromPreviousGame || match.structure === "bo3");
 export type ActiveMatchSummary = z.infer<typeof activeMatchSummarySchema>;
 
 export const activeSyncEventSummarySchema = z.strictObject({

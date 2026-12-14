@@ -82,7 +82,8 @@ export function DecisionOptions({
   }
   const next = page?.nextCursor;
   const title = titles[kind] ?? "Choose one";
-  const face = decision.subjectLabel
+  const face = decision.subjectLabel &&
+    !(kind === "mana-color" && !subjectFace && /^mana ability$/i.test(decision.subjectLabel.trim()))
     ? { name: decision.subjectLabel, src: subjectFace }
     : null;
   const chosen = options.find((option) => option.handle === choice);

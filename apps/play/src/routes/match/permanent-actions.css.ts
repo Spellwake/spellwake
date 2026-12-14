@@ -29,14 +29,16 @@ export const hub = style({
   boxShadow: t.shadow.card,
 });
 globalStyle(`${hub} img`, {
-  width: "79%",
-  height: "79%",
+  width: "75%",
+  height: "75%",
+  filter: "brightness(.62)",
 });
 export const color = style({
   position: "absolute",
   inset: 0,
   border: 0,
   cursor: "pointer",
+  filter: "brightness(.77) saturate(.85)",
   padding: 0,
   selectors: {
     "&:first-child:nth-last-child(3)::after": {
@@ -66,7 +68,7 @@ export const color = style({
     '&[data-symbol="C"]': {
       background: "#bebfbd" /* token-allow: colorless mana */,
     },
-    "&:hover, &:focus-visible": { background: t.ink.ivoryHover },
+    "&:hover, &:focus-visible": { filter: "brightness(1)" },
     "&:disabled": { filter: "saturate(.45)" },
   },
 });

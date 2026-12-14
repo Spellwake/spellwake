@@ -49,6 +49,7 @@ export type SeriesStanding = {
         lastChosenRevisionId: string | null;
       }
     | { kind: "waiting" }
+    | { kind: "reserved"; gameId: string }
     | {
         /** The next game is ready to be played. */
         kind: "started";
@@ -102,6 +103,9 @@ export function seriesStanding(
       next: { kind: "over", outcome: matchOutcome(detail) },
     };
   const following = games[place + 1];
+  if (following?.state === "reserved" && detail.match.state === "ready" &&
+      detail.match.reservedGameId === following.id)
+    return { ...standing, next: { kind: "reserved", gameId: following.id } };
   if (following?.state === "active" && following.contextId)
     return {
       ...standing,

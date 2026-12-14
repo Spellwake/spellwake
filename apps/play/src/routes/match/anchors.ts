@@ -127,11 +127,14 @@ export function useAnchors(
     restart();
     anchorListeners.add(onSceneProject);
     window.addEventListener("resize", restart);
+    // A narrow player bar scrolls independently of the camera.
+    document.addEventListener("scroll", measureOnce, { capture: true, passive: true });
     document.addEventListener("visibilitychange", restart);
     return () => {
       cancelAnimationFrame(frame);
       anchorListeners.delete(onSceneProject);
       window.removeEventListener("resize", restart);
+      document.removeEventListener("scroll", measureOnce, true);
       document.removeEventListener("visibilitychange", restart);
     };
   }, [root, wanted, follow]);

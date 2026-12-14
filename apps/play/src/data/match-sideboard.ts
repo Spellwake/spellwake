@@ -24,6 +24,12 @@ const pool = z
     revisionId: identifierSchema,
     minimumMain: z.number().int().nonnegative(),
     fixedSize: z.boolean(),
+    cardFacts: z.record(identifierSchema, z.object({
+      typeLine: z.string().nullish(),
+      manaValue: z.number().nullish(),
+      manaCost: z.string().nullish(),
+      colors: z.array(z.enum(["W", "U", "B", "R", "G"])).nullish(),
+    })).optional(),
     customNames: z.record(identifierSchema, z.string().min(1)),
     entries,
   })

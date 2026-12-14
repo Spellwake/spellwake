@@ -1,5 +1,12 @@
 import type { MatchConnectionState } from "./match-sources";
 
+/** Only a revision race or an expired stream cursor permits a fresh read.
+ * Never turn account, game, or authorization failures into retries. */
+export function canReopenStream(failure: Record<string, string>) {
+  return Object.keys(failure).length === 1 &&
+    (failure.basis === "stale" || failure.cursor === "unavailable");
+}
+
 /**
  * Threshold in milliseconds after which a live match without any server snapshot
  * or heartbeat update surfaces a visible sync-delay warning so a silent client
@@ -32,7 +39,7 @@ export function evaluateConnectionHeartbeat(
   staleThresholdMs: number = HEARTBEAT_STALE_MS,
 ): HeartbeatSummary {
   if (connectionState === "ended") {
-    return { status: "ended", label: "Ended", isWarning: false };
+    return { status: "ended", label: "Disconnected", isWarning: false };
   }
   if (connectionState === "reconnecting") {
     return { status: "reconnecting", label: "Reconnecting…", isWarning: true };
@@ -55,4 +62,16 @@ export function evaluateConnectionHeartbeat(
     label: "Clock synced",
     isWarning: false,
   };
+}
+
+/** A successful stream sends a keepalive every five seconds. Drop only the
+ * stalled read after three misses. Recovery resumes from the last seen cursor. */
+export function streamWatchdog(expired: () => void, timeout = HEARTBEAT_STALE_MS) {
+  let timer: ReturnType<typeof setTimeout>;
+  const reset = () => {
+    clearTimeout(timer);
+    timer = setTimeout(expired, timeout);
+  };
+  reset();
+  return { reset, stop: () => clearTimeout(timer) };
 }

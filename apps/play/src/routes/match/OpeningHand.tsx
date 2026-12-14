@@ -5,7 +5,7 @@ import type {
   PlayerObject,
 } from "@spellwake/application-contracts";
 import { ActionButton } from "@spellwake/ui";
-import { assignInlineVars } from "@vanilla-extract/dynamic";
+import { handPosition } from "./hand-position";
 import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import { MatchCardFace } from "./MatchCardFace";
@@ -29,6 +29,7 @@ export function OpeningHand({
   inspect,
   answer,
   firstSeatId,
+  firstName,
   viewerSeatId,
   deal = false,
   backUrl,
@@ -44,6 +45,7 @@ export function OpeningHand({
   inspect: (card: PlayerObject, rect: DOMRect) => void;
   answer: (response: Answer) => void;
   firstSeatId?: string | null | undefined;
+  firstName?: string | undefined;
   viewerSeatId: string;
   /** The table has just launched and its projected library is visible. */
   deal?: boolean;
@@ -131,12 +133,10 @@ export function OpeningHand({
             ? `Put ${count} ${limit === 1 ? "card" : "cards"} on the bottom`
             : firstSeatId === viewerSeatId
               ? "You play first"
-              : "Opening hand"}
+              : firstName ? `${firstName} plays first` : "Opening hand"}
         </h2>
         <div ref={hand} className={s.hand}>
           {cards.map((card, slot) => {
-            const arc =
-              cards.length > 1 ? (2 * slot) / (cards.length - 1) - 1 : 0;
             const id = card.handle;
             const index = order.indexOf(id);
             const name =
@@ -149,11 +149,7 @@ export function OpeningHand({
                 type="button"
                 key={id}
                 className={s.face}
-                style={assignInlineVars({
-                  [s.tilt]: `${arc * 11}deg`,
-                  [s.sag]: `${arc * arc * 16}%`,
-                  [s.spread]: `${96 / Math.max(cards.length, 7)}vw`,
-                })}
+                style={handPosition(slot, cards.length)}
                 aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
                 aria-pressed={bottom ? index >= 0 : undefined}
                 disabled={pending}

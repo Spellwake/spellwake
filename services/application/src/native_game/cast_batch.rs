@@ -52,7 +52,41 @@ pub struct PreparedNativeCastBatch {
     records: Vec<Vec<u8>>,
     candidates: Vec<NativeCandidate>,
 }
+/// Only the verified batch can supply an input record for a later revision.
+#[derive(Clone, Copy)]
+pub(super) struct CastStep<'a> {
+    record: &'a [u8],
+    candidate: &'a NativeCandidate,
+    pub(super) last: bool,
+}
+impl CastStep<'_> {
+    /// Freshly issued views rotate opaque handles after each tap. Replay the
+    /// private, prevalidated locations on the current source instead of looking
+    /// up the previous view's tokens in the new registry.
+    pub(super) fn verify<'a>(
+        &'a self,
+        current: &NativeScope<'_>,
+        command: &PlayerCommand,
+    ) -> Result<(&'a [u8], &'a NativeCandidate), NativeCodecError> {
+        let restored = restore_input(current.source, current.binding.clone(), self.record)?;
+        if restored.original() != command || restored.candidate() != self.candidate {
+            return Err(NativeCodecError::WrongSource);
+        }
+        Ok((self.record, self.candidate))
+    }
+}
 impl PreparedNativeCastBatch {
+    pub(super) fn steps(&self) -> impl Iterator<Item = CastStep<'_>> {
+        self.records
+            .iter()
+            .zip(&self.candidates)
+            .enumerate()
+            .map(|(index, (record, candidate))| CastStep {
+                record,
+                candidate,
+                last: index + 1 == self.records.len(),
+            })
+    }
     /// Read the final uninstalled state to qualify the proposed sequence.
     pub fn state(&self) -> &GameState {
         &self.state

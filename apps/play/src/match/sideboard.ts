@@ -3,6 +3,10 @@ export type SideboardCard = {
   /** The card's identity in the deck: its definition and printing. */
   key: string;
   name: string;
+  typeLine?: string;
+  cost?: readonly string[];
+  manaValue?: number;
+  colors?: readonly ("W" | "U" | "B" | "R" | "G")[];
   main: number;
   side: number;
 };

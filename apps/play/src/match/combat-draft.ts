@@ -5,7 +5,7 @@ import type { PlayerDomain } from "@spellwake/application-contracts";
  * BL-09): a local draft built by clicking, which only Attack, Block, No
  * Attacks or No Blocks submits. Pure, so every gesture can be tested.
  *
- * Attack: click a creature, then choose its defender if it has several.
+ * Attack: select creatures, then choose a defender they can all attack.
  * Clicking an assigned creature removes its assignment.
  * Block: click an offered creature of yours, then an attacking creature. A
  * blocker that may block several keeps its selection while links toggle.
@@ -23,10 +23,9 @@ export const targetKey = (target: CombatTarget): string =>
       ? `object:${target.handle}`
       : "stack";
 
-/** The entire formation awaits one explicit defender in multiplayer. */
-export const ALL_ATTACKERS = Symbol("all attackers");
 export interface AttackDraft {
-  pending: string | typeof ALL_ATTACKERS | null;
+  /** Exact creatures awaiting one defender, including an editable All Attack. */
+  pending: ReadonlySet<string> | null;
   /** Each attacking creature's one defender. */
   assigned: ReadonlyMap<string, CombatTarget>;
 }
@@ -42,24 +41,20 @@ function capped(domain: AttackDomain, target: CombatTarget): boolean {
   );
 }
 
-function commonDefenders(domain: AttackDomain): CombatTarget[] {
-  const [first, ...rest] = domain.choices;
-  if (!first || (domain.singleAttacker && rest.length)) return [];
-  const others = rest.map(({ defenders }) => new Set(defenders.map(targetKey)));
-  return first.defenders.filter(
-    (target) =>
-      (!rest.length || !capped(domain, target)) &&
-      others.every((keys) => keys.has(targetKey(target))),
-  );
-}
-
 /** Compute legal click targets once, without simulating a draft for each rim. */
 export function eligibleAttackers(
   draft: AttackDraft,
   domain: AttackDomain,
+  targets = attackTargets(draft, domain),
 ): Set<string> {
   if (domain.singleAttacker && domain.required.length)
     return new Set(domain.required);
+  const shared =
+    draft.pending && !domain.singleAttacker
+      ? new Set(
+          targets.filter((target) => !capped(domain, target)).map(targetKey),
+        )
+      : null;
   const taken = new Set<string>();
   if (!domain.singleAttacker && domain.cappedDefenders?.length) {
     for (const target of draft.assigned.values())
@@ -67,8 +62,14 @@ export function eligibleAttackers(
   }
   return new Set(
     domain.choices
-      .filter(({ defenders }) =>
-        defenders.some((target) => !taken.has(targetKey(target))),
+      .filter(
+        ({ attacker, defenders }) =>
+          draft.pending?.has(attacker) ||
+          defenders.some((target) =>
+            shared
+              ? shared.has(targetKey(target))
+              : !taken.has(targetKey(target)),
+          ),
       )
       .map(({ attacker }) => attacker),
   );
@@ -88,9 +89,9 @@ export function attackWithAll(domain: AttackDomain): AttackDraft | null {
     const draft = { pending: null, assigned };
     return canAttack(draft, domain) ? draft : null;
   }
-  return commonDefenders(domain).length
-    ? { ...EMPTY_ATTACK, pending: ALL_ATTACKERS }
-    : null;
+  const pending = new Set(domain.choices.map(({ attacker }) => attacker));
+  const draft = { ...EMPTY_ATTACK, pending };
+  return attackTargets(draft, domain).length ? draft : null;
 }
 
 /** Click one of your creatures while declaring attackers. */
@@ -106,7 +107,11 @@ export function attackWithCreature(
     assigned.delete(handle);
     return { ...draft, assigned };
   }
-  if (draft.pending === handle) return { ...draft, pending: null };
+  if (draft.pending?.has(handle)) {
+    const pending = new Set(draft.pending);
+    pending.delete(handle);
+    return { ...draft, pending: pending.size ? pending : null };
+  }
   if (
     domain.singleAttacker &&
     domain.required.length &&
@@ -114,33 +119,46 @@ export function attackWithCreature(
   )
     return draft;
   const next = {
-    pending: handle,
+    pending: new Set(domain.singleAttacker ? null : draft.pending).add(handle),
     assigned: domain.singleAttacker ? EMPTY_ATTACK.assigned : draft.assigned,
   };
   const targets = attackTargets(next, domain);
   if (!targets.length) return draft;
-  // A duel with a single possible defender needs no second click.
-  return choice.defenders.length === 1
+  // Adding a constrained creature to a group must never commit the group.
+  return next.pending.size === 1 && choice.defenders.length === 1
     ? attackTarget(next, domain, targets[0]!)
     : next;
 }
 
-/** The defenders the creature waiting for one may be sent at. */
+/** Only offer defenders that can receive the entire pending selection. */
 export function attackTargets(
   draft: AttackDraft,
   domain: AttackDomain,
 ): readonly CombatTarget[] {
-  if (draft.pending === ALL_ATTACKERS) return commonDefenders(domain);
-  if (!draft.pending) return [];
-  const defenders = offeredAttacker(domain, draft.pending)?.defenders ?? [];
-  if (!domain.cappedDefenders?.length) return defenders;
+  const { pending } = draft;
+  if (!pending?.size || (domain.singleAttacker && pending.size > 1)) return [];
+  const selected = domain.choices.filter(({ attacker }) =>
+    pending.has(attacker),
+  );
+  const [first, ...rest] = selected;
+  if (!first || selected.length !== pending.size) return [];
+  if (
+    domain.singleAttacker &&
+    domain.required.length &&
+    !domain.required.includes(first.attacker)
+  )
+    return [];
+  const others = rest.map(({ defenders }) => new Set(defenders.map(targetKey)));
   const taken = new Set([...draft.assigned.values()].map(targetKey));
-  return defenders.filter(
-    (target) => !capped(domain, target) || !taken.has(targetKey(target)),
+  return first.defenders.filter(
+    (target) =>
+      (!capped(domain, target) ||
+        (!rest.length && !taken.has(targetKey(target)))) &&
+      others.every((keys) => keys.has(targetKey(target))),
   );
 }
 
-/** Click a player or a card as the waiting creature's defender. */
+/** Assign to the whole selection atomically, preserving previous groups. */
 export function attackTarget(
   draft: AttackDraft,
   domain: AttackDomain,
@@ -152,9 +170,7 @@ export function attackTarget(
   );
   if (!offered) return draft;
   const assigned = new Map(draft.assigned);
-  if (draft.pending === ALL_ATTACKERS) {
-    for (const { attacker } of domain.choices) assigned.set(attacker, target);
-  } else assigned.set(draft.pending, target);
+  for (const attacker of draft.pending) assigned.set(attacker, target);
   return { pending: null, assigned };
 }
 

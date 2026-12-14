@@ -1,6 +1,23 @@
+import { lookupManaSymbolSvg } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "./seat-counters";
 
 const symbols = Object.values(manaSymbols);
+
+/** Use printed cost notation for the mana portion and words for life.
+ * Keep unusually large taxes bounded even if the prompt cannot be paid. */
+export function attackCostLabel(generic: number, white: number, life: number) {
+  const token = `{${generic}}`;
+  const genericCost = generic === 0
+    ? ""
+    : lookupManaSymbolSvg(token) ? token : `${generic} generic mana`;
+  const whiteCost = white > 10 ? `${white} × {W}` : "{W}".repeat(white);
+  const parts = genericCost.endsWith("}") && whiteCost.startsWith("{")
+    ? [genericCost + whiteCost]
+    : [genericCost, whiteCost].filter(Boolean);
+  if (life > 0) parts.push(`${life} life`);
+  const cost = parts.length === 3 ? `${parts[0]}, ${parts[1]}, and ${parts[2]}` : parts.join(" and ");
+  return `Pay ${cost || "{0}"}`;
+}
 
 /** Look up a server color or its printed symbol in canonical WUBRG order. */
 export function decisionMana(color: string) {

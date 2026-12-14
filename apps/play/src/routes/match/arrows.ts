@@ -36,18 +36,26 @@ export function resolveAnchorTargetPoint(
   stageWidth: number,
   stageHeight: number,
   anchor: string,
+  directional = false,
 ): { x: number; y: number } | null {
   if (anchor.startsWith("seat:")) {
-    // Always point to the player's actual 3D seat position on the table (never up
-    // to the top HUD bar chip), keeping off-screen seat arrows pointing cleanly toward their board.
-    const boardRect = rects.get(`seat-board:${anchor.slice(5)}`);
-    if (!boardRect) return null;
-    const cx = boardRect.left + boardRect.width / 2;
-    const cy = boardRect.top + boardRect.height / 2;
-    return {
-      x: Math.max(-1400, Math.min(stageWidth + 1400, cx)),
-      y: Math.max(-1400, Math.min(stageHeight + 1400, cy)),
-    };
+    const board = rects.get(`seat-board:${anchor.slice(5)}`);
+    const seat = rects.get(anchor);
+    // A close camera can put the seal outside the viewport. Use the same
+    // player-bar endpoint for casts, stack entries and attack assignments.
+    const x = board && board.left + board.width / 2;
+    const y = board && board.top + board.height / 2;
+    if (!directional && seat && (
+      x === undefined || y === undefined ||
+      x < 0 || x > stageWidth || y < 0 || y > stageHeight
+    )) {
+      return {
+        x: Math.max(10, Math.min(stageWidth - 10, seat.left + seat.width / 2)),
+        y: seat.bottom + 3,
+      };
+    }
+    if (!board) return null;
+    anchor = `seat-board:${anchor.slice(5)}`;
   }
   const rect = rects.get(anchor);
   if (!rect) return null;

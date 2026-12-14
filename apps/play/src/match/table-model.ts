@@ -755,6 +755,25 @@ export function tablePerspective(seats: readonly string[], viewer: string) {
   return { slots, roomReversed };
 }
 
+/** Public seating alone is sufficient to frame the room before the first game view. */
+export function tableMats(seats: readonly string[], viewer: string, stage: Stage) {
+  const { slots, roomReversed } = tablePerspective(seats, viewer);
+  const height = (MAT_DEPTH * stage.height) / 32;
+  const unit = height / MAT_HEIGHT;
+  const width = height * PLAYMAT_ASPECT;
+  const centerOffset = (MAT_CENTER * stage.height) / 32;
+  const playmats: TablePlaymatRect[] = slots.map(({ seatId, top, colOffset }) => ({
+    seatId,
+    x: stage.width / 2 + colOffset * (width + unit * 1.36),
+    y: stage.height / 2 + (top ? -centerOffset : centerOffset),
+    width,
+    height,
+    isViewer: seatId === viewer,
+    seatIndex: seats.indexOf(seatId),
+  }));
+  return { playmats, roomReversed };
+}
+
 /** Project one fixed physical table and a screen-space hand for all camera views. */
 export function layoutTable(
   snapshot: PlayerSnapshot,
@@ -766,7 +785,7 @@ export function layoutTable(
   seatPets?: ReadonlyMap<string, string>,
 ): TableLayout {
   const seats = snapshot.players.map((player) => player.seatId);
-  const { slots, roomReversed } = tablePerspective(seats, snapshot.viewerSeatId);
+  const { playmats, roomReversed } = tableMats(seats, snapshot.viewerSeatId, stage);
   const boards = new Map(
     seats.map((seatId) => [seatId, seatBoard(snapshot, seatId)]),
   );
@@ -784,29 +803,11 @@ export function layoutTable(
       });
     }
   }
-  // Opposing mats keep the same gap at every seat count and camera angle.
-  const matHeight = (MAT_DEPTH * stage.height) / 32;
-  const centerOffset = (MAT_CENTER * stage.height) / 32;
-  const unit = matHeight / MAT_HEIGHT;
-  const matWidth = matHeight * PLAYMAT_ASPECT;
   const placements: Placement[] = [];
-  const playmats: TablePlaymatRect[] = [];
   const isOverview = view.kind === "overview";
-
-  for (const slot of slots) {
-    const { seatId, top, colOffset } = slot;
-    const x = stage.width / 2 + colOffset * (matWidth + unit * 1.36);
-    const y = stage.height / 2 + (top ? -centerOffset : centerOffset);
-    const mat = {
-      seatId,
-      x,
-      y,
-      width: matWidth,
-      height: matHeight,
-      isViewer: seatId === snapshot.viewerSeatId,
-      seatIndex: seats.indexOf(seatId),
-    };
-    playmats.push(mat);
+  for (const mat of playmats) {
+    const { seatId } = mat;
+    const top = mat.y < stage.height / 2;
     const board = boards.get(seatId)!;
     placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId));
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);

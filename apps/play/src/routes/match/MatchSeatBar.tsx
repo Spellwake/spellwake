@@ -336,7 +336,7 @@ export function MatchSeatBar({
                   disabled={out && !isTargetCandidate && !isTargetLocked}
                   aria-label={
                     out
-                      ? `${name || "Player"}, ${isViewer ? "conceded" : "eliminated"}`
+                      ? `${name || "Player"}, eliminated`
                       : `${actionLabel}, ${player.life} life${takingTurn ? ", active turn" : ""}${resourceSummary}`
                   }
                   aria-current={takingTurn ? "true" : undefined}
@@ -363,7 +363,7 @@ export function MatchSeatBar({
                   <span className={s.seatName} title={name || "Player"}>{name || "Player"}</span>
 
                   <span className={s.seatLife}>
-                    {out ? (isViewer ? "Conceded" : "Out") : player.life}
+                    {out ? "Out" : player.life}
                   </span>
                 </button>
 

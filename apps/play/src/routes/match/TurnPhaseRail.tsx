@@ -135,10 +135,8 @@ export function TurnPhaseRail({
           {trackSteps.map(({ id, label, icon: Icon }) => {
             const isActive = activeKey === id;
             const isCombatPhaseNode = !inCombat && id === "combat";
-            const hasStop = isCombatPhaseNode
-              ? COMBAT_STEPS.some((cs) => stops.has(cs.id))
-              : stops.has(id);
             const stopToggleKey = isCombatPhaseNode ? "beginning-combat" : id;
+            const hasStop = stops.has(stopToggleKey);
             return (
               <li key={id} className={s.phaseStepItem}>
                 <button
@@ -173,13 +171,10 @@ export function TurnPhaseRail({
               type="button"
               className={s.primaryActionBtn}
               disabled={action.disabled || action.pending}
+              aria-busy={action.pending || undefined}
               onClick={action.onActivate}
             >
-              {action.pending
-                ? "…"
-                : cancelOnly && undo
-                  ? "Undo"
-                  : action.label}
+              {cancelOnly && undo ? "Undo" : action.label}
             </button>
           ) : message ? (
             <span className={s.waitActionLabel} role="status">

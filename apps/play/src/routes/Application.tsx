@@ -1,4 +1,4 @@
-import { Suspense, lazy, type ReactElement } from "react";
+import { Suspense, lazy, useSyncExternalStore, type ReactElement } from "react";
 import {
   createBrowserRouter,
   Navigate,
@@ -342,14 +342,22 @@ const router = createBrowserRouter(
  * Routes for the shared browser and Tauri application. The account provider
  * owns the one query cache, so a change of sign-in clears every owner's data.
  */
+function inTable() {
+  return /^\/(match|spectate|probe\/table)(\/|$)/.test(router.state.location.pathname);
+}
+
 export function Application(): ReactElement {
+  const table = useSyncExternalStore(router.subscribe, inTable);
   return (
     <AccountProvider>
       <DeletionRecovery />
       <NuqsAdapter>
         <RouterProvider router={router} />
       </NuqsAdapter>
-      <Toaster />
+      <Toaster
+        position={table ? "top-center" : "bottom-right"}
+        {...(table && { offset: { top: 96 }, mobileOffset: { top: 144 } })}
+      />
     </AccountProvider>
   );
 }

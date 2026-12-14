@@ -1017,6 +1017,7 @@ export function moveLibraryTopCard(
   pile: keyof LibraryTopDraft,
   index: number,
   move: "earlier" | "later" | "transfer",
+  insertAt?: number,
 ): LibraryTopDraft {
   const source = draft[pile];
   const handle = source[index];
@@ -1025,10 +1026,14 @@ export function moveLibraryTopCard(
     return { ...draft, [pile]: moved(source, index, index + (move === "earlier" ? -1 : 1)) };
   }
   const destination = pile === "top" ? "other" : "top";
+  const receiving = [...draft[destination]];
+  if (insertAt !== undefined && (!Number.isInteger(insertAt) || insertAt < 0 || insertAt > receiving.length))
+    return draft;
+  receiving.splice(insertAt ?? receiving.length, 0, handle);
   return {
     ...draft,
     [pile]: source.filter((_, i) => i !== index),
-    [destination]: [...draft[destination], handle],
+    [destination]: receiving,
   };
 }
 

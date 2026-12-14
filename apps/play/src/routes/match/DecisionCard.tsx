@@ -1,6 +1,11 @@
 import type { ReactElement, ReactNode } from "react";
 import { Minus, Plus } from "@spellwake/ui/icons";
-import { ActionButton, OriginalCardFace, TextField } from "@spellwake/ui";
+import {
+  ActionButton,
+  OriginalCardFace,
+  QuantityControl,
+  TextField,
+} from "@spellwake/ui";
 import { manaSymbols } from "../../match/seat-counters";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import {
@@ -9,6 +14,9 @@ import {
   splitManaRows,
 } from "../../match/decision-mana";
 import type { ChoiceFace } from "./DecisionStage";
+import { useCardMove, type CardMove } from "./use-card-move";
+import { handPosition } from "./hand-position";
+import * as opening from "./opening.css";
 import * as ui from "./decision-fields.css";
 import type {
   PlayerChoice,
@@ -59,6 +67,8 @@ export function DecisionCardChoice({
   index,
   label,
   hint,
+  move,
+  hand,
 }: {
   face: ChoiceFace;
   selected: boolean;
@@ -67,17 +77,27 @@ export function DecisionCardChoice({
   index?: number | undefined;
   label?: string;
   hint?: string;
+  move?: CardMove | undefined;
+  hand?: { slot: number; count: number } | undefined;
 }) {
+  const movement = useCardMove(disabled ? undefined : move, onClick);
   return (
     <button
       type="button"
-      className={ui.piece}
+      className={hand ? opening.face : ui.piece}
+      style={hand && handPosition(hand.slot, hand.count, true)}
+      data-selectable={hand && !disabled ? true : undefined}
+      data-order={index}
       data-print={!!face.src}
       aria-label={label ?? face.name}
       aria-pressed={selected}
       disabled={disabled}
-      title={hint ?? face.name}
-      onClick={onClick}
+      title={
+        move
+          ? [hint, "Drag to move"].filter(Boolean).join(" · ")
+          : (hint ?? face.name)
+      }
+      {...movement}
     >
       {face.src ? (
         <OriginalCardFace
@@ -95,19 +115,24 @@ export function CardZone({
   title,
   children,
   controls,
+  zone,
+  hand = false,
 }: {
   title: ReactNode;
   children: ReactNode;
   controls?: ReactNode;
+  zone?: string;
+  hand?: boolean;
 }) {
   return (
     <div
-      className={ui.zone}
+      className={hand ? ui.handZone : ui.zone}
+      data-card-zone={zone}
       role="group"
       aria-label={typeof title === "string" ? title : undefined}
     >
       <div className={ui.zoneTitle}>{title}</div>
-      <div className={ui.cards}>{children}</div>
+      <div className={hand ? opening.hand : ui.cards}>{children}</div>
       {controls && <div className={ui.controls}>{controls}</div>}
     </div>
   );
@@ -211,6 +236,7 @@ function Amount({
   more,
   onStep,
   children,
+  value,
   color,
 }: {
   label: string;
@@ -218,12 +244,13 @@ function Amount({
   less: boolean;
   more: boolean;
   onStep: (delta: -1 | 1) => void;
-  children: ReactNode;
+  children?: ReactNode;
+  value?: string | number;
   color?: string | undefined;
 }) {
   const mana = color && manaFor(color);
   return (
-    <div className={ui.quantity} role="group" aria-label={label}>
+    <div className={ui.quantity}>
       {mana ? (
         <img
           alt={mana.label}
@@ -233,21 +260,34 @@ function Amount({
       ) : (
         <span>{label}</span>
       )}
-      <span className={ui.adjust}>
-        <ActionButton
-          aria-label={`One fewer: ${label}`}
-          icon={<Minus />}
-          disabled={disabled || !less}
-          onClick={() => onStep(-1)}
+      {value !== undefined ? (
+        <QuantityControl
+          label={label}
+          value={value}
+          treatment="joined"
+          disabled={disabled}
+          canDecrease={less}
+          canIncrease={more}
+          onDecrease={() => onStep(-1)}
+          onIncrease={() => onStep(1)}
         />
-        {children}
-        <ActionButton
-          aria-label={`One more: ${label}`}
-          icon={<Plus />}
-          disabled={disabled || !more}
-          onClick={() => onStep(1)}
-        />
-      </span>
+      ) : (
+        <span className={ui.adjust}>
+          <ActionButton
+            aria-label={`One fewer: ${label}`}
+            icon={<Minus />}
+            disabled={disabled || !less}
+            onClick={() => onStep(-1)}
+          />
+          {children}
+          <ActionButton
+            aria-label={`One more: ${label}`}
+            icon={<Plus />}
+            disabled={disabled || !more}
+            onClick={() => onStep(1)}
+          />
+        </span>
+      )}
     </div>
   );
 }
@@ -278,11 +318,8 @@ export function Stepper({
       less={value > least}
       more={canAdd && value < most}
       onStep={onStep}
-    >
-      <span aria-live="polite" aria-label={value + " of " + most}>
-        {value}
-      </span>
-    </Amount>
+      value={value}
+    />
   );
 }
 
@@ -312,9 +349,8 @@ export function ManaSplit({
             const result = delta === 1 ? more : less;
             if (result !== null) onChange(result);
           }}
-        >
-          <span aria-live="polite">{amount.toString()}</span>
-        </Amount>
+          value={amount.toString()}
+        />
       ))}
       <div className={ui.total} aria-live="polite">
         Total{" "}
@@ -345,5 +381,21 @@ export function ManaSplit({
         })}
       </div>
     </>
+  );
+}
+
+export function AllocationTotal({
+  assigned,
+  total,
+  unit = "assigned",
+}: {
+  assigned: number;
+  total: number;
+  unit?: string;
+}) {
+  return (
+    <output className={ui.total}>
+      {assigned} / {total} {unit}
+    </output>
   );
 }

@@ -12,7 +12,6 @@ import { shellTokens } from "../../components/shell/shell.css";
 const ivory = t.ink.ivory;
 const gold = t.ink.goldBright;
 const combatTeal = "#5ec7c4";
-const blockTeal = "#9cd8d4";
 const teal = "#7fe9e0";
 
 export const stage = style({
@@ -177,9 +176,6 @@ export const seatCrestHitbox = style({
       cursor: "default",
       pointerEvents: "none",
     },
-    [`${seatCrest}[data-targetable="true"]:hover &`]: {
-      boxShadow: `0 0 0 2px ${blockTeal}, 0 0 18px rgba(127, 233, 224, 0.55)`,
-    },
   },
 });
 
@@ -211,8 +207,8 @@ export const seatCrestLifeBadge = style({
       fontSize: `calc(${t.type.sm} / var(--sw-display-scale))`,
       padding: "1PX 5PX",
     },
-    [`${seatCrest}[data-targetable="true"] &`]: { borderColor: combatTeal },
-    [`${seatCrest}[data-targeted="true"] &`]: { borderColor: blockTeal },
+    [`${seatCrest}[data-targetable="true"] &`]: { borderColor: t.ink.gold },
+    [`${seatCrest}[data-targeted="true"] &`]: { borderColor: t.ink.goldBright },
   },
 });
 
@@ -336,84 +332,70 @@ export const seatAnchor = style({
 });
 
 /** Damage controls, beside the cards and portraits they assign to (DA-01 to DA-08). */
-const coarse = "(pointer: coarse)";
 export const pillLayer = style({
   position: "absolute",
   inset: 0,
   zIndex: 12,
   pointerEvents: "none",
 });
-export const leader = style({
-  fill: "none",
-  stroke: `color-mix(in srgb, ${gold} 85%, transparent)`,
-  strokeWidth: "1.4PX",
-  strokeLinecap: "round",
-});
 export const pill = style({
   position: "absolute",
-  left: 0,
-  top: 0,
-  display: "grid",
-  gridTemplateColumns: "var(--pill-step) minmax(0, 1fr) var(--pill-step)",
-  alignItems: "center",
-  width: "112PX",
-  height: "36PX",
-  boxSizing: "border-box",
-  borderRadius: "7PX",
-  border: `1PX solid ${gold}`,
-  ...navigationGlass,
+  transform: "translate(-50%, -50%)",
+  background: t.glass.elevated,
+  borderRadius: t.radius.sm,
   boxShadow: t.shadow.card,
-  color: ivory,
   pointerEvents: "auto",
-  vars: { "--pill-step": "36PX" },
-  "@media": {
-    [coarse]: {
-      width: "136PX",
-      // Its buttons are 44 high inside the border.
-      height: "47PX",
-      vars: { "--pill-step": "44PX" },
-    },
-  },
 });
-export const pillStep = style({
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "100%",
-  height: "100%",
-  padding: 0,
-  border: 0,
-  borderRadius: "999PX",
-  background: "none",
-  color: "inherit",
-  font: `400 22PX/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.34, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2PX solid ${ivory}`,
-      outlineOffset: "-4PX",
-    },
-    "&:not(:disabled):hover": { background: t.chrome.selected },
-  },
-});
-export const pillAmount = style({
-  display: "block",
-  textAlign: "center",
-  font: `400 24PX/1 ${shellTokens.serif}`,
-  fontVariantNumeric: "tabular-nums",
-});
-/** The player's name above a pill that hangs from their portrait. */
-export const pillCaption = style({
+globalStyle(`${pill} button`, { width: "44PX", height: "44PX" });
+globalStyle(`${pill} span`, { width: "52PX", height: "44PX" });
+
+export const damageList = style({
   position: "absolute",
   left: "50%",
-  bottom: "calc(100% + 4PX)",
-  transform: "translateX(-50%)",
-  font: `14PX/1 ${shellTokens.serif}`,
-  color: ivory,
-  textShadow: "0 1PX 4PX #000c",
-  whiteSpace: "nowrap",
-  pointerEvents: "none",
+  top: "50%",
+  transform: "translate(-50%, -50%)",
+  width: "min(92vw, 480PX)",
+  maxHeight: "40dvh",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr)",
+  padding: t.space.sm,
+  gap: t.space.sm,
+  borderRadius: t.radius.xl,
+  background: t.glass.elevated,
+  backdropFilter: t.glass.blurPanel,
+  boxShadow: t.shadow.panel,
+  color: t.ink.primary,
+  fontFamily: t.font.face,
+  overflowWrap: "anywhere",
+  boxSizing: "border-box",
+  pointerEvents: "auto",
+  selectors: {
+    "&[data-spell]": { top: "59%", maxHeight: "32dvh" },
+    ':root[data-shell="compact"][data-orientation="portrait"] &[data-spell]': {
+      top: "68%",
+      maxHeight: "29dvh",
+    },
+  },
+  "@media": {
+    "(max-height: 480px)": { top: "57%", maxHeight: "44dvh", width: "min(60vw, 420PX)" },
+  },
+});
+globalStyle(`${damageList}[data-spell] > div`, {
+  "@media": {
+    "(max-width: 600px)": { minHeight: "54PX", paddingBlock: "4PX" },
+  },
+});
+
+export const divisionReadout = style({
+  selectors: {
+    ':root[data-shell="compact"][data-orientation="portrait"] &&': {
+      left: "5vw",
+      transform: "none",
+      maxWidth: "49vw",
+    },
+  },
 });
 
 /** The spell pile, to the right of the table and facing the camera (CP-01 to CP-10). */

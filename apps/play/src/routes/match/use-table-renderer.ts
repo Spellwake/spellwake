@@ -20,6 +20,7 @@ type Events = Pick<
 >;
 export type TableRenderer = {
   canvas: HTMLCanvasElement;
+  readonly playmatsReady: boolean;
   scene: LiveMatchSceneHandle;
   events: Events;
   load: LiveMatchSceneHandle["setRoom"];
@@ -49,6 +50,7 @@ export function useTableRenderer(
         canvas.className = s.canvas;
         canvas.setAttribute("aria-hidden", "true");
         const listeners: Events = {};
+        let playmatsReady = false;
         const options = initial.current;
         try {
           scene = mountLiveMatchScene(canvas, {
@@ -65,7 +67,10 @@ export function useTableRenderer(
                 fastTabletop: true,
               }),
             onProject: (rects) => listeners.onProject?.(rects),
-            onPlaymatsReady: () => listeners.onPlaymatsReady?.(),
+            onPlaymatsReady: () => {
+              playmatsReady = true;
+              listeners.onPlaymatsReady?.();
+            },
             onLoadProgress: (progress) => listeners.onLoadProgress?.(progress),
             onMetrics: (metrics) => listeners.onMetrics?.(metrics),
             signal: controller.signal,
@@ -75,6 +80,7 @@ export function useTableRenderer(
             | { url: string; loading: ReturnType<typeof handle.setRoom> }
             | undefined;
           setOwned({
+            get playmatsReady() { return playmatsReady; },
             scene,
             canvas,
             events: listeners,

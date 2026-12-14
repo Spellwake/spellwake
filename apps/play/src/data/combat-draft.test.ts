@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { playerSnapshotSchema } from "@spellwake/application-contracts";
 import { combatActions } from "../match/combat-actions";
 import {
-  ALL_ATTACKERS,
   attackTarget,
   attackTargets,
   attackWithAll,
@@ -88,7 +87,7 @@ describe("declaring attackers", () => {
 
   test("multiplayer All Attack waits for a shared legal defender", () => {
     const group = attackWithAll(attack)!;
-    expect(group.pending).toBe(ALL_ATTACKERS);
+    expect(group.pending).toEqual(new Set(["bear", "angel"]));
     expect(attackTargets(group, attack)).toEqual([alex, morgan]);
     expect(attackTarget(group, attack, walker)).toBe(group);
     expect(cancelPending(group)).toEqual(EMPTY_ATTACK);
@@ -118,7 +117,7 @@ describe("declaring attackers", () => {
 
   test("select, then a player: one line, and the selection clears", () => {
     const selected = attackWithCreature(EMPTY_ATTACK, attack, "bear");
-    expect(selected.pending).toBe("bear");
+    expect(selected.pending).toEqual(new Set(["bear"]));
     expect(attackTargets(selected, attack)).toHaveLength(3);
     expect(canAttack(selected, attack)).toBe(false);
     const assigned = attackTarget(selected, attack, alex);
@@ -139,6 +138,62 @@ describe("declaring attackers", () => {
     draft = attackTarget(draft, attack, morgan);
     expect([...draft.assigned.keys()]).toEqual(["bear", "angel"]);
     expect(canAttack(draft, attack)).toBe(true);
+  });
+
+  test("three individual picks aim together, then split without disturbing earlier links", () => {
+    const squad = {
+      ...attack,
+      choices: [...attack.choices, { attacker: "elf", defenders: [alex, walker] }],
+    };
+    const one = attackWithCreature(EMPTY_ATTACK, squad, "bear");
+    const two = attackWithCreature(one, squad, "angel");
+    const three = attackWithCreature(two, squad, "elf");
+    expect(attackTargets(three, squad)).toEqual([alex]);
+    expect(attackTarget(three, squad, morgan)).toBe(three);
+    expect(canAttack(three, squad)).toBe(false);
+    expect([...attackTarget(three, squad, alex).assigned.keys()]).toEqual([
+      "bear", "angel", "elf",
+    ]);
+    const pair = attackWithCreature(three, squad, "angel");
+    expect(attackTargets(pair, squad)).toEqual([alex, walker]);
+    const assigned = attackTarget(pair, squad, walker);
+    const last = attackWithCreature(assigned, squad, "angel");
+    expect(cancelPending(last)).toEqual(assigned);
+    const split = attackTarget(last, squad, morgan);
+    expect([...split.assigned.values()]).toEqual([walker, walker, morgan]);
+    expect(canAttack(split, squad)).toBe(true);
+  });
+
+  test("All Attack can be trimmed and never adds a new arrival on an update", () => {
+    const group = attackWithAll(attack)!;
+    const trimmed = attackWithCreature(group, attack, "angel");
+    expect(attackTargets(trimmed, attack)).toEqual([alex, morgan, walker]);
+    const updated = {
+      ...attack,
+      choices: [...attack.choices, { attacker: "elf", defenders: [alex] }],
+    };
+    expect(reconcileAttack(group, updated).changed).toBe(false);
+    expect(attackTarget(group, updated, alex).assigned.has("elf")).toBe(false);
+    const reduced = { ...attack, choices: attack.choices.slice(1) };
+    expect(reconcileAttack(group, reduced).draft.pending).toBeNull();
+    expect(attackTarget(group, reduced, alex)).toBe(group);
+  });
+
+  test("only legal additions are highlighted and a forced member cannot auto-assign the group", () => {
+    const constrained = {
+      ...attack,
+      choices: [...attack.choices, { attacker: "elf", defenders: [alex] }],
+    };
+    const one = attackWithCreature(EMPTY_ATTACK, constrained, "bear");
+    const two = attackWithCreature(one, constrained, "elf");
+    expect(two.assigned.size).toBe(0);
+    expect(attackTargets(two, constrained)).toEqual([alex]);
+    const capped = { ...constrained, cappedDefenders: [alex.seatId] };
+    expect(eligibleAttackers(one, capped).has("elf")).toBe(false);
+    expect(attackWithCreature(one, capped, "elf")).toBe(one);
+    expect(attackTargets(attackWithCreature(one, capped, "angel"), capped)).toEqual([morgan]);
+    const limited = { ...attack, singleAttacker: true };
+    expect(attackWithCreature(one, limited, "angel").pending).toEqual(new Set(["angel"]));
   });
 
   test("clicking an assigned creature removes only its assignment", () => {

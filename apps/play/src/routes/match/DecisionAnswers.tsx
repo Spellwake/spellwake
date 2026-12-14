@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { manaOrder } from "../../match/decision-mana";
+import { attackCostLabel, manaOrder } from "../../match/decision-mana";
 import { Check, Minus, Plus } from "@spellwake/ui/icons";
 import { ActionButton } from "@spellwake/ui";
 import {
@@ -21,6 +21,7 @@ import {
   distributionStep,
   initialCastDraft,
   initialPaymentDraft,
+  moved,
   paymentReady,
   paymentReply,
   paymentStep,
@@ -39,6 +40,7 @@ import * as stage from "./decision-stage.css";
 import { printedModeLabels } from "../../match/cast-mode-labels";
 import { DecisionWorkspace, DecisionStage, RulesText } from "./DecisionStage";
 import {
+  AllocationTotal,
   CardZone,
   DecisionCardChoice,
   NumberChoice,
@@ -55,6 +57,7 @@ import { LibrarySearch, LibraryTop } from "./LibraryAnswers";
 import { PromptChoicePanel } from "./PromptChoicePanel";
 import * as s from "./match.css";
 import * as p from "./prompt-choice.css";
+import * as fields from "./decision-fields.css";
 
 /** Counter kinds as printed on cards. */
 const COUNTER_NAMES: Record<string, string> = {
@@ -102,6 +105,16 @@ function Ordering({
               key={handle}
               face={cardFace?.(handle, label) ?? { name: label }}
               index={index}
+              move={
+                order.length > 1
+                  ? {
+                      reorder(to) {
+                        setOrder((curr) => moved(curr, index, to));
+                        setFrom(null);
+                      },
+                    }
+                  : undefined
+              }
               selected={from === index}
               disabled={pending}
               onClick={() => {
@@ -109,10 +122,7 @@ function Ordering({
                   setFrom(index);
                   return;
                 }
-                const copy = [...order];
-                copy[from] = handle;
-                copy[index] = order[from]!;
-                setOrder(copy);
+                setOrder(moved(order, from, index));
                 setFrom(null);
               }}
             />
@@ -155,7 +165,11 @@ function CounterRemoval({
           }
         />
       ))}
-      <span aria-live="polite">{removing} selected</span>
+      <AllocationTotal
+        assigned={removing}
+        total={domain.maximum}
+        unit="selected"
+      />
     </DecisionWorkspace>
   );
 }
@@ -189,7 +203,10 @@ function Prevention({
           }
         />
       ))}
-      <span aria-live="polite">{left} left to place</span>
+      <AllocationTotal
+        assigned={Number(domain.required) - left}
+        total={Number(domain.required)}
+      />
     </DecisionWorkspace>
   );
 }
@@ -232,7 +249,7 @@ function Distribution({
           />
         );
       })}
-      <span aria-live="polite">{left} left to assign</span>
+      <AllocationTotal assigned={total - left} total={total} />
     </DecisionWorkspace>
   );
 }
@@ -263,6 +280,9 @@ function Payment({
       face={face}
       pending={pending}
       enabled={ready}
+      onCancel={
+        domain.allowDecline ? () => onChoose({ kind: "decline" }) : undefined
+      }
       onConfirm={() => onChoose(paymentReply(draft))}
     >
       {[...domain.maximumSpend]
@@ -289,17 +309,7 @@ function Payment({
             />
           );
         })}
-      <span aria-live="polite">
-        {sum} of {required} mana
-      </span>
-      {domain.allowDecline && (
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "decline" })}
-        >
-          Decline
-        </ActionButton>
-      )}
+      <AllocationTotal assigned={sum} total={required} unit="mana" />
     </DecisionWorkspace>
   );
 }
@@ -848,12 +858,9 @@ function CastChoice({
         selected={previous ? [previous] : []}
         face={source}
         pending={pending}
-        choices={[
-          ...routes.map(({ id, label }) => ({ id, label })),
-          { id: "decline", label: "Decline" },
-        ]}
+        choices={routes.map(({ id, label }) => ({ id, label }))}
+        onCancel={() => onChoose({ kind: "decline" })}
         onChoose={(id) => {
-          if (id === "decline") return onChoose({ kind: "decline" });
           const chosen = routes.find((r) => r.id === id);
           if (!chosen) return;
           const face = chosen.face;
@@ -922,44 +929,47 @@ function AttackCost({
 } & Shared): ReactElement {
   const symbols = Number(domain.whitePhyrexian);
   const generic = Number(domain.generic);
-  const withMana = attackCostPayment(domain, pool, 0);
-  const withLife =
-    symbols > 0 ? attackCostPayment(domain, pool, symbols) : null;
-  const cost = [
-    generic > 0 ? `${generic} mana` : null,
-    symbols > 0
-      ? `${plural(symbols, "white mana", "white mana")} or ${symbols * 2} life`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" and ");
-
+  const [life, setLife] = useState("0");
+  const split = Number(life);
+  const label = (paid: number) =>
+    attackCostLabel(generic, symbols - paid, paid * 2);
+  // Large taxes must not produce an unbounded list of combinations.
+  const amounts = symbols > 3 ? [0, symbols] : Array.from({ length: symbols + 1 }, (_, i) => i);
+  const payments = [...new Set(amounts)].filter((n) => Number.isSafeInteger(n) && n >= 0 && n <= symbols)
+    .map((n) => ({ id: String(n), label: label(n), reply: attackCostPayment(domain, pool, n) }));
+  const actions = [
+    { id: "again", label: "Choose attackers again" },
+    { id: "decline", label: "Don’t pay" },
+  ];
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    const payment = /^\d+$/.test(life) && Number.isSafeInteger(split) ? attackCostPayment(domain, pool, split) : null;
+    return (
+      <DecisionWorkspace title="Pay for white Phyrexian mana" face={face} pending={pending}
+        onBack={() => setEditing(false)} enabled={!!payment}
+        onConfirm={() => { if (payment) onChoose(payment); }}>
+        <NumberChoice label="Symbols paid with life" minimum="0" maximum={String(symbols)}
+          disabled={pending} value={life} onChange={setLife} />
+        <output className={fields.total}>
+          {payment && <span><RulesText text={label(split)} /></span>}
+        </output>
+      </DecisionWorkspace>
+    );
+  }
   return (
     <DecisionStage
-      title={`Pay ${cost} to attack`}
+      title="Pay to attack"
       face={face}
       pending={pending}
       choices={[
-        { id: "mana", label: "Pay with mana", disabled: !withMana },
-        ...(symbols > 0
-          ? [
-              {
-                id: "life",
-                label:
-                  "Pay " +
-                  symbols * 2 +
-                  " life" +
-                  (generic > 0 ? " and mana" : ""),
-                disabled: !withLife,
-              },
-            ]
-          : []),
-        { id: "again", label: "Choose attackers again" },
-        { id: "decline", label: "Don’t pay" },
+        ...payments.map(({ id, label, reply }) => ({ id, label, disabled: !reply })),
+        ...(symbols > 3 ? [{ id: "split", label: "Split between mana and life" }] : []),
+        ...actions,
       ]}
       onChoose={(id) => {
-        if (id === "mana" && withMana) onChoose(withMana);
-        else if (id === "life" && withLife) onChoose(withLife);
+        const payment = payments.find((p) => p.id === id);
+        if (payment?.reply) onChoose(payment.reply);
+        else if (id === "split") setEditing(true);
         else if (id === "again") onChoose({ kind: "redeclare-keeping-mana" });
         else if (id === "decline") onChoose({ kind: "decline" });
       }}

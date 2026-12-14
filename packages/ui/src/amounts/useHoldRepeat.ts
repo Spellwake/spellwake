@@ -124,10 +124,11 @@ export function useHoldRepeat({
   const onClick = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       if (stopPropagation) event.stopPropagation();
-      if (handledByPointerRef.current) {
-        handledByPointerRef.current = false;
-        return;
-      }
+      // A cancelled drag may leave a handled press without a click.
+      // Keyboard and programmatic clicks always have a zero click count.
+      const duplicate = handledByPointerRef.current && event.detail > 0;
+      handledByPointerRef.current = false;
+      if (duplicate) return;
       if (disabledRef.current) return;
       onStepRef.current();
     },
@@ -137,7 +138,9 @@ export function useHoldRepeat({
   return {
     onPointerDown,
     onPointerUp,
-    onPointerLeave: cancelPointer,
+    // Touch releases can emit pointerleave before the synthesized click.
+    // Stop repeating here, but keep suppressing that trailing click.
+    onPointerLeave: stopTimer,
     onPointerCancel: cancelPointer,
     onBlur: cancelPointer,
     onClick,

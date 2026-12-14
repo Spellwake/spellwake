@@ -11,6 +11,7 @@ import {
 } from "@spellwake/ui/icons";
 import type { PlayerObject } from "@spellwake/application-contracts";
 import {
+  ActionButton,
   designPixels,
   EmptyState,
   LoadingShape,
@@ -462,7 +463,7 @@ export function ReplayPage({
     );
   return (
     <section className={s.empty} aria-label="Replay unavailable">
-      <EmptyState title="Replay unavailable" />
+      <EmptyState title="Replay unavailable" action={<ActionButton onClick={onBack}>Back</ActionButton>} />
     </section>
   );
 }

@@ -46,6 +46,8 @@ BEGIN
   SET LOCAL ROLE authenticated;
   pool:=app.read_match_sideboard(choice);
   IF (pool->>'revisionId')::uuid IS DISTINCT FROM first_list OR jsonb_array_length(pool->'entries')<>2
+     OR NOT coalesce((pool->'cardFacts') ?& ARRAY[a::text,b::text],false)
+     OR (pool->'cardFacts') - a::text - b::text <> '{}'::jsonb
      OR app.prepare_match_sideboard(choice,first_list,pool->'entries') IS DISTINCT FROM first_list
     THEN RAISE EXCEPTION 'match list did not survive library edit'; END IF;
   proposal:=jsonb_build_array(

@@ -1,9 +1,9 @@
 import { customMatchPrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { lobbyOpening } from "./opening-roll";
+import { lobbyOpening, reservedOpening } from "./opening-roll";
 import { useTableLineup } from "./table-lineup";
-import { canFollowPayment, continuePayment, paymentOffer, paymentTaps, plannedColor } from "./automatic-payment";
+import { canFollowPayment, continuePayment, paymentBatch, paymentOffer, paymentTaps, plannedColor } from "./automatic-payment";
 import { formatBotName, isGenericBotName } from "../lib/bot-names";
 import type { ActiveSessionResponse } from "@spellwake/application-contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +16,6 @@ import {
   decisionPageSchema,
   type AppearanceSelection,
   type CustomCardRevisionView,
-  type PlayerCommand,
   type PlayerChoiceQuery,
   validPlayerChoicePage,
   type PlayerCursor,
@@ -73,6 +72,7 @@ import type {
   MatchSeries,
   MatchSource,
 } from "./match-sources";
+import { canReopenStream, streamWatchdog, HEARTBEAT_STALE_MS } from "./connection-heartbeat";
 import { coversBasis, sameView, staleSnapshot, waitingOnTable } from "./snapshot-progress";
 
 type ActiveGameTarget = {
@@ -81,7 +81,7 @@ type ActiveGameTarget = {
   contextId: string;
 };
 
-type MatchLookup = ActiveGameTarget | { matchId: string; reserved: true } | null;
+type MatchLookup = ActiveGameTarget | { matchId: string; reserved: string } | null;
 
 function isUuid(value: string | null | undefined): value is string {
   return typeof value === "string" && identifierSchema.safeParse(value).success;
@@ -144,6 +144,7 @@ export function useConnectedMatch(
         params.roomId,
         signal,
       );
+      if (res.status === "error") throw new Error("Could not read room handoff.");
       return res.status === "success" ? res.data : null;
     },
   });
@@ -192,11 +193,11 @@ export function useConnectedMatch(
       const games = Array.isArray(gamesRes.data["items"])
         ? (gamesRes.data["items"] as Array<Record<string, unknown>>)
         : [];
-      // No playable context exists while the winner is choosing a starter.
-      if (
-        games.some((row) => row["state"] === "reserved") &&
-        !games.some((row) => row["state"] === "active")
-      ) return { matchId, reserved: true };
+      // No playable context exists while a participant is choosing a starter.
+      const reserved = games.find((row) => row["state"] === "reserved");
+      if (reserved && typeof reserved["id"] === "string" &&
+          !games.some((row) => row["state"] === "active"))
+        return { matchId, reserved: reserved["id"] };
       const game =
         games.find(
           (g) => g["state"] === "active" && typeof g["contextId"] === "string",
@@ -318,6 +319,7 @@ export function useConnectedMatch(
     [finishedGame.data, snapshot],
   );
   const finished = result !== null;
+  const readResult = finishedGame.refetch;
 
   // One game of several: where the match stands, and what the next game
   // waits on. Read again until the match is decided or the next game is dealt.
@@ -478,7 +480,7 @@ export function useConnectedMatch(
               bearer,
               target.gameId,
               target.contextId,
-              abort.signal,
+              AbortSignal.any([abort.signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]),
             );
             if (stopped || abort.signal.aborted) return;
             if (view.status === "success") {
@@ -497,7 +499,7 @@ export function useConnectedMatch(
                 },
                 cursor: cursorRef.current,
               },
-              abort.signal,
+              AbortSignal.any([abort.signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]),
             );
             if (stopped || abort.signal.aborted) return;
             if (rec.status === "success") {
@@ -513,6 +515,13 @@ export function useConnectedMatch(
 
           const stream = new AbortController();
           const signal = AbortSignal.any([abort.signal, stream.signal]);
+          const watchdog = streamWatchdog(() => stream.abort());
+          const activity = () => {
+            if (signal.aborted) return;
+            attempt = 0;
+            watchdog.reset();
+            confirmActivity();
+          };
           const streamRes = await services.api.gameStream(
             bearer,
             target.gameId,
@@ -527,7 +536,7 @@ export function useConnectedMatch(
                 stream.abort();
                 return;
               }
-              confirmActivity();
+              activity();
               if (frame.kind === "snapshot") {
                 setSeatAppearances(new Map(
                   frame.presentation.seats.map(({ seatId, appearance }) => [seatId, appearance]),
@@ -537,15 +546,26 @@ export function useConnectedMatch(
               }
             },
             signal,
-            confirmActivity,
-          );
+            activity,
+          ).finally(watchdog.stop);
           if (stopped || abort.signal.aborted) return;
-          if (streamRes.status === "fail") {
-            setConnectionState("ended");
-            return;
+          if (!stream.signal.aborted && streamRes.status === "fail") {
+            if (!canReopenStream(streamRes.data)) {
+              setConnectionState("ended");
+              return;
+            }
+            // A peer may have acted during stream authorization. Re-read
+            // the same seat's view without reissuing either player's command.
+            cursorRef.current = null;
           }
         } catch {
           if (stopped || abort.signal.aborted) return;
+        }
+        // A completed game's stream can close before the next result poll.
+        // Honor the match record before trying to reopen a retired game.
+        if (latestSnapshot.current && target.matchId) {
+          const row = await readResult({ cancelRefetch: false });
+          if (stopped || abort.signal.aborted || row.data) return;
         }
         attempt += 1;
         // No board to preserve on a cold start. Offer the existing Retry
@@ -566,7 +586,7 @@ export function useConnectedMatch(
       stopped = true;
       abort.abort();
     };
-  }, [owner, services, target, finished, receiveSnapshot]);
+  }, [owner, services, target, finished, receiveSnapshot, readResult]);
 
   // A stream can stay open but miss the bot's reply between a command read
   // and the next event. Recover from the authoritative player view without
@@ -1174,7 +1194,8 @@ export function useConnectedMatch(
 
   const sendAction = useCallback(
     async (action: MatchActionCommand, onAccepted?: () => void) => {
-      if (!owner || !services || !target || !snapshot || commandPending || submitting.current) return;
+      if (!owner || !services || !target || !snapshot || commandPending || submitting.current ||
+          connectionStateRef.current === "reconnecting" || connectionStateRef.current === "ended") return;
       submitting.current = true;
       setSending(true);
       setCommandError(null);
@@ -1250,79 +1271,42 @@ export function useConnectedMatch(
           const offer = paymentOffer(current, action);
           if (offer) {
             const taps = paymentTaps(current, offer);
-            if (!taps || (taps.length && (!canFollowPayment(current, action) ||
-                (!autoTap && "ability" in action)))) {
+            if (!taps || (taps.length && !autoTap && "ability" in action)) {
               setCommandError("Choose your mana sources before paying.");
               return;
             }
-            // Prefer single-roundtrip atomic /cast-batch when all taps are
-            // deterministic (no interactive color-choice prompt required).
-            const canUseCastBatch =
-              taps.length > 0 &&
-              Boolean(offer.payment) &&
-              !taps.some((tap) => Boolean(tap.chosenColor)) &&
-              (action.kind === "cast-untargeted" ||
-                action.kind === "cast-targeted" ||
-                action.kind === "activate-untargeted-ability" ||
-                action.kind === "activate-ability");
-            if (canUseCastBatch) {
-              const allPresent = taps.every((tap) =>
-                current.visibleObjects.some(
-                  (obj) =>
-                    obj.handle === tap.source &&
-                    obj.abilities.some(
-                      (ab) => ab.handle === tap.ability && ab.kind === "mana",
-                    ),
-                ),
+            const batchCommands = paymentBatch(current, action, offer, taps);
+            if (batchCommands) {
+              const batchRes = await services.api.gameCastBatch(
+                bearer,
+                target.gameId,
+                batchCommands,
               );
-              if (allPresent) {
-                const batchFinalAction: MatchActionCommand =
-                  offer.payment && "payment" in finalAction
-                    ? { ...finalAction, payment: offer.payment }
-                    : finalAction;
-                const batchCommands: PlayerCommand[] = [
-                  ...taps.map((tap) => ({
-                    requestId: crypto.randomUUID(),
-                    basis: current.basis,
-                    action: {
-                      kind: "activate-mana" as const,
-                      source: tap.source,
-                      ability: tap.ability,
-                    },
-                  })),
-                  {
-                    requestId: crypto.randomUUID(),
-                    basis: current.basis,
-                    action: batchFinalAction,
-                  },
-                ];
-                const batchRes = await services.api.gameCastBatch(
-                  bearer,
-                  target.gameId,
-                  batchCommands,
-                );
-                if (batchRes.status === "success") {
-                  onAccepted?.();
-                  await refreshTable(batchRes.data.basis, batchRes.data.snapshot);
-                  return;
-                }
-                if (batchRes.status === "fail") {
-                  setCommandError(
-                    friendlyFailMessage(
-                      batchRes.data,
-                      "Couldn’t take that action.",
-                    ),
-                  );
-                  await refreshTable(undefined);
-                  return;
-                }
-                if (batchRes.status === "error") {
-                  setCommandError("Spellwake couldn’t confirm that action.");
-                  await refreshTable(undefined);
-                  return;
-                }
-                // batchRes.status === "unsupported": fall through to sequential path.
+              if (batchRes.status === "success") {
+                onAccepted?.();
+                await refreshTable(batchRes.data.basis, batchRes.data.snapshot);
+                return;
               }
+              if (batchRes.status === "fail") {
+                setCommandError(
+                  friendlyFailMessage(
+                    batchRes.data,
+                    "Couldn’t take that action.",
+                  ),
+                );
+                await refreshTable(undefined);
+                return;
+              }
+              if (batchRes.status === "error") {
+                setCommandError("Spellwake couldn’t confirm that action.");
+                await refreshTable(undefined);
+                return;
+              }
+              // Only a server without batch support can fall through here.
+            }
+            if (taps.length && !canFollowPayment(current, action)) {
+              setCommandError("Choose your mana sources before paying.");
+              return;
             }
             for (let step = 0; step < taps.length; step++) {
               const updated = paymentOffer(current, finalAction);
@@ -1438,15 +1422,20 @@ export function useConnectedMatch(
     ? target.matchId
     : latestMatch.data?.matchId ?? explicitMatchId ??
       (roomHandoff.data?.state === "admitted" ? roomHandoff.data.matchId : null);
+  // Between games the previous table stays mounted behind the result while
+  // sideboarding. The next reservation has its own chooser and query key.
+  const reservedGameId = target
+    ? standing?.next.kind === "reserved" ? standing.next.gameId : undefined
+    : roomHandoff.data?.state === "admitted"
+      ? roomHandoff.data.game?.id
+      : latestMatch.data && "reserved" in latestMatch.data
+        ? latestMatch.data.reserved
+        : undefined;
   const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
-    queryKey: ["match-active-session", owner?.accountId, sessionMatch, target?.gameId],
+    queryKey: ["match-active-session", owner?.accountId, sessionMatch, reservedGameId ?? target?.gameId],
     enabled: !!owner && !!services && (!!sessionMatch || !!directTarget),
-    refetchInterval: (query) => !target && (
-      (latestMatch.data && "reserved" in latestMatch.data) ||
-      (query.state.data?.activeMatch?.matchId === sessionMatch &&
-        query.state.data?.activeMatch?.state === "ready")
-    ) ? 1500 : false,
-    staleTime: 30_000,
+    refetchInterval: reservedGameId ? 1500 : false,
+    staleTime: reservedGameId ? 0 : 30_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const res = await services.api.readMyActiveSession(
@@ -1493,24 +1482,30 @@ export function useConnectedMatch(
   );
   const opening = sessionMatchData && sessionMatchData.matchId === resolvedMatchId
     ? sessionMatchData.opening : undefined;
-  if (!target && opening && sessionMatchData?.state === "ready" && sessionMatchData.eventId) {
+  const reservation = reservedOpening(sessionMatchData, sessionMatch, reservedGameId);
+  if (reservation && sessionMatch) {
     return {
       status: "opening",
-      matchId: sessionMatchData.matchId,
-      opening: lineup ? lobbyOpening(opening, lineup.seats) : opening,
+      matchId: sessionMatch,
+      opening: lineup ? lobbyOpening(reservation, lineup.seats) : reservation,
       refresh: () => {
         void activeSessionQuery.refetch();
-        void latestMatch.refetch();
+        if (target) void standingQuery.refetch();
+        else if (isUuid(params.roomId)) void roomHandoff.refetch();
+        else void latestMatch.refetch();
       },
       onLeave,
     };
   }
+  if (started || (reservedGameId && !activeSessionQuery.isError)) return { status: "loading" };
+  if (reservedGameId && activeSessionQuery.isError) return { status: "unavailable" };
   if (!target) {
     if (roomHandoff.isLoading || latestMatch.isLoading || activeSessionQuery.isLoading ||
         (latestMatch.data && "reserved" in latestMatch.data) ||
         (roomHandoff.data?.state === "admitted" && !roomHandoff.data.game?.contextId))
       return { status: "loading" };
     if (latestMatch.isError || explicitMatchId) return { status: "unavailable" };
+    if (roomHandoff.data?.state === "waiting") return { status: "loading" };
     return { status: "idle" };
   }
   if (((directTarget && !target.matchId) || (lineup?.arriving && !lineup.roll)) && activeSessionQuery.isLoading) return { status: "loading" };
@@ -1546,7 +1541,7 @@ export function useConnectedMatch(
     connectionState,
     result: target.matchId && !standingQuery.data ? null : result,
     series,
-    commandPending,
+    commandPending: commandPending || connectionState === "reconnecting" || connectionState === "ended",
     commandError,
     dismissCommandError: () => setCommandError(null),
     sendAction,

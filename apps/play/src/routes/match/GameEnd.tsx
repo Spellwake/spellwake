@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Activity, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { ActionButton } from "@spellwake/ui";
 import type { GameResult, MatchSeries } from "../../match/match-sources";
 import { scoreLine, timeLeft } from "../../match/match-series";
@@ -101,12 +102,13 @@ export function GameEndBand({
     if (open) dialog.current?.focus({ preventScroll: true });
     if (!builder) setEditing(false);
   }, [open, builder]);
-  if (!open) return null;
+  if (!open && !deck) return null;
 
   return (
     <dialog
       ref={dialog}
       className={s.scrim}
+      data-builder={builder || undefined}
       aria-label={builder ? "Sideboard" : title}
       onCancel={(event) => {
         event.preventDefault();
@@ -115,16 +117,22 @@ export function GameEndBand({
         else onView();
       }}
     >
-      {builder && series && deck ? (
-        <SideboardDialog
-          {...art}
-          sideboard={deck}
-          gameNumber={series.gameNumber + 1}
-          clock={clock}
-          onClose={() => setEditing(false)}
-        />
-      ) : (
+      {series && deck?.cards && (
+        <Activity mode={open && builder ? "visible" : "hidden"}>
+          <SideboardDialog
+            {...art}
+            sideboard={deck}
+            gameNumber={series.gameNumber + 1}
+            clock={clock}
+            onClose={() => setEditing(false)}
+          />
+        </Activity>
+      )}
+      {!builder && (
         <section className={s.band} data-outcome={outcome}>
+          <div className={s.crest} aria-hidden>
+            <SpellwakeLogo className={s.mark} />
+          </div>
           <h2 className={s.bandTitle} role="status">
             {title}
           </h2>

@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import {
   tableOpeningSchema,
   openingChoiceResponseSchema,
+  activeMatchSummarySchema,
 } from "@spellwake/application-contracts";
-import { displayedOpening, launchRoll, lobbyOpening, openingDice, openingScores } from "./opening-roll";
+import { displayedOpening, launchRoll, lobbyOpening, openingDice, openingScores, reservedOpening } from "./opening-roll";
 
 const seatIds = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-00000000000${n}`,
@@ -62,6 +63,34 @@ test("opening choice accepts the native response for duels and multiplayer", () 
       rollRounds: opening.rollRounds,
     }).success,
   ).toBe(true);
+});
+
+test("ranked reservations bind the chooser to this match and game without an event", () => {
+  const match = activeMatchSummarySchema.parse({
+    matchId: seatIds[0], eventId: null, eventPairingId: null,
+    mode: "collection", state: "ready", structure: "bo3",
+    opening: { ...opening, yourChoice: true, seats: opening.seats.slice(2), rollRounds: [[7, 19]] },
+  });
+  expect(reservedOpening(match, match.matchId, opening.gameId)?.yourChoice).toBe(true);
+  expect(reservedOpening(match, "other", opening.gameId)).toBeUndefined();
+  expect(reservedOpening(match, match.matchId, "other")).toBeUndefined();
+  expect(reservedOpening({ ...match, state: "active" }, match.matchId, opening.gameId)).toBeUndefined();
+  expect(reservedOpening(match, match.matchId, undefined)).toBeUndefined();
+});
+
+test("only subsequent duel games can offer play or draw without a new roll", () => {
+  const later = { ...opening, seats: opening.seats.slice(2), fromPreviousGame: true, rollRounds: [] };
+  const match = activeMatchSummarySchema.parse({
+    matchId: seatIds[0], eventId: null, eventPairingId: null,
+    mode: "collection", state: "ready", structure: "bo3", opening: later,
+  });
+  expect(reservedOpening(match, match.matchId, later.gameId)?.yourChoice).toBe(false);
+  expect(openingDice(match.opening!, 1).map(({ seat, faces }) => [seat.seatId, faces]))
+    .toEqual([[seatIds[3]!, []], [seatIds[2]!, []]]);
+  expect(tableOpeningSchema.safeParse({ ...later, seats: opening.seats }).success).toBe(false);
+  expect(tableOpeningSchema.safeParse({ ...later, rollRounds: [[7, 19]] }).success).toBe(false);
+  expect(tableOpeningSchema.safeParse({ ...later, chooserSeatId: seatIds[0] }).success).toBe(false);
+  expect(activeMatchSummarySchema.safeParse({ ...match, structure: "bo1" }).success).toBe(false);
 });
 
 test("the roll handed to a connecting table is read-only and belongs to this launch", () => {
