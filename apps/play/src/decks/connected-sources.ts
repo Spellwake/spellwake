@@ -865,6 +865,11 @@ export function useConnectedDeckBuilder(
           ownedCard.cost && ownedCard.cost.length > 0
             ? ownedCard.cost
             : (existing?.cost ?? []);
+        const isUb =
+          primary.isUniversesBeyond ??
+          ownedCard.isUniversesBeyond ??
+          existing?.isUniversesBeyond;
+        const isGc = ownedCard.isGameChanger ?? existing?.isGameChanger;
         map.set(key, {
           name: ownedCard.name,
           faceUrl: faceUrl || existing?.faceUrl || "",
@@ -893,6 +898,8 @@ export function useConnectedDeckBuilder(
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
               : (existing?.printing ?? null),
+          ...(typeof isUb === "boolean" ? { isUniversesBeyond: isUb } : {}),
+          ...(typeof isGc === "boolean" ? { isGameChanger: isGc } : {}),
         });
       }
     }
@@ -962,6 +969,9 @@ export function useConnectedDeckBuilder(
                 isUniversesBeyond:
                   primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond,
               }
+            : {}),
+          ...(ownedCard.isGameChanger != null
+            ? { isGameChanger: ownedCard.isGameChanger }
             : {}),
         };
         if (

@@ -497,6 +497,12 @@ export const thumb = style({
     [NARROW_DECK_LIST]: { width: "52px", height: "32px" },
   },
 });
+export const cardNameGroup = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  minWidth: 0,
+});
 export const cardName = style({
   minWidth: 0,
   whiteSpace: "nowrap",
@@ -552,6 +558,53 @@ export const invalid = style({
   font: "700 15px/1 system-ui, sans-serif",
   cursor: "help",
   "@media": { [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET } },
+});
+/** Commander Game Changer indicator: inline gold sparkle after the card name in List view, and a framed badge over card art in Cards view. */
+export const gameChanger = style({
+  position: "relative",
+  zIndex: 1,
+  pointerEvents: "auto",
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "24px",
+  height: "24px",
+  padding: 0,
+  border: `1px solid ${t.color.gold}`,
+  borderRadius: "50%",
+  background: "#261e11" /* token-allow: solid opaque antique-brass badge over bright card art */,
+  color: t.color.gold,
+  boxShadow: t.shadow.card,
+  cursor: "help",
+  flexShrink: 0,
+  transition:
+    "border-color 150ms ease, background-color 150ms ease, color 150ms ease",
+  selectors: {
+    "&:hover": {
+      color: t.color.ink,
+      borderColor: t.color.primaryFill,
+      background: "#382b16" /* token-allow: solid opaque antique-brass badge hover fill */,
+    },
+    "&:focus-visible": focus,
+    [`${cardNameGroup} &`]: {
+      width: "20px",
+      height: "20px",
+      border: "1px solid transparent",
+      background: "transparent",
+      boxShadow: "none",
+    },
+    [`${cardNameGroup} &:hover`]: {
+      color: t.color.primaryFill,
+      borderColor: "transparent",
+      background: t.color.surface,
+    },
+  },
+  "@media": { [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET } },
+});
+globalStyle(`${gameChanger} svg`, { width: "15px", height: "15px" });
+globalStyle(`${cardNameGroup} ${gameChanger} svg`, {
+  width: "14px",
+  height: "14px",
 });
 export const rowEnd = style({
   display: "flex",
@@ -1227,6 +1280,38 @@ export const inspectorIssueBadge = style({
     },
     "&:focus-visible": focus,
   },
+});
+export const inspectorGameChangerBadge = style({
+  position: "absolute",
+  bottom: "14px",
+  right: "14px",
+  zIndex: 3,
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "32px",
+  height: "32px",
+  padding: 0,
+  borderRadius: "50%",
+  border: `1px solid ${t.color.gold}`,
+  background: "#261e11" /* token-allow: solid opaque antique-brass badge over bright card art */,
+  color: t.color.gold,
+  boxShadow: t.shadow.card,
+  cursor: "help",
+  transition:
+    "border-color 150ms ease, background-color 150ms ease, color 150ms ease",
+  selectors: {
+    "&:hover": {
+      color: t.color.ink,
+      borderColor: t.color.primaryFill,
+      background: "#382b16" /* token-allow: solid opaque antique-brass badge hover fill */,
+    },
+    "&:focus-visible": focus,
+  },
+});
+globalStyle(`${inspectorGameChangerBadge} svg`, {
+  width: "18px",
+  height: "18px",
 });
 export const moves = style({
   display: "flex",

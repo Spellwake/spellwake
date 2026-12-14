@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
-import { Circle } from "@spellwake/ui/icons";
+import { Circle, Sparkle } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
@@ -48,8 +48,12 @@ import {
   evaluateClientBracketPreview,
   getCommanderBracketMeta,
   isCommanderFormatLabel,
+  isPermanentFastManaCard,
 } from "../../data/commander-brackets";
-import { useSyncedCanlanderManifest } from "../../data/automation-manifests";
+import {
+  useSyncedCanlanderManifest,
+  useSyncedCommanderBracketManifest,
+} from "../../data/automation-manifests";
 import { faceCardOf } from "../../data/deck-face";
 import type {
   DeckBuilderSource,
@@ -498,26 +502,38 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : null,
     [format, draft.lines, canlanderManifest],
   );
+  const sourceFacts = source.facts;
+  const sourceLegality = source.legality;
+  const isCommanderDeck = isCommanderFormatLabel(format.name);
+  const commanderManifest = useSyncedCommanderBracketManifest();
   const commanderBracket = useMemo(() => {
-    if (!isCommanderFormatLabel(format.name)) return null;
+    if (!isCommanderDeck) return null;
     const officialActive = draft.lines.filter(
       (line) => line.section !== "considering" && !line.customCardRevisionId,
     );
     if (officialActive.length === 0) return null;
     const assessment = evaluateClientBracketPreview(
-      officialActive.map((line) => ({
-        name: line.name,
-        quantity: Number(line.quantity) || 0,
-      })),
+      officialActive.map((line) => {
+        const facts = sourceFacts(line.name);
+        return {
+          name: line.name,
+          quantity: Number(line.quantity) || 0,
+          ...(facts?.isGameChanger != null
+            ? { isGameChanger: facts.isGameChanger }
+            : {}),
+          ...(facts?.isUniversesBeyond != null
+            ? { isUniversesBeyond: facts.isUniversesBeyond }
+            : {}),
+        };
+      }),
+      commanderManifest,
     );
     return {
       assessment,
       meta: getCommanderBracketMeta(assessment.assessedBracket),
     };
-  }, [format.name, draft.lines]);
+  }, [isCommanderDeck, draft.lines, sourceFacts, commanderManifest]);
 
-  const sourceFacts = source.facts;
-  const sourceLegality = source.legality;
   const legalityReport = useMemo(
     () =>
       evaluateDeckLegality({
@@ -1022,6 +1038,24 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       handleEntryStep(current, direction, modifiers, true),
   });
 
+  const gameChangerKind = (
+    name: string,
+    facts: BuilderCard | undefined,
+    isCustom?: boolean,
+  ): "fast-mana" | "game-changer" | null => {
+    if (!isCommanderDeck || isCustom) return null;
+    if (isPermanentFastManaCard(name, commanderManifest)) return "fast-mana";
+    if (facts?.isGameChanger) return "game-changer";
+    return null;
+  };
+
+  const gameChangerTooltipText = (
+    kind: "fast-mana" | "game-changer",
+  ): string =>
+    kind === "fast-mana"
+      ? "Game Changer · Permanent Fast Mana (Bracket 4+)"
+      : "Game Changer (Bracket 3+)";
+
   const invalidMark = (entry: DeckLine): ReactElement | null =>
     source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
@@ -1040,6 +1074,28 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         !
       </Tooltip>
     ) : null;
+
+  const statusMark = (
+    entry: DeckLine,
+    facts: BuilderCard | undefined,
+  ): ReactElement | null => {
+    const kind = gameChangerKind(
+      entry.name,
+      facts,
+      Boolean(entry.customCardRevisionId),
+    );
+    if (!kind) return null;
+    const text = gameChangerTooltipText(kind);
+    return (
+      <Tooltip
+        className={s.gameChanger}
+        text={text}
+        aria-label={`${entry.name}: ${text}`}
+      >
+        <Sparkle aria-hidden="true" />
+      </Tooltip>
+    );
+  };
 
   const listGroups: BuilderListGroup<BuilderListItem & { raw: DeckLine }>[] =
     useMemo(
@@ -1076,6 +1132,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               ...(card?.cost ? { cost: card.cost } : {}),
               manaValue: card?.manaValue ?? null,
               invalidMark: invalidMark(entry),
+              statusMark:
+                source.legality?.(entry.name, format) === "not-legal"
+                  ? null
+                  : statusMark(entry, card),
               ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`,
               raw: entry,
             };
@@ -1098,6 +1158,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         activeUsedByDefId,
         activeUsedByNameKey,
         activeUsedByNameWithoutDef,
+        isCommanderDeck,
+        commanderManifest,
       ],
     );
 
@@ -1121,6 +1183,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const previewName =
     previewEntry?.name ??
     (previewSelection?.origin === "search" ? previewSelection.name : null);
+  const previewGameChangerKind = previewName
+    ? gameChangerKind(
+        previewName,
+        previewCard,
+        Boolean(
+          previewEntry?.customCardRevisionId ||
+            (previewSelection?.origin === "search" && !previewSelection.card),
+        ),
+      )
+    : null;
   const inspectorIssueBadge =
     previewName && source.legality?.(previewName, format) === "not-legal" ? (
       <Tooltip
@@ -1138,6 +1210,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         }
       >
         !
+      </Tooltip>
+    ) : previewName && previewGameChangerKind ? (
+      <Tooltip
+        className={s.inspectorGameChangerBadge}
+        placement="top"
+        text={gameChangerTooltipText(previewGameChangerKind)}
+        aria-label={`${previewName}: ${gameChangerTooltipText(previewGameChangerKind)}`}
+      >
+        <Sparkle aria-hidden="true" />
       </Tooltip>
     ) : null;
 
@@ -1269,11 +1350,51 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                       | 5,
                   )
                 : commanderBracket.meta;
+              const { assessment } = commanderBracket;
+              const breakdownItems: string[] = [badgeMeta.summary];
+              if (assessment.gameChangerCards.length > 0) {
+                breakdownItems.push(
+                  `Game Changers (${assessment.gameChangerCount}): ${assessment.gameChangerCards.join(", ")}`,
+                );
+              }
+              if (assessment.permanentFastManaCards.length > 0) {
+                breakdownItems.push(
+                  `Permanent Fast Mana (${assessment.permanentFastManaCount}): ${assessment.permanentFastManaCards.join(", ")}`,
+                );
+              }
+              if (assessment.mldCards.length > 0) {
+                breakdownItems.push(
+                  `Mass Land Denial: ${assessment.mldCards.join(", ")}`,
+                );
+              }
+              if (assessment.twoCardComboPairs.length > 0) {
+                const shownCombos = assessment.twoCardComboPairs
+                  .slice(0, 4)
+                  .map(([a, b]) => `${a} + ${b}`)
+                  .join("; ");
+                const extraCombos =
+                  assessment.twoCardComboPairs.length > 4
+                    ? ` (+${assessment.twoCardComboPairs.length - 4} more)`
+                    : "";
+                breakdownItems.push(
+                  `2-Card Combos: ${shownCombos}${extraCombos}`,
+                );
+              }
+              if (assessment.extraTurnCards.length >= 2) {
+                breakdownItems.push(
+                  `Extra Turns (${assessment.extraTurnCards.length}): ${assessment.extraTurnCards.join(", ")}`,
+                );
+              }
               return (
                 <Tooltip
-                  text={badgeMeta.summary}
+                  text={breakdownItems.join("\n")}
+                  body={
+                    breakdownItems.length > 1 ? (
+                      <IssueTooltipList items={breakdownItems} />
+                    ) : undefined
+                  }
                   placement="bottom"
-                  aria-label={`Bracket ${level}: ${badgeMeta.name} — ${badgeMeta.summary}`}
+                  aria-label={`Bracket ${level}: ${badgeMeta.name}. ${breakdownItems.join(". ")}`}
                   className={s.pointsPill}
                   data-over="false"
                 >
