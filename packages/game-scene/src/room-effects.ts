@@ -317,6 +317,24 @@ function animateProp(node: T.Object3D, dialStart: number): Tick {
         node.rotation.y = .31 * t;
       };
     }
+    case "lava": {
+      // Advect only the baked crust. The stone banks and their contact light stay fixed.
+      const material = mesh.material as T.MeshBasicMaterial;
+      const time = { value: 0 };
+      material.onBeforeCompile = shader => {
+        shader.uniforms.lavaTime = time;
+        shader.fragmentShader = "uniform float lavaTime;\n" + shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          `vec2 bank = vMapUv;
+          float tide = sin(bank.y * 18. + lavaTime * .34);
+          vec2 uvFlow = bank + vec2(-lavaTime * .023 + .018 * tide, .006 * sin(bank.x * 21. - lavaTime * .56));
+          vec3 hot = texture2D(map, uvFlow).rgb;
+          float pulse = sin(bank.x * 14. + bank.y * 8. - lavaTime * .73);
+          diffuseColor.rgb *= hot * (.97 + .13 * pulse) + vec3(.045, .009, .001) * (1. + tide);`,
+        );
+      };
+      return t => { time.value = t; };
+    }
     case "embers": {
       const light = glow(node, .237, 0xff7022);
       const heat = { value: 0 };
