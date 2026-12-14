@@ -1077,6 +1077,7 @@ export function MatchTable({
             : undefined;
         return {
           ...mat,
+          diceId: mat.isViewer ? diceStyle : appearance?.diceId,
           playmatId: cosmeticsOverride ? undefined : appearance?.playmatId,
           ...(playmatEffectId
             ? {
@@ -1088,7 +1089,7 @@ export function MatchTable({
             : {}),
         };
       }),
-    [layout.playmats, cosmeticsOverride, seatAppearances, viewerMatSeed],
+    [layout.playmats, cosmeticsOverride, seatAppearances, viewerMatSeed, diceStyle],
   );
 
   useEffect(() => {

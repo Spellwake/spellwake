@@ -76,6 +76,7 @@ const AT_END = 24;
  */
 export function TableChat({
   open,
+  fastMode = false,
   matchId = null,
   humanOpponents = [],
   messages,
@@ -87,6 +88,7 @@ export function TableChat({
   onClose,
 }: {
   open: boolean;
+  fastMode?: boolean;
   matchId?: string | null;
   humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   messages: readonly MatchChatEntry[];
@@ -100,7 +102,7 @@ export function TableChat({
   onSeen: (id: string) => void;
   onClose: () => void;
 }): ReactElement {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotion() || fastMode;
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
@@ -160,8 +162,9 @@ export function TableChat({
           className={`${inbox.panel} ${s.chatPanel}`}
           aria-label="Table chat"
           data-table-chat={watching ? "watching" : "open"}
-          initial={false}
-          exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          initial={reduced ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
           transition={{
             duration: reduced ? 0 : 0.24,
             ease: [0.22, 1, 0.36, 1],

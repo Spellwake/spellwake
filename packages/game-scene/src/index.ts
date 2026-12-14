@@ -71,6 +71,8 @@ export {
   type SeatSealWorldAnchor,
 } from "./seat-seals-3d";
 
+export type { OpeningGrip } from "./opening-roll";
+
 export {
   cardTargetQuaternion,
   mountLiveMatchScene,

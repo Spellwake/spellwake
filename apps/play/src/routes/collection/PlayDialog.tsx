@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { RankedSearch, type QueuePlayer } from "./RankedSearch";
 import { DeckBoxStill } from "@spellwake/deck-box";
 import { DECK_BOX_MODEL_URL, type PlayProps } from "./DeckShelfPage";
@@ -20,6 +20,11 @@ import {
   type MatchLength,
 } from "../../play/find-match";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
+import {
+  measurePlayDialog,
+  useRankedMotion,
+  type PlayOrigin,
+} from "./ranked-motion";
 import * as s from "./play-dialog.css";
 
 /** Collection decks can enter a ranked queue or host a table. */
@@ -39,6 +44,9 @@ export function PlayDialog({
   onClose: () => void;
 }): ReactElement {
   const [stopping, setStopping] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
+  const [origin, setOrigin] = useState<PlayOrigin>();
+  const motion = useRankedMotion();
   const [chosenLength, setChosenLength] = useState<MatchLength>("single");
   useToastFeedback(
     find.failure
@@ -59,6 +67,8 @@ export function PlayDialog({
   if (find.phase === "searching" || find.phase === "found") {
     return (
       <RankedSearch
+        motion={motion}
+        origin={find.terms ? origin : undefined}
         find={find}
         deck={deck}
         player={player}
@@ -97,7 +107,7 @@ export function PlayDialog({
       onClose={onClose}
       busy={isStarting}
     >
-      <div className={s.split}>
+      <div ref={dialog} className={s.split} data-motion={motion}>
         <div className={s.showcase}>
           <SplitStageBackdrop artUrl={deck.appearance.faceArt} />
           <DeckBoxStill
@@ -145,7 +155,14 @@ export function PlayDialog({
               className={s.primary}
               pending={isStarting}
               disabled={!canQueue}
-              onClick={() => void find.find(length, true)}
+              onClick={() => {
+                setOrigin(
+                  motion && dialog.current
+                    ? measurePlayDialog(dialog.current)
+                    : undefined,
+                );
+                find.find(length, true);
+              }}
             >
               Play ranked
             </ActionButton>

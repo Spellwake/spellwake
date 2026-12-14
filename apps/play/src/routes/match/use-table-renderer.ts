@@ -47,6 +47,13 @@ export function useTableRenderer(
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         const canvas = document.createElement("canvas");
+        // Give WebGL the stage size before it allocates a drawing buffer.
+        // Resizing the default 300 × 150 buffer during the loader can stall it.
+        const stage = host.current;
+        if (stage && stage.clientWidth && stage.clientHeight) {
+          canvas.width = stage.clientWidth;
+          canvas.height = stage.clientHeight;
+        }
         canvas.className = s.canvas;
         canvas.setAttribute("aria-hidden", "true");
         const listeners: Events = {};

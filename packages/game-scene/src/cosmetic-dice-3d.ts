@@ -3036,6 +3036,8 @@ export type BuildDice3DAssemblyOptions = {
   /** Build the full 7-piece tabletop set (d20, d12, d10, d8, d6, d4, d2 coin). */
   includePolyhedralSet?: boolean;
   d20Radius?: number;
+  /** Scale the smaller polyhedra independently of the D20 on the table. */
+  polyhedralScale?: number;
   d6HalfSize?: number;
   coinRadius?: number;
   includeLights?: boolean;
@@ -3234,7 +3236,7 @@ export function buildDice3DAssembly(
       );
     return group;
   }
-  const scale = d20Radius / 0.86;
+  const scale = options.polyhedralScale ?? d20Radius / 0.86;
   const parts = {
     d20: die(20, d20Radius),
     ...(includeD6 ? { d6: die(6, d6HalfSize) } : {}),

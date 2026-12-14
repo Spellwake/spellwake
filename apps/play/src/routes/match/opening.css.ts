@@ -1,19 +1,34 @@
-import { createVar, globalStyle, style } from "@vanilla-extract/css";
+import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
+import { controlMotion, standardMotion } from "@spellwake/ui/motion";
 import * as stage from "./decision-stage.css";
 import * as progress from "./match-progress.css";
 
 const portrait = "(max-aspect-ratio: 1/1)";
 const short = "(max-height: 510px)";
+const appear = keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+const rise = keyframes({ from: { opacity: 0, translate: "0 16px" } });
+const hint = keyframes({ from: { opacity: 0, translate: "0 5px" } });
+const ease = `cubic-bezier(${controlMotion.ease.join(",")})`;
 export const presentation = style([
   stage.stage,
   {
     zIndex: 6,
     pointerEvents: "none",
     selectors: {
-      '&[data-peeking="false"]': {
+      "&::before": {
+        content: '""',
+        position: "absolute",
+        inset: 0,
+        zIndex: -1,
         background: `linear-gradient(${t.glass.panel}, ${t.glass.control}, ${t.glass.panel}), ${t.glass.recessed}`,
+      },
+      '&[data-motion="true"]::before': {
+        animation: `${appear} 240ms ease-out`,
+        transition: "opacity 160ms ease-out",
+      },
+      '&[data-deal="true"]::before': {
+        animationDuration: "560ms",
       },
     },
   },
@@ -26,7 +41,10 @@ export const focus = style({
   height: "100%",
   paddingBlock: "3dvh 8dvh",
   boxSizing: "border-box",
-  selectors: { '&[aria-hidden="true"]': { visibility: "hidden" } },
+  selectors: {
+    '&[aria-hidden="true"]': { visibility: "hidden", opacity: 0 },
+    [`${presentation}[data-motion=true] &`]: { transition: "opacity 160ms ease-out, visibility 160ms" },
+  },
   "@media": {
     [portrait]: { paddingBlock: "22dvh 5dvh" },
     [short]: { paddingBlock: "0 2dvh" },
@@ -133,6 +151,20 @@ export const face = style({
   },
 });
 globalStyle(`${presentation} > button`, { pointerEvents: "auto" });
+// Keep the actual deal anchored to the library. Let the title follow
+// the first card and the buttons settle as the last few cards arrive.
+const activeHand = `${presentation}[data-motion=true]`;
+globalStyle(`${activeHand} ${heading}`, { animation: `${rise} 300ms ${ease} backwards` });
+globalStyle(`${activeHand} :is(${progress.actions}, ${stage.peek})`, {
+  animation: `${rise} 280ms ${ease} 60ms backwards`,
+});
+globalStyle(`${activeHand}[data-deal=true] ${heading}`, { animationDelay: "260ms" });
+globalStyle(`${activeHand}[data-deal=true] :is(${progress.actions}, ${stage.peek})`, {
+  animationDelay: "480ms",
+});
+globalStyle(`${activeHand}[data-deal=false] ${hand}`, {
+  animation: `${rise} 260ms ${ease} 30ms backwards`,
+});
 globalStyle(`${focus} ${progress.actions} > button`, {
   height: "auto",
   minHeight: "max(44PX,7dvh)",
@@ -174,6 +206,7 @@ export const waiting = style({
 });
 export const liveTable = style({ display: "contents" });
 export const concealHud = style([liveTable, { visibility: "hidden" }]);
+globalStyle(`${concealHud} [data-opening]`, { visibility: "visible" });
 globalStyle(`${concealHud} [data-match-table] canvas`, {
   visibility: "visible",
 });
@@ -181,6 +214,37 @@ export const rollStage = style({
   position: "fixed",
   inset: 0,
   overflow: "clip",
+});
+export const grabDie = style({
+  position: "absolute",
+  left: "50%",
+  translate: "-50% -50%",
+  width: "max(48PX, min(16dvh, 26vw))",
+  aspectRatio: "1",
+  borderRadius: "50%",
+  border: 0,
+  padding: 0,
+  background: "transparent",
+  touchAction: "none",
+  cursor: "grab",
+  zIndex: 1,
+  ":active": { cursor: "grabbing" },
+  ":focus-visible": { outline: `2px solid ${t.color.focus}` },
+});
+// Pointer capture keeps the drag events on the button, but the platform
+// can still choose its cursor from whatever is under the moving pointer.
+globalStyle(`${rollStage}:has(${grabDie}:active), ${rollStage}:has(${grabDie}:active) *`, {
+  cursor: "grabbing",
+});
+export const throwHint = style({
+  font: `500 ${t.type.lg}/1.3 ${t.font.face}`,
+  color: t.ink.ivory,
+});
+export const throwButton = style({});
+globalStyle(`${throwButton}${throwButton} svg`, {
+  width: "30PX",
+  height: "30PX",
+  flexShrink: 0,
 });
 export const rollPanel = style({
   position: "absolute",
@@ -212,6 +276,9 @@ export const results = style({
   },
 });
 export const roll = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.sm,
   overflowWrap: "anywhere",
   color: t.ink.secondary,
   selectors: {
@@ -226,7 +293,6 @@ export const rollWait = style({
   color: t.ink.secondary,
   font: `500 ${t.type.md}/1.3 ${t.font.face}`,
 });
-export const waitLogo = style({ width: "28PX", height: "28PX" });
 
 export const rollActions = style([
   progress.actions,
@@ -244,6 +310,11 @@ export const rollActions = style([
     },
   },
 ]);
+const rolling = `${rollStage}[data-motion=true]`;
+globalStyle(`${rolling} ${throwHint}`, { animation: `${hint} 180ms ${ease} backwards` });
+globalStyle(`${rolling} ${title}`, { animation: `${rise} 320ms ${ease} backwards` });
+globalStyle(`${rolling} ${results}`, { animation: `${rise} 300ms ${ease} 45ms backwards` });
+globalStyle(`${rolling} ${rollActions}`, { animation: `${rise} 280ms ${ease} 80ms backwards` });
 globalStyle(`${rollActions}[data-pod=true] > button`, {
   width: "min(21.5vw, 36dvh)",
   paddingInline: t.space.sm,

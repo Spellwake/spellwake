@@ -1,6 +1,7 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
+import { cssEase, motionLanguage as m } from "../../lib/motion";
 import * as shelf from "./deck-shelf.css";
 
 const { ink, glass, type, font } = t;
@@ -23,7 +24,8 @@ export const scene = style({
   display: "grid",
   gridTemplateRows: "1fr auto 1fr",
   gridTemplateColumns: "minmax(0,1fr)",
-  overflow: "auto",
+  overflowY: "auto",
+  overflowX: "hidden",
   isolation: "isolate",
   paddingInline:
     "max(4%, env(safe-area-inset-left)) max(4%,env(safe-area-inset-right))",
@@ -81,6 +83,13 @@ export const center = style({
   alignSelf: "center",
   minWidth: 0,
 });
+export const crest = style({
+  position: "relative",
+  isolation: "isolate",
+});
+// This portrait has already appeared in the dialog. Keep its art visible
+// while the seal moves, without repeating the initial portrait fade.
+globalStyle(crest + " [data-art-ready]", { transition: "none" });
 globalStyle(center + " [data-seal]", {
   width: "clamp(148PX,min(19vw,30dvh),290PX)",
   height: "auto",
@@ -245,3 +254,64 @@ globalStyle(sparks + " i", {
   animation: `${drift} 12s linear infinite`,
 });
 globalStyle(sparks + " i:nth-child(3n)", { width: "1PX", height: "1PX" });
+
+const moving = scene + '[data-motion="true"]';
+const searching = moving + '[data-found="false"]';
+const matched = moving + '[data-found="true"]';
+const arrive = cssEase(m.ease.arrive);
+const rise = keyframes({
+  from: { opacity: 0, transform: "translateY(12PX)" },
+  to: { opacity: 1, transform: "none" },
+});
+globalStyle(moving + " " + header, {
+  animation: `${rise} ${m.duration.scene}s ${arrive} backwards`,
+});
+globalStyle(moving + " " + details, {
+  animation: `${rise} ${m.duration.scene}s ${arrive} ${m.duration.scene}s backwards`,
+});
+globalStyle(searching + " " + title, {
+  animation: `${rise} ${m.duration.scene}s ${arrive} ${m.duration.marker}s backwards`,
+});
+globalStyle(searching + ` :is(${time}, ${estimate})`, {
+  animation: `${rise} ${m.duration.scene}s ${arrive} ${m.duration.marker + m.stagger}s backwards`,
+});
+globalStyle(searching + " " + action, {
+  animation: `${rise} ${m.duration.scene}s ${arrive}`,
+});
+const breathe = keyframes({
+  "0%,100%": { opacity: 0.12, transform: "scale(.86)" },
+  "50%": { opacity: 0.32, transform: "scale(1.04)" },
+});
+const ignite = keyframes({
+  from: { opacity: 0.3, transform: "scale(.85)" },
+  "35%": { opacity: 0.76 },
+  to: { opacity: 0.28, transform: "scale(1.42)" },
+});
+globalStyle(moving + " " + crest + "::before", {
+  content: "",
+  position: "absolute",
+  inset: "-30%",
+  pointerEvents: "none",
+  background: `radial-gradient(closest-side,${ink.goldBright},${ink.gold} 38%,transparent)`,
+  animation: `${breathe} 4s ease-in-out ${m.duration.scene}s infinite backwards`,
+});
+globalStyle(matched + " " + crest + "::before", {
+  animation: `${ignite} ${m.duration.hero}s ${arrive} both`,
+});
+const gleam = keyframes({
+  from: { opacity: 0, transform: "scaleX(.2)" },
+  "25%": { opacity: 1 },
+  to: { opacity: 0, transform: "scaleX(1)" },
+});
+globalStyle(matched + " " + crest + "::after", {
+  content: "",
+  position: "absolute",
+  zIndex: -1,
+  inset: "42% auto",
+  left: "50%",
+  width: "min(300%, 96vw)",
+  translate: "-50% 0",
+  pointerEvents: "none",
+  background: `radial-gradient(ellipse closest-side,${ink.goldBright},transparent) center/100% 2PX no-repeat, radial-gradient(ellipse closest-side,${ink.gold},transparent)`,
+  animation: `${gleam} ${m.duration.hero}s ${arrive} both`,
+});

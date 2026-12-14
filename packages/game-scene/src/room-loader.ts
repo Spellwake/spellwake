@@ -454,6 +454,37 @@ export async function loadBakedRoom(
 
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
+        // The moving candle and orrery each carry a rectangular contact
+        // texture. Spread only its inner penumbra onto the central walnut.
+        if (manifest.id === "arcane-sanctum" && m instanceof THREE.MeshBasicMaterial &&
+            /^(West|East) shadow and glow$/.test(m.name) && m.map && m.transparent) {
+          const west = m.name.startsWith("West");
+          const sign = west ? 1 : -1;
+          const position = geo.getAttribute("position");
+          const uv = geo.getAttribute("uv");
+          for (let i = 0; i < position.count; i++) {
+            const inner = west ? uv.getX(i) : 1 - uv.getX(i);
+            if (inner < 0.5) continue;
+            // Authored patches are 0.5 metres across. Preserve texel scale
+            // over the props and extend the light 12 cm beyond the edge.
+            position.setX(i, position.getX(i) + sign * 0.12);
+            uv.setX(i, uv.getX(i) + sign * 0.24);
+          }
+          geo.computeBoundingBox();
+          geo.computeBoundingSphere();
+          m.customProgramCacheKey = () => "sanctum-contact-" + m.name;
+          m.onBeforeCompile = shader => {
+            shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+              float u = ${west ? "vMapUv.x" : "1.0 - vMapUv.x"};
+              float edge = clamp((u - 0.80) / 0.44, 0.0, 1.0);
+              float taper = 0.80 + 0.20 * (1.0 - pow(1.0 - edge, 2.2));
+              float s = u < 0.80 ? u : taper;
+              vec2 coord = vec2(${west ? "s" : "1.0 - s"}, vMapUv.y);
+              diffuseColor *= texture2D(map, coord);
+              diffuseColor.a *= 1.0 - smoothstep(0.0, 1.0, edge);
+            `);
+          };
+        }
         if (!(m instanceof THREE.MeshStandardMaterial) || wiredMats.has(m)) {
           continue;
         }

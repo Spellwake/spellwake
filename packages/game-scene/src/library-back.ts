@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { drainUploads, preparePrograms } from "./first-table-frame";
+import { drainUploads, preparePrograms, prepareSurfaces } from "./first-table-frame";
 import {
   SLEEVE_HEIGHT,
   SLEEVE_WIDTH,
@@ -88,6 +88,9 @@ export function libraryBackStage(
     async prepare(signal: AbortSignal) {
       const gl = renderer.getContext();
       withTarget(() => renderer.compile(stage, camera));
+      // The opening still is the first draw of the sleeve. Upload its maps
+      // over several frames so capture doesn't block the choice fading out.
+      await prepareSurfaces(renderer, stage, [], signal);
       if ("fenceSync" in gl) await drainUploads(gl, signal);
       await preparePrograms(renderer, signal, gl);
     },

@@ -5,7 +5,7 @@ import {
   parseGraphicsQuality,
   type CameraAngleMode,
   type GraphicsQuality,
-} from "@spellwake/game-scene";
+} from "@spellwake/game-scene/graphics";
 import type { MatchChatEntry } from "./match-sources";
 
 /**

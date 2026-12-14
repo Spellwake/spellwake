@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
@@ -137,7 +137,7 @@ export function MatchLoadingScreen({
   ready?: boolean;
   lineup?: LaunchLineup | undefined;
   /** Real 0..1 asset loading progress for the viewer's client (room + playmats). */
-  viewerLoadProgress?: number;
+  viewerLoadProgress?: number | undefined;
   /** Optional server-reported per-seat load readiness (0..1) for live multiplayer. */
   seatLoadProgress?: ReadonlyMap<string, number> | undefined;
   snapshot?: PlayerSnapshot;
@@ -149,7 +149,22 @@ export function MatchLoadingScreen({
   subtitle?: string | undefined;
   /** When true, no seat is highlighted or suffixed with "(You)". */
   spectating?: boolean | undefined;
-}): ReactElement {
+}): ReactElement | null {
+  const overlay = useRef<HTMLDivElement>(null);
+  const [faded, setFaded] = useState(false);
+  // Let the video finish the fade without swapping back to a static logo.
+  // Reduced motion has no transition and releases the media immediately.
+  useEffect(() => {
+    if (!ready) {
+      setFaded(false);
+      return;
+    }
+    let active = true;
+    const transitions = overlay.current?.getAnimations() ?? [];
+    void Promise.allSettled(transitions.map((animation) => animation.finished))
+      .then(() => { if (active) setFaded(true); });
+    return () => { active = false; };
+  }, [ready]);
   const carried = useTableLineup();
   const lineup = launching ?? carried;
   const seats = lineup?.seats.map((player) => player.id) ?? snapshot?.players.map((player) => player.seatId) ?? [];
@@ -168,6 +183,7 @@ export function MatchLoadingScreen({
     return map;
   }, [snapshot?.visibleObjects]);
 
+  if (ready && faded) return null;
   const isCommanderGame = commandersBySeat.size > 0;
   const heading = lineup?.title || title?.trim() || (isCommanderGame ? "Commander" : "Match");
   const subheading = subtitle?.trim() || "Preparing table";
@@ -184,6 +200,7 @@ export function MatchLoadingScreen({
 
   return (
     <div
+      ref={overlay}
       className={s.overlay}
       data-ready={ready ? "true" : "false"}
       role="status"
@@ -191,11 +208,11 @@ export function MatchLoadingScreen({
       aria-label={ready ? undefined : `${heading} · ${subheading}`}
       aria-hidden={ready}
     >
-      <FireflySwarmCanvas active={!ready} className={s.firefliesCanvas} />
+      <FireflySwarmCanvas active className={s.firefliesCanvas} />
       <div className={s.inner}>
         <header className={s.header}>
           <div className={s.logoWrap} aria-hidden="true">
-            <SpellwakeLogo active={!ready} mode="loader" className={s.logo} />
+            <SpellwakeLogo active mode="loader" className={s.logo} />
           </div>
           <h1 className={s.title}>{heading}</h1>
           <p className={s.subtitle}>{subheading}</p>

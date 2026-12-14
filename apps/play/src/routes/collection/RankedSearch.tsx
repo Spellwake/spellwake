@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { DeckBoxStill } from "@spellwake/deck-box";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
@@ -16,6 +22,8 @@ import {
   type FindMatchSource,
 } from "../../play/find-match";
 import { useFocusTask } from "../frame-mode";
+import { preloadRouteChunk } from "../route-preload";
+import { moveIntoSearch, type PlayOrigin } from "./ranked-motion";
 import { DECK_BOX_MODEL_URL, type PlayProps } from "./DeckShelfPage";
 import * as s from "./ranked-search.css";
 
@@ -58,12 +66,16 @@ function SearchTime({
 }
 
 export function RankedSearch({
+  motion,
+  origin,
   deck,
   find,
   player,
   stopping,
   onCancel,
 }: {
+  motion: boolean;
+  origin: PlayOrigin | undefined;
   deck: PlayProps["deck"];
   find: FindMatchSource;
   player: QueuePlayer | undefined;
@@ -71,9 +83,15 @@ export function RankedSearch({
   onCancel: () => void;
 }): ReactElement {
   const focused = useFocusTask();
+  const scene = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!focused || !motion || !origin || !scene.current) return;
+    return moveIntoSearch(scene.current, origin);
+  }, [focused, motion, origin]);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
+    preloadRouteChunk("/match");
   }, []);
   const seal = player?.formatRankSealId ?? DEFAULT_UNBADGED_SEAL_ID;
   const found = find.phase === "found";
@@ -89,6 +107,8 @@ export function RankedSearch({
   const activeDeck = recovered ?? (find.terms ? deck : null);
   return (
     <section
+      ref={scene}
+      data-motion={motion}
       className={s.scene}
       aria-label="Ranked matchmaking"
       data-found={found}
@@ -120,16 +140,18 @@ export function RankedSearch({
         {focused && <OptionalGlobalUtilityCluster />}
       </header>
       <div className={s.center}>
-        <Portrait
-          portrait={player?.portrait ?? null}
-          sealId={seal}
-          diameter={240}
-          label={
-            seal === DEFAULT_UNBADGED_SEAL_ID
-              ? "Unranked"
-              : portraitSealLabel(seal)
-          }
-        />
+        <div className={s.crest} data-search-seal="">
+          <Portrait
+            portrait={player?.portrait ?? null}
+            sealId={seal}
+            diameter={240}
+            label={
+              seal === DEFAULT_UNBADGED_SEAL_ID
+                ? "Unranked"
+                : portraitSealLabel(seal)
+            }
+          />
+        </div>
         <h2 ref={title} tabIndex={-1} aria-live="polite" className={s.title}>
           {found
             ? "Match found"

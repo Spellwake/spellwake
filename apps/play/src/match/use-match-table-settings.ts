@@ -12,7 +12,7 @@ import {
 } from "./scene-rooms";
 
 /** Resolve the same required hosted room for play, replay and spectating. */
-export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions) {
+export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions, enabled = true) {
   const rawPrefs = useAtomValue(matchPreferences);
   const preferences = useMemo(() => readPreferences(rawPrefs), [rawPrefs]);
   const base = resolveSceneAssetBaseUrl();
@@ -27,6 +27,7 @@ export function useMatchTableSettings({ seed, seatCount }: RoomResolveOptions) {
     return () => { hot.off("spellwake:room-change", refresh); };
   }, [match, refresh]);
   const query = useQuery({
+    enabled,
     queryKey,
     queryFn: async ({ signal }) => {
       const result = await fetchRoomCatalog(base, signal, match);

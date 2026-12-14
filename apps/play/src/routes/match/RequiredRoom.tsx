@@ -24,15 +24,18 @@ export type TableRoom = {
 export function RequiredRoom({
   children,
   loading,
+  pending = false,
   onBack,
   ...options
 }: RoomResolveOptions & {
   onBack: () => void;
   loading?: ReactElement;
+  /** Wait for the reservation before resolving its room. */
+  pending?: boolean;
   children: (room: TableRoom) => ReactElement;
 }): ReactElement {
   const { preferences, catalog, request, query, choice, select } =
-    useMatchTableSettings(options);
+    useMatchTableSettings(options, !pending);
   const [failed, setFailed] = useState<string | null>(null);
   const url = request?.manifestUrl;
   const onFailure = useCallback((reason: unknown) => {
@@ -40,7 +43,7 @@ export function RequiredRoom({
     if (url) setFailed(url);
   }, [url]);
 
-  if (query.isFetching && !request) {
+  if (pending || (query.isFetching && !request)) {
     if (loading) return loading;
     return (
       <section className={s.emptyShell} aria-label="Loading room">

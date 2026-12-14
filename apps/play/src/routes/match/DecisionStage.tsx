@@ -121,6 +121,7 @@ export function DecisionWorkspace({
       <div
         className={s.content}
         aria-hidden={peeking}
+        inert={peeking}
         onFocusCapture={(event) => {
           if (
             event.target instanceof HTMLButtonElement ||

@@ -1,3 +1,4 @@
+import { d20Radius } from "./table-dice-layout";
 import * as THREE from "three";
 import {
   ALL_COSMETIC_DICE_3D_SPECS,
@@ -88,7 +89,7 @@ export class TabletopPropsRig {
   private disposed = false;
   private reducedMotion = false;
   private fastMode = false;
-  private readonly d20BasePos = new THREE.Vector3(0, 0.56, 0);
+  private readonly d20BasePos = new THREE.Vector3(0, d20Radius, 0);
   private readonly coinBasePos = new THREE.Vector3(1.18, 0.08, 0.36);
   private d20Linger = 0;
   private coinLinger = 0;
@@ -170,7 +171,7 @@ export class TabletopPropsRig {
       includeD6: true,
       includeCoin: true,
       includePolyhedralSet: true,
-      d20Radius: 0.56,
+      d20Radius,
       d6HalfSize: 0.34,
       coinRadius: 0.46,
       includeLights: false,
@@ -397,7 +398,7 @@ export class TabletopPropsRig {
     anim.age += dt;
     const t = Math.min(1, anim.age / anim.duration);
     // Primary parabolic arc (0..0.72) + crisp damped secondary bounce (0.72..1.0)
-    let liftY = 0;
+    let liftY: number;
     if (t < 0.72) {
       const u = t / 0.72;
       liftY = 4 * u * (1 - u) * anim.peakY;

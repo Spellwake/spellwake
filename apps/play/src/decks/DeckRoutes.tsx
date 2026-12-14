@@ -11,6 +11,7 @@ import {
   type PlayProps,
 } from "../routes/collection/DeckShelfPage";
 import { PlayDialog } from "../routes/collection/PlayDialog";
+import { useRankedMotion } from "../routes/collection/ranked-motion";
 import {
   useConnectedDeckBuilder,
   useConnectedDeckShelf,
@@ -28,6 +29,7 @@ function CollectionPlay({
 }: PlayProps): ReactElement {
   const navigate = useNavigate();
   const identity = useConnectedIdentity();
+  const motion = useRankedMotion();
   const find = useConnectedFindMatch(
     "collection",
     deck,
@@ -37,6 +39,7 @@ function CollectionPlay({
         found.to === "table"
           ? `/match?room=${found.roomId}`
           : `/collection/lobby?room=${found.roomId}`,
+        { viewTransition: motion && found.to === "table" },
       ),
   );
   const format = find.recoveredDeck?.format;

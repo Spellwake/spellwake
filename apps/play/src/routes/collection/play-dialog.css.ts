@@ -1,4 +1,5 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { cssEase, motionLanguage as m } from "../../lib/motion";
 import {
   controlTokens as t,
   splitStageTokens as stage,
@@ -49,11 +50,20 @@ export const showcase = style({
     },
   },
 });
+const revealBox = keyframes({
+  from: { transform: "translateY(14px) scale(.88) rotate(-4deg)" },
+  to: { transform: "none" },
+});
 export const box = style({
   position: "relative",
   width: "100%",
   height: "306px",
   objectFit: "contain",
+  selectors: {
+    [`${split}[data-motion="true"] &`]: {
+      animation: `${revealBox} ${m.duration.scene}s ${cssEase(m.ease.arrive)}`,
+    },
+  },
   "@media": {
     [narrow]: { height: "min(22dvh, 194px)" },
     [short]: { height: "min(58dvh, 220px)" },

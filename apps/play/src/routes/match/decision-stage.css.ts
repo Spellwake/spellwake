@@ -20,12 +20,19 @@ export const stage = style({
   padding: 0,
   margin: 0,
   color: t.ink.ivory,
-  background: `linear-gradient(${t.glass.panel}, ${t.glass.control} 45%, ${t.glass.panel} 95%)`,
+  background: "transparent",
   overflow: "hidden",
   overscrollBehavior: "contain",
   selectors: {
     "&::backdrop": { background: "transparent" },
-    '&[data-peeking="true"]': { background: "transparent" },
+    "&[data-decision-stage]::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      zIndex: -1,
+      background: `linear-gradient(${t.glass.panel}, ${t.glass.control} 45%, ${t.glass.panel} 95%)`,
+    },
+    '&[data-peeking="true"]::before': { opacity: 0 },
   },
 });
 
@@ -40,7 +47,7 @@ export const content = style({
   padding: "10dvh 3vw 9.5dvh",
   color: t.ink.ivory,
   font: `500 clamp(${t.type.lg},2.75dvh,${t.type.hero})/1.35 ${t.font.face}`,
-  selectors: { '&[aria-hidden="true"]': { visibility: "hidden" } },
+  selectors: { '&[aria-hidden="true"]': { visibility: "hidden", opacity: 0 } },
   "@media": {
     [narrow]: {
       padding:

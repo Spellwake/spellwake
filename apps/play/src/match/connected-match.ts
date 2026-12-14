@@ -637,16 +637,21 @@ export function useConnectedMatch(
 
   const formats = useDeckFormats();
 
-  // Read match metadata once to determine competitive vs casual badge policy.
+  // The opening needs seat portraits and the match-specific rank before
+  // the first live game snapshot is available.
+  const sessionMatch = target
+    ? target.matchId
+    : latestMatch.data?.matchId ?? explicitMatchId ??
+      (roomHandoff.data?.state === "admitted" ? roomHandoff.data.matchId : null);
   const matchMetaQuery = useQuery({
-    queryKey: ["match-meta", owner?.accountId, target?.matchId],
-    enabled: !!owner && !!services && !!target?.matchId,
+    queryKey: ["match-meta", owner?.accountId, sessionMatch],
+    enabled: !!owner && !!services && !!sessionMatch,
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
-      if (!owner || !services || !target?.matchId) return null;
+      if (!owner || !services || !sessionMatch) return null;
       const res = await services.api.matchDetail(
         await ownerBearer(services, owner),
-        target.matchId,
+        sessionMatch,
         signal,
       );
       if (res.status !== "success") return null;
@@ -657,14 +662,14 @@ export function useConnectedMatch(
 
   // Resolve seat usernames, portraits, and portrait seals from match seats.
   const seatsQuery = useQuery({
-    queryKey: ["match-seats", owner?.accountId, target?.matchId],
-    enabled: !!owner && !!services && !!target?.matchId,
+    queryKey: ["match-seats", owner?.accountId, sessionMatch],
+    enabled: !!owner && !!services && !!sessionMatch,
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
-      if (!owner || !services || !target?.matchId) return [];
+      if (!owner || !services || !sessionMatch) return [];
       const res = await services.api.matchSeats(
         await ownerBearer(services, owner),
-        target.matchId,
+        sessionMatch,
         null,
         12,
         signal,
@@ -1424,10 +1429,6 @@ export function useConnectedMatch(
     [owner, services, target, snapshot, commandPending, receiveSnapshot, autoTap, readResult],
   );
 
-  const sessionMatch = target
-    ? target.matchId
-    : latestMatch.data?.matchId ?? explicitMatchId ??
-      (roomHandoff.data?.state === "admitted" ? roomHandoff.data.matchId : null);
   // Between games the previous table stays mounted behind the result while
   // sideboarding. The next reservation has its own chooser and query key.
   const reservedGameId = target
@@ -1490,9 +1491,15 @@ export function useConnectedMatch(
     ? sessionMatchData.opening : undefined;
   const reservation = reservedOpening(sessionMatchData, sessionMatch, reservedGameId);
   if (reservation && sessionMatch) {
+    const viewer = seatsQuery.data?.find(s => s["accountId"] === state.session.accountId);
+    const seatId = viewer?.["seatId"] ?? viewer?.["id"];
     return {
       status: "opening",
       matchId: sessionMatch,
+      seatBadges,
+      viewerSeatId: typeof seatId === "string" ? seatId : reservation.seats.find(seat =>
+        !seat.aiTier && !!viewerName && seat.name === viewerName
+      )?.seatId,
       opening: lineup ? lobbyOpening(reservation, lineup.seats) : reservation,
       refresh: () => {
         void activeSessionQuery.refetch();

@@ -108,6 +108,8 @@ export type MatchSource =
       status: "opening";
       matchId: string;
       opening: TableOpening;
+      viewerSeatId?: string | undefined;
+      seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
       refresh: () => void;
       onLeave: () => void;
     }

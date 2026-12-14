@@ -87,6 +87,19 @@ export type RolledSeat = {
   faces: readonly number[];
 };
 
+/** A ranked duel can arrive before the account summary or lobby lineup. */
+export function openingViewerIndex(
+  opening: TableOpening, viewerSeatId: string | undefined, lineupIndex: number,
+): number {
+  const seat = opening.seats.findIndex(s => s.seatId === viewerSeatId);
+  if (seat >= 0) return seat;
+  if (lineupIndex >= 0 && lineupIndex < opening.seats.length) return lineupIndex;
+  const chooser = opening.seats.findIndex(s => s.seatId === opening.chooserSeatId);
+  if (opening.yourChoice) return chooser;
+  if (!opening.firstSeatId && opening.seats.length === 2 && chooser >= 0) return 1 - chooser;
+  return -1;
+}
+
 /** Resolve ties in server order before rotating the display to the viewer. */
 export function openingDice(opening: TableOpening, viewerIndex: number): RolledSeat[] {
   // Later duels keep their seat controls, but there is no roll to animate.

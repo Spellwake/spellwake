@@ -30,9 +30,9 @@ export function dealOpeningCards(hand: HTMLElement): void {
       flip: !!card.querySelector("[data-deal-back]"),
     }),
   );
-  const duration = 2 * controlMotion.settle * 1000;
-  const stagger = duration / Math.max(6, cards.length - 1);
-  const easing = `cubic-bezier(${controlMotion.ease.join(",")})`;
+  const duration = 3 * controlMotion.settle * 1000;
+  const stagger = duration / Math.max(7, cards.length);
+  const easing = "cubic-bezier(0.26, 0.46, 0.25, 1)";
 
   // Measure the whole hand before writing transforms. Slot positions also
   // account for the second row on portrait displays.
@@ -54,13 +54,13 @@ export function dealOpeningCards(hand: HTMLElement): void {
       `rotateY(${flip ? turn : 0}deg) scale(${1 + (scale - 1) * remaining})`;
     card.animate(
       [
-        { transform: pose(1, 0, 180, 0), visibility: "hidden" },
+        { transform: pose(1, 0, 180, 0), opacity: 0 },
+        { transform: pose(0.98, lift * 0.12, 177, -1), opacity: 1, offset: 0.05 },
         {
           transform: pose(0.62, lift, 148, -5),
-          visibility: "visible",
-          offset: 0.56,
+          offset: 0.43,
         },
-        { transform: pose(0.12, lift * 0.45, 22, 2), offset: 0.94 },
+        { transform: pose(0.12, lift * 0.45, 22, 2), offset: 0.87 },
         { transform: pose(0, 0, 0, 0) },
       ],
       { delay: index * stagger, duration, easing, fill: "backwards" },

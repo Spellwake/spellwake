@@ -4,7 +4,7 @@ import {
   openingChoiceResponseSchema,
   activeMatchSummarySchema,
 } from "@spellwake/application-contracts";
-import { displayedOpening, launchRoll, lobbyOpening, openingDice, openingScores, reservedOpening } from "./opening-roll";
+import { displayedOpening, launchRoll, lobbyOpening, openingDice, openingScores, openingViewerIndex, reservedOpening } from "./opening-roll";
 
 const seatIds = [1, 2, 3, 4].map(
   (n) => `00000000-0000-4000-8000-00000000000${n}`,
@@ -25,6 +25,17 @@ const opening = tableOpeningSchema.parse({
     [8, 8],
     [1, 12],
   ],
+});
+
+test("the viewer throws their own die even when the other player chooses", () => {
+  expect(openingViewerIndex(opening, seatIds[2], 0)).toBe(2);
+  expect(openingViewerIndex(opening, undefined, 1)).toBe(1);
+  expect(openingViewerIndex(opening, undefined, -1)).toBe(-1);
+  expect(openingViewerIndex({ ...opening, yourChoice: true }, undefined, -1)).toBe(3);
+  const duel = { ...opening, seats: opening.seats.slice(2), rollRounds: [[7, 19]] };
+  expect(openingViewerIndex(duel, undefined, -1)).toBe(0);
+  expect(openingViewerIndex({ ...duel, yourChoice: true }, undefined, -1)).toBe(1);
+  expect(openingViewerIndex({ ...duel, firstSeatId: seatIds[2]! }, undefined, -1)).toBe(-1);
 });
 
 test("ties reroll in original seat order until the server chooser wins", () => {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { useReducedMotion } from "motion/react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import type {
   PlayerDecision,
   PlayerObject,
@@ -62,6 +62,7 @@ export function OpeningHand({
   const hand = useRef<HTMLDivElement>(null);
   const dealt = useRef(false);
   const reduced = useReducedMotion();
+  const present = useIsPresent();
   useLayoutEffect(() => {
     // Consume a launch even if motion is off or the player is viewing another
     // board. Returning to this decision should show the cards immediately.
@@ -115,9 +116,15 @@ export function OpeningHand({
     ["zero", "one", "two", "three", "four", "five", "six", "seven"][limit] ??
     limit;
   return (
-    <section
+    <motion.section
+      inert={!present}
+      initial={false}
+      exit={{ opacity: 0 }}
+      transition={{ duration: fastMode || reduced ? 0 : 0.16 }}
       className={s.presentation}
       data-opening=""
+      data-motion={!fastMode && !reduced}
+      data-deal={deal && !fastMode && !reduced && !bottom}
       data-peeking={peeking}
       onKeyDown={(event) => {
         if (peeking && event.key === "Escape") {
@@ -127,7 +134,7 @@ export function OpeningHand({
       }}
       aria-label="Opening hand"
     >
-      <div className={s.focus} aria-hidden={peeking}>
+      <div className={s.focus} aria-hidden={peeking} inert={peeking}>
         <h2 className={s.heading} role="status">
           {bottom
             ? `Put ${count} ${limit === 1 ? "card" : "cards"} on the bottom`
@@ -268,6 +275,6 @@ export function OpeningHand({
       >
         {peeking ? "Return to hand" : "View battlefield"}
       </ActionButton>
-    </section>
+    </motion.section>
   );
 }

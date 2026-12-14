@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApplicationApi } from "../data/application-api";
 import { matchSideboardClient } from "../data/match-sideboard";
 import { rankedQueueTimingClient } from "../data/ranked-queue-timing";
+import { openingThrowClient } from "../data/opening-throw";
 import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
@@ -13,6 +14,7 @@ export type ApplicationServices = {
   api: ApplicationApi;
   matchSideboard: ReturnType<typeof matchSideboardClient>;
   rankedQueueTiming: ReturnType<typeof rankedQueueTimingClient>;
+  openingThrow?: ReturnType<typeof openingThrowClient>;
   tableInvites: ReturnType<typeof tableInvitationClient>;
   authOrigin: string;
   persistence: AuthPersistence;
@@ -80,6 +82,7 @@ export function createApplicationServices(
       api,
       matchSideboard: matchSideboardClient(client),
       rankedQueueTiming: rankedQueueTimingClient(client),
+      openingThrow: openingThrowClient(client),
       tableInvites: tableInvitationClient(client),
       authOrigin: authUrl,
       persistence,

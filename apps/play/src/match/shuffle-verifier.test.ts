@@ -14,6 +14,19 @@ describe("shuffle-verifier", () => {
   const masterSeed =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+  test("replays the database's opening d20 tie and tiebreak in seat order", async () => {
+    // Fixed vector from app.derive_committed_opening_d20, including round 1.
+    const seed = "17".padStart(64, "0");
+    const seats = [
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    ] as const;
+    expect(await replayOpeningD20Rolls(gameId, seed, seats)).toEqual({
+      rollRounds: [[18, 18], [11, 14]],
+      chooserSeatId: seats[1],
+    });
+  });
+
   test("verifies pre-game commitment, committed opening d20 roll, contiguous tape, and Fisher-Yates shuffle replay", async () => {
     const commitment = await computeSeedCommitment(gameId, masterSeed);
     const seedBytes = new Uint8Array(32);
