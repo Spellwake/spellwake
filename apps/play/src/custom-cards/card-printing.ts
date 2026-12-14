@@ -6,11 +6,13 @@ import type {
   CustomCardSecurityStamp,
   SetRulesPlugin,
 } from "@spellwake/application-contracts";
+import { DRAGONFIRE_PATH } from "@spellwake/card-renderer";
 import type {
   CardFaceFrameInput,
   CardFrameBorder,
   CardFrameEffect,
   CardFrameStyle,
+  CardShowcaseFamily,
   CardSecurityStamp,
   CardWatermarkId,
 } from "@spellwake/card-renderer";
@@ -117,8 +119,7 @@ export const BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] = [
   {
     id: "flame",
     label: "Dragonfire",
-    svgPath:
-      "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z",
+    svgPath: DRAGONFIRE_PATH,
   },
   {
     id: "crown",
@@ -241,6 +242,19 @@ export function hasActiveSetRulesPlugin(
   );
 }
 
+export const CUSTOM_SHOWCASE_FAMILIES = [
+  { value: "", label: "Enchanting Tales" },
+  { value: "memory", label: "Memory Corridor" },
+  { value: "fable", label: "Fable" },
+  { value: "ring", label: "Ring" },
+  { value: "dragon", label: "Dragon Hoard" },
+  { value: "stronghold", label: "Stronghold" },
+  { value: "elemental", label: "Elemental" },
+  { value: "panel", label: "Comic panel" },
+  { value: "archive", label: "Mystical Archive" },
+  { value: "invocation", label: "Invocation" },
+] satisfies { value: CardShowcaseFamily | ""; label: string }[];
+
 export const CUSTOM_FRAME_STYLES: readonly {
   value: CardFrameStyle;
   label: string;
@@ -283,6 +297,8 @@ export const CUSTOM_WATERMARKS: readonly {
   { value: "golgari", label: "Golgari" },
   { value: "boros", label: "Boros" },
   { value: "simic", label: "Simic" },
+  { value: "firenation", label: "Fire Nation" },
+  { value: "kolaghan", label: "Kolaghan" },
   { value: "mirran", label: "Mirran" },
   { value: "colorpie", label: "Color Pie" },
   { value: "dungeons", label: "Dungeons" },
@@ -349,6 +365,7 @@ export interface CustomCardPrinting {
   /** Optional per-face frame accent overrides for two-face layouts (Front/Back or Left/Right). */
   frameAccents?: [CustomCardFrameAccent, CustomCardFrameAccent];
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   frameEffects?: CardFrameEffect[];
   securityStamp?: CardSecurityStamp;
@@ -424,6 +441,7 @@ export function createDefaultPrinting(
     ...(overrides.securityStamp !== undefined
       ? { securityStamp: overrides.securityStamp }
       : {}),
+    showcaseFamily: overrides.showcaseFamily ?? null,
     watermark: overrides.watermark ?? null,
     flavorTexts: overrides.flavorTexts ?? ["", ""],
     artist: overrides.artist ?? "",
@@ -447,6 +465,7 @@ export interface ImportedPrintingSeed {
   finish?: string;
   layout?: CustomCardLayout;
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   frameEffects?: (CardFrameEffect | "enchantment")[];
   securityStamp?: CardSecurityStamp;
@@ -550,6 +569,7 @@ export function hydrateImportedPrintingAndSet(params: {
     ...(params.imported.finish && CUSTOM_FOIL_FINISHES.some((f) => f.value === params.imported.finish)
       ? { finish: params.imported.finish }
       : {}),
+    showcaseFamily: params.imported.showcaseFamily ?? null,
     ...(params.imported.frameStyle
       ? { frameStyle: params.imported.frameStyle }
       : {}),
@@ -735,6 +755,9 @@ export function buildCustomCardFrameInput(params: {
       effectiveFaceIndex,
       primary.frameAccent,
     ),
+    ...(secondary && isSingleSidedTwoFace
+      ? { secondaryFrameAccent: resolvePrintingFaceAccent(printing, secondaryFaceIndex, secondary.frameAccent) }
+      : {}),
     frameStyle: printing?.frameStyle ?? "modern",
     borderColor: printing?.borderColor ?? "black",
     ...(printing?.frameEffects && printing.frameEffects.length > 0
@@ -743,6 +766,7 @@ export function buildCustomCardFrameInput(params: {
     ...(printing?.securityStamp
       ? { securityStamp: printing.securityStamp }
       : {}),
+    showcaseFamily: printing?.showcaseFamily ?? null,
     watermark: printing?.watermark ?? null,
     faceIndex: effectiveFaceIndex,
     collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,

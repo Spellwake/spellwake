@@ -168,6 +168,14 @@ export type CardFrameBorder = "black" | "white" | "silver" | "gold";
 
 export type CardRarityKind = "common" | "uncommon" | "rare" | "mythic";
 
+export const DRAGONFIRE_PATH =
+  "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z";
+
+export const CARD_SHOWCASE_FAMILIES = [
+  "memory", "fable", "ring", "dragon", "stronghold", "elemental", "panel", "archive", "invocation",
+] as const;
+export type CardShowcaseFamily = (typeof CARD_SHOWCASE_FAMILIES)[number];
+
 export const CARD_WATERMARK_IDS = [
   "azorius",
   "bolt",
@@ -189,6 +197,8 @@ export const CARD_WATERMARK_IDS = [
   "rakdos",
   "selesnya",
   "simic",
+  "firenation",
+  "kolaghan",
   "snowflake",
   "sphere",
 ] as const;
@@ -237,6 +247,7 @@ export type RectTuple = readonly [x: number, y: number, w: number, h: number];
 
 /** Calibrated 1062x1482 coordinates & ink polarity for a composited raster MTG frame. */
 export type CompositedFrameGeometry = {
+  showcaseFamily?: CardShowcaseFamily;
   artRect: RectTuple;
   /** Printed illustration inside a larger transparent opening. */
   illustrationRect?: RectTuple;
@@ -277,7 +288,10 @@ export interface CardFaceFrameInput {
   layout: CardLayoutKind;
   rarity: CardRarityKind;
   frameAccent?: CardFrameAccent;
+  /** Manual color of the other half on a single-sided, two-part card. */
+  secondaryFrameAccent?: CardFrameAccent;
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   /** Optional authentic MTG frame treatments & overlays (Snow, Miracle, Devoid, Companion, Lesson, Tombstone, UB). */
   frameEffects?: readonly (CardFrameEffect | "enchantment")[] | null;
@@ -1513,6 +1527,38 @@ function renderPlaneswalkerRules(
   return parts.join("");
 }
 
+function parseSagaText(oracleText: string) {
+  const rawLines = formatCardTypography(oracleText)
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  // A Saga can open with Read ahead or a separate static ability. Only
+  // numeral-prefixed lines begin a new chapter in a labeled Saga.
+  const chapter = /^([IVX]+(?:\s*,\s*[IVX]+)*)\s*[—–-]\s*(.*)$/;
+  const first = rawLines.findIndex((line) => chapter.test(line));
+  const introCount = first > 0 ? first : first < 0 && rawLines[0]?.startsWith("(") ? 1 : 0;
+  const lines = rawLines.slice(introCount);
+  const parsedChapters: { chapLabel: string; body: string }[] = [];
+  for (const [idx, line] of lines.entries()) {
+    const match = chapter.exec(line);
+    const previous = parsedChapters.at(-1);
+    if (first >= 0 && !match && previous) {
+      previous.body += ` ${line}`;
+    } else {
+      parsedChapters.push({
+        chapLabel: match?.[1] ?? ["I", "II", "III", "IV", "V", "VI"][idx] ?? String(idx + 1),
+        body: match?.[2] ?? line,
+      });
+    }
+  }
+  const lastChapter = parsedChapters.at(-1)?.chapLabel.split(",").at(-1)?.trim() || "III";
+  const reminderText = rawLines.slice(0, introCount).join(" ") ||
+    `(As this Saga enters and after your draw step, add a lore counter. Sacrifice after ${lastChapter}.)`;
+
+  return { parsedChapters, reminderText };
+}
+
 function renderSagaBody(
   face: CardFaceRenderData,
   palette: FramePalette,
@@ -1525,30 +1571,20 @@ function renderSagaBody(
   const rightX = leftX + leftW + 14;
   const rightW = 894 - leftW - 14;
 
-  const lines = face.oracleText
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  const { parsedChapters: lines, reminderText } = parseSagaText(face.oracleText);
+  const reminder = wrapParagraph(reminderText, leftW - 44, 22, true);
 
   const chapterParts: string[] = [];
   chapterParts.push(
     `<rect x="${leftX}" y="${topY}" width="${leftW}" height="${totalH}" rx="10" fill="${palette.boxFill}" stroke="${palette.pinlineStart}" stroke-width="4"/>`,
   );
-  chapterParts.push(
-    `<text x="${leftX + 22}" y="${topY + 42}" font-family="${CARD_FONT_FAMILIES.body}" font-style="italic" font-size="22" fill="#463e34">(As this Saga enters and after your draw step, add a lore counter.)</text>`,
-  );
+  chapterParts.push(renderWrappedRichLines(reminder, leftX + 22, topY + 35, 22, 26, palette.boxInk));
 
-  const rowStart = topY + 86;
-  const usableH = totalH - 102;
+  const rowStart = topY + 38 + reminder.length * 26;
+  const usableH = totalH - (rowStart - topY) - 16;
   const rowH = lines.length > 0 ? Math.min(260, Math.floor(usableH / lines.length)) : usableH;
-  lines.forEach((line, idx) => {
+  lines.forEach(({ chapLabel, body }, idx) => {
     const y = rowStart + idx * rowH;
-    const chapMatch = /^([IVX,\s]+)\s*[—–-]\s*(.*)$/.exec(line);
-    const chapLabel = chapMatch
-      ? (chapMatch[1] ?? "").trim()
-      : (["I", "II", "III", "IV"][idx] ?? `${idx + 1}`);
-    const body = chapMatch ? (chapMatch[2] ?? "").trim() : line;
     if (idx > 0) {
       chapterParts.push(
         `<line x1="${leftX + 18}" y1="${y}" x2="${leftX + leftW - 18}" y2="${y}" stroke="${palette.pinlineEnd}" stroke-opacity="0.45" stroke-width="2"/>`,
@@ -1691,8 +1727,10 @@ function renderCollectorFooter(
 ): string {
   const c = resolveCollectorFields(input);
 
-  if (g.isRetroTypography) {
-    const artistLine = c.artist ? `Illus. ${c.artist}` : "";
+  const classicWalker = input.frameStyle === "modern_2003" &&
+    resolveEffectiveFaceLayout(input.layout, input.face, input.secondaryFace) === "planeswalker";
+  if (g.isRetroTypography || classicWalker) {
+    const artistLine = classicWalker ? c.artist : c.artist ? `Illus. ${c.artist}` : "";
     const creditLine = `${c.copyright}  ${c.number}`;
     const creditFontSize = 25;
     const creditW = measureCardTextWidth(creditLine, creditFontSize, "body");
@@ -1712,12 +1750,12 @@ function renderCollectorFooter(
         : "";
     const artistSvg = artistLine
       ? `${shadowArtist}
-      <text x="531" y="1372" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="41" fill="${g.footerInk}">${escapeXml(artistLine)}</text>`
+      <text x="531" y="1372" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="${classicWalker ? 32 : 41}" fill="${g.footerInk}">${escapeXml(artistLine)}</text>`
       : "";
     const shadowCredit = g.hasHeaderShadow
       ? `<text x="${(textCenterX + 1.5).toFixed(1)}" y="1405" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="${creditFontSize}" fill="rgba(0,0,0,0.8)">${escapeXml(creditLine)}</text>`
       : "";
-    return `<g>
+    return `<g${classicWalker ? ' transform="translate(0,37)"' : ""}>
       ${artistSvg}
       ${retroIcon}
       ${shadowCredit}
@@ -1833,7 +1871,7 @@ function renderSecurityStamp(
   </g>`;
 }
 
-function resolveEffectiveSecurityStamp(
+export function resolveEffectiveSecurityStamp(
   input: CardFaceFrameInput,
   showHoloStamp: boolean,
 ): Exclude<CardSecurityStamp, "auto"> {
@@ -2043,8 +2081,10 @@ function renderMetallicHoloStamp(cx: number, cy: number, prefix: string): string
 
 export interface SagaChapterLayoutRow {
   chapLabel: string;
+  /** First medallion, retained for single-chapter layout consumers. */
   badgeAsset: string;
   usesBlankBadge: boolean;
+  badges: { asset: string; label: string; cy: number; height: number }[];
   y: number;
   rowH: number;
   hexCx: number;
@@ -2081,17 +2121,7 @@ export function computeSagaChapterLayout(
   rulesRect: RectTuple,
 ): SagaChapterLayoutPlan {
   const [boxX, boxY, boxW, boxH] = rulesRect;
-  const rawLines = formatCardTypography(oracleText)
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  const hasExplicitReminder = Boolean(rawLines[0]?.startsWith("("));
-  const reminderText = hasExplicitReminder
-    ? rawLines[0]!
-    : "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)";
-  const lines = hasExplicitReminder ? rawLines.slice(1) : rawLines;
-
+  const { parsedChapters, reminderText } = parseSagaText(oracleText);
   const introSize = 43;
   const introLh = 46;
   const introWrapped = wrapParagraph(reminderText, boxW - 18, introSize, true);
@@ -2100,15 +2130,6 @@ export function computeSagaChapterLayout(
   const usableH = Math.max(180, boxH - (rowStart - boxY) - 10);
   const textX = 136;
   const textMaxW = Math.max(200, boxX + boxW - textX - 6);
-
-  const parsedChapters = lines.map((line, idx) => {
-    const chapMatch = /^([IVX,\s]+)\s*[—–-]\s*(.*)$/.exec(line);
-    const chapLabel = chapMatch
-      ? (chapMatch[1] ?? "").trim()
-      : (["I", "II", "III", "IV"][idx] ?? `${idx + 1}`);
-    const body = chapMatch ? (chapMatch[2] ?? "").trim() : line;
-    return { chapLabel, body };
-  });
 
   // Solve ONE unified font size across all chapters, then allocate each chapter
   // row's height proportionally to its actual wrapped line count (matching printed Sagas).
@@ -2141,11 +2162,22 @@ export function computeSagaChapterLayout(
     const y = cursorTop;
     const rowH = rowHeights[idx] ?? usableH;
     cursorTop += rowH;
-    const badgeNum = SAGA_ROMAN_TO_NUM[chap.chapLabel.toUpperCase()];
+    const labels = chap.chapLabel.split(",").map((label) => label.trim());
+    const pitch = Math.min(94, rowH / labels.length);
+    const badges = labels.map((label, i) => {
+      const num = SAGA_ROMAN_TO_NUM[label];
+      return {
+        asset: `saga/chapters/${num ?? "blank"}.webp`,
+        label: num ? "" : label,
+        cy: y + rowH / 2 + (i - (labels.length - 1) / 2) * pitch,
+        height: Math.min(82, Math.floor(pitch * 0.92)),
+      };
+    });
     return {
       chapLabel: chap.chapLabel,
-      badgeAsset: badgeNum ? `saga/chapters/${badgeNum}.webp` : "saga/chapters/blank.webp",
-      usesBlankBadge: !badgeNum,
+      badgeAsset: badges[0]!.asset,
+      usesBlankBadge: Boolean(badges[0]!.label),
+      badges,
       y,
       rowH,
       hexCx: 86,
@@ -2186,12 +2218,12 @@ function renderCompositedSagaText(face: CardFaceRenderData, g: CompositedFrameGe
       `<line x1="${boxX + 26}" y1="${row.y.toFixed(1)}" x2="${boxX + boxW - 14}" y2="${row.y.toFixed(1)}" stroke="#6c5f4c" stroke-opacity="0.32" stroke-width="1.8"/>`,
     );
 
-    // Authentic 3D beveled hex PNGs (saga/chapters/{1..6|blank}.webp) are composited
-    // onto the frame canvas by resolveCardFrameSpec; only draw SVG text on custom/combined chapters.
-    if (row.usesBlankBadge) {
-      const numeralSize = row.chapLabel.length > 3 ? 24 : row.chapLabel.length > 2 ? 29 : 34;
+    // The frame supplies one medallion per numeral, including grouped chapters.
+    for (const badge of row.badges) {
+      if (!badge.label) continue;
+      const numeralSize = Math.min(badge.height * 0.44, badge.label.length > 2 ? 24 : 34);
       parts.push(
-        `<text x="${row.hexCx}" y="${(row.hexCy + numeralSize * 0.34).toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="${numeralSize}" fill="#1a1612">${escapeXml(row.chapLabel)}</text>`,
+        `<text x="${row.hexCx}" y="${(badge.cy + numeralSize * 0.34).toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="${numeralSize}" fill="#1a1612">${escapeXml(badge.label)}</text>`,
       );
     }
 
@@ -3106,7 +3138,11 @@ function renderCompositedCardFaceSvg(
   compositedFrameUrl: string,
   g: CompositedFrameGeometry,
 ): string {
-  const { face, layout, rarity } = input;
+  const { layout, rarity } = input;
+  const caps = g.showcaseFamily === "memory" || g.showcaseFamily === "panel";
+  const face = caps
+    ? { ...input.face, name: input.face.name.toUpperCase(), typeLine: input.face.typeLine.toUpperCase() }
+    : input.face;
   const palette = resolveFramePalette(face, input.frameAccent ?? "auto");
   const prefix = input.idPrefix ?? "swcard";
   const clipId = `${prefix}-art-clip`;
@@ -3306,7 +3342,7 @@ function renderCompositedCardFaceSvg(
     const rightDoor = { ...right, oracleText: stripRoomReminder(right.oracleText) };
 
     const leftPal = resolveFramePalette(left, input.frameAccent ?? "auto");
-    const rightPal = resolveFramePalette(right, "auto");
+    const rightPal = resolveFramePalette(right, input.secondaryFrameAccent ?? "auto");
     const sharedArt = Boolean(left.artUrl) && (!right.artUrl || right.artUrl === left.artUrl);
 
     const leftMana = renderManaCostBar(left.manaCost, 720, 90, 44, 4);
@@ -3406,7 +3442,7 @@ function renderCompositedCardFaceSvg(
     const splitRulesH = isFuseSplit ? 244 : 368;
 
     const leftPal = resolveFramePalette(left, input.frameAccent ?? "auto");
-    const rightPal = resolveFramePalette(right, "auto");
+    const rightPal = resolveFramePalette(right, input.secondaryFrameAccent ?? "auto");
     const sharedArt = Boolean(left.artUrl) && (!right.artUrl || right.artUrl === left.artUrl);
     const leftMana = renderManaCostBar(left.manaCost, 718, 115, 45, 4);
     const rightMana = renderManaCostBar(right.manaCost, 1398, 115, 45, 4);
@@ -3481,7 +3517,7 @@ function renderCompositedCardFaceSvg(
     const top = face;
     const bot = input.secondaryFace;
     const topPal = resolveFramePalette(top, input.frameAccent ?? "auto");
-    const botPal = resolveFramePalette(bot, "auto");
+    const botPal = resolveFramePalette(bot, input.secondaryFrameAccent ?? "auto");
     const topMana = renderManaCostBar(top.manaCost, 983, 110.5, 48, 5);
     const topTitleSize = fitSingleLineFontSize(
       top.name,
@@ -3883,7 +3919,10 @@ function renderCompositedCardFaceSvg(
   } else if (ptPresent && !isLeveler && !isStation) {
     const ptText = `${face.power?.trim() || "0"}/${face.toughness?.trim() || "0"}`;
     const [px, py] = g.ptTextCenter;
-    if (g.isRetroTypography) {
+    if (g.showcaseFamily === "invocation") {
+      statBadgeTextSvg = renderPtText(face.power?.trim() || "0", px, py, 50, g.ptInk) +
+        renderPtText(face.toughness?.trim() || "0", px, py + 79, 50, g.ptInk);
+    } else if (g.isRetroTypography) {
       statBadgeTextSvg = renderPtText(ptText, px, py, 62, g.ptInk, {
         anchor: "end",
         fontFamily: CARD_FONT_FAMILIES.body,
@@ -3936,7 +3975,7 @@ function renderCompositedCardFaceSvg(
       : "";
 
   const isBlurredGlassFrame =
-    isStation ||
+    (isStation && g.artRect[1] === 42) ||
     (isDevoid &&
       input.frameStyle !== "retro" &&
       input.frameStyle !== "future_sight" &&
@@ -3961,8 +4000,8 @@ function renderCompositedCardFaceSvg(
   // bands composite into bright frosted MTG Planeswalker bands instead of pitch-black backing.
   const pwUnderlaySvg = isBorderedPwUnderlay
     ? `<g clip-path="url(#${pwBoxClipId})">
-        <rect x="78" y="${pwUnderlayTop}" width="906" height="${pwUnderlayH}" fill="#dde0ea"/>
-        ${face.artUrl ? `<image href="${escapeXml(face.artUrl)}" x="77" y="${pwUnderlayTop - 22}" width="901" height="${pwUnderlayH + 34}" preserveAspectRatio="xMidYMax slice" opacity="0.28"/>` : ""}
+        <rect x="78" y="${pwUnderlayTop}" width="906" height="${pwUnderlayH}" fill="${input.frameStyle === "modern_2003" ? "#e9dcc6" : "#dde0ea"}"/>
+        ${face.artUrl ? `<image href="${escapeXml(face.artUrl)}" x="77" y="${pwUnderlayTop - 22}" width="901" height="${pwUnderlayH + 34}" preserveAspectRatio="xMidYMax slice" opacity="${input.frameStyle === "modern_2003" ? 0.56 : 0.28}"/>` : ""}
       </g>`
     : isEmblem
       ? `<rect x="72" y="1006" width="918" height="358" rx="14" fill="#e5e7ec"/>`
@@ -4024,6 +4063,7 @@ function renderCompositedCardFaceSvg(
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="#14120e"/>
   ${pwUnderlaySvg}
   ${fullBleedArtSvg}
+  ${g.showcaseFamily ? '<path d="M0 1374H1062V1432Q1062 1482 1012 1482H50Q0 1482 0 1432Z" fill="#100f0e"/>' : ""}
   ${isTokenFrame ? '<rect x="75" y="1090" width="912" height="277" fill="#f3f1fb" opacity="0.75"/>' : ""}
   ${g.colorlessUnderlay ? '<path d="M42 42H1020V1374H42Z M85 170V821H977V170Z" fill-rule="evenodd" fill="#fffcf8" opacity="0.68"/>' : ""}
   ${walkerPanel}
@@ -4172,7 +4212,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
     const left = face;
     const right = input.secondaryFace;
     const leftPal = resolveFramePalette(left, input.frameAccent ?? "auto");
-    const rightPal = resolveFramePalette(right, "auto");
+    const rightPal = resolveFramePalette(right, input.secondaryFrameAccent ?? "auto");
     mainBodySvg = `
       <g>
         <rect x="76" y="168" width="445" height="1182" rx="16" fill="${leftPal.frameTop}" stroke="${leftPal.pinlineStart}" stroke-width="5"/>

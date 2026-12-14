@@ -22,11 +22,13 @@ import {
   Upload,
 } from "@spellwake/ui/icons";
 import {
+  supportsNyxFrame,
   type CardFrameBorder,
   type CardFrameEffect,
   type CardFrameStyle,
   type CardSecurityStamp,
   type CardWatermarkId,
+  type CardShowcaseFamily,
 } from "@spellwake/card-renderer";
 import {
   ActionButton,
@@ -97,6 +99,7 @@ import {
   CUSTOM_FOIL_FINISHES,
   CUSTOM_FRAME_EFFECTS,
   CUSTOM_FRAME_STYLES,
+  CUSTOM_SHOWCASE_FAMILIES,
   CUSTOM_SECURITY_STAMPS,
   CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
@@ -577,6 +580,10 @@ export function CustomCardBuilderPage({
     [layout, rarity, resolvedFaces, faceIndex, effectiveActivePrinting, activeSet],
   );
   const previewUrl = useCustomCardPreviewUrl(frameInput, 150);
+  const nyxAvailable = supportsNyxFrame(frameInput);
+  const frameTreatments = CUSTOM_FRAME_EFFECTS.filter(
+    (effect) => effect.value !== "nyxtouched" || nyxAvailable,
+  );
 
   const hasRulesText = faces.some(
     (f) => stripCardRichMarkup(f.oracleText).trim().length > 0,
@@ -1019,6 +1026,7 @@ export function CustomCardBuilderPage({
       ...(activePrinting.securityStamp !== undefined
         ? { securityStamp: activePrinting.securityStamp }
         : {}),
+      showcaseFamily: activePrinting.showcaseFamily ?? null,
       watermark: activePrinting.watermark ?? null,
       flavorTexts: [...activePrinting.flavorTexts] as [string, string],
       artist: activePrinting.artist,
@@ -1177,7 +1185,7 @@ export function CustomCardBuilderPage({
       rarity,
       faces: resolvedFaces,
       printing: sanitizedPrintings[0] ?? primaryPrinting,
-      customSet: activeSet,
+      customSet: availableSets.find((set) => set.id === primaryPrinting.setId) ?? availableSets[0] ?? null,
       apiOrigin: source.apiOrigin,
       bearer: source.bearer,
     });
@@ -1211,6 +1219,7 @@ export function CustomCardBuilderPage({
       ...(primaryPrinting.securityStamp && primaryPrinting.securityStamp !== "auto"
         ? { securityStamp: primaryPrinting.securityStamp }
         : {}),
+      showcaseFamily: primaryPrinting.showcaseFamily ?? null,
       watermark: primaryPrinting.watermark ?? null,
       setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
       collectorNumber: primaryPrinting.collectorNumber?.trim() || null,
@@ -1425,7 +1434,7 @@ export function CustomCardBuilderPage({
         idx === 0 ? { ...f, name: `${f.name.trim() || "Untitled Card"} (Copy)` } : f,
       ),
       printing: sanitizedPrintings[0] ?? primaryPrinting,
-      customSet: activeSet,
+      customSet: availableSets.find((set) => set.id === primaryPrinting.setId) ?? availableSets[0] ?? null,
       apiOrigin: source.apiOrigin,
       bearer: source.bearer,
     });
@@ -2275,6 +2284,19 @@ export function CustomCardBuilderPage({
                         }
                       />
                     </div>
+                    {activePrinting.frameStyle === "showcase" && layout === "normal" && (
+                      <div className={s.fieldGroup}>
+                        <span className={s.fieldLabel}>Showcase treatment</span>
+                        <SelectMenu
+                          label="Showcase treatment"
+                          value={activePrinting.showcaseFamily ?? ""}
+                          options={CUSTOM_SHOWCASE_FAMILIES}
+                          onValueChange={(val) =>
+                            updateActivePrinting({ showcaseFamily: val ? (val as CardShowcaseFamily) : null })
+                          }
+                        />
+                      </div>
+                    )}
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame color</span>
                       <SelectMenu
@@ -2358,11 +2380,11 @@ export function CustomCardBuilderPage({
                     <MultiSelect
                       label="Frame treatments"
                       placeholder="None"
-                      options={CUSTOM_FRAME_EFFECTS.map((effect) => effect.label)}
+                      options={frameTreatments.map((effect) => effect.label)}
                       values={(activePrinting.frameEffects ?? [])
                         .map(
                           (val) =>
-                            CUSTOM_FRAME_EFFECTS.find((e) => e.value === val)
+                            frameTreatments.find((e) => e.value === val)
                               ?.label ?? null,
                         )
                         .filter((lbl): lbl is string => lbl !== null)}
@@ -2370,10 +2392,14 @@ export function CustomCardBuilderPage({
                         const next: CardFrameEffect[] = selectedLabels
                           .map(
                             (lbl) =>
-                              CUSTOM_FRAME_EFFECTS.find((e) => e.label === lbl)
+                              frameTreatments.find((e) => e.label === lbl)
                                 ?.value ?? null,
                           )
                           .filter((val): val is CardFrameEffect => val !== null);
+                        // Retain a saved Nyx choice when switching styles temporarily.
+                        if (!nyxAvailable && activePrinting.frameEffects?.includes("nyxtouched")) {
+                          next.push("nyxtouched");
+                        }
                         updateActivePrinting({ frameEffects: next });
                       }}
                     />

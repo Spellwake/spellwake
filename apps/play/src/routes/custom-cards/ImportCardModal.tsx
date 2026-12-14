@@ -18,6 +18,7 @@ import type {
   CustomCardRarity,
   CustomCardSecurityStamp,
   CustomCardWatermark,
+  CustomCardShowcaseFamily,
   SetRulesPlugin,
   VisionImportResult,
 } from "@spellwake/application-contracts";
@@ -36,6 +37,7 @@ export interface ImportedStudioCardPayload {
   rarity: CustomCardRarity;
   collectorNote: string | null;
   frameStyle?: CustomCardFrameStyle;
+  showcaseFamily?: CustomCardShowcaseFamily | null;
   borderColor?: CustomCardBorderColor;
   frameEffects?: CustomCardFrameEffect[];
   securityStamp?: CustomCardSecurityStamp;
@@ -76,6 +78,7 @@ function fileToDraftPayload(
     rarity: card.rarity,
     collectorNote: card.collectorNote,
     ...(card.finish ? { finish: card.finish } : {}),
+    ...(card.showcaseFamily ? { showcaseFamily: card.showcaseFamily } : {}),
     ...(card.frameStyle ? { frameStyle: card.frameStyle } : {}),
     ...(card.borderColor ? { borderColor: card.borderColor } : {}),
     ...(card.frameEffects && card.frameEffects.length > 0

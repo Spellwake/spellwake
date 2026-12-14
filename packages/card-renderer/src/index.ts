@@ -19,6 +19,7 @@ export {
 export {
   CARD_HEIGHT,
   CARD_WATERMARK_IDS,
+  DRAGONFIRE_PATH,
   CARD_WIDTH,
   computeSagaChapterLayout,
   extractColorsFromFace,
@@ -34,6 +35,8 @@ export {
   type CardFrameEffect,
   type CardFrameRenderInput,
   type CardFrameStyle,
+  CARD_SHOWCASE_FAMILIES,
+  type CardShowcaseFamily,
   type CardLayoutKind,
   type CardRarityKind,
   type CardReverseFaceHint,
@@ -47,6 +50,7 @@ export {
 
 export {
   resolveCardFrameSpec,
+  supportsNyxFrame,
   type CompositorLayer,
   type DualBlendMode,
   type FrameColorKey,

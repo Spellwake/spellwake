@@ -7,7 +7,7 @@
  * live studio previews, 300-DPI exports, and 3D table textures share one exact look.
  */
 
-import { CARD_HEIGHT, CARD_WIDTH, type CardFaceFrameInput } from "./card-frame-svg";
+import { CARD_HEIGHT, CARD_WIDTH, DRAGONFIRE_PATH, type CardFaceFrameInput } from "./card-frame-svg";
 import { markCardFontsLoadedInDom } from "./card-font-metrics";
 import {
   resolveCardFrameSpec,
@@ -273,6 +273,37 @@ function createOffscreenCanvas(width: number, height: number): HTMLCanvasElement
   return canvas;
 }
 
+function builtinWatermark(id: string): HTMLCanvasElement | null {
+  const plate = createOffscreenCanvas(360, 360);
+  const ctx = plate?.getContext("2d");
+  if (!ctx || !plate) return null;
+  ctx.scale(15, 15);
+  if (id === "builtin:flame") {
+    ctx.fill(new Path2D(DRAGONFIRE_PATH), "evenodd");
+  } else {
+    // Arcane Sphere, with a solid core and three intersecting orbits.
+    ctx.translate(12, 12);
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10, 4.4, i * Math.PI / 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  return plate;
+}
+
+// Legacy packs have no dedicated Saga-side or neutral Adventure plates.
+function legacyPlate(rel: string): string | null {
+  if (rel.startsWith("nyx/sides/")) return rel.replace("nyx/sides/", "nyx/");
+  if (rel === "corrections/adventure-W.webp") return "adventure/base/W.webp";
+  const saga = /^corrections\/saga-(?:nyx-)?([WUBRG]|gold)\.webp$/.exec(rel);
+  return saga ? `saga/base/${saga[1]}.webp` : null;
+}
+
 function collectLayerAssetPaths(layers: readonly CompositorLayer[]): string[] {
   const paths = new Set<string>();
   for (const layer of layers) {
@@ -388,10 +419,24 @@ export function composeResolvedCardFrameCanvas(
     const assetPaths = collectLayerAssetPaths(spec.layers);
     const loadedEntries = await Promise.all(
       assetPaths.map(async (rel) => {
+        if (rel.startsWith("builtin:")) return [rel, builtinWatermark(rel)] as const;
         let image = await loadFrameImage(`${baseUrl}/${rel}`);
-        // Older frame packs only have the narrow Nyx trim.
-        if (!image && rel.startsWith("nyx/sides/")) {
-          image = await loadFrameImage(`${baseUrl}/nyx/${rel.slice("nyx/sides/".length)}`);
+        const fallback = !image && legacyPlate(rel);
+        if (fallback) {
+          image = await loadFrameImage(`${baseUrl}/${fallback}`);
+          if (image && fallback === "saga/base/R.webp") {
+            // The old red master has a transform disk baked into its name.
+            // Mirror the blank end of that same name bar over the disk.
+            const plate = createOffscreenCanvas(CARD_WIDTH, CARD_HEIGHT);
+            const target = plate?.getContext("2d");
+            if (target && plate) {
+              target.drawImage(image, 0, 0, CARD_WIDTH, CARD_HEIGHT);
+              target.translate(CARD_WIDTH, 0);
+              target.scale(-1, 1);
+              target.drawImage(image, 870, 46, 152, 132, 870, 46, 152, 132);
+              return [rel, plate] as const;
+            }
+          }
         }
         return [rel, image] as const;
       }),
@@ -406,6 +451,20 @@ export function composeResolvedCardFrameCanvas(
       if (!target || !plate) return null;
       target.drawImage(img, ...layer.fallback.rect);
       images.set(layer.asset, plate);
+    }
+    // Early walker frames had a continuous bottom rail. Extend a short
+    // straight section through the modern plate's empty stamp socket.
+    if (spec.layout === "planeswalker" && spec.style === "modern_2003") {
+      for (const [asset, img] of loadedEntries) {
+        if (!img || !asset.startsWith("planeswalker/base")) continue;
+        const plate = createOffscreenCanvas(CARD_WIDTH, CARD_HEIGHT);
+        const target = plate?.getContext("2d");
+        if (!target || !plate) return null;
+        target.drawImage(img, 0, 0, CARD_WIDTH, CARD_HEIGHT);
+        target.clearRect(455, 1332, 152, 94);
+        target.drawImage(img, 303, 1332, 152, 94, 455, 1332, 152, 94);
+        images.set(asset, plate);
+      }
     }
     // Only a three-ability borderless master is available. Move its type
     // bar up and extend the straight rails for a four-ability panel.
@@ -429,6 +488,11 @@ export function composeResolvedCardFrameCanvas(
     // Require at least the primary base layer to avoid rendering a broken partial stack.
     const firstLayer = spec.layers[0];
     if (!firstLayer) return null;
+    // A missing top bar or stat layer would leave text floating on art.
+    if (spec.geometry.showcaseFamily &&
+        loadedEntries.some(([path, image]) => path.startsWith("showcase/") && !image)) {
+      return null;
+    }
     if (firstLayer.kind === "image" && !images.get(firstLayer.asset)) return null;
     if (
       firstLayer.kind === "dual_split" &&
@@ -458,7 +522,7 @@ export function composeResolvedCardFrameCanvas(
 
     ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
     // Registration can push a scan's baked corners outside the card.
-    if (spec.geometry.isRetroTypography) {
+    if (spec.geometry.isRetroTypography || spec.geometry.showcaseFamily) {
       ctx.beginPath();
       ctx.roundRect(0, 0, CARD_WIDTH, CARD_HEIGHT, 50);
       ctx.clip();

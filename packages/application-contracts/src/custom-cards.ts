@@ -88,6 +88,11 @@ export const CUSTOM_CARD_FRAME_STYLES = [
   "showcase",
   "full_art",
 ] as const;
+export const CUSTOM_CARD_SHOWCASE_FAMILIES = [
+  "memory", "fable", "ring", "dragon", "stronghold", "elemental", "panel", "archive", "invocation",
+] as const;
+export type CustomCardShowcaseFamily = (typeof CUSTOM_CARD_SHOWCASE_FAMILIES)[number];
+
 export const customCardFrameStyleSchema = z.enum(CUSTOM_CARD_FRAME_STYLES);
 export type CustomCardFrameStyle = z.infer<typeof customCardFrameStyleSchema>;
 
@@ -145,6 +150,8 @@ export const CUSTOM_CARD_WATERMARKS = [
   "rakdos",
   "selesnya",
   "simic",
+  "firenation",
+  "kolaghan",
   "snowflake",
   "sphere",
 ] as const;
@@ -430,9 +437,13 @@ export const customCardFileV1Schema = z
     collectorNote: safeDisplayText(120).nullable(),
     finish: safeDisplayText(48).optional(),
     frameStyle: customCardFrameStyleSchema.optional(),
+    showcaseFamily: z.enum(CUSTOM_CARD_SHOWCASE_FAMILIES).nullable().optional(),
     borderColor: customCardBorderColorSchema.optional(),
     frameEffects: z
-      .array(customCardFrameEffectSchema)
+      .array(z.preprocess(
+        (value) => value === "enchantment" ? "nyxtouched" : value,
+        customCardFrameEffectSchema,
+      ))
       .max(8)
       .refine((xs) => new Set(xs).size === xs.length)
       .optional(),
