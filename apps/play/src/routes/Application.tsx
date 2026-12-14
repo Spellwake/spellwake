@@ -118,7 +118,7 @@ const lazyRoute = (element: ReactElement): ReactElement => (
           justifyContent: "center",
         }}
       >
-        <EmblemLoader label="Loading screen" />
+        <EmblemLoader label="Loading screen" tone="brand" />
       </div>
     }
   >

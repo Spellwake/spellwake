@@ -590,7 +590,7 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
     assert!(payload["data"].get("paperPlay").is_none());
     assert!(payload["data"].get("upcomingBanUpdates").is_none());
     assert_eq!(
-        payload["data"]["activeBlocks"][2]["rotatesOutAt"],
+        payload["data"]["activeBlocks"][0]["rotatesOutAt"],
         "2027-07-01T00:00:00Z"
     );
     assert_eq!(
@@ -599,7 +599,7 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
     );
     assert_eq!(
         payload["data"]["activeSetCodes"],
-        json!(["THS", "BNG", "JOU", "LRW", "MOR", "SHM", "EVE", "M12"])
+        json!(["THS", "BNG", "JOU", "LRW", "MOR", "SHM", "EVE", "M11"])
     );
     assert_eq!(payload["data"]["banlist"]["entries"], json!([]));
     assert!(
@@ -615,15 +615,15 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
     );
     assert_eq!(
         payload["data"]["rotationQueue"][0]["rotatingOutSetCodes"],
-        json!(["SHM", "EVE"])
+        json!(["THS", "BNG", "JOU"])
     );
     assert_eq!(
         payload["data"]["rotationQueue"][0]["stayingSetCodes"],
-        json!(["THS", "BNG", "JOU", "LRW", "MOR", "M12"])
+        json!(["LRW", "MOR", "SHM", "EVE", "M11"])
     );
     assert_eq!(
         payload["data"]["rotationQueue"][0]["preliminaryWatchlist"]["removedWatchlist"][0]["cardName"],
-        "Devoted Druid"
+        "Nykthos, Shrine to Nyx"
     );
 
     let second_same_ip = app

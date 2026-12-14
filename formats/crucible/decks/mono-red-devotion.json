@@ -5,21 +5,21 @@
   "archetypeTags": ["aggro", "devotion", "hybrid", "mono-red"],
   "cards": [
     { "name": "Figure of Destiny", "quantity": 4, "section": "main" },
-    { "name": "Grim Lavamancer", "quantity": 2, "section": "main" },
+    { "name": "Firedrinker Satyr", "quantity": 2, "section": "main" },
     { "name": "Eidolon of the Great Revel", "quantity": 4, "section": "main" },
     { "name": "Boggart Ram-Gang", "quantity": 4, "section": "main" },
     { "name": "Ashenmoor Gouger", "quantity": 4, "section": "main" },
     { "name": "Fanatic of Mogis", "quantity": 4, "section": "main" },
     { "name": "Demigod of Revenge", "quantity": 3, "section": "main" },
     { "name": "Lightning Strike", "quantity": 4, "section": "main" },
-    { "name": "Incinerate", "quantity": 4, "section": "main" },
+    { "name": "Lightning Bolt", "quantity": 4, "section": "main" },
     { "name": "Flame Javelin", "quantity": 4, "section": "main" },
     { "name": "Nykthos, Shrine to Nyx", "quantity": 3, "section": "main" },
     { "name": "Mountain", "quantity": 20, "section": "main" },
     { "name": "Searing Blood", "quantity": 4, "section": "sideboard" },
     { "name": "Smash to Smithereens", "quantity": 3, "section": "sideboard" },
     { "name": "Anger of the Gods", "quantity": 3, "section": "sideboard" },
-    { "name": "Chandra's Phoenix", "quantity": 3, "section": "sideboard" },
+    { "name": "Chandra's Spitfire", "quantity": 3, "section": "sideboard" },
     { "name": "Stormbreath Dragon", "quantity": 2, "section": "sideboard" }
   ]
 }

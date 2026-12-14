@@ -105,7 +105,7 @@ impl AdmissionManifest {
         &self,
         key: &str,
         mode: PlayMode,
-        has_ai: bool,
+        ai_count: u8,
     ) -> Option<Uuid> {
         if !is_1v1_constructed_format(key) || is_command_zone_1v1_format(key) {
             return None;
@@ -116,8 +116,8 @@ impl AdmissionManifest {
                 && policy.mode == mode
                 && !policy.competitive
                 && policy.structure == crate::rooms::configuration::MatchStructure::Bo1
-                && policy.ai_seats == has_ai.then_some(1))
-            .then_some(profile.profile_id)
+                && policy.ai_seats.unwrap_or_default() == ai_count)
+                .then_some(profile.profile_id)
         })
     }
 
@@ -322,7 +322,16 @@ impl AdmissionManifest {
                                     == crate::rooms::configuration::MatchStructure::Bo3
                         }) && !table.controllers.is_empty()
                             && table.controllers.len() <= 2
-                            && if table.controllers.len() == 1 {
+                            && if table.controllers == [crate::match_history::ControllerKind::Ai] {
+                                p.format_key == "crucible"
+                                    && !table.competitive
+                                    && table.mode == PlayMode::Open
+                                    && table.structure
+                                        == crate::rooms::configuration::MatchStructure::Bo1
+                                    && table.ai_seats == Some(2)
+                                    && p.minimum_seats == crate::amount::Amount::from(2)
+                                    && p.seat_capacity == p.minimum_seats
+                            } else if table.controllers.len() == 1 {
                                 table.controllers[0] == crate::match_history::ControllerKind::Human
                                     && table.ai_seats.is_none()
                             } else {
@@ -753,22 +762,22 @@ mod tests {
         assert_eq!(manifest.profiles.len(), 7);
         assert!(
             manifest
-                .single_match_profile("standard", PlayMode::Open, false)
+                .single_match_profile("standard", PlayMode::Open, 0)
                 .is_some()
         );
         assert!(
             manifest
-                .single_match_profile("standard", PlayMode::Collection, false)
+                .single_match_profile("standard", PlayMode::Collection, 0)
                 .is_none()
         );
         assert!(
             manifest
-                .single_match_profile("standard", PlayMode::Open, true)
+                .single_match_profile("standard", PlayMode::Open, 1)
                 .is_none()
         );
         assert!(
             manifest
-                .single_match_profile("draft", PlayMode::Open, false)
+                .single_match_profile("draft", PlayMode::Open, 0)
                 .is_none()
         );
         let mut bot = document.clone();
@@ -776,19 +785,19 @@ mod tests {
         let manifest = verify(&bot).unwrap();
         assert!(
             manifest
-                .single_match_profile("standard", PlayMode::Collection, true)
+                .single_match_profile("standard", PlayMode::Collection, 1)
                 .is_some()
         );
         assert!(
             manifest
-                .single_match_profile("standard", PlayMode::Collection, false)
+                .single_match_profile("standard", PlayMode::Collection, 0)
                 .is_none()
         );
         bot["profiles"][0]["tablePolicy"]["competitive"] = json!(true);
         assert!(
             verify(&bot)
                 .unwrap()
-                .single_match_profile("standard", PlayMode::Collection, true)
+                .single_match_profile("standard", PlayMode::Collection, 1)
                 .is_none()
         );
         document["profiles"][5]["tablePolicy"]["competitive"] = json!(true);

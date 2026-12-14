@@ -1,5 +1,5 @@
 //! Collection Play onboarding, maturity gating (`7d + 25 real matchmade PvP games`),
-//! Pick-2-of-5 Standard (*Foundations* `FDN`) and Crucible (*Magic 2012* `M12`) Welcome
+//! Pick-2-of-5 Standard (*Foundations* `FDN`) and Crucible (*Magic 2011* `M11`) Welcome
 //! Half-Decks, and Day-1 Buy-Only Marketplace price-band validation.
 
 use serde::{Deserialize, Serialize};
@@ -168,31 +168,6 @@ pub const fn foundations_welcome_half_deck(
             "Island",
             &[
                 WelcomeDeckLine {
-                    card_name: "Spectral Sailor",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Brineborn Cutthroat",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Cloudkin Seer",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Exclusion Mage",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Air Elemental",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
                     card_name: "Opt",
                     set_code: "fdn",
                     quantity: 2,
@@ -203,7 +178,32 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Cancel",
+                    card_name: "Spectral Sailor",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Brineborn Cutthroat",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Essence Scatter",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Refute",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Aetherize",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Icewind Elemental",
                     set_code: "fdn",
                     quantity: 2,
                 },
@@ -218,7 +218,12 @@ pub const fn foundations_welcome_half_deck(
             "Swamp",
             &[
                 WelcomeDeckLine {
-                    card_name: "Typhoid Rats",
+                    card_name: "Pulse Tracker",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Infestation Sage",
                     set_code: "fdn",
                     quantity: 2,
                 },
@@ -228,22 +233,7 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Marauding Blight-Priest",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Phyrexian Rager",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Sengir Vampire",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Murder",
+                    card_name: "Burglar Rat",
                     set_code: "fdn",
                     quantity: 2,
                 },
@@ -253,12 +243,22 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Pilfer",
+                    card_name: "Hero's Downfall",
                     set_code: "fdn",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Vampire Gourmand",
+                    card_name: "Vampire Spawn",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Sanguine Syphoner",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Bloodthirsty Conqueror",
                     set_code: "fdn",
                     quantity: 1,
                 },
@@ -267,6 +267,11 @@ pub const fn foundations_welcome_half_deck(
         FoundationsHalfDeckColor::Red => (
             "Mountain",
             &[
+                WelcomeDeckLine {
+                    card_name: "Burst Lightning",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
                 WelcomeDeckLine {
                     card_name: "Fanatical Firebrand",
                     set_code: "fdn",
@@ -283,7 +288,17 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Guttersnipe",
+                    card_name: "Searslicer Goblin",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Goblin Negotiation",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Involuntary Employment",
                     set_code: "fdn",
                     quantity: 2,
                 },
@@ -293,22 +308,7 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Burst Lightning",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Shock",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Abrade",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Lathliss, Dragon Queen",
+                    card_name: "Drakuseth, Maw of Flames",
                     set_code: "fdn",
                     quantity: 1,
                 },
@@ -323,27 +323,22 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Thornweald Archer",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Dwelling Druid",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Gnarlid Colony",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Gigantosaurus",
-                    set_code: "fdn",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
                     card_name: "Giant Growth",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Elvish Regrower",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Reclamation Sage",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Garruk's Uprising",
                     set_code: "fdn",
                     quantity: 2,
                 },
@@ -353,7 +348,12 @@ pub const fn foundations_welcome_half_deck(
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Broken Wings",
+                    card_name: "Nessian Hornbeetle",
+                    set_code: "fdn",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Gnarlid Colony",
                     set_code: "fdn",
                     quantity: 2,
                 },
@@ -367,11 +367,11 @@ pub const fn foundations_welcome_half_deck(
     }
 }
 
-/// Canonical 17 non-land bulk intro cards for each 30-card *Magic 2012* (`M12`) Crucible
+/// Canonical 17 non-land bulk intro cards for each 30-card *Magic 2011* (`M11`) Crucible
 /// Welcome half-deck (paired with 13 unlimited basic lands -> 30 cards per half, 60 cards
 /// when picking any 2). Mirrors `app.claim_starter_welcome_decks`.
 #[must_use]
-pub const fn crucible_m12_welcome_half_deck(
+pub const fn crucible_m11_welcome_half_deck(
     color: FoundationsHalfDeckColor,
 ) -> (&'static str, &'static [WelcomeDeckLine]) {
     match color {
@@ -379,48 +379,48 @@ pub const fn crucible_m12_welcome_half_deck(
             "Plains",
             &[
                 WelcomeDeckLine {
-                    card_name: "Gideon's Lawkeeper",
-                    set_code: "m12",
+                    card_name: "Elite Vanguard",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Elite Vanguard",
-                    set_code: "m12",
+                    card_name: "Blinding Mage",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Stormfront Pegasus",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Alabaster Mage",
-                    set_code: "m12",
+                    card_name: "Silvercoat Lion",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Griffin Sentinel",
-                    set_code: "m12",
+                    card_name: "Wild Griffin",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Serra Angel",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Pacifism",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Oblivion Ring",
-                    set_code: "m12",
+                    card_name: "Mighty Leap",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Aegis Angel",
-                    set_code: "m12",
+                    card_name: "Angelic Arbiter",
+                    set_code: "m11",
                     quantity: 1,
                 },
             ],
@@ -430,47 +430,47 @@ pub const fn crucible_m12_welcome_half_deck(
             &[
                 WelcomeDeckLine {
                     card_name: "Unsummon",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Phantasmal Bear",
-                    set_code: "m12",
+                    card_name: "Augury Owl",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Merfolk Looter",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Negate",
-                    set_code: "m12",
+                    card_name: "Maritime Guard",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Aether Adept",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Skywinder Drake",
-                    set_code: "m12",
+                    card_name: "Scroll Thief",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Frost Breath",
-                    set_code: "m12",
+                    card_name: "Azure Drake",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Aven Fleetwing",
-                    set_code: "m12",
+                    card_name: "Air Servant",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Sphinx of Uthuun",
-                    set_code: "m12",
+                    card_name: "Ice Cage",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Conundrum Sphinx",
+                    set_code: "m11",
                     quantity: 1,
                 },
             ],
@@ -479,48 +479,48 @@ pub const fn crucible_m12_welcome_half_deck(
             "Swamp",
             &[
                 WelcomeDeckLine {
-                    card_name: "Tormented Soul",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
                     card_name: "Child of Night",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Reassembling Skeleton",
-                    set_code: "m12",
+                    card_name: "Barony Vampire",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Doom Blade",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Sorin's Thirst",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Bloodrage Vampire",
-                    set_code: "m12",
+                    card_name: "Liliana's Specter",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Gravedigger",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Sengir Vampire",
-                    set_code: "m12",
+                    card_name: "Rotting Legion",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Rune-Scarred Demon",
-                    set_code: "m12",
+                    card_name: "Assassinate",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Stabbing Pain",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Disentomb",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Royal Assassin",
+                    set_code: "m11",
                     quantity: 1,
                 },
             ],
@@ -529,48 +529,48 @@ pub const fn crucible_m12_welcome_half_deck(
             "Mountain",
             &[
                 WelcomeDeckLine {
-                    card_name: "Shock",
-                    set_code: "m12",
+                    card_name: "Goblin Balloon Brigade",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Goblin Arsonist",
-                    set_code: "m12",
+                    card_name: "Goblin Piker",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Incinerate",
-                    set_code: "m12",
+                    card_name: "Fiery Hellhound",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Stormblood Berserker",
-                    set_code: "m12",
+                    card_name: "Canyon Minotaur",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Crimson Mage",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Blood Ogre",
-                    set_code: "m12",
+                    card_name: "Vulshok Berserker",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Chandra's Outrage",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Volcanic Dragon",
-                    set_code: "m12",
+                    card_name: "Thunder Strike",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Flameblast Dragon",
-                    set_code: "m12",
+                    card_name: "Fireball",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Ancient Hellkite",
+                    set_code: "m11",
                     quantity: 1,
                 },
             ],
@@ -579,48 +579,48 @@ pub const fn crucible_m12_welcome_half_deck(
             "Forest",
             &[
                 WelcomeDeckLine {
-                    card_name: "Llanowar Elves",
-                    set_code: "m12",
+                    card_name: "Sylvan Ranger",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Garruk's Companion",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Rampant Growth",
-                    set_code: "m12",
-                    quantity: 2,
-                },
-                WelcomeDeckLine {
-                    card_name: "Titanic Growth",
-                    set_code: "m12",
+                    card_name: "Runeclaw Bear",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Sacred Wolf",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
                     card_name: "Giant Spider",
-                    set_code: "m12",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Acidic Slime",
-                    set_code: "m12",
+                    card_name: "Yavimaya Wurm",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Stampeding Rhino",
-                    set_code: "m12",
+                    card_name: "Greater Basilisk",
+                    set_code: "m11",
                     quantity: 2,
                 },
                 WelcomeDeckLine {
-                    card_name: "Garruk's Horde",
-                    set_code: "m12",
+                    card_name: "Giant Growth",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Nature's Spiral",
+                    set_code: "m11",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Mitotic Slime",
+                    set_code: "m11",
                     quantity: 1,
                 },
             ],
@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn crucible_m12_welcome_half_decks_each_have_17_unique_m12_nonlands() {
+    fn crucible_m11_welcome_half_decks_each_have_17_unique_m11_nonlands() {
         use std::collections::HashSet;
         for color in [
             FoundationsHalfDeckColor::White,
@@ -667,12 +667,12 @@ mod tests {
             FoundationsHalfDeckColor::Red,
             FoundationsHalfDeckColor::Green,
         ] {
-            let (_, lines) = crucible_m12_welcome_half_deck(color);
+            let (_, lines) = crucible_m11_welcome_half_deck(color);
             let nonland_count: u32 = lines.iter().map(|l| u32::from(l.quantity)).sum();
             assert_eq!(nonland_count, 17);
             let mut seen = HashSet::new();
             for line in lines {
-                assert_eq!(line.set_code, "m12");
+                assert_eq!(line.set_code, "m11");
                 assert!(
                     seen.insert(line.card_name),
                     "duplicate card {} in {:?}",

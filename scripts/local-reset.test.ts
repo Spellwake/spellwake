@@ -62,7 +62,7 @@ describe("local-reset CLI, safety checks, and catalog seed plan", () => {
   test("plans minimal reconcile domains when catalog is restored vs full sync on fresh catalog", () => {
     expect(planReconcileDomains({ restoredCatalog: true })).toEqual({
       inlineDomains: ["commander_brackets", "canlander_points"],
-      heavyDomains: ["ai_system_pool"],
+      heavyDomains: ["crucible_releases", "ai_system_pool"],
     });
     expect(planReconcileDomains({ restoredCatalog: false })).toEqual({
       inlineDomains: [
@@ -72,7 +72,7 @@ describe("local-reset CLI, safety checks, and catalog seed plan", () => {
         "mtgjson_sealed",
         "sealed_msrp",
       ],
-      heavyDomains: ["ai_system_pool"],
+      heavyDomains: ["crucible_releases", "ai_system_pool"],
     });
   });
 });

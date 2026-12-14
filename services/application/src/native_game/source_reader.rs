@@ -93,7 +93,18 @@ impl fmt::Debug for NativeSourceError {
             Failure::Backend(_) => "backend",
             Failure::Initial(_) => "initial",
             Failure::Checkpoint(_) => "checkpoint",
-            Failure::View(_) => "view",
+            Failure::View(NativeViewError::Invalid) => "view-invalid",
+            Failure::View(NativeViewError::Size) => "view-size",
+            Failure::View(NativeViewError::Json(_)) => "view-json",
+            Failure::View(NativeViewError::Codec(_)) => "view-codec",
+            Failure::View(NativeViewError::Projection(NativeProjectionError::Metadata(_))) => {
+                "view-metadata"
+            }
+            Failure::View(NativeViewError::Projection(NativeProjectionError::MissingDisplay)) => {
+                "view-missing-display"
+            }
+            Failure::View(NativeViewError::Projection(_)) => "view-projection",
+            Failure::View(NativeViewError::Artifact(_)) => "view-artifact",
             Failure::Input(_) => "input",
             Failure::Artifact(_) => "artifact",
             Failure::Possession(_) => "possession",

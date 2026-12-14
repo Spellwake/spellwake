@@ -127,7 +127,7 @@ export function pageTitleFor(pathname: string, isEntering = false): string {
   const [first, second, third] = segments;
 
   if (first?.toLowerCase() === "crucible") {
-    return "Crucible \u2013 Where worlds collide.";
+    return "Crucible \u2013 Where worlds collide";
   }
 
   let section: string | null = null;

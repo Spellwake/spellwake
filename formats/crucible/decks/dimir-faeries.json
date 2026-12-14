@@ -1,0 +1,36 @@
+{
+  "sourceDeckRef": "crucible:s1:dimir-faeries",
+  "name": "Dimir Faeries",
+  "tier": "competitive",
+  "archetypeTags": [
+    "tempo",
+    "faeries",
+    "flash"
+  ],
+  "cards": [
+    {"name": "Spellstutter Sprite", "quantity": 4, "section": "main"},
+    {"name": "Vendilion Clique", "quantity": 3, "section": "main"},
+    {"name": "Mistbind Clique", "quantity": 3, "section": "main"},
+    {"name": "Scion of Oona", "quantity": 2, "section": "main"},
+    {"name": "Bitterblossom", "quantity": 4, "section": "main"},
+    {"name": "Thoughtseize", "quantity": 4, "section": "main"},
+    {"name": "Preordain", "quantity": 4, "section": "main"},
+    {"name": "Mana Leak", "quantity": 3, "section": "main"},
+    {"name": "Cryptic Command", "quantity": 3, "section": "main"},
+    {"name": "Doom Blade", "quantity": 3, "section": "main"},
+    {"name": "Bile Blight", "quantity": 2, "section": "main"},
+    {"name": "Secluded Glen", "quantity": 4, "section": "main"},
+    {"name": "Drowned Catacomb", "quantity": 4, "section": "main"},
+    {"name": "Sunken Ruins", "quantity": 3, "section": "main"},
+    {"name": "Mutavault", "quantity": 4, "section": "main"},
+    {"name": "Island", "quantity": 7, "section": "main"},
+    {"name": "Swamp", "quantity": 3, "section": "main"},
+    {"name": "Flashfreeze", "quantity": 3, "section": "sideboard"},
+    {"name": "Negate", "quantity": 2, "section": "sideboard"},
+    {"name": "Jace Beleren", "quantity": 2, "section": "sideboard"},
+    {"name": "Sower of Temptation", "quantity": 2, "section": "sideboard"},
+    {"name": "Peppersmoke", "quantity": 2, "section": "sideboard"},
+    {"name": "Shriekmaw", "quantity": 2, "section": "sideboard"},
+    {"name": "Duress", "quantity": 2, "section": "sideboard"}
+  ]
+}

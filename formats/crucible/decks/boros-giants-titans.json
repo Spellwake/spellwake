@@ -1,7 +1,7 @@
 {
   "sourceDeckRef": "crucible:s1:boros-giants-titans",
   "name": "Boros Giants & Titans",
-  "tier": "starter",
+  "tier": "competitive",
   "archetypeTags": ["midrange", "giants", "tribal", "boros"],
   "cards": [
     { "name": "Stinkdrinker Daredevil", "quantity": 4, "section": "main" },

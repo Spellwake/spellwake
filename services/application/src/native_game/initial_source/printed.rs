@@ -41,7 +41,14 @@ impl PrintedCardIndex {
             }
             Ok(())
         };
-        for oracle in catalogue.keys() {
+        for (oracle, card) in catalogue {
+            // The dynamic catalogue can contain a token with the same name
+            // and rules program as a deck card (e.g. Mutavault). A token
+            // printing cannot supply a physical card's printed face. Token
+            // descriptions are resolved from creation templates separately.
+            if card.layout == "token" {
+                continue;
+            }
             let Some(bound) = registry.resolve(oracle) else {
                 missing_binding = true;
                 continue;
@@ -456,11 +463,13 @@ mod tests {
             "Island",
             "Urza's Saga",
             "Hanweir Battlements",
+            "Mutavault",
+            "Llanowar Elves",
         ] {
             let (oracle, card) = source
                 .catalogue
                 .iter()
-                .find(|(_, card)| card.name == name)
+                .find(|(_, card)| card.name == name && card.layout != "token")
                 .unwrap_or_else(|| panic!("missing guarded card {name}"));
             let bound = source.registry.resolve(oracle).unwrap();
             let printed = source.printed_card(bound.program()).unwrap().unwrap();
