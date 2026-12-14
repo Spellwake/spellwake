@@ -817,6 +817,8 @@ impl EffectWindow {
             self.state_tracks
                 .clear_player_key_prefix("rolled_die_this_turn:");
             self.state_tracks
+                .clear_player_key_prefix("v2:delayed-dmg-player:");
+            self.state_tracks
                 .clear_object_key_prefix("v2:do_this_once:");
             self.state_tracks.clear_object_key("noted_number_this_turn");
             self.characteristics

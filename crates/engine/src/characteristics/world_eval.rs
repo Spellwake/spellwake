@@ -6146,6 +6146,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .is_some_and(|s| s.paid_alternative),
             )
             .into(),
+            EventValueKind::Escaped => i64::from(
+                ctx.state
+                    .cast_summaries
+                    .get(&ctx.source)
+                    .is_some_and(|s| s.cast_with_escape),
+            )
+            .into(),
             EventValueKind::KickerCount(idx) => ctx
                 .state
                 .kicker_counts
@@ -7269,6 +7276,39 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     if let Some(records) = ctx.state.cast_spells_this_turn.get(&seat) {
                         count += records
                             .iter()
+                            .filter(|rec| {
+                                matches_cast_spell_record(
+                                    **filter,
+                                    rec,
+                                    *from_zone,
+                                    Some(ctx.source),
+                                )
+                            })
+                            .count();
+                    }
+                }
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                players,
+                filter,
+                from_zone,
+            } => {
+                let trigger_seq = ctx.trigger_subject.and_then(|trig_obj| {
+                    ctx.state
+                        .cast_spells_this_turn
+                        .values()
+                        .flatten()
+                        .find(|rec| rec.object == trig_obj)
+                        .map(|rec| rec.cast_seq)
+                });
+                let seats = resolve_world_affected_players(ctx, *players);
+                let mut count = 0usize;
+                for seat in seats {
+                    if let Some(records) = ctx.state.cast_spells_this_turn.get(&seat) {
+                        count += records
+                            .iter()
+                            .filter(|rec| trigger_seq.is_none_or(|seq| rec.cast_seq < seq))
                             .filter(|rec| {
                                 matches_cast_spell_record(
                                     **filter,
@@ -8934,6 +8974,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
             PlayerStatExpr::FilteredCounterTotal { filter: f, .. }
             | PlayerStatExpr::DistinctCardTypesMatching { filter: f, .. }
             | PlayerStatExpr::SpellsCastMatchingThisTurn { filter: f, .. }
+            | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter: f, .. }
             | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter: f, .. }
             | PlayerStatExpr::SacrificedMatchingThisTurn { filter: f, .. }
             | PlayerStatExpr::AttackedMatchingThisTurn { filter: f, .. }
@@ -10728,6 +10769,14 @@ pub(crate) fn eval_tracked_player_stat(
         .into(),
         TrackedPlayerStat::CurrentTurnNumber => {
             RulesInteger::from(state.current_turn_number.min(i64::MAX as u64) as i64)
+        }
+        TrackedPlayerStat::OwnTurnNumberIfActive => {
+            if state.active_player_seat == Some(seat) {
+                let own_turns = state.turns_started_by_seat.get(&seat).copied().unwrap_or(1);
+                RulesInteger::from(i64::from(own_turns))
+            } else {
+                RulesInteger::from(i64::MAX)
+            }
         }
         TrackedPlayerStat::AttackedControllerThisTurn {
             include_planeswalkers,

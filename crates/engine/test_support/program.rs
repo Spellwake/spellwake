@@ -7177,7 +7177,10 @@ impl Condition {
             ),
             Self::AttackAtLeastTwoAtController {} => TriggerSpec::attacks(
                 ObjectFilter::any(),
-                AttackTriggerMode::OpponentsAtController { minimum: 2 },
+                AttackTriggerMode::OpponentsAtController {
+                    minimum: 2,
+                    include_planeswalkers: true,
+                },
             ),
             Self::ControllerAttacksPlayerWithEquippedCreatures {} => {
                 TriggerSpec::attacks(ObjectFilter::any(), AttackTriggerMode::EquippedAtPlayer)
@@ -7387,7 +7390,10 @@ impl Condition {
             }
             Self::OpponentAttacksController {} => TriggerSpec::attacks(
                 ObjectFilter::any(),
-                AttackTriggerMode::OpponentsAtController { minimum: 1 },
+                AttackTriggerMode::OpponentsAtController {
+                    minimum: 1,
+                    include_planeswalkers: true,
+                },
             ),
             Self::OwnBeginningCombatTotalPowerAtLeast { minimum } => {
                 TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller).only_if(
@@ -13205,7 +13211,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         }
         (
             TriggerEvent::Attacks {
-                mode: AttackTriggerMode::OpponentsAtController { minimum: 2 },
+                mode: AttackTriggerMode::OpponentsAtController { minimum: 2, .. },
                 ..
             },
             _,
@@ -13215,7 +13221,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         }
         (
             TriggerEvent::Attacks {
-                mode: AttackTriggerMode::OpponentsAtController { minimum: 1 },
+                mode: AttackTriggerMode::OpponentsAtController { minimum: 1, .. },
                 ..
             },
             _,

@@ -2880,12 +2880,26 @@ impl EffectWindow {
             .opponents(self.window.participants(), putting_actor)?;
         let excluded_subtypes = BTreeSet::new();
         let mut amount = base.clone();
+        let mut double_actor_count: usize = 0;
         let mut halve_count: usize = 0;
         let mut skip = false;
         let mut cap_per_turn: Option<(Option<ObjectId>, u8)> = None;
         let mut body_rep: Option<EventBodyReplacement> = None;
 
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            if target_object.is_none()
+                && matches!(
+                    ab,
+                    StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::DoubleActorPlacedCounters,
+                        ..
+                    }
+                )
+                && putting_actor == ctrl
+            {
+                double_actor_count += 1;
+                return;
+            }
             if target_object.is_none()
                 && matches!(
                     ab,
@@ -3088,6 +3102,9 @@ impl EffectWindow {
                 append,
             )?;
             return Ok(None);
+        }
+        for _ in 0..double_actor_count {
+            amount = amount.plus(&amount);
         }
         for _ in 0..halve_count {
             amount = amount.nonnegative_half_rounded_down();

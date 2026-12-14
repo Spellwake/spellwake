@@ -58,6 +58,7 @@ const EMPTY_ACCOUNT_COMMAND_NOTIFICATIONS: Partial<Record<string, boolean>> =
 const seasonItemSchema = z.object({
   id: identifierSchema,
   state: z.string(),
+  startAt: z.string(),
 });
 
 const rankItemSchema = z.object({
@@ -506,18 +507,20 @@ export function useShellNotifications(
       "shell-supply-ballot",
       owner?.accountId,
       owner?.sessionId,
-      shellSeasons.data?.map((s) => `${s.id}:${s.state}`).join(",") ?? "",
+      shellSeasons.data?.map((s) => `${s.id}:${s.state}:${s.startAt}`).join(",") ?? "",
     ],
     enabled: Boolean(owner && services && shellSeasons.data),
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !shellSeasons.data) return null;
+      // Notifications concern open ballots only. read_supply_ballot closes
+      // voting seven days before the season starts, even for scheduled seasons.
+      const cutoff = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      const ordered = shellSeasons.data
+        .filter((season) => season.state === "scheduled" && Date.parse(season.startAt) > cutoff)
+        .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+      if (!ordered.length) return null;
       const bearer = await ownerBearer(services, owner);
-      const ordered = [...shellSeasons.data].sort((a, b) => {
-        const rank = (state: string) =>
-          state === "scheduled" ? 0 : state === "active" ? 1 : 2;
-        return rank(a.state) - rank(b.state);
-      });
       for (const season of ordered) {
         const ballotRes = await services.api.seasonBallot(
           bearer,
@@ -528,7 +531,7 @@ export function useShellNotifications(
         const parsed = ballotPageSchema.safeParse(ballotRes.data);
         if (!parsed.success) continue;
         const isOpen = new Date(parsed.data.cutoff).getTime() > Date.now();
-        return isOpen ? parsed.data.cutoff : null;
+        if (isOpen) return parsed.data.cutoff;
       }
       return null;
     },

@@ -2620,34 +2620,14 @@ impl EffectWindow {
         {
             let exiled_cost_ids = payload.exiled_cost_objects.clone();
             for &id in &order {
-                let inherits_linked_exile = self.copiable_program(id).is_some_and(|program| {
-                    program
-                        .continuous
-                        .iter()
-                        .chain(program.additional_battlefield_abilities.iter())
-                        .any(|ability| {
-                            matches!(
-                                ability,
-                                crate::characteristics::StaticContinuousAbility::Battlefield {
-                                    parts,
-                                    ..
-                                } if parts.0.iter().any(|part| matches!(
-                                    part,
-                                    crate::characteristics::StaticPart::InheritZoneAbilities {
-                                        zone: crate::characteristics::StaticZone::LinkedExile,
-                                        ..
-                                    }
-                                ))
-                            )
-                        })
-                });
-                if inherits_linked_exile {
-                    let linked = self.characteristics.linked_exiles.entry(id).or_default();
-                    for &exiled_id in &exiled_cost_ids {
-                        if !linked.contains(&exiled_id) {
-                            linked.push(exiled_id);
-                        }
+                let linked = self.characteristics.linked_exiles.entry(id).or_default();
+                for &exiled_id in &exiled_cost_ids {
+                    if !linked.contains(&exiled_id) {
+                        linked.push(exiled_id);
                     }
+                    self.characteristics
+                        .linked_exile_no_auto_return
+                        .insert(exiled_id);
                 }
             }
         }

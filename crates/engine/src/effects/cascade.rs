@@ -127,6 +127,7 @@ impl EffectWindow {
                 spec.domain,
                 crate::toolbox::PromptDomain::Players { random: true, .. }
                     | crate::toolbox::PromptDomain::RandomOption { .. }
+                    | crate::toolbox::PromptDomain::RandomNumber { .. }
             ),
             _ => false,
         }
@@ -416,6 +417,7 @@ impl EffectWindow {
                 spec.domain,
                 crate::toolbox::PromptDomain::Players { random: true, .. }
                     | crate::toolbox::PromptDomain::RandomOption { .. }
+                    | crate::toolbox::PromptDomain::RandomNumber { .. }
             ),
             _ => false,
         }
@@ -1016,6 +1018,37 @@ impl EffectWindow {
                     cur.chosen_opponent = Some(seat);
                 }
                 cur.results.random_player_ready = true;
+            }
+            return Ok((
+                self.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )?,
+                entropy,
+            ));
+        }
+        if let Some(Instruction::PromptChoice(spec)) = self
+            .payloads
+            .get(&work.cursor.entry)
+            .and_then(StackPayload::instructions)
+            .and_then(|ops| ops.get(work.cursor.instruction))
+            .cloned()
+            && let crate::toolbox::PromptDomain::RandomNumber { values } = &spec.domain
+        {
+            let cursor = work.cursor;
+            self.pending_work = Some(PendingWork::Resolution(cursor));
+            let (chosen_num, entropy) = if values.is_empty() {
+                (None, tape.clone())
+            } else {
+                let (idx, entropy) = tape.uniform_index(values.len())?;
+                (values.get(idx).copied(), entropy)
+            };
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.chosen_number = chosen_num.map(|v| RulesInteger::from(i64::from(v)));
+                cur.results.random_option_ready = true;
             }
             return Ok((
                 self.progress_rules(

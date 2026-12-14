@@ -751,6 +751,15 @@ fn lower_mana_color_from_domain(
                 | v2::AnaphoraRef::ThatObject
                 | v2::AnaphoraRef::ThatLand,
             ) if ctx.in_trigger => Ok(EffectManaYield::TriggerProducedMana { amount }),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatLand) => {
+                let mut clause = spellwake_engine::program::ObjectClause::any();
+                clause.any_types = spellwake_engine::program::CardTypeMask::LAND;
+                Ok(EffectManaYield::FilterProducible {
+                    filter: Box::new(EngineObjectFilter::Clause(clause)),
+                    amount,
+                    include_colorless: *include_colorless,
+                })
+            }
             _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
         },
         v2::ManaColorDomain::Among(f) => {
@@ -5632,30 +5641,33 @@ fn lower_target_object_filter(
         };
     }
 
-    if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
-        if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-            || filter.flags.contains(v2::FilterFlags::SUSPENDED)
-        {
-            let obj = lower_object_filter(filter, ctx)?;
-            return Ok(BodyTarget::filtered_exiled(obj));
-        }
-        let has_exiled_pred = filter.predicates.iter().any(|p| {
-            matches!(
+    // Any filter explicitly scoped to cards exiled with self, suspended, or exiled by a prior
+    // action targets Exile even when typed (e.g., "target creature card exiled with ~").
+    if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        || filter.flags.contains(v2::FilterFlags::SUSPENDED)
+    {
+        let obj = lower_object_filter(filter, ctx)?;
+        return Ok(BodyTarget::filtered_exiled(obj));
+    }
+    let has_exiled_pred = filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+        )
+    });
+    if has_exiled_pred {
+        let mut cleaned = filter.clone();
+        cleaned.predicates.retain(|p| {
+            !matches!(
                 p,
                 v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
             )
         });
-        if has_exiled_pred {
-            let mut cleaned = filter.clone();
-            cleaned.predicates.retain(|p| {
-                !matches!(
-                    p,
-                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
-                )
-            });
-            let obj = lower_object_filter(&cleaned, ctx)?;
-            return Ok(BodyTarget::filtered_exiled(obj));
-        }
+        let obj = lower_object_filter(&cleaned, ctx)?;
+        return Ok(BodyTarget::filtered_exiled(obj));
+    }
+
+    if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
         if filter.zones.is_empty()
             && let Some(lifted_zones) = filter.predicates.iter().find_map(|p| match p {
                 v2::FilterPredicate::Exclude(subj) => match subj.as_ref() {
@@ -6313,7 +6325,7 @@ pub(crate) fn lower_subject_to_query(
             if acc.target_set {
                 Ok(ObjectQuery::TargetsWithPairedPartner)
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
-                if ctx.attached_host_antecedent {
+                if ctx.attached_host_antecedent || ctx.trigger_host_is_attached {
                     Ok(ObjectQuery::Union(vec![
                         ObjectQuery::AttachedHost,
                         ObjectQuery::TriggerSubject,
@@ -6884,8 +6896,38 @@ pub(crate) fn lower_anaphora_to_query(
                 }
                 return Ok(ObjectQuery::CreatedTokens);
             }
+            if ctx.bindings.has_created_tokens
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                )
+                && acc
+                    .instructions
+                    .iter()
+                    .rev()
+                    .find(|ins| {
+                        !matches!(
+                            ins,
+                            Instruction::BindEnv { .. }
+                                | Instruction::OptionalSequence { .. }
+                                | Instruction::BranchCondition { .. }
+                        )
+                    })
+                    .is_some_and(|ins| matches!(ins, Instruction::CreateTokens { .. }))
+            {
+                if let Some(ref key) = ctx.player_created_tokens_track {
+                    return Ok(ObjectQuery::StateTrackObjects {
+                        key: Box::new(key.clone()),
+                        index: None,
+                    });
+                }
+                return Ok(ObjectQuery::CreatedTokens);
+            }
             if ctx.attached_host_antecedent
-                && (!ctx.in_trigger || !ctx.trigger_has_object_subject || ctx.self_antecedent)
                 && matches!(
                     anaph,
                     v2::AnaphoraRef::It
@@ -6965,19 +7007,6 @@ pub(crate) fn lower_anaphora_to_query(
                     }
                     _ => {}
                 }
-            }
-            if ctx.attached_host_antecedent
-                && (!ctx.in_trigger || !ctx.trigger_has_object_subject || ctx.self_antecedent)
-                && matches!(
-                    anaph,
-                    v2::AnaphoraRef::It
-                        | v2::AnaphoraRef::ThatCreature
-                        | v2::AnaphoraRef::ThatPermanent
-                        | v2::AnaphoraRef::ThatLand
-                        | v2::AnaphoraRef::ThatObject
-                )
-            {
-                return Ok(ObjectQuery::AttachedHost);
             }
             if ctx.self_antecedent
                 && matches!(
@@ -7213,6 +7242,11 @@ pub(crate) fn lower_anaphora_to_query(
                 Ok(ObjectQuery::LinkedExile { group: None })
             } else if let Some(binding) = ctx.last_exiled_pool_binding {
                 Ok(ObjectQuery::Bound(binding))
+            } else if matches!(anaph, v2::AnaphoraRef::ExiledObject)
+                && ctx.last_scanned_in_exile
+                && let Some(binding) = ctx.last_scanned_binding
+            {
+                Ok(ObjectQuery::Bound(binding))
             } else if let Some(binding) = ctx.last_moved_binding {
                 Ok(ObjectQuery::Bound(binding))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
@@ -7284,7 +7318,9 @@ pub(crate) fn lower_anaphora_to_query(
                     key: Box::new(key.clone()),
                     index: Some(0),
                 })
-            } else if ctx.in_trigger && ctx.attached_host_antecedent {
+            } else if ctx.in_trigger
+                && (ctx.attached_host_antecedent || ctx.trigger_host_is_attached)
+            {
                 Ok(ObjectQuery::AttachedHost)
             } else if ctx.in_trigger && ctx.self_antecedent {
                 Ok(ObjectQuery::Source)
@@ -7673,6 +7709,10 @@ fn lower_group_filter_to_query(
                             .collect(),
                     ))
                 } else if let Some(binding) = ctx.last_exiled_pool_binding {
+                    Some(ObjectQuery::Bound(binding))
+                } else if ctx.last_scanned_in_exile
+                    && let Some(binding) = ctx.last_scanned_binding
+                {
                     Some(ObjectQuery::Bound(binding))
                 } else if let Some(binding) = ctx.last_moved_binding {
                     Some(ObjectQuery::Bound(binding))

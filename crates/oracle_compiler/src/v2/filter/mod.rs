@@ -1597,6 +1597,7 @@ fn parse_object_filter_opts(
         card_types: Vec<CardTypeMask>,
         subtypes: Vec<String>,
         required_supertypes: SupertypeMask,
+        forbidden_supertypes: SupertypeMask,
     }
     let mut card_types_seen: Vec<CardTypeMask> = Vec::new();
     let mut saw_subtype = false;
@@ -1606,6 +1607,7 @@ fn parse_object_filter_opts(
         if !cur.card_types.is_empty()
             || !cur.subtypes.is_empty()
             || !cur.required_supertypes.is_empty()
+            || !cur.forbidden_supertypes.is_empty()
         {
             branches.push(std::mem::take(cur));
         }
@@ -2244,8 +2246,10 @@ fn parse_object_filter_opts(
             }
             "triggered" => {
                 ts.next_word();
+                if !flt.is_ability {
+                    flt.is_triggered_ability = true;
+                }
                 flt.is_ability = true;
-                flt.is_triggered_ability = true;
             }
             "token" | "tokens" => {
                 ts.next_word();
@@ -2461,7 +2465,7 @@ fn parse_object_filter_opts(
                     flt.forbidden_types = flt.forbidden_types.union(ft);
                 } else if let Some(fs) = forbidden_supertype_word(&low) {
                     ts.next_word();
-                    flt.forbidden_supertypes = flt.forbidden_supertypes.union(fs);
+                    cur_branch.forbidden_supertypes = cur_branch.forbidden_supertypes.union(fs);
                 } else if let Some(fc) = forbidden_color_word(&low) {
                     ts.next_word();
                     flt.forbidden_colors = flt.forbidden_colors.union(fc);
@@ -2526,6 +2530,18 @@ fn parse_object_filter_opts(
             .union(ts_branches[0].required_supertypes);
         ts_branches[0].required_supertypes = SupertypeMask::default();
     }
+    if ts_branches.len() >= 2
+        && !ts_branches[0].forbidden_supertypes.is_empty()
+        && (!ts_branches[0].card_types.is_empty() || !ts_branches[0].subtypes.is_empty())
+        && ts_branches[1..]
+            .iter()
+            .all(|b| b.forbidden_supertypes.is_empty() && b.required_supertypes.is_empty())
+    {
+        flt.forbidden_supertypes = flt
+            .forbidden_supertypes
+            .union(ts_branches[0].forbidden_supertypes);
+        ts_branches[0].forbidden_supertypes = SupertypeMask::default();
+    }
 
     // Finalize explicit `all_types` (AND) vs `any_types` (OR), keeping mixed type+subtype
     // disjunctions (e.g. `instant, sorcery, and/or Tamiyo planeswalker cards`) scoped to
@@ -2543,18 +2559,23 @@ fn parse_object_filter_opts(
                 }
             }
             flt.required_supertypes = flt.required_supertypes.union(single.required_supertypes);
+            flt.forbidden_supertypes = flt.forbidden_supertypes.union(single.forbidden_supertypes);
             flt.subtypes.extend(single.subtypes.iter().cloned());
         }
         many => {
             let all_pure_single_types = many.iter().all(|b| {
-                b.subtypes.is_empty() && b.required_supertypes.is_empty() && b.card_types.len() <= 1
+                b.subtypes.is_empty()
+                    && b.required_supertypes.is_empty()
+                    && b.forbidden_supertypes.is_empty()
+                    && b.card_types.len() <= 1
             });
-            let shared_head_subtypes = many
+            let shared_head_subtypes = many.iter().all(|b| {
+                b.subtypes.len() == 1
+                    && b.required_supertypes.is_empty()
+                    && b.forbidden_supertypes.is_empty()
+            }) && many[..many.len() - 1]
                 .iter()
-                .all(|b| b.subtypes.len() == 1 && b.required_supertypes.is_empty())
-                && many[..many.len() - 1]
-                    .iter()
-                    .all(|b| b.card_types.is_empty());
+                .all(|b| b.card_types.is_empty());
             if all_pure_single_types {
                 for b in many {
                     for &ct in &b.card_types {
@@ -2612,6 +2633,7 @@ fn parse_object_filter_opts(
                             }
                         }
                         bf.required_supertypes = b.required_supertypes;
+                        bf.forbidden_supertypes = b.forbidden_supertypes;
                         bf.subtypes = b.subtypes;
                         bf
                     })

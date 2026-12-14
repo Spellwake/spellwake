@@ -1078,6 +1078,7 @@ fn parse_trigger_event_list_with_cond(
                     TriggerEvent::CounterPlaced {
                         subject: SubjectRef::Group(Box::new(another_perm.clone())),
                         kind: None,
+                        by_controller_only: player == PlayerRef::You,
                     },
                     TriggerEvent::PutStickerOn {
                         player,
@@ -1601,7 +1602,14 @@ fn parse_trigger_event_list_with_cond(
             {
                 let _ = ts.eat_phrase(&["one", "or", "more"]);
                 let subject = parse_subject_ref(ts)?;
-                return Ok((vec![TriggerEvent::CounterPlaced { subject, kind }], None));
+                return Ok((
+                    vec![TriggerEvent::CounterPlaced {
+                        subject,
+                        kind,
+                        by_controller_only: false,
+                    }],
+                    None,
+                ));
             }
         }
         ts.restore(cp);
@@ -3276,7 +3284,7 @@ fn try_parse_player_trigger_event(
         ]));
     }
     if ts.eat_word("sacrifice") || ts.eat_word("sacrifices") {
-        let _ = ts.eat_phrase(&["one", "or", "more"]);
+        let one_or_more = ts.eat_phrase(&["one", "or", "more"]);
         let first = parse_subject_ref(ts)?;
         let ocp = ts.checkpoint();
         if (ts.eat_phrase(&["or", "discards"]) || ts.eat_phrase(&["or", "discard"]))
@@ -3286,6 +3294,7 @@ fn try_parse_player_trigger_event(
                 TriggerEvent::PermanentSacrificed {
                     player,
                     subject: first,
+                    one_or_more,
                 },
                 TriggerEvent::PlayerObjectEvent {
                     player,
@@ -3306,6 +3315,7 @@ fn try_parse_player_trigger_event(
         return Ok(Some(vec![TriggerEvent::PermanentSacrificed {
             player,
             subject,
+            one_or_more,
         }]));
     }
     if (ts.eat_phrase(&["cycle", "or", "discard"]) || ts.eat_phrase(&["cycles", "or", "discards"]))
@@ -3913,6 +3923,7 @@ fn try_parse_player_trigger_event(
             return Ok(Some(vec![TriggerEvent::CounterPlaced {
                 subject: SubjectRef::Player(player),
                 kind: Some(CounterKind::Energy),
+                by_controller_only: false,
             }]));
         }
         ts.restore(gcp);
@@ -4763,7 +4774,11 @@ fn try_parse_player_trigger_event(
                 if ts.eat_any_word(&["counters", "counter"]) && ts.eat_word("on") {
                     let _ = ts.eat_phrase(&["one", "or", "more"]);
                     let subject = parse_subject_ref(ts)?;
-                    return Ok(Some(vec![TriggerEvent::CounterPlaced { subject, kind }]));
+                    return Ok(Some(vec![TriggerEvent::CounterPlaced {
+                        subject,
+                        kind,
+                        by_controller_only: player == PlayerRef::You,
+                    }]));
                 }
             }
             ts.restore(pcp);

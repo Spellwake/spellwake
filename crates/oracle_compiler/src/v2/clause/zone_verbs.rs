@@ -2215,6 +2215,7 @@ fn parse_zone_verb_frame_inner(
                         to: Box::new(to),
                         kind: CounterKind::Any,
                         count: None,
+                        any_number: false,
                     },
                     Duration::Instant,
                 )],
@@ -2597,12 +2598,14 @@ fn parse_zone_verb_frame_inner(
         if let Some(res) = super::zone_ext::try_parse_move_ext(ts) {
             return res;
         }
-        let count = if ts.eat_word("all") || ts.eat_phrase(&["any", "number", "of"]) {
-            None
+        let (count, any_number) = if ts.eat_phrase(&["any", "number", "of"]) {
+            (None, true)
+        } else if ts.eat_word("all") {
+            (None, false)
         } else if ts.eat_any_word(&["a", "an"]) {
-            Some(ValueExpr::Const(1))
+            (Some(ValueExpr::Const(1)), false)
         } else {
-            Some(parse_value_expr(ts)?)
+            (Some(parse_value_expr(ts)?), false)
         };
         let kind = if ts.eat_any_word(&["counter", "counters"]) {
             CounterKind::Any
@@ -2629,6 +2632,7 @@ fn parse_zone_verb_frame_inner(
                     to: Box::new(to),
                     kind,
                     count,
+                    any_number,
                 },
                 Duration::Instant,
             )],

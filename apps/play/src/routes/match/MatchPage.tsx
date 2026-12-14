@@ -694,14 +694,17 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
       : [],
   );
   useEffect(() => {
-    if (conceding !== "sending" || commandPending) return;
-    if (watching) setConceding("closed");
-    else if (commandError) {
+    if (conceding === "closed") return;
+    if (result || watching) {
+      setConceding("closed");
+      return;
+    }
+    if (conceding === "sending" && !commandPending && commandError) {
       // The confirmation says so itself, in place.
       dismissCommandError();
       setConceding("failed");
     }
-  }, [conceding, commandPending, commandError, watching, dismissCommandError]);
+  }, [conceding, commandPending, commandError, watching, result, dismissCommandError]);
   const shownNames = useMemo(
     () =>
       new Map(
@@ -2113,7 +2116,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         }
       />
       <ConcedeConfirmation
-        open={conceding !== "closed"}
+        open={conceding !== "closed" && !result && !watching}
         pending={conceding === "sending"}
         failed={conceding === "failed"}
         onCancel={() => {

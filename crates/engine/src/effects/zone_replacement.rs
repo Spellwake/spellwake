@@ -2561,11 +2561,23 @@ impl EffectWindow {
                         },
                     );
                 }
+                let enters_as_face_down_creature =
+                    self.face_down_entry_for(object).is_some_and(|kind| {
+                        matches!(
+                            kind,
+                            crate::face_down::FaceDownKind::Manifest
+                                | crate::face_down::FaceDownKind::Cloak
+                                | crate::face_down::FaceDownKind::Morph
+                                | crate::face_down::FaceDownKind::Disguise
+                                | crate::face_down::FaceDownKind::FaceDownCreature
+                        )
+                    });
                 let staying = if restrict_entry
                     && before.card_id().is_some()
-                    && evaluated
+                    && (evaluated
                         .get(object)
                         .is_some_and(ObjectCharacteristics::is_creature)
+                        || enters_as_face_down_creature)
                 {
                     match before.zone() {
                         ObjectZone::Graveyard(_) => Some(PublicZoneDestination::Graveyard),
@@ -3386,6 +3398,33 @@ impl EffectWindow {
             if source.instance.unearth || source.instance.madness {
                 continue;
             }
+            let after_id = moved.iter().find_map(|&(before_id, after_id)| {
+                (before_id == step.application.event.before()).then_some(after_id)
+            });
+            // CR 607.2d: When a permanent's zone-replacement ability replaces a zone
+            // change with exile, link the exiled object to the replacement source
+            // without Banishing-Light leave-battlefield auto-return.
+            if source.instance.created.is_none()
+                && source.definition.replace_with == PublicZoneDestination::Exile
+                && let Some(after_id) = after_id
+                && self
+                    .window
+                    .cards()
+                    .get(after_id)
+                    .is_some_and(|obj| obj.zone() == ObjectZone::Exile)
+            {
+                let list = self
+                    .characteristics
+                    .linked_exiles
+                    .entry(source.instance.source)
+                    .or_default();
+                if !list.contains(&after_id) {
+                    list.push(after_id);
+                }
+                self.characteristics
+                    .linked_exile_no_auto_return
+                    .insert(after_id);
+            }
             let extra =
                 match source.instance.created {
                     Some(CreatedZoneEffect::TemporaryZoneReplacement(rule_id)) => {
@@ -3425,9 +3464,6 @@ impl EffectWindow {
             let Some(extra) = extra else {
                 continue;
             };
-            let after_id = moved.iter().find_map(|&(before_id, after_id)| {
-                (before_id == step.application.event.before()).then_some(after_id)
-            });
             if let Some((kind, count)) = extra.exile_counters
                 && count > 0
                 && let Some(after_id) = after_id

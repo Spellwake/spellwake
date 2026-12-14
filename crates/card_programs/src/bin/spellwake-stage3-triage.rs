@@ -1572,7 +1572,485 @@ fn run_static_ir_lints(
         });
     }
 
+    // Lint 49 (Ratchet: Beseech the Mirror class — ImmediateCast followed by WasCast):
+    // When a spell/ability lets you optionally cast a card via `ImmediateCast` and then tests
+    // "If you don't cast it this way" / "If that card isn't cast", testing `WasCast`
+    // checks whether the resolving spell itself was cast rather than whether `ImmediateCast`
+    // actually cast the inner card.
+    let cast_followed_by_source_was_cast = body_slices.iter().any(|insns| {
+        insns.windows(2).any(|w| {
+            matches!(
+                &w[0],
+                Instruction::StackOp(spec)
+                    if matches!(
+                        spec.op,
+                        spellwake_engine::toolbox::StackOpKind::ImmediateCast(_)
+                    )
+            ) && matches!(
+                &w[1],
+                Instruction::BranchCondition { condition, .. }
+                    if format!("{condition:?}").contains("WasCast")
+            )
+        })
+    });
+    if cast_followed_by_source_was_cast {
+        hits.push(LintHit {
+            bug_tag: "immediate_cast_followed_by_source_was_cast",
+            summary: "StackOp(ImmediateCast) is immediately followed by a BranchCondition testing WasCast instead of the ImmediateCast's bind_succeeded binding.".to_owned(),
+            ir_clue: "ImmediateCast followed by BranchCondition(WasCast)".to_owned(),
+        });
+    }
+
+    // Lint 50 (Ratchet: Yawgmoth's Will / Gaea's Will class — OptionalSequence wrapping PlayPermission):
+    // A duration-scoped `PlayPermission` is already permissive ("you may play ..."); wrapping it
+    // in `OptionalSequence { instructions: 1 }` forces an unnecessary yes/no prompt on resolution.
+    let optional_wraps_play_perm = body_slices.iter().any(|insns| {
+        insns.windows(2).any(|w| {
+            matches!(
+                &w[0],
+                Instruction::OptionalSequence {
+                    instructions: 1,
+                    ..
+                }
+            ) && matches!(
+                &w[1],
+                Instruction::ApplyContinuous(spec)
+                    if matches!(
+                        spec.payload,
+                        spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
+                    )
+            )
+        })
+    });
+    if optional_wraps_play_perm {
+        hits.push(LintHit {
+            bug_tag: "optional_sequence_wrapping_play_permission",
+            summary: "OptionalSequence { instructions: 1 } wraps a duration-scoped PlayPermission, forcing a redundant yes/no prompt on resolution.".to_owned(),
+            ir_clue: "OptionalSequence { instructions: 1 } before ApplyContinuous(PlayPermission)".to_owned(),
+        });
+    }
+
+    // Lint 51 (Ratchet: Valgavoth class — "play/cast cards exiled with ~" missing linked_to_source):
+    // Cards granting static permission to play/cast cards exiled with self must set
+    // `linked_to_source: true` so unrelated cards in exile are not playable.
+    if (oracle_clean_lower.contains("may play cards exiled with")
+        || oracle_clean_lower.contains("may cast spells from among cards exiled with")
+        || oracle_clean_lower
+            .contains("may play lands and cast spells from among cards exiled with"))
+        && !oracle_clean_lower.contains("counter on it")
+        && !oracle_clean_lower.contains("counters on them")
+    {
+        let exile_perm_unlinked = program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                        permission:
+                            spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                        ..
+                    } if spec
+                        .zones
+                        .contains(&spellwake_engine::characteristics::CastPermissionZone::Exile)
+                        && !spec.linked_to_source
+                )
+            });
+        if exile_perm_unlinked {
+            hits.push(LintHit {
+                bug_tag: "exiled_with_self_missing_linked_to_source",
+                summary: "Static exile cast/play permission for 'cards exiled with ~' has linked_to_source: false, allowing unrelated cards in exile to be played.".to_owned(),
+                ir_clue: "ZoneCastExt { zones: [Exile], linked_to_source: false }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 52 (Ratchet: The Darkness Crystal class — targeting "card exiled with ~" in wrong zone):
+    // Targeting a card exiled with self must use `TargetZone::Exile`, never Battlefield or Graveyard.
+    if oracle_clean_lower.contains("target creature card exiled with")
+        || oracle_clean_lower.contains("target card exiled with")
+        || oracle_clean_lower.contains("target nonland card exiled with")
+        || oracle_clean_lower.contains("target permanent card exiled with")
+    {
+        let all_bodies = program
+            .activated
+            .iter()
+            .map(|a| &a.body)
+            .chain(program.triggered.iter().map(|t| &t.body))
+            .chain(match &program.kind {
+                spellwake_engine::program::ProgramKind::Spell(s) => Some(&s.body),
+                _ => None,
+            });
+        let wrong_exile_target = all_bodies.into_iter().any(|body| {
+            let tdbg = format!("{:?}", body.target);
+            (tdbg.contains("EXILED_WITH_SELF") || tdbg.contains("LinkedExile"))
+                && !tdbg.contains("zone: Exile")
+                && (tdbg.contains("zone: Battlefield") || tdbg.contains("Graveyard"))
+        });
+        if wrong_exile_target {
+            hits.push(LintHit {
+                bug_tag: "exiled_with_self_target_wrong_zone",
+                summary: "Target for 'card exiled with ~' lowered to Battlefield/Graveyard instead of TargetZone::Exile.".to_owned(),
+                ir_clue: "BodyTarget with EXILED_WITH_SELF/LinkedExile in non-Exile zone".to_owned(),
+            });
+        }
+    }
+
+    // Lint 53 (Ratchet: Leyline of the Void / Dauthi Voidwalker / Valgavoth class):
+    // "If a card would be put into ... graveyard from anywhere, exile it instead" applies only to
+    // cards (`ZoneObjectKind::Card`), NOT tokens (`Either`), so creature tokens still trigger dies.
+    if (oracle_clean_lower.contains("if a card would be put into")
+        || oracle_clean_lower.contains("if a card you don't own would be put into")
+        || oracle_clean_lower.contains("if a card an opponent owns would be put into"))
+        && oracle_clean_lower.contains("graveyard")
+        && oracle_clean_lower.contains("exile it instead")
+        && !oracle_clean_lower.contains("card or token")
+    {
+        let card_gy_uses_either = program.zone_replacements.iter().any(|zr| {
+            zr.destination == spellwake_engine::program::PublicZoneDestination::Graveyard
+                && zr.replace_with == spellwake_engine::program::PublicZoneDestination::Exile
+                && zr.objects == spellwake_engine::program::ZoneObjectKind::Either
+        });
+        if card_gy_uses_either {
+            hits.push(LintHit {
+                bug_tag: "zone_replacement_card_uses_either",
+                summary: "Graveyard-to-exile replacement says 'If a card would be put into a graveyard' but lowered with objects: Either instead of Card (incorrectly exiling tokens).".to_owned(),
+                ir_clue: "ZoneReplacementAbility { objects: Either } for 'if a card'".to_owned(),
+            });
+        }
+    }
+
+    // Lint 54 (Ratchet: Lathril, Blade of the Elves class — `{T}, Tap N untapped <X>` missing exclude_source):
+    // When an activated ability requires both `{T}` and tapping N untapped permanents, tapping the
+    // source itself must not double-count toward the N permanents (`exclude_source: true`).
+    let tap_self_and_others_missing_exclude = program.activated.iter().any(|ab| {
+        matches!(
+            ab.source_cost,
+            spellwake_engine::activated::SourceCost::TapPermanents {
+                tap_source: true,
+                exclude_source: false,
+                ..
+            }
+        )
+    });
+    if tap_self_and_others_missing_exclude {
+        hits.push(LintHit {
+            bug_tag: "tap_permanents_tap_source_missing_exclude_source",
+            summary: "Activated ability costs both {T} and TapPermanents, but TapPermanents has exclude_source: false (allowing the source to double-count for both).".to_owned(),
+            ir_clue: "cost.tap: true with SourceCost::TapPermanents { exclude_source: false }".to_owned(),
+        });
+    }
+
+    // Lint 55 (Ratchet: Utopia Sprawl class — Aura "Whenever enchanted <X> is tapped for mana" missing attached_host):
+    let is_aura = card
+        .faces
+        .iter()
+        .filter_map(|f| f.type_line.as_deref())
+        .any(|tl| tl.to_ascii_lowercase().contains("aura"));
+    if is_aura
+        && oracle_clean_lower.contains("whenever enchanted ")
+        && oracle_clean_lower.contains("is tapped for mana")
+    {
+        let bad_aura_mana_trig = program.triggered.iter().any(|t| match &t.condition.event {
+            spellwake_engine::program::TriggerEvent::PlayerAction {
+                action:
+                    spellwake_engine::program::PlayerTriggerAction::PermanentTappedForMana(filter),
+                ..
+            }
+            | spellwake_engine::program::TriggerEvent::ScopedPlayerAction {
+                action:
+                    spellwake_engine::program::PlayerTriggerAction::PermanentTappedForMana(filter),
+                ..
+            } => {
+                let fdbg = format!("{filter:?}");
+                !fdbg.contains("AttachedToSelf")
+                    && !fdbg.contains("AttachedToSource")
+                    && !fdbg.contains("attached_host: Some(")
+            }
+            _ => false,
+        });
+        if bad_aura_mana_trig {
+            hits.push(LintHit {
+                bug_tag: "permanent_tapped_for_mana_aura_missing_attached",
+                summary: "Aura trigger 'Whenever enchanted <X> is tapped for mana' lowered PermanentTappedForMana without an attached_host / AttachedToSelf filter.".to_owned(),
+                ir_clue: "PermanentTappedForMana missing AttachedToSelf on Aura".to_owned(),
+            });
+        }
+    }
+
+    // Lint 56 (Ratchet: Valgavoth class — Ward multi-permanent sacrifice missing require_exact_min):
+    if oracle_clean_lower.contains("ward—sacrifice ")
+        && !oracle_clean_lower.contains("ward—sacrifice a ")
+        && !oracle_clean_lower.contains("ward—sacrifice an ")
+        && !oracle_clean_lower.contains("ward—sacrifice one ")
+        && dbg.contains("require_exact_min: false")
+    {
+        let ward_bad_sac = program.triggered.iter().any(|t| {
+            let ev_dbg = format!("{:?}", t.condition.event);
+            let body_dbg = format!("{:?}", t.body.instructions);
+            ev_dbg.contains("BecomesTarget")
+                && body_dbg.contains("require_exact_min: false")
+                && body_dbg.contains("semantics: Sacrifice")
+        });
+        if ward_bad_sac {
+            hits.push(LintHit {
+                bug_tag: "ward_multi_sacrifice_missing_require_exact_min",
+                summary: "Ward with multi-permanent sacrifice lowered with require_exact_min: false, allowing opponents to pay Ward by sacrificing fewer permanents than required.".to_owned(),
+                ir_clue: "Ward sacrifice prompt with require_exact_min: false".to_owned(),
+            });
+        }
+    }
+
+    // Lint 57 (Ratchet: Terrasymbiosis / Exemplar of Light class):
+    // "Whenever you put one or more ... counters on" must set `by_controller_only: true`.
+    if (oracle_clean_lower.contains("whenever you put one or more")
+        || oracle_clean_lower.contains("whenever you put a "))
+        && oracle_clean_lower.contains("counter")
+    {
+        let bad_counter_trig = program.triggered.iter().any(|t| {
+            matches!(
+                &t.condition.event,
+                spellwake_engine::program::TriggerEvent::CountersChanged {
+                    kind: spellwake_engine::program::CounterTriggerKind::PlusOnePlaced {
+                        by_controller_only: false,
+                    },
+                    ..
+                }
+            )
+        });
+        if bad_counter_trig {
+            hits.push(LintHit {
+                bug_tag: "counters_changed_you_put_missing_by_controller_only",
+                summary: "Trigger says 'Whenever you put ... counter(s)' but lowered CountersChanged with by_controller_only: false.".to_owned(),
+                ir_clue: "CountersChanged { kind: PlusOnePlaced { by_controller_only: false } }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 58 (Ratchet: Six class — "nonland permanent cards" in graveyard/exile with empty any_types):
+    if oracle_clean_lower.contains("nonland permanent cards") {
+        let nonland_perm_allows_instants = program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                    permission,
+                    ..
+                } = ab
+                else {
+                    return false;
+                };
+                let sel = match permission {
+                    spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec) => {
+                        &spec.filter
+                    }
+                    spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
+                        filter,
+                        ..
+                    } => filter,
+                    _ => return false,
+                };
+                let clause_is_untyped_nonland = |c: &spellwake_engine::program::ObjectClause| {
+                    c.any_types == spellwake_engine::program::CardTypeMask::EMPTY
+                        && c.required_types == spellwake_engine::program::CardTypeMask::EMPTY
+                        && c.forbidden_types
+                            .intersects(spellwake_engine::program::CardTypeMask::LAND)
+                };
+                match sel.as_ref() {
+                    spellwake_engine::program::ObjectFilter::Clause(c) => {
+                        clause_is_untyped_nonland(c)
+                    }
+                    spellwake_engine::program::ObjectFilter::Either(a, b) => {
+                        clause_is_untyped_nonland(a) || clause_is_untyped_nonland(b)
+                    }
+                    spellwake_engine::program::ObjectFilter::AnyOf { clauses, len } => clauses
+                        .iter()
+                        .take(usize::from(*len))
+                        .any(clause_is_untyped_nonland),
+                }
+            });
+        if nonland_perm_allows_instants {
+            hits.push(LintHit {
+                bug_tag: "nonland_permanent_selector_empty_any_types",
+                summary: "Non-battlefield 'nonland permanent cards' cast permission lowered with empty any_types and forbidden Land, erroneously allowing instants and sorceries.".to_owned(),
+                ir_clue: "CastPermission PermanentSelector { any_types: {}, forbidden_types: {Land} }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 59 (Ratchet: Karn / Tezzeret CR 205.1b class — "becomes an artifact creature" drops prior types):
+    if oracle_clean_lower.contains("becomes an artifact creature")
+        && !oracle_clean_lower.contains("loses all other card types")
+        && !oracle_clean_lower.contains("and is no longer")
+    {
+        let bad_cr205_1b = body_slices.iter().any(|insns| {
+            insns.iter().any(|ins| {
+                if let Instruction::ApplyContinuous(spec) = ins
+                    && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) =
+                        &spec.payload
+                {
+                    parts.0.iter().any(|p| {
+                        let base = match p {
+                            spellwake_engine::characteristics::ResolvedPartSpec::Type(t)
+                            | spellwake_engine::characteristics::ResolvedPartSpec::TypeWithSubtypes {
+                                base: t,
+                                ..
+                            } => t,
+                            _ => return false,
+                        };
+                        matches!(
+                            &base.types,
+                            spellwake_engine::characteristics::TypeOperation::Set(types)
+                                if types.contains(&spellwake_engine::program::CardType::Artifact)
+                                    && types.contains(&spellwake_engine::program::CardType::Creature)
+                        )
+                    })
+                } else {
+                    false
+                }
+            })
+        });
+        if bad_cr205_1b {
+            hits.push(LintHit {
+                bug_tag: "artifact_creature_set_type_violates_cr205_1b",
+                summary: "'becomes an artifact creature' lowered with TypeOperation::Set({Artifact, Creature}), violating CR 205.1b (artifact creatures retain prior types and subtypes like Land).".to_owned(),
+                ir_clue: "TypeOperation::Set({Artifact, Creature}) on 'becomes an artifact creature'".to_owned(),
+            });
+        }
+    }
+
+    // Lint 60 (Ratchet: Necropotence class — face-down exile leaks viewer: Some(Controller) without look/play text):
+    if oracle_clean_lower.contains("exile")
+        && oracle_clean_lower.contains("face down")
+        && !oracle_clean_lower.contains("look at")
+        && !oracle_clean_lower.contains("may look")
+        && !oracle_clean_lower.contains("you may play")
+        && !oracle_clean_lower.contains("you may cast")
+        && !oracle_clean_lower.contains("plot")
+        && !oracle_clean_lower.contains("foretell")
+        && !oracle_clean_lower.contains("hideaway")
+    {
+        let leaked_viewer = body_slices.iter().any(|insns| {
+            insns.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::Exile {
+                                face_down: true,
+                                viewer: Some(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller
+                                    )
+                                ),
+                                ..
+                            }
+                        )
+                )
+            })
+        });
+        if leaked_viewer {
+            hits.push(LintHit {
+                bug_tag: "face_down_exile_viewer_without_look_permission",
+                summary: "Face-down exile sets viewer: Some(Resolving(Controller)) despite Oracle text granting no permission to look at or play the exiled card.".to_owned(),
+                ir_clue: "ZoneDest::Exile { face_down: true, viewer: Some(Resolving(Controller)) }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 61 (Ratchet: Oko, Thief of Crowns CR 611.2a class — "loses all abilities and becomes" without duration lowered as UntilEndOfTurn):
+    if oracle_clean_lower.contains("loses all abilities and becomes")
+        && !oracle_clean_lower.contains("until end of turn")
+        && !oracle_clean_lower.contains("until your next turn")
+        && !oracle_clean_lower.contains("for as long as")
+        && !oracle_clean_lower.contains("this turn")
+    {
+        let wrong_eot = body_slices.iter().any(|insns| {
+            insns.iter().any(|ins| {
+                if let Instruction::ApplyContinuous(spec) = ins
+                    && matches!(
+                        spec.duration,
+                        spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
+                    )
+                    && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) =
+                        &spec.payload
+                {
+                    parts.0.iter().any(|p| {
+                        matches!(
+                            p,
+                            spellwake_engine::characteristics::ResolvedPartSpec::Abilities(
+                                spellwake_engine::characteristics::AbilityChange {
+                                    removal: Some(
+                                        spellwake_engine::characteristics::AbilityRemoval::All
+                                    ),
+                                    ..
+                                }
+                            )
+                        )
+                    })
+                } else {
+                    false
+                }
+            })
+        });
+        if wrong_eot {
+            hits.push(LintHit {
+                bug_tag: "loses_all_abilities_without_eot_has_eot_duration",
+                summary: "'loses all abilities and becomes' with no stated duration lowered with UntilEndOfTurn instead of CR 611.2a Permanent/NoStatedDuration.".to_owned(),
+                ir_clue: "AbilityRemoval::All with ResolvedDuration::UntilEndOfTurn without duration text".to_owned(),
+            });
+        }
+    }
+
+    // Lint 62 (Ratchet: Emrakul, the Promised End CR 500.7 class — ControlPlayerTurn + delayed EndStep TakeExtraTurn):
+    let emrakul_delayed_extra_turn = body_slices.iter().any(|insns| {
+        let mut has_ctrl_no_extra = false;
+        let mut has_delayed_extra = false;
+        for ins in *insns {
+            if let Instruction::MutatePlayer(spec) = ins
+                && matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                        spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
+                            scope: spellwake_engine::toolbox::TurnControlScope::NextTurn,
+                            extra_turn_after: false,
+                            ..
+                        }
+                    )
+                )
+            {
+                has_ctrl_no_extra = true;
+            }
+            if let Instruction::ScheduleDelayedStepTrigger { body, .. } = ins
+                && format!("{:?}", body.instructions).contains("TakeExtraTurn")
+            {
+                has_delayed_extra = true;
+            }
+        }
+        has_ctrl_no_extra && has_delayed_extra
+    });
+    if emrakul_delayed_extra_turn {
+        hits.push(LintHit {
+            bug_tag: "control_next_turn_extra_turn_uses_delayed_trigger",
+            summary: "ControlPlayerTurn(NextTurn) followed by ScheduleDelayedStepTrigger(TakeExtraTurn) instead of extra_turn_after: true (CR 500.7).".to_owned(),
+            ir_clue: "ControlPlayerTurn { extra_turn_after: false } + ScheduleDelayedStepTrigger(TakeExtraTurn)".to_owned(),
+        });
+    }
+
     hits
+}
+
+#[derive(Serialize)]
+struct IrDumpEntry {
+    oracle_id: String,
+    name: String,
+    tier: ComplexityTier,
+    formats: Vec<String>,
+    faces: Vec<ManifestFace>,
+    ir_debug: String,
 }
 
 fn run_triage(
@@ -1580,6 +2058,7 @@ fn run_triage(
     vocab_path: &Path,
     out_dir: &Path,
     filter: BucketFilter,
+    dump_ir: bool,
 ) -> Result<ExitCode, String> {
     let started = Instant::now();
     let vocabulary = load_creature_vocabulary(vocab_path)?;
@@ -1682,6 +2161,7 @@ fn run_triage(
     let manifest_path = out_dir.join("manifest.jsonl");
     let static_bugs_path = out_dir.join("static-bugs.jsonl");
     let summary_path = out_dir.join("triage-summary.json");
+    let ir_dump_path = out_dir.join("ir-dump.jsonl");
 
     let mut manifest_writer = BufWriter::new(
         File::create(&manifest_path)
@@ -1691,6 +2171,13 @@ fn run_triage(
         File::create(&static_bugs_path)
             .map_err(|e| format!("failed to create {}: {e}", static_bugs_path.display()))?,
     );
+    let mut ir_dump_writer = if dump_ir {
+        Some(BufWriter::new(File::create(&ir_dump_path).map_err(
+            |e| format!("failed to create {}: {e}", ir_dump_path.display()),
+        )?))
+    } else {
+        None
+    };
 
     let mut summary = TriageSummary {
         compiler_revision: SUPPORT_COMPILER_REVISION.to_owned(),
@@ -1714,12 +2201,16 @@ fn run_triage(
             compile_card_program_for_audit(card, &inventory, &vocabulary, &mut nonland_names);
 
         let mut static_lints: BTreeSet<String> = BTreeSet::new();
+        let mut ir_dbg_for_dump: Option<String> = None;
         let (stage2_ok, stage2_error, tier, lint_hits) = match compile_res {
             Ok(program) => {
                 summary.stage2_ok += 1;
                 let dbg = format!("{program:?}");
                 let tier = classify_complexity(card, Some(&dbg));
                 let hits = run_static_ir_lints(card, &program, &dbg, &vocabulary);
+                if dump_ir {
+                    ir_dbg_for_dump = Some(dbg);
+                }
                 (true, None, tier, hits)
             }
             Err(err_str) => {
@@ -1774,6 +2265,33 @@ fn run_triage(
                 .map_err(|e| format!("failed to write newline: {e}"))?;
         }
 
+        let manifest_faces: Vec<ManifestFace> = card
+            .faces
+            .iter()
+            .map(|f| ManifestFace {
+                name: f.name.clone(),
+                mana_cost: f.mana_cost.clone(),
+                type_line: f.type_line.clone(),
+                power: f.power.clone(),
+                toughness: f.toughness.clone(),
+                oracle_text: f.oracle_text.clone(),
+            })
+            .collect();
+        if let (Some(writer), Some(ir_debug)) = (&mut ir_dump_writer, ir_dbg_for_dump) {
+            let dump_rec = IrDumpEntry {
+                oracle_id: oracle_id.clone(),
+                name: card.name.clone(),
+                tier,
+                formats: formats.clone(),
+                faces: manifest_faces.clone(),
+                ir_debug,
+            };
+            serde_json::to_writer(&mut *writer, &dump_rec)
+                .map_err(|e| format!("failed to write ir dump entry: {e}"))?;
+            writer
+                .write_all(b"\n")
+                .map_err(|e| format!("failed to write newline: {e}"))?;
+        }
         let entry = ManifestEntry {
             oracle_id,
             name: card.name.clone(),
@@ -1785,18 +2303,7 @@ fn run_triage(
             stage2_ok,
             stage2_error,
             static_lints: static_lints.into_iter().collect(),
-            faces: card
-                .faces
-                .iter()
-                .map(|f| ManifestFace {
-                    name: f.name.clone(),
-                    mana_cost: f.mana_cost.clone(),
-                    type_line: f.type_line.clone(),
-                    power: f.power.clone(),
-                    toughness: f.toughness.clone(),
-                    oracle_text: f.oracle_text.clone(),
-                })
-                .collect(),
+            faces: manifest_faces,
         };
         serde_json::to_writer(&mut manifest_writer, &entry)
             .map_err(|e| format!("failed to write manifest entry: {e}"))?;
@@ -1811,6 +2318,11 @@ fn run_triage(
     static_bugs_writer
         .flush()
         .map_err(|e| format!("failed to flush static bugs: {e}"))?;
+    if let Some(writer) = &mut ir_dump_writer {
+        writer
+            .flush()
+            .map_err(|e| format!("failed to flush ir dump: {e}"))?;
+    }
 
     summary.elapsed_secs = started.elapsed().as_secs_f64();
     let summary_json = serde_json::to_string_pretty(&summary)
@@ -1822,11 +2334,12 @@ fn run_triage(
     Ok(ExitCode::SUCCESS)
 }
 
-fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter), String> {
+fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter, bool), String> {
     let mut snapshot: Option<PathBuf> = None;
     let mut vocab: Option<PathBuf> = None;
     let mut out_dir = PathBuf::from("work/stage3-audit");
     let mut filter = BucketFilter::CollectibleOnly;
+    let mut dump_ir = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -1864,9 +2377,12 @@ fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter), String> {
                     }
                 };
             }
+            "--dump-ir" => {
+                dump_ir = true;
+            }
             "-h" | "--help" => {
                 eprintln!(
-                    "Usage: spellwake-stage3-triage --snapshot <cards.jsonl[.gz]> --vocab <vocab.json> [--out-dir work/stage3-audit] [--bucket collectible|engine|in-game-only]"
+                    "Usage: spellwake-stage3-triage --snapshot <cards.jsonl[.gz]> --vocab <vocab.json> [--out-dir work/stage3-audit] [--bucket collectible|engine|in-game-only] [--dump-ir]"
                 );
                 std::process::exit(0);
             }
@@ -1876,11 +2392,11 @@ fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter), String> {
 
     let snapshot = snapshot.ok_or_else(|| "--snapshot is required".to_owned())?;
     let vocab = vocab.ok_or_else(|| "--vocab is required".to_owned())?;
-    Ok((snapshot, vocab, out_dir, filter))
+    Ok((snapshot, vocab, out_dir, filter, dump_ir))
 }
 
 fn main() -> ExitCode {
-    let (snapshot, vocab, out_dir, filter) = match parse_args() {
+    let (snapshot, vocab, out_dir, filter, dump_ir) = match parse_args() {
         Ok(parsed) => parsed,
         Err(err) => {
             eprintln!("error: {err}");
@@ -1893,7 +2409,7 @@ fn main() -> ExitCode {
     let handle = std::thread::Builder::new()
         .name("stage3-triage".to_owned())
         .stack_size(64 * 1024 * 1024)
-        .spawn(move || run_triage(&snapshot, &vocab, &out_dir, filter));
+        .spawn(move || run_triage(&snapshot, &vocab, &out_dir, filter, dump_ir));
 
     match handle {
         Ok(join) => match join.join() {

@@ -626,6 +626,25 @@ impl EffectWindow {
                     .escape_exiled_creature_keywords
                     .insert(movement.after.id(), escape_kws);
             }
+            if let Some(delve_exiled) = self
+                .characteristics
+                .linked_exiles
+                .remove(&movement.before.id())
+            {
+                let linked = self
+                    .characteristics
+                    .linked_exiles
+                    .entry(movement.after.id())
+                    .or_default();
+                for exiled_id in delve_exiled {
+                    if !linked.contains(&exiled_id) {
+                        linked.push(exiled_id);
+                    }
+                    self.characteristics
+                        .linked_exile_no_auto_return
+                        .insert(exiled_id);
+                }
+            }
             let mut summary = entry.cast_summary().clone();
             if summary.chosen_x.is_none() {
                 summary.chosen_x = entry.chosen_x().cloned();
@@ -4878,12 +4897,15 @@ impl EffectWindow {
                             .played_from_exile_this_turn
                             .insert(ctrl);
                     }
+                    let cast_seq = self.characteristics.next_cast_seq_this_turn;
+                    self.characteristics.next_cast_seq_this_turn = cast_seq.saturating_add(1);
                     self.characteristics
                         .cast_spells_this_turn
                         .entry(ctrl)
                         .or_default()
                         .push(crate::characteristics::CastSpellTurnRecord {
                             object: cast.spell().object.id(),
+                            cast_seq,
                             card: cast.spell().object.card_id(),
                             name: cast
                                 .spell()
@@ -7073,21 +7095,19 @@ impl EffectWindow {
                 let destination = destinations
                     .get(id)?
                     .physical(Some(origin.entry_controller(card)))?;
-                (!matches!(
-                    (origin, destination),
-                    (LinkedReturnOrigin::Hand { .. }, ObjectDestination::Hand)
+                let same_zone = matches!(
+                    (card.zone(), destination),
+                    (ObjectZone::Hand(_), ObjectDestination::Hand)
+                        | (ObjectZone::Exile, ObjectDestination::Exile)
+                        | (ObjectZone::Graveyard(_), ObjectDestination::Graveyard)
                         | (
-                            LinkedReturnOrigin::Exile
-                                | LinkedReturnOrigin::ExileWithCounters { .. }
-                                | LinkedReturnOrigin::ChosenExile { .. },
-                            ObjectDestination::Exile
+                            ObjectZone::Library(_),
+                            ObjectDestination::LibraryTop
+                                | ObjectDestination::LibraryBottom
+                                | ObjectDestination::LibraryFromTop(_)
                         )
-                        | (
-                            LinkedReturnOrigin::Graveyard { .. },
-                            ObjectDestination::Graveyard
-                        )
-                ))
-                .then_some((*id, destination))
+                );
+                (!same_zone).then_some((*id, destination))
             })
             .collect::<Vec<_>>();
         let apnap = self.window.apnap_players()?.collect::<Vec<_>>();

@@ -1314,6 +1314,23 @@ fn try_fold_reflexive_if_previous(
                 .predicates
                 .iter()
                 .any(|p| matches!(p, crate::v2::ir::FilterPredicate::AffectedByPriorAction(_)))
+        )
+        || matches!(
+            effs.as_slice(),
+            [Effect::BranchCondition {
+                condition: crate::v2::ir::ConditionExpr::SubjectMatches { subject, .. },
+                else_body,
+                ..
+            }] if else_body.is_empty()
+                && matches!(
+                    subject.as_ref(),
+                    SubjectRef::Anaphora(
+                        crate::v2::ir::AnaphoraRef::SacrificedObject
+                            | crate::v2::ir::AnaphoraRef::ExiledObject
+                            | crate::v2::ir::AnaphoraRef::TheExiledCard
+                            | crate::v2::ir::AnaphoraRef::DiscardedObject,
+                    )
+                )
         );
     if !is_foldable {
         return Err(effs);

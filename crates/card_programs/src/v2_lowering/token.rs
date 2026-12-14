@@ -732,9 +732,19 @@ fn lower_token_combat_scope(
             _ => Ok(None),
         };
     }
-    Ok(modifiers
-        .attacking
-        .then_some(AttackingDefenderScope::AnyLegal))
+    if !modifiers.attacking {
+        return Ok(None);
+    }
+    if let Some((def_player, or_pw)) = modifiers.attacking_defender
+        && let Ok(rp) = atoms::lower_resolving_player(def_player, acc, ctx)
+    {
+        return Ok(Some(if or_pw {
+            AttackingDefenderScope::PlayerOrTheirPlaneswalker(rp)
+        } else {
+            AttackingDefenderScope::Player(rp)
+        }));
+    }
+    Ok(Some(AttackingDefenderScope::AnyLegal))
 }
 
 fn lower_predefined_token_creation(

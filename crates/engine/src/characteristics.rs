@@ -178,6 +178,9 @@ pub struct DungeonProgress {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CastSpellTurnRecord {
     pub(crate) object: ObjectId,
+    /// Turn-local monotonic sequence number so `SpellsCastBeforeTriggerMatchingThisTurn`
+    /// accurately orders spells across all seats (not just the triggering spell's caster).
+    pub(crate) cast_seq: u32,
     pub(crate) card: Option<CardId>,
     pub(crate) name: Option<crate::program::ExactNameKey>,
     pub(crate) types: crate::program::CardTypeMask,
@@ -527,6 +530,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames,
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
+    pub(crate) ability_resolutions_by_trigger_this_turn:
+        BTreeMap<(ObjectId, crate::program::TriggeredAbilityId), u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
     pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
     /// Players dealt combat damage since their last turn ended (cleared for a player when their turn ends).
@@ -545,6 +550,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) object_damage_taken_this_turn: BTreeMap<ObjectId, RulesInteger>,
     /// Filtered spell-cast history per seat this turn (cleared at turn start).
     pub(crate) cast_spells_this_turn: BTreeMap<SeatId, Vec<CastSpellTurnRecord>>,
+    /// Turn-local monotonic spell-cast sequence counter (reset at turn start).
+    pub(crate) next_cast_seq_this_turn: u32,
     /// Players who activated an ability of a card in a graveyard this turn.
     pub(crate) activated_graveyard_ability_this_turn: BTreeSet<SeatId>,
     /// Life lost by each seat during the previous turn (rotated on turn start).
@@ -1190,6 +1197,7 @@ impl Default for CharacteristicState {
             nonlegendary_creature_card_names: spellwake_contracts::names::ObjectNames::nameless(),
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
+            ability_resolutions_by_trigger_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_since_last_turn: BTreeSet::new(),
@@ -1199,6 +1207,7 @@ impl Default for CharacteristicState {
             players_turned_face_up_this_turn: BTreeSet::new(),
             commander_casts_by_seat: BTreeMap::new(),
             cast_spells_this_turn: BTreeMap::new(),
+            next_cast_seq_this_turn: 0,
             activated_graveyard_ability_this_turn: BTreeSet::new(),
             life_lost_last_turn: BTreeMap::new(),
             spells_cast_last_turn: BTreeMap::new(),
@@ -3519,6 +3528,7 @@ impl CharacteristicState {
             self.starting_player_seat = Some(active);
         }
         self.spells_cast_with_mana_trait_this_turn.clear();
+        self.next_cast_seq_this_turn = 0;
         self.foretold_this_turn.clear();
         self.rotate_last_turn_history();
         self.clear_extra_turn_history();

@@ -2808,7 +2808,27 @@ impl EffectWindow {
             let emit_count = self
                 .resolution_cursor()
                 .and_then(|c| c.results.last_singular_token_reflexive_count)
-                .filter(|&(tok_idx, _)| tok_idx < index && index <= tok_idx + 2)
+                .filter(|&(tok_idx, _)| {
+                    if tok_idx >= index {
+                        return false;
+                    }
+                    let between_are_guards = self
+                        .payloads
+                        .get(&entry.id())
+                        .and_then(StackPayload::instructions)
+                        .and_then(|insns| insns.get(tok_idx + 1..index))
+                        .is_some_and(|between| {
+                            between.iter().all(|ins| {
+                                matches!(
+                                    ins,
+                                    Instruction::BranchCondition { .. }
+                                        | Instruction::SetObjectTag { .. }
+                                        | Instruction::BindEnv { .. }
+                                )
+                            })
+                        });
+                    between_are_guards || index <= tok_idx + 2
+                })
                 .map_or(1, |(_, count)| count);
             if emit_count > 0 {
                 self.emit_from(

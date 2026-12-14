@@ -3012,6 +3012,7 @@ impl EffectWindow {
             PlayerMutation::TurnFlow(TurnFlowOp::ControlPlayerTurn {
                 controller: ctrl_sel,
                 scope,
+                extra_turn_after,
             }) => {
                 let ctrl_seats = self.eval_player_selector_at(
                     controller,
@@ -3024,8 +3025,12 @@ impl EffectWindow {
                     crate::toolbox::TurnControlScope::NextTurn
                     | crate::toolbox::TurnControlScope::NextCombatPhase => {
                         for target_seat in seats {
-                            self.pending_turn_controls
-                                .push((target_seat, ctrl_seat, *scope));
+                            self.pending_turn_controls.push((
+                                target_seat,
+                                ctrl_seat,
+                                *scope,
+                                *extra_turn_after,
+                            ));
                         }
                     }
                     crate::toolbox::TurnControlScope::UntilSourceFinishesResolving => {

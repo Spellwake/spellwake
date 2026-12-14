@@ -94,6 +94,103 @@ impl AdmissionManifest {
         self.release_id
     }
 
+    pub(crate) fn legality_revision_id(&self) -> Uuid {
+        self.legality_revision_id
+    }
+
+    /// Player-created single games require a scoped, noncompetitive BO1 profile.
+    /// Command-zone variants cannot be opened by the constructed engine yet.
+    pub(crate) fn single_match_profile(
+        &self,
+        key: &str,
+        mode: PlayMode,
+        has_ai: bool,
+    ) -> Option<Uuid> {
+        if !is_1v1_constructed_format(key) || is_command_zone_1v1_format(key) {
+            return None;
+        }
+        self.profiles.iter().find_map(|profile| {
+            let policy = profile.table_policy.as_ref()?;
+            (profile.format_key == key
+                && policy.mode == mode
+                && !policy.competitive
+                && policy.structure == crate::rooms::configuration::MatchStructure::Bo1
+                && policy.ai_seats == has_ai.then_some(1))
+            .then_some(profile.profile_id)
+        })
+    }
+
+    /// Prepare `start_room_match` qualification & seat deck inputs for a non-Commander
+    /// tournament pairing whose backing room is already in `countdown` with all seats ready.
+    pub(crate) fn prepare_event_start(
+        &self,
+        repo: &NativePreparationRepository,
+        programs: &NativeProgramSource,
+        observation: &preparation_source::NativeRoomSource,
+    ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
+    {
+        let t = observation.terms();
+        let Some(p) = self.bound_profile(repo, t.room.format_id, &t.profile, &t.release)? else {
+            return Ok(None);
+        };
+        if t.room.state != "countdown"
+            || t.slots.len() < 2
+            || t.slots.iter().any(|slot| !slot.ready)
+        {
+            return Ok(None);
+        }
+        if p.table_policy.as_ref().is_some_and(|table| {
+            let ai = t
+                .slots
+                .iter()
+                .filter(|s| s.controller_kind == crate::match_history::ControllerKind::Ai)
+                .count();
+            table
+                .ai_seats
+                .is_some_and(|expected| ai != usize::from(expected))
+                || table.mode != t.room.mode
+                || table.structure != t.room.structure
+                || table.competitive != t.room.competitive
+                || t.slots
+                    .iter()
+                    .any(|slot| !table.controllers.contains(&slot.controller_kind))
+        }) {
+            return Ok(None);
+        }
+        if !t
+            .slots
+            .iter()
+            .all(|s| s.entries.as_deref().is_some_and(|e| self.check_entries(e)))
+        {
+            return Ok(None);
+        }
+        let Ok(qualification_ref) = programs.constructed_room_reference(observation, &p.format_key)
+        else {
+            return Ok(None);
+        };
+        let mut inputs = Vec::with_capacity(t.slots.len());
+        for slot in &t.slots {
+            let Some(revision_id) = slot.selected_revision_id else {
+                return Ok(None);
+            };
+            let snap_digest = digest(
+                format!(
+                    "spellwake-event-deck-snapshot-v1/{}/{}/{}",
+                    observation.source_hash(),
+                    slot.slot_id,
+                    revision_id
+                )
+                .as_bytes(),
+            );
+            inputs.push(serde_json::json!({
+                "slotId": slot.slot_id,
+                "revisionId": revision_id,
+                "snapshotRef": snap_digest.as_str(),
+            }));
+        }
+        Ok(Some((qualification_ref, serde_json::Value::Array(inputs))))
+    }
+
     pub(crate) fn from_env() -> Result<Option<Self>, ActorError> {
         let file = std::env::var_os("SPELLWAKE_NATIVE_ADMISSION_MANIFEST");
         let pin = std::env::var_os("SPELLWAKE_NATIVE_ADMISSION_MANIFEST_SHA256");
@@ -598,7 +695,48 @@ mod tests {
             let bytes = serde_json::to_vec(document).unwrap();
             AdmissionManifest::verified(&bytes, digest(&bytes).as_str())
         };
-        assert_eq!(verify(&document).unwrap().profiles.len(), 7);
+        let manifest = verify(&document).unwrap();
+        assert_eq!(manifest.profiles.len(), 7);
+        assert!(
+            manifest
+                .single_match_profile("standard", PlayMode::Open, false)
+                .is_some()
+        );
+        assert!(
+            manifest
+                .single_match_profile("standard", PlayMode::Collection, false)
+                .is_none()
+        );
+        assert!(
+            manifest
+                .single_match_profile("standard", PlayMode::Open, true)
+                .is_none()
+        );
+        assert!(
+            manifest
+                .single_match_profile("draft", PlayMode::Open, false)
+                .is_none()
+        );
+        let mut bot = document.clone();
+        bot["profiles"][0]["tablePolicy"] = json!({"mode":"collection","structure":"bo1","competitive":false,"controllers":["human","ai"],"aiSeats":1});
+        let manifest = verify(&bot).unwrap();
+        assert!(
+            manifest
+                .single_match_profile("standard", PlayMode::Collection, true)
+                .is_some()
+        );
+        assert!(
+            manifest
+                .single_match_profile("standard", PlayMode::Collection, false)
+                .is_none()
+        );
+        bot["profiles"][0]["tablePolicy"]["competitive"] = json!(true);
+        assert!(
+            verify(&bot)
+                .unwrap()
+                .single_match_profile("standard", PlayMode::Collection, true)
+                .is_none()
+        );
         document["profiles"][5]["tablePolicy"]["competitive"] = json!(true);
         assert!(verify(&document).is_err());
         document["profiles"][5]["tablePolicy"]["competitive"] = json!(false);

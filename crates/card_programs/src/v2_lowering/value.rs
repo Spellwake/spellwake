@@ -4686,6 +4686,15 @@ fn try_lower_spells_cast_this_turn_count(
     cleaned.controller = None;
     let players = lower_world_affected_players(player, ctx)?;
     let obj_filter = lower_object_filter(&cleaned, ctx)?;
+    if subtract_triggering && ctx.in_trigger && ctx.trigger_is_spell_cast {
+        return Ok(Some(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                players,
+                filter: Box::new(obj_filter),
+                from_zone,
+            },
+        )));
+    }
     let count_expr = EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
         players,
         filter: Box::new(obj_filter),

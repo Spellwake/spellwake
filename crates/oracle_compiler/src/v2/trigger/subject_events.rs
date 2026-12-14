@@ -1301,6 +1301,14 @@ pub(super) fn parse_subject_trigger_verb(
             | SubjectRef::All(f)
             | SubjectRef::Each(f)
             | SubjectRef::Counted { filter: f, .. } => *f,
+            SubjectRef::Anaphora(
+                AnaphoraRef::EnchantedPermanent
+                | AnaphoraRef::EnchantedCreature
+                | AnaphoraRef::EquippedCreature,
+            ) => ObjectFilter {
+                predicates: vec![FilterPredicate::IsAttachedHost],
+                ..Default::default()
+            },
             _ => ObjectFilter::default(),
         };
         if ts.eat_phrase(&["of", "the", "chosen", "color"]) {

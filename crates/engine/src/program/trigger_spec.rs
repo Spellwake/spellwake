@@ -144,8 +144,12 @@ pub enum AttackTriggerMode {
     GroupSubtype(CreatureTypeId),
     /// Controller attacks with creatures of total power at least `u16`.
     GroupTotalPowerAtLeast(u16),
-    /// At least `minimum` creatures controlled by an opponent attack controller.
-    OpponentsAtController { minimum: u8 },
+    /// At least `minimum` creatures controlled by an opponent attack controller
+    /// (optionally including planeswalkers controlled by controller when `include_planeswalkers`).
+    OpponentsAtController {
+        minimum: u8,
+        include_planeswalkers: bool,
+    },
     /// A creature attacks controller or a planeswalker they control.
     AtControllerOrPlaneswalker,
     /// One or more creatures attack an opponent or their planeswalker (cohorts by attacked target).

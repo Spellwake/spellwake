@@ -1461,6 +1461,32 @@ impl EffectWindow {
                 self.window
                     .pay_cast_resource_replaced(entry, resource, madness, replacement)?;
             self.window = window;
+            if matches!(resource, CastResource::Delve(_)) && after.zone() == ObjectZone::Exile {
+                if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    && !payload.exiled_cost_objects.contains(&after.id())
+                {
+                    payload.exiled_cost_objects.push(after.id());
+                }
+                if let Some(spell_obj) = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| self.window.spell_object(e))
+                {
+                    let linked = self
+                        .characteristics
+                        .linked_exiles
+                        .entry(spell_obj)
+                        .or_default();
+                    if !linked.contains(&after.id()) {
+                        linked.push(after.id());
+                    }
+                    self.characteristics
+                        .linked_exile_no_auto_return
+                        .insert(after.id());
+                }
+            }
             self.emit_from(
                 EventCause::CastObjectPayment { entry, resource },
                 &before,

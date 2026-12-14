@@ -937,7 +937,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::PromptDomain::PrintedCounterKind
                     | crate::toolbox::PromptDomain::YesNo { .. }
                     | crate::toolbox::PromptDomain::Text { .. }
-                    | crate::toolbox::PromptDomain::RandomOption { .. } => {}
+                    | crate::toolbox::PromptDomain::RandomOption { .. }
+                    | crate::toolbox::PromptDomain::RandomNumber { .. } => {}
                 }
                 for branch in &mut spec.option_branches {
                     body(change, branch);

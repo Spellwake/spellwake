@@ -276,7 +276,19 @@ BEGIN
   VALUES (g_draft, gc_draft, 0, 0, 'test-end:' || g_draft::text) RETURNING id INTO ge_draft;
   INSERT INTO app.game_result(game_id, source_event_id, outcome, winners_ref, end_reason, winner_seat_ids)
   VALUES (g_draft, ge_draft, 'win', 'test-win', 'concession', ARRAY[s_d1]) RETURNING id INTO gr_draft;
+  -- A completed game can be read while its match is still settling. The
+  -- opening seat must keep its filtered view until the match is terminal.
+  IF app.native_disclosure_source(g_draft, gc_draft) IS DISTINCT FROM
+     '{"live":true,"completed":false,"operationalPrefix":false,"replayManifestId":null}'::jsonb THEN
+    RAISE EXCEPTION 'Early completed disclosure during settlement';
+  END IF;
+  IF app.consume_milestone_game_activity(g_draft, 500)#>>'{data,events}' IS DISTINCT FROM '1'
+    THEN RAISE EXCEPTION 'Milestone consumer missed the normalized game outcome'; END IF;
+  IF app.consume_milestone_game_activity(g_draft, 500)#>>'{data,events}' IS DISTINCT FROM '0'
+    THEN RAISE EXCEPTION 'Repeated onboarding would count a game twice'; END IF;
   UPDATE app.match SET state = 'completed', started_at = now(), revision = revision + 1 WHERE id = m_draft;
+  IF app.native_disclosure_source(g_draft, gc_draft)->>'completed' IS DISTINCT FROM 'true'
+    THEN RAISE EXCEPTION 'Settled game lost completed disclosure'; END IF;
 
   SELECT next_competitive_sequence INTO seq_before FROM app.format WHERE id = draft_fmt FOR UPDATE;
   UPDATE app.format SET next_competitive_sequence = seq_before + 1 WHERE id = draft_fmt;

@@ -1017,6 +1017,14 @@ fn lower_move(
         };
     }
     let mut destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    if actor != v2::PlayerRef::You
+        && let EngineZoneDest::Library {
+            position:
+                spellwake_engine::toolbox::LibraryOrderPos::ChoiceTopOrBottom { ref mut chooser },
+        } = destination
+    {
+        **chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+    }
     // CR 110.2a: If an effect instructs a player to put an object onto the battlefield,
     // that object enters the battlefield under that player's control unless the effect
     // states otherwise.
@@ -1314,9 +1322,7 @@ fn lower_exile(
     };
     let destination = EngineZoneDest::Exile {
         face_down: is_face_down,
-        viewer: inherited_look_viewer.or_else(|| {
-            is_face_down.then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller))
-        }),
+        viewer: inherited_look_viewer,
         link_to_source: ctx.link_exiles_to_source,
         delayed_return: None,
         link_group: None,
@@ -1395,7 +1401,7 @@ pub(crate) fn lower_exile_until_source_leaves(
     let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
     let destination = EngineZoneDest::Exile {
         face_down: is_face_down,
-        viewer: is_face_down.then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+        viewer: None,
         link_to_source: true,
         delayed_return: Some(DelayedReturnTiming::UntilSourceLeaves),
         link_group: None,
@@ -1663,7 +1669,25 @@ fn lower_sacrifice(
     } else {
         build_source_query(subject, from, except, acc, ctx)?
     };
-    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)
+    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)?;
+    if actor != v2::PlayerRef::You {
+        let resolved_actor = if matches!(actor, v2::PlayerRef::ItsController) {
+            match acc.instructions.last() {
+                Some(Instruction::ZoneOp(spec)) => {
+                    Some(PlayerSelector::ControllersOf(Box::new(spec.source.clone())))
+                }
+                _ => None,
+            }
+        } else {
+            atoms::lower_player_ref(actor, acc, ctx).ok()
+        };
+        if let (Some(ps), Some(Instruction::ZoneOp(spec))) =
+            (resolved_actor, acc.instructions.last_mut())
+        {
+            spec.actor = Some(ps);
+        }
+    }
+    Ok(())
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -2887,6 +2911,7 @@ fn lower_reveal(
         acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
         ctx.last_moved_binding = Some(moved_id);
+        ctx.last_scanned_in_exile = false;
         ctx.last_reveal_binding = Some(moved_id);
         ctx.last_look_or_reveal_binding = Some(moved_id);
         ctx.last_succeeded_binding = Some(ok_id);
@@ -4440,6 +4465,11 @@ fn build_source_and_selection(
                     ctx.last_unchosen_binding
                 } else if has_exiled_this_way && ctx.last_exiled_pool_binding.is_some() {
                     ctx.last_exiled_pool_binding
+                } else if has_exiled_this_way
+                    && ctx.last_scanned_in_exile
+                    && ctx.last_scanned_binding.is_some()
+                {
+                    ctx.last_scanned_binding
                 } else if among_prior
                     && moved_was_bf_sacrifice_or_destroy
                     && ctx.last_look_or_reveal_binding.is_some()
@@ -4830,6 +4860,7 @@ fn emit_zone_op_with_prior(
             acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
             ctx.last_moved_binding = Some(moved_id);
+            ctx.last_scanned_in_exile = false;
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
             }
@@ -4882,6 +4913,7 @@ fn emit_zone_op_with_prior(
             acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
             ctx.last_moved_binding = Some(moved_id);
+            ctx.last_scanned_in_exile = false;
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
             }
@@ -4938,6 +4970,7 @@ fn emit_zone_op_with_prior(
             acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
             ctx.last_moved_binding = Some(moved_id);
+            ctx.last_scanned_in_exile = false;
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
             }
@@ -5365,7 +5398,16 @@ fn build_source_query(
                 let patched_subj = v2::SubjectRef::Compound(patched_parts);
                 atoms::lower_subject_to_query(&patched_subj, acc, ctx)?
             }
-            other => atoms::lower_subject_to_query(other, acc, ctx)?,
+            other => {
+                let q = atoms::lower_subject_to_query(other, acc, ctx)?;
+                if matches!(q, ObjectQuery::TriggerSubject) && !from.is_empty() {
+                    let zone_q =
+                        scan_zones_with_filter(from, EngineObjectFilter::any(), acc, ctx)?;
+                    ObjectQuery::Intersect(Box::new(q), Box::new(zone_q))
+                } else {
+                    q
+                }
+            }
         }
     };
 
@@ -5451,6 +5493,15 @@ fn emit_zone_op(
     spec.shuffle_library = shuffle_library;
 
     ctx.last_moved_binding = Some(moved_id);
+    ctx.last_scanned_in_exile = false;
+    if matches!(
+        spec.destination,
+        EngineZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost,
+        }
+    ) {
+        ctx.bindings.last_discarded_binding = Some(moved_id);
+    }
     if is_reveal_only {
         ctx.last_reveal_binding = Some(moved_id);
     }
@@ -7117,7 +7168,7 @@ fn lower_extended_library_search_zone_op(
                     }
                     EngineZoneDest::Exile {
                         face_down: modifiers.face_down,
-                        viewer: modifiers.face_down.then(|| searcher_sel.clone()),
+                        viewer: None,
                         link_to_source: ctx.link_exiles_to_source,
                         delayed_return: None,
                         link_group: None,

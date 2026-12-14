@@ -370,7 +370,17 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
     {
         return Err(LoweringError::Unsupported("v2:kw:ward-non-mana"));
     }
-    let non_mana_ops = cost_acc.instructions;
+    let mut non_mana_ops = cost_acc.instructions;
+    for ins in &mut non_mana_ops {
+        if let Instruction::ZoneOp(spec) = ins
+            && matches!(
+                spec.selection,
+                spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+            )
+        {
+            spec.require_exact_min = true;
+        }
+    }
 
     let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
     if let Some(mc) = mana_cost {
@@ -461,7 +471,17 @@ fn lower_non_mana_echo_trigger(
     {
         return Err(LoweringError::Unsupported("v2:kw:echo-cost"));
     }
-    let non_mana_ops = cost_acc.instructions;
+    let mut non_mana_ops = cost_acc.instructions;
+    for ins in &mut non_mana_ops {
+        if let Instruction::ZoneOp(spec) = ins
+            && matches!(
+                spec.selection,
+                spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+            )
+        {
+            spec.require_exact_min = true;
+        }
+    }
     let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
     if let Some(mc) = mana_cost {
         let sac_idx = 1 + 1 + non_mana_ops.len() + 1;
@@ -594,7 +614,17 @@ fn lower_recover_trigger(
     {
         return Err(LoweringError::Unsupported("v2:kw:recover-cost"));
     }
-    let non_mana_ops = cost_acc.instructions;
+    let mut non_mana_ops = cost_acc.instructions;
+    for ins in &mut non_mana_ops {
+        if let Instruction::ZoneOp(spec) = ins
+            && matches!(
+                spec.selection,
+                spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+            )
+        {
+            spec.require_exact_min = true;
+        }
+    }
     let mut instructions = Vec::with_capacity(non_mana_ops.len() + 6);
     if let Some(mc) = mana_cost {
         let exile_idx = 1 + 1 + non_mana_ops.len() + 3;
@@ -3259,6 +3289,7 @@ pub(crate) fn apply_face_keyword(
                             with_counter: None,
                             attached_to: None,
                             blocking: None,
+                            attacking_defender: None,
                         },
                     },
                     v2::Effect::DelayedTrigger {

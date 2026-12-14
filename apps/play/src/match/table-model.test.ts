@@ -203,9 +203,9 @@ describe("fixed mat geometry", () => {
       const sign = id === seat ? 1 : -1;
       const m = layout.playmats.find((entry) => entry.seatId === id)!;
       for (const [pile, x, y] of [
-        ["graveyard", -9.87, 4.2625],
-        ["library", -6.76, 4.2625],
-        ["exile", -9.87, 0],
+        ["graveyard", -10.33, 4.815],
+        ["library", -7.41, 4.815],
+        ["exile", -10.33, 0],
       ] as const) {
         const p = layout.placements.find(
           (entry) => entry.kind === pile && entry.seatId === id,

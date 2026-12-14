@@ -143,6 +143,11 @@ pub(crate) struct LowerCtx<'a> {
     pub self_antecedent: bool,
     pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
+    /// True when the enclosing trigger event involves the attached host (even when a distinct
+    /// second creature is the `TriggerSubject`, e.g. "Whenever equipped creature blocks or
+    /// becomes blocked by a creature, ..."). Allows explicit paired references (`BothPairedCreatures`,
+    /// `FirstCreature`) to resolve the host while keeping ambiguous `that creature` on `TriggerSubject`.
+    pub trigger_host_is_attached: bool,
     /// Reference for a paired-partner anaphora inside `BranchCondition(SubjectState(Paired))`.
     pub paired_partner_antecedent: Option<spellwake_engine::program::RelationReference>,
     /// Recipient filter introduced by `BranchCondition(PriorActionMatched(ExcessDamageThisWay, filter))`.
@@ -428,6 +433,8 @@ pub(crate) struct BindingEnv {
     pub last_milled_binding: Option<BindingId>,
     /// Most recent draw result binding (survives subsequent moves and isolates drawn cards from prior object choices).
     pub last_drawn_binding: Option<BindingId>,
+    /// Most recent discard result binding (survives subsequent draws/moves, e.g. Chains of Mephistopheles).
+    pub last_discarded_binding: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so
@@ -529,6 +536,7 @@ impl<'a> LowerCtx<'a> {
             self_antecedent: false,
             last_antecedent_is_source: false,
             attached_host_antecedent: false,
+            trigger_host_is_attached: false,
             paired_partner_antecedent: None,
             excess_damage_filter: None,
             cast_spell_in_body: false,
@@ -638,6 +646,7 @@ impl<'a> LowerCtx<'a> {
         self.self_antecedent = false;
         self.last_antecedent_is_source = false;
         self.attached_host_antecedent = false;
+        self.trigger_host_is_attached = false;
         self.one_of_them_pool = None;
         self.delayed_tag_key = None;
         self.delayed_other_tag_key = None;

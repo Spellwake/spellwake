@@ -2377,7 +2377,10 @@ pub(super) fn parse_player_static_ability(
                 let ew_cp = ts.checkpoint();
                 if ts.eat_phrase(&["may", "play", "cards", "exiled", "with"]) {
                     let named_filter = if ts.eat_tilde() {
-                        Some(None)
+                        Some(Some(ObjectFilter {
+                            flags: crate::v2::ir::FilterFlags::EXILED_WITH_SELF,
+                            ..Default::default()
+                        }))
                     } else {
                         crate::v2::filter::parse_one_proper_card_name(ts).map(|name| {
                             Some(ObjectFilter {

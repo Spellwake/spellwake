@@ -4854,13 +4854,10 @@ pub(super) fn parse_player_verb_frame(
                 (),
             ));
         }
-        if ts.eat_any_phrase(&[
-            &["those", "counters"],
-            &["those", "counter"],
-            &["all", "of", "them"],
-            &["them", "all"],
-            &["them"],
-        ]) {
+        let is_those_counters = ts.eat_any_phrase(&[&["those", "counters"], &["those", "counter"]]);
+        if is_those_counters
+            || ts.eat_any_phrase(&[&["all", "of", "them"], &["them", "all"], &["them"]])
+        {
             let subject = if ts.eat_word("from") {
                 parse_subject_ref(ts)?
             } else {
@@ -4870,7 +4867,11 @@ pub(super) fn parse_player_verb_frame(
                 vec![mutate_obj(
                     subject,
                     ObjectMutation::RemoveCounters {
-                        kind: CounterKind::Any,
+                        kind: if is_those_counters {
+                            CounterKind::ReferencedByObject
+                        } else {
+                            CounterKind::Any
+                        },
                         count: None,
                         all: true,
                     },

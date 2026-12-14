@@ -935,6 +935,7 @@ impl EffectWindow {
                 prompt: prompt.clone(),
             },
             PromptDomain::RandomOption { .. }
+            | PromptDomain::RandomNumber { .. }
             | PromptDomain::ManaPayment { .. }
             | PromptDomain::SnowManaPayment { .. } => {
                 return Err(EffectError::InconsistentProgram);

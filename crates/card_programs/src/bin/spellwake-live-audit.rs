@@ -1203,6 +1203,32 @@ fn build_exhaustive_replies(
             }
             LibraryChoiceKind::Search => {
                 let elig = lt.eligible_results();
+                if lt.is_bounded_batch_search() {
+                    let limit = lt.search_batch_limit();
+                    let take = limit.min(elig.len());
+                    if take > 0 {
+                        out.push(DecisionReply::LibraryTop(
+                            LibraryTopReply::SearchWithEntryColors {
+                                selected: elig.iter().copied().take(take).collect(),
+                                colors: Vec::new(),
+                            },
+                        ));
+                        if take > 1 {
+                            out.push(DecisionReply::LibraryTop(
+                                LibraryTopReply::SearchWithEntryColors {
+                                    selected: vec![elig[0]],
+                                    colors: Vec::new(),
+                                },
+                            ));
+                        }
+                    }
+                    out.push(DecisionReply::LibraryTop(
+                        LibraryTopReply::SearchWithEntryColors {
+                            selected: Vec::new(),
+                            colors: Vec::new(),
+                        },
+                    ));
+                }
                 out.push(DecisionReply::LibraryTop(LibraryTopReply::Search {
                     selected: elig.first().copied(),
                 }));
@@ -1389,7 +1415,7 @@ fn build_exhaustive_replies(
                     out.push(DecisionReply::TriggerModes(picked));
                 }
             } else if let Some(slots) = tgt.target_slots() {
-                let mut slot_targets = Vec::with_capacity(slots.len());
+                let mut slot_targets: Vec<Vec<TargetRef>> = Vec::with_capacity(slots.len());
                 let mut target_division = Vec::new();
                 for slot in slots {
                     let min = slot.minimum;
@@ -1402,7 +1428,24 @@ fn build_exhaustive_replies(
                     } else {
                         min
                     };
-                    let chosen: Vec<TargetRef> = slot.targets.iter().copied().take(count).collect();
+                    let chosen: Vec<TargetRef> = slot
+                        .targets
+                        .iter()
+                        .copied()
+                        .filter(|cand| {
+                            !slot.relations.iter().any(|rel| {
+                                matches!(
+                                    rel,
+                                    spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(
+                                        prior
+                                    ) if slot_targets
+                                        .get(usize::from(*prior))
+                                        .is_some_and(|prev| prev.contains(cand))
+                                )
+                            })
+                        })
+                        .take(count)
+                        .collect();
                     if let Some(total) = slot.division_total
                         && !chosen.is_empty()
                     {
