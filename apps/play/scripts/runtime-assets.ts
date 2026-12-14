@@ -29,6 +29,9 @@ export const playmatRuntimeAssets = [
 /** Exact tabletop artwork shipped from the pinned runtime asset package. */
 export const runtimeAssets = [
   "rooms/catalog.json",
+  "rooms/arcane-sanctum/manifest.json",
+  "rooms/arcane-sanctum/table.glb",
+  "rooms/arcane-sanctum/vault.hdr",
   "rooms/blackthorn-hall/hall.hdr",
   "rooms/blackthorn-hall/manifest.json",
   "rooms/blackthorn-hall/table.glb",
