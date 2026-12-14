@@ -72,6 +72,21 @@ pub struct PopulationMonth {
     pub month: String,
     pub accounts: Amount,
 }
+fn present_crucible_winners<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Vec<BallotCrucibleWinner>>, D::Error> {
+    crate::provider_json::objects(input).map(Some)
+}
+/// One automatic Crucible rotation set included in a finalized quarterly supply drop.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BallotCrucibleWinner {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub set_id: Uuid,
+    pub set_code: String,
+    pub name: String,
+    pub drop_quantity: Amount,
+}
 /// Finalized public aggregates, distinct from unavailable publication.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -81,6 +96,12 @@ pub struct BallotPublication {
     pub population_sum: Amount,
     pub coefficient: Amount,
     pub quantity: Amount,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_crucible_winners"
+    )]
+    pub crucible_winners: Option<Vec<BallotCrucibleWinner>>,
 }
 /// Candidate labels and own selection, with no live vote tally.
 #[derive(Debug, Serialize, Deserialize)]
@@ -89,6 +110,8 @@ pub struct BallotCandidate {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub set_id: Uuid,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_kind: Option<String>,
     pub approved: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub final_approvals: Option<Amount>,
@@ -147,6 +170,13 @@ impl BallotPage {
             self.next_cursor,
         )?;
         for item in &self.items {
+            if item
+                .slot_kind
+                .as_deref()
+                .is_some_and(|k| !matches!(k, "premier" | "supplemental" | "deep_cut"))
+            {
+                return Err("invalid candidate slot kind");
+            }
             if item.approved != self.approved_set_ids.contains(&item.set_id) {
                 return Err("invalid frozen candidate");
             }
@@ -192,7 +222,53 @@ impl BallotPage {
             if total != publication.population_sum {
                 return Err("invalid population total");
             }
+            if let Some(crucible_winners) = &publication.crucible_winners {
+                let mut seen = BTreeSet::new();
+                for winner in crucible_winners {
+                    if winner.set_id.is_nil()
+                        || winner.set_code.trim().is_empty()
+                        || winner.name.trim().is_empty()
+                        || !seen.insert(winner.set_id)
+                    {
+                        return Err("invalid crucible publication winner");
+                    }
+                }
+            }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ballot_page_validates_authoritative_slot_kind_and_crucible_winners() {
+        let owner = Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap();
+        let season = Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap();
+
+        let valid_v6 = r#"{"accountId":"11111111-1111-4111-8111-111111111111","seasonId":"22222222-2222-4222-8222-222222222222","cutoff":"2027-06-24T00:00:00Z","openedAt":"2027-04-08T00:00:00Z","isOpen":false,"canVote":false,"qualifies":true,"approvedSetIds":["55555555-5555-4555-8555-555555555555"],"publication":{"population":[{"month":"2027-03","accounts":"200"},{"month":"2027-04","accounts":"200"},{"month":"2027-05","accounts":"200"}],"populationSum":"600","coefficient":"76","quantity":"15200","crucibleWinners":[{"setId":"66666666-6666-4666-8666-666666666666","setCode":"AKH","name":"Amonkhet","dropQuantity":"1824"}]},"items":[{"setId":"55555555-5555-4555-8555-555555555555","name":"Foundations","slotKind":"premier","approved":true,"finalApprovals":"42","winner":true,"dropQuantity":"3400"}],"nextCursor":null}"#;
+        let page: BallotPage = serde_json::from_str(valid_v6).unwrap();
+        assert!(page.validate(owner, season, None, 100).is_ok());
+        assert_eq!(page.items[0].slot_kind.as_deref(), Some("premier"));
+        assert_eq!(
+            page.publication
+                .as_ref()
+                .and_then(|p| p.crucible_winners.as_ref())
+                .map(Vec::len),
+            Some(1)
+        );
+
+        let invalid_slot = r#"{"accountId":"11111111-1111-4111-8111-111111111111","seasonId":"22222222-2222-4222-8222-222222222222","cutoff":"2027-06-24T00:00:00Z","openedAt":"2027-04-08T00:00:00Z","isOpen":true,"canVote":true,"qualifies":true,"approvedSetIds":[],"publication":null,"items":[{"setId":"55555555-5555-4555-8555-555555555555","name":"Foundations","slotKind":"invalid_bucket","approved":false,"finalApprovals":null,"winner":null,"dropQuantity":null}],"nextCursor":null}"#;
+        let bad_slot: BallotPage = serde_json::from_str(invalid_slot).unwrap();
+        assert!(bad_slot.validate(owner, season, None, 100).is_err());
+
+        let null_crucible = r#"{"accountId":"11111111-1111-4111-8111-111111111111","seasonId":"22222222-2222-4222-8222-222222222222","cutoff":"2027-06-24T00:00:00Z","openedAt":"2027-04-08T00:00:00Z","isOpen":false,"canVote":false,"qualifies":true,"approvedSetIds":[],"publication":{"population":[{"month":"2027-03","accounts":"0"},{"month":"2027-04","accounts":"0"},{"month":"2027-05","accounts":"0"}],"populationSum":"0","coefficient":"76","quantity":"0","crucibleWinners":null},"items":[],"nextCursor":null}"#;
+        assert!(serde_json::from_str::<BallotPage>(null_crucible).is_err());
+
+        let dup_crucible = r#"{"accountId":"11111111-1111-4111-8111-111111111111","seasonId":"22222222-2222-4222-8222-222222222222","cutoff":"2027-06-24T00:00:00Z","openedAt":"2027-04-08T00:00:00Z","isOpen":false,"canVote":false,"qualifies":true,"approvedSetIds":[],"publication":{"population":[{"month":"2027-03","accounts":"0"},{"month":"2027-04","accounts":"0"},{"month":"2027-05","accounts":"0"}],"populationSum":"0","coefficient":"76","quantity":"0","crucibleWinners":[{"setId":"66666666-6666-4666-8666-666666666666","setCode":"AKH","name":"Amonkhet","dropQuantity":"0"},{"setId":"66666666-6666-4666-8666-666666666666","setCode":"AKH","name":"Amonkhet","dropQuantity":"0"}]},"items":[],"nextCursor":null}"#;
+        let dup_page: BallotPage = serde_json::from_str(dup_crucible).unwrap();
+        assert!(dup_page.validate(owner, season, None, 100).is_err());
     }
 }

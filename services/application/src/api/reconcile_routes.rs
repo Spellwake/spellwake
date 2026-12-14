@@ -651,6 +651,11 @@ pub(super) async fn list_crucible_releases(
 /// `POST /v1/internal/crucible/releases`: schedule or update a private Crucible release
 /// (B&R drop, watchlist update, season reveal, or announcement). When `publishAt <= now`,
 /// immediately publishes legality, reconciles AI decks, and notifies players in one flow.
+///
+/// Operator convention for `season_reveal`: always schedule future rotation announcements here
+/// (never by editing `formats/crucible/manifest.json` directly) with `effectiveAt` on a UTC
+/// quarter start (`YYYY-{01,04,07,10}-01T00:00:00Z`) and `publishAt <= QuarterStart + 7d 00:00 UTC`
+/// of the preceding quarter so the automated Supply Ballot excludes incoming Crucible sets cleanly.
 pub(super) async fn upsert_crucible_release(
     State(state): State<ApiState>,
     request: Request,
@@ -693,6 +698,33 @@ pub(super) async fn upsert_crucible_release(
 
     let publish_utc = publish_at.with_timezone(&Utc);
     let effective_utc = effective_at.with_timezone(&Utc);
+    if parsed.kind == "season_reveal" {
+        use chrono::{Datelike, Timelike};
+        let is_quarter_start = matches!(effective_utc.month(), 1 | 4 | 7 | 10)
+            && effective_utc.day() == 1
+            && effective_utc.hour() == 0
+            && effective_utc.minute() == 0
+            && effective_utc.second() == 0;
+        if !is_quarter_start {
+            tracing::warn!(
+                release_key = %parsed.release_key,
+                effective_at = %effective_utc.to_rfc3339(),
+                "season_reveal effectiveAt is not a UTC quarter boundary (YYYY-{{01,04,07,10}}-01T00:00:00Z)"
+            );
+        } else if let Some(prev_quarter_start) =
+            effective_utc.checked_sub_months(chrono::Months::new(3))
+        {
+            let recommended_publish = prev_quarter_start + chrono::Duration::days(7);
+            if publish_utc > recommended_publish {
+                tracing::warn!(
+                    release_key = %parsed.release_key,
+                    publish_at = %publish_utc.to_rfc3339(),
+                    recommended_publish_at = %recommended_publish.to_rfc3339(),
+                    "season_reveal publishAt is after Day +7 00:00 UTC supply ballot opening; ballot will include these sets until reveal publishes"
+                );
+            }
+        }
+    }
     let payload = parsed.payload.unwrap_or_else(|| json!({}));
     if !payload.is_object() {
         return fail(StatusCode::BAD_REQUEST, "payload", "must_be_object");

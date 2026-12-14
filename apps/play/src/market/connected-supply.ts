@@ -695,7 +695,8 @@ export function useConnectedSupply(): SupplySource {
           setId: item.setId,
           name: item.name,
           code,
-          bucket: classifyBallotBucket(setType, releasedAt, openedDate),
+          bucket:
+            item.slotKind ?? classifyBallotBucket(setType, releasedAt, openedDate),
           releaseYear,
           artUrl: localMeta?.keyArtUrl ?? null,
         };
@@ -734,7 +735,8 @@ export function useConnectedSupply(): SupplySource {
           setId: w.setId,
           name: w.name,
           code,
-          bucket: classifyBallotBucket(setType, releasedAt, openedDate),
+          bucket:
+            w.slotKind ?? classifyBallotBucket(setType, releasedAt, openedDate),
           releaseYear,
           artUrl: localMeta?.keyArtUrl ?? null,
           votes,
@@ -743,7 +745,39 @@ export function useConnectedSupply(): SupplySource {
         };
       });
 
-      if (crucibleAutoDrop) {
+      const authoritativeCrucibleWinners = page.publication.crucibleWinners;
+      if (authoritativeCrucibleWinners !== undefined) {
+        const manifestByCode = new Map(
+          (crucibleAutoDrop?.sets ?? []).map((s) => [s.code.toUpperCase(), s]),
+        );
+        const existingWinnerIds = new Set(
+          results.map((row) => row.setId).filter((id): id is string => id !== null),
+        );
+        for (const cw of authoritativeCrucibleWinners) {
+          if (existingWinnerIds.has(cw.setId)) continue;
+          const upperCode = cw.setCode.toUpperCase();
+          const meta = setMetaById.get(cw.setId) ?? setMetaByCode.get(upperCode);
+          const sf = scryfallByCode.get(upperCode);
+          const releasedAt = meta?.releasedAt ?? sf?.releasedAt ?? null;
+          const manifestEntry = manifestByCode.get(upperCode);
+          const releaseYear =
+            manifestEntry?.releaseYear ??
+            (releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null);
+          const packs = Number.isFinite(Number(cw.dropQuantity))
+            ? Number(cw.dropQuantity)
+            : null;
+          results.push({
+            setId: cw.setId,
+            name: cw.name,
+            code: upperCode,
+            releaseYear,
+            artUrl: meta?.keyArtUrl ?? null,
+            votes: null,
+            packs,
+            isCrucibleAuto: true,
+          });
+        }
+      } else if (crucibleAutoDrop) {
         const missingAutoSets = crucibleAutoDrop.sets.filter((autoSet) => {
           const upper = autoSet.code.toUpperCase();
           if (winnerCodes.has(upper)) return false;
@@ -760,9 +794,6 @@ export function useConnectedSupply(): SupplySource {
             ? totalQty - presentPacksSum
             : null;
 
-        // Only append excluded Crucible auto-drop sets when the frozen publication actually
-        // reserved budget for them (or in 0-population dev fixtures with at least 5 winners),
-        // preventing post-cutoff reveals from fabricating fake Included rows.
         const includeExcludedCrucible =
           missingAutoSets.length > 0 &&
           (unallocatedPacks !== null

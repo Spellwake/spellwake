@@ -51,12 +51,27 @@ const populationMonthSchema = z.strictObject({
     }),
   accounts: amountSchema,
 });
+export const ballotSlotKindSchema = z.enum([
+  "premier",
+  "supplemental",
+  "deep_cut",
+]);
+export const ballotCrucibleWinnerSchema = z.strictObject({
+  setId: identifierSchema,
+  setCode: z.string().refine((s) => s.trim().length > 0),
+  name: z.string().refine((s) => s.trim().length > 0),
+  dropQuantity: amountSchema,
+});
 export const ballotPublicationSchema = z
   .strictObject({
     population: z.array(populationMonthSchema).length(3),
     populationSum: amountSchema,
     coefficient: amountSchema.refine((s) => s !== "0" && s.length <= 9),
     quantity: amountSchema,
+    crucibleWinners: z
+      .array(ballotCrucibleWinnerSchema)
+      .refine((rows) => new Set(rows.map((r) => r.setId)).size === rows.length)
+      .optional(),
   })
   .refine((p) => {
     const sum = p.population.reduce((n, r) => n + BigInt(r.accounts), 0n);
@@ -75,6 +90,7 @@ export const ballotPublicationSchema = z
 export const ballotCandidateSchema = z.strictObject({
   setId: identifierSchema,
   name: z.string(),
+  slotKind: ballotSlotKindSchema.nullable().optional(),
   approved: z.boolean(),
   finalApprovals: amountSchema.nullable(),
   winner: z.boolean().nullable(),
