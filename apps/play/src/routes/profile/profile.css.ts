@@ -65,7 +65,7 @@ export const heroSubtitleMuted = style([
 ]);
 
 export const heroActions = style({
-  width: "min(236px, 100%)",
+  width: "min(248px, 100%)",
   display: "flex",
   flexDirection: "column",
   alignItems: "stretch",
@@ -73,10 +73,165 @@ export const heroActions = style({
   marginTop: "4px",
 });
 
+export const heroActionBar = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  width: "100%",
+});
+
 export const heroActionRow = style({
+  flex: 1,
+  minWidth: 0,
   display: "grid",
   gridTemplateColumns: "1fr 1fr",
   gap: "8px",
+});
+
+export const heroOverflowBtn = style({
+  appearance: "none",
+  flexShrink: 0,
+  width: "38px",
+  height: "38px",
+  padding: 0,
+  borderRadius: "10px",
+  border: "1px solid rgba(255, 255, 255, 0.14)",
+  background: "rgba(255, 255, 255, 0.05)",
+  color: shellTokens.ink,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.1)",
+      borderColor: "rgba(255, 255, 255, 0.24)",
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.55,
+      cursor: "default",
+    },
+  },
+});
+
+/** Unified composite split button: primary action on the left, overflow menu on the right. */
+export const heroSplit = style({
+  display: "flex",
+  alignItems: "stretch",
+  width: "100%",
+  height: "38px",
+  borderRadius: "10px",
+  overflow: "hidden",
+  selectors: {
+    '&[data-tone="primary"]': {
+      border: "1px solid #efe9d8",
+      background: "#efe9d8",
+    },
+    '&[data-tone="ghost"]': {
+      border: "1px solid rgba(255, 255, 255, 0.14)",
+      background: "rgba(255, 255, 255, 0.05)",
+    },
+  },
+});
+
+export const heroSplitPrimaryMain = style({
+  appearance: "none",
+  flex: 1,
+  minWidth: 0,
+  height: "100%",
+  padding: "0 14px",
+  border: 0,
+  background: "transparent",
+  color: "#14151a",
+  font: `500 13.5px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.35)",
+    },
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
+    "&:disabled": { opacity: 0.55, cursor: "default" },
+  },
+});
+
+export const heroSplitMenuPrimary = style({
+  appearance: "none",
+  flexShrink: 0,
+  width: "36px",
+  height: "100%",
+  padding: 0,
+  border: 0,
+  borderLeft: "1px solid rgba(20, 21, 26, 0.16)",
+  background: "rgba(20, 21, 26, 0.06)",
+  color: "#14151a",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(20, 21, 26, 0.14)",
+    },
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
+    "&:disabled": { opacity: 0.55, cursor: "default" },
+  },
+});
+
+export const heroSplitGhostMain = style({
+  appearance: "none",
+  flex: 1,
+  minWidth: 0,
+  height: "100%",
+  padding: "0 14px",
+  border: 0,
+  background: "transparent",
+  color: shellTokens.ink,
+  font: `500 13.5px/1 ${t.font.face}`,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "7px",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.08)",
+    },
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
+    "&:disabled": { opacity: 0.55, cursor: "default" },
+  },
+});
+
+export const heroSplitMenuGhost = style({
+  appearance: "none",
+  flexShrink: 0,
+  width: "36px",
+  height: "100%",
+  padding: 0,
+  border: 0,
+  borderLeft: "1px solid rgba(255, 255, 255, 0.12)",
+  background: "rgba(255, 255, 255, 0.03)",
+  color: shellTokens.ink,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+  transition: "background-color 140ms ease, opacity 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.1)",
+    },
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
+    "&:disabled": { opacity: 0.55, cursor: "default" },
+  },
 });
 
 export const heroPrimaryBtn = style({

@@ -203,6 +203,23 @@ export const sideEmpty = style({
   color: quietInk,
 });
 
+export const sideEmptyState = style({
+  flex: 1,
+  minHeight: "180px",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  padding: "0 8px",
+  "::before": {
+    content: '""',
+    flex: "2 1 0",
+  },
+  "::after": {
+    content: '""',
+    flex: "3 1 0",
+  },
+});
+
 export const sideFoot = style([
   dividerTop,
   {
@@ -480,6 +497,49 @@ export const card = style({
   justifyContent: "space-between",
   gap: "12px",
   flexWrap: "wrap",
+});
+
+export const cardIncomingRow = style({
+  display: "grid",
+  gridTemplateColumns: "var(--chat-avatar-size, 30px) minmax(0, 1fr)",
+  alignItems: "end",
+  gap: "0 10px",
+  margin: "0 0 10px",
+});
+
+export const cardMineRow = style({
+  display: "flex",
+  justifyContent: "flex-end",
+  margin: "0 0 10px",
+});
+
+export const cardTheirs = style({
+  padding: "12px 14px",
+  border: `1px solid ${glassEdge}`,
+  borderRadius: "16px 16px 16px 6px",
+  background: "rgba(255, 255, 255, 0.045)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  flexWrap: "wrap",
+  minWidth: 0,
+  width: "100%",
+});
+
+export const cardMine = style({
+  padding: "12px 14px",
+  border: "1px solid rgba(147, 197, 253, 0.22)",
+  borderRadius: "16px 16px 6px 16px",
+  background:
+    "linear-gradient(180deg, rgba(43, 107, 230, 0.16) 0%, rgba(30, 84, 196, 0.12) 100%)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  flexWrap: "wrap",
+  minWidth: 0,
+  width: "min(100%, 390px)",
 });
 
 export const requestCard = style([card, { marginLeft: 0 }]);
@@ -778,6 +838,38 @@ export const requestIdentity = style({
   borderRadius: t.radius.md,
   selectors: {
     "&:focus-visible": focus,
+  },
+});
+
+export const findActionBtn = style({
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "36px",
+  height: "36px",
+  flexShrink: 0,
+  borderRadius: t.radius.md,
+  border: `1px solid ${glassEdge}`,
+  background: "rgba(255, 255, 255, 0.04)",
+  color: t.ink.secondary,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: glassEdgeHover,
+      background: "rgba(255, 255, 255, 0.09)",
+      color: ivory,
+    },
+    "&:focus-visible": focus,
+    "&:disabled": {
+      opacity: 0.45,
+      cursor: "default",
+    },
+  },
+  "@media": {
+    [touch]: { width: TOUCH_TARGET, height: TOUCH_TARGET },
+    [standardMotion]: {
+      transition: `border-color ${m.duration.feedback}s ${arrive}, background-color ${m.duration.feedback}s ${arrive}, color ${m.duration.feedback}s ${arrive}`,
+    },
   },
 });
 

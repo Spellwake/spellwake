@@ -1,12 +1,51 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ActionButton, Dialog, TextField, toast } from "@spellwake/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ActionButton,
+  Dialog,
+  EmptyState,
+  TextField,
+  designPixels,
+  toast,
+} from "@spellwake/ui";
 import { Check, Copy } from "@spellwake/ui/icons";
+import { Portrait } from "../../account/Portrait";
+import {
+  usePrefetchPublicPlayerIdentities,
+  usePublicPlayerIdentity,
+} from "../../account/player-portrait";
 import { useAccount } from "../../auth/AccountProvider";
 import { useSocialPeople } from "../../data/social";
 import { tableInviteAddress } from "../../data/table-invite";
 import type { TableSummary, TableParticipantPreview } from "./tables-types";
 import * as s from "./table-invite.css";
+
+function FriendPortrait({
+  personId,
+  diameter = 40,
+}: {
+  personId: string;
+  diameter?: number;
+}): ReactElement {
+  const identity = usePublicPlayerIdentity(personId);
+  if (identity.isLoading && !identity.portrait) {
+    const dim = designPixels(diameter);
+    return (
+      <span
+        className={s.portraitPlaceholder}
+        style={{ width: dim, height: dim }}
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <Portrait
+      portrait={identity.portrait}
+      sealId={identity.sealId}
+      diameter={diameter}
+    />
+  );
+}
 
 export function TableInviteDialog({
   table,
@@ -18,6 +57,7 @@ export function TableInviteDialog({
   onClose: () => void;
 }): ReactElement {
   const { state, services } = useAccount();
+  const queryClient = useQueryClient();
   const owner = state.status === "ready" ? state.session : null;
   const [search, setSearch] = useState("");
   const [sending, setSending] = useState<string | null>(null);
@@ -68,6 +108,7 @@ export function TableInviteDialog({
   const shown = friends.filter((person) =>
     person.username.toLowerCase().includes(search.trim().toLowerCase()),
   );
+  usePrefetchPublicPlayerIdentities(friends.map((person) => person.id));
   const full =
     Math.max(table.filledSeats, participants.length) >= table.targetSeats;
 
@@ -92,6 +133,7 @@ export function TableInviteDialog({
     try {
       await services.tableInvites.send(table.id, id);
       setSent((ids) => [...ids, id]);
+      void queryClient.invalidateQueries({ queryKey: ["table-invites-dm"] });
     } catch {
       toast.error("Couldn’t send the invitation.");
     } finally {
@@ -131,11 +173,27 @@ export function TableInviteDialog({
               <ActionButton
                 treatment="form"
                 emphasis="primary"
+                className={s.copyButton}
                 disabled={!link}
                 icon={copied ? <Check size={16} /> : <Copy size={16} />}
                 onClick={() => void copy()}
               >
-                {copied ? "Copied" : "Copy"}
+                <span className={s.copyLabel}>
+                  <span
+                    className={s.copyText}
+                    data-hidden={copied ? "true" : undefined}
+                    aria-hidden={copied || undefined}
+                  >
+                    Copy
+                  </span>
+                  <span
+                    className={s.copyText}
+                    data-hidden={!copied ? "true" : undefined}
+                    aria-hidden={!copied || undefined}
+                  >
+                    Copied
+                  </span>
+                </span>
               </ActionButton>
             )}
           </div>
@@ -162,9 +220,18 @@ export function TableInviteDialog({
                 info.data?.invited.includes(person.id);
               return (
                 <div key={person.id} className={s.friend}>
-                  <span className={s.name}>{person.username}</span>
+                  <span className={s.friendIdentity}>
+                    <FriendPortrait personId={person.id} diameter={40} />
+                    <span className={s.name}>{person.username}</span>
+                  </span>
                   {seated || invited || full ? (
-                    <span className={s.muted}>
+                    <span
+                      className={s.statusTag}
+                      data-invited={invited && !seated ? "true" : undefined}
+                    >
+                      {invited && !seated && (
+                        <Check size={13} aria-hidden="true" />
+                      )}
                       {seated ? "At table" : invited ? "Invited" : "Table full"}
                     </span>
                   ) : (
@@ -182,22 +249,42 @@ export function TableInviteDialog({
               );
             })}
             {people.isError ? (
-              <ActionButton
-                treatment="compact-form"
-                onClick={() => void people.refetch()}
-              >
-                Retry friends
-              </ActionButton>
+              <div className={s.emptyWell}>
+                <EmptyState
+                  illustration="players"
+                  size="compact"
+                  title="Couldn’t load friends"
+                  action={
+                    <ActionButton
+                      treatment="compact-form"
+                      onClick={() => void people.refetch()}
+                    >
+                      Retry friends
+                    </ActionButton>
+                  }
+                />
+              </div>
             ) : (
-              !shown.length && (
-                <span className={s.muted}>
-                  {people.isPending || hasNextPage
-                    ? "Loading…"
-                    : friends.length
-                      ? "No matching friends"
-                      : "No friends yet"}
-                </span>
-              )
+              !shown.length &&
+              (people.isPending || hasNextPage ? (
+                <span className={s.muted}>Loading…</span>
+              ) : friends.length ? (
+                <div className={s.emptyWell}>
+                  <EmptyState
+                    illustration="players"
+                    size="compact"
+                    title="No matching friends"
+                  />
+                </div>
+              ) : (
+                <div className={s.emptyWell}>
+                  <EmptyState
+                    illustration="players"
+                    size="compact"
+                    title="No friends yet"
+                  />
+                </div>
+              ))
             )}
           </div>
         </section>

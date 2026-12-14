@@ -570,25 +570,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
 
   const filters = ready ? (
     <>
-      <section className={cardsCss.facet} aria-labelledby={`${filterId}-ub`}>
-        <div className={cardsCss.facetSwitchRow}>
-          <label
-            className={cardsCss.facetSwitchLabel}
-            id={`${filterId}-ub`}
-            htmlFor={`${filterId}-ub-switch`}
-          >
-            Universes Beyond
-          </label>
-          <SettingSwitch
-            id={`${filterId}-ub-switch`}
-            label="Universes Beyond"
-            checked={params.ub}
-            onCheckedChange={(ub) =>
-              void setParams({ ub: ub ? null : false })
-            }
-          />
-        </div>
-      </section>
       <section className={cardsCss.facet} aria-labelledby={`${filterId}-category`}>
         <h3 className={cardsCss.facetLabel} id={`${filterId}-category`}>
           Product type
@@ -624,6 +605,25 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                 availability:
                   value === "all" ? null : (value as Availability),
               })
+            }
+          />
+        </div>
+      </section>
+      <section className={cardsCss.facet} aria-labelledby={`${filterId}-ub`}>
+        <div className={cardsCss.facetSwitchRow}>
+          <label
+            className={cardsCss.facetSwitchLabel}
+            id={`${filterId}-ub`}
+            htmlFor={`${filterId}-ub-switch`}
+          >
+            Universes Beyond
+          </label>
+          <SettingSwitch
+            id={`${filterId}-ub-switch`}
+            label="Universes Beyond"
+            checked={params.ub}
+            onCheckedChange={(ub) =>
+              void setParams({ ub: ub ? null : false })
             }
           />
         </div>

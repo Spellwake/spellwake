@@ -61,6 +61,7 @@ export function CardFilters({
   sets,
   onChange,
   hideSets = false,
+  hideUniversesBeyond = false,
   customSetsOnly = false,
   setsHeading = "Set",
 }: {
@@ -75,6 +76,8 @@ export function CardFilters({
   onChange: (next: Partial<CardQuery>) => void;
   /** Hide the Set facet entirely. */
   hideSets?: boolean;
+  /** Hide the Universes Beyond switch when a parent renders it at the very end. */
+  hideUniversesBeyond?: boolean;
   /** Use only the caller-supplied `sets` (e.g. Custom Sets) without merging Scryfall sets. */
   customSetsOnly?: boolean;
   /** Optional heading for the Set facet (defaults to "Set"). */
@@ -177,27 +180,6 @@ export function CardFilters({
 
   return (
     <>
-      {facets.universesBeyond && (
-        <section className={s.facet} aria-labelledby={`${id}-ub`}>
-          <div className={s.facetSwitchRow}>
-            <label
-              className={s.facetSwitchLabel}
-              id={`${id}-ub`}
-              htmlFor={`${id}-ub-switch`}
-            >
-              Universes Beyond
-            </label>
-            <SettingSwitch
-              id={`${id}-ub-switch`}
-              label="Universes Beyond"
-              checked={query.includeUniversesBeyond}
-              onCheckedChange={(includeUniversesBeyond) =>
-                onChange({ includeUniversesBeyond })
-              }
-            />
-          </div>
-        </section>
-      )}
       {formatChoices && (
         <section className={s.facet} aria-labelledby={`${id}-format`}>
           <h3 className={s.facetLabel} id={`${id}-format`}>
@@ -400,6 +382,27 @@ export function CardFilters({
               }))}
               onValueChange={(value) =>
                 onChange({ finish: value as CardFinishFilter })
+              }
+            />
+          </div>
+        </section>
+      )}
+      {facets.universesBeyond && !hideUniversesBeyond && (
+        <section className={s.facet} aria-labelledby={`${id}-ub`}>
+          <div className={s.facetSwitchRow}>
+            <label
+              className={s.facetSwitchLabel}
+              id={`${id}-ub`}
+              htmlFor={`${id}-ub-switch`}
+            >
+              Universes Beyond
+            </label>
+            <SettingSwitch
+              id={`${id}-ub-switch`}
+              label="Universes Beyond"
+              checked={query.includeUniversesBeyond}
+              onCheckedChange={(includeUniversesBeyond) =>
+                onChange({ includeUniversesBeyond })
               }
             />
           </div>

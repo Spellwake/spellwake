@@ -43,6 +43,13 @@ export function TableDeckPicker({
               className={s.boxOptionStill}
             />
           ),
+          ...(d.lentByHost
+            ? {
+                secondary: (
+                  <span className={s.deckOptionMeta}>Borrowed from host</span>
+                ),
+              }
+            : {}),
           ...(d.hasIssues
             ? {
                 trailing: <span className={s.deckOptionIssue}>Issues</span>,
@@ -61,6 +68,7 @@ export function TableDeckPicker({
       searchPlaceholder="Search decks…"
       placeholder="Select a deck…"
       emptyMessage={decks.length ? "No matching decks" : "No eligible decks"}
+      menuOffset={inLobby ? 30 : 5}
       value={value}
       options={deckOptions}
       disabled={disabled}

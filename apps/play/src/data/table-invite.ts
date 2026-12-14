@@ -84,6 +84,8 @@ const previewSchema = z
       invited: z.array(identifierSchema),
     }),
     z.object({ state: z.literal("full") }),
+    z.object({ state: z.literal("friends_only") }),
+    z.object({ state: z.literal("private") }),
     z.object({
       state: z.literal("available"),
       inviteCode: code.nullable(),
@@ -99,6 +101,17 @@ const previewSchema = z
     }),
   ])
   .nullable();
+
+const friendEventInviteSchema = z.object({
+  id: z.string().min(1),
+  eventId: identifierSchema,
+  title: z.string().min(1),
+  senderId: identifierSchema,
+  recipientId: identifierSchema,
+  sentAt: z.string().min(1),
+  state: z.enum(["open", "joined", "full", "started", "canceled", "expired"]),
+});
+export type FriendEventInvite = z.infer<typeof friendEventInviteSchema>;
 
 // Reuse the signed-in SDK client. Row-level access stays closed to unseated
 // users. Only the constrained preview and host's named invitation are exposed.
@@ -125,6 +138,18 @@ export function tableInvitationClient(client: SupabaseClient) {
       });
       if (error || !z.literal(true).safeParse(data).success)
         throw new Error("Couldn’t invite this friend.");
+    },
+    async listWithFriend(
+      friendId: string,
+      signal: AbortSignal,
+    ): Promise<FriendEventInvite[]> {
+      const { data, error } = await api
+        .rpc("list_friend_event_invitations", {
+          p_friend_id: identifierSchema.parse(friendId),
+        })
+        .abortSignal(signal);
+      if (error) throw new Error("Couldn’t load table invitations.");
+      return z.array(friendEventInviteSchema).parse(data ?? []);
     },
   };
 }

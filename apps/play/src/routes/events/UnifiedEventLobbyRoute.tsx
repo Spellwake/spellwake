@@ -59,6 +59,40 @@ import {
   type TableSummary,
 } from "./tables-types";
 
+class EventAccessRefusedError extends Error {
+  constructor() {
+    super("Table access refused.");
+    this.name = "EventAccessRefusedError";
+  }
+}
+
+function invitationBlockedCopy(
+  state: "full" | "friends_only" | "private" | null | undefined,
+): { title: string; illustration: "players" | "tables" } {
+  if (state === "friends_only") {
+    return {
+      title: "This table is for friends of the host",
+      illustration: "players",
+    };
+  }
+  if (state === "private") {
+    return {
+      title: "This table is private",
+      illustration: "tables",
+    };
+  }
+  if (state === "full") {
+    return {
+      title: "This table is full",
+      illustration: "tables",
+    };
+  }
+  return {
+    title: "This table is no longer available",
+    illustration: "tables",
+  };
+}
+
 function extractFailMessage(res: { status: string; data?: unknown }, fallback: string): string {
   if (res.status === "fail" && res.data && typeof res.data === "object") {
     const first = Object.values(res.data as Record<string, unknown>).find(
@@ -137,16 +171,52 @@ export function UnifiedEventLobbyRoute({
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
   const canQueryLive = Boolean(owner && services);
-  // Unseated guests cannot read private lobby details. Resolve just the
-  // invitation before fetching participants, chat or any selected decks.
+  const detailKey = ["event-detail", eventId ?? "none", owner?.accountId ?? "anon"];
+  const eventDetailQuery = useQuery({
+    queryKey: detailKey,
+    enabled: canQueryLive && Boolean(eventId) && !invitation,
+    retry: (failureCount, error) =>
+      !(error instanceof EventAccessRefusedError) && failureCount < 1,
+    queryFn: async ({ signal }) => {
+      if (!eventId || !owner || !services) return null;
+      const token = await ownerBearer(services, owner);
+      const res = await services.api.readEventDetail(token, eventId, signal);
+      // Preserve a mounted lobby (including unsent chat) during a failed poll.
+      if (res.status === "fail") throw new EventAccessRefusedError();
+      if (res.status !== "success")
+        throw new Error("Couldn’t load this table.");
+      return res.data;
+    },
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return lobbyRefreshMs(data?.event, data?.participants ?? [], owner?.accountId);
+    },
+  });
+
+  // Unseated guests cannot read private lobby details. Resolve the invitation
+  // directly for `#join`/`#invite=` links, and also fall back to it when a raw
+  // `/events/:eventId` link is refused so guests see a clear reason or Join dialog.
+  const fallbackInvite =
+    !invitation &&
+    eventId &&
+    eventDetailQuery.error instanceof EventAccessRefusedError
+      ? { eventId, inviteCode: null }
+      : null;
+  const activeInvite = invitation ?? fallbackInvite;
   const previewQuery = useQuery({
-    queryKey: ["event-invite-preview", eventId, owner?.sessionId, location.key],
-    enabled: canQueryLive && Boolean(invitation),
+    queryKey: [
+      "event-invite-preview",
+      eventId,
+      activeInvite?.inviteCode ?? "none",
+      owner?.sessionId,
+      location.key,
+    ],
+    enabled: canQueryLive && Boolean(activeInvite),
     gcTime: 0,
     retry: 1,
     queryFn: ({ signal }) => {
-      if (!services || !invitation) throw new Error("Missing invitation.");
-      return services.tableInvites.preview(invitation, signal);
+      if (!services || !activeInvite) throw new Error("Missing invitation.");
+      return services.tableInvites.preview(activeInvite, signal);
     },
   });
   const preview = previewQuery.data;
@@ -413,25 +483,6 @@ export function UnifiedEventLobbyRoute({
       );
       if (res.status !== "success") return [];
       return res.data.events.map(parseTableSummary);
-    },
-  });
-
-  const detailKey = ["event-detail", eventId ?? "none", owner?.accountId ?? "anon"];
-  const eventDetailQuery = useQuery({
-    queryKey: detailKey,
-    enabled: canQueryLive && Boolean(eventId) && !invitation,
-    queryFn: async ({ signal }) => {
-      if (!eventId || !owner || !services) return null;
-      const token = await ownerBearer(services, owner);
-      const res = await services.api.readEventDetail(token, eventId, signal);
-      // Preserve a mounted lobby (including unsent chat) during a failed poll.
-      if (res.status !== "success")
-        throw new Error("Couldn’t load this table.");
-      return res.data;
-    },
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      return lobbyRefreshMs(data?.event, data?.participants ?? [], owner?.accountId);
     },
   });
 
@@ -790,23 +841,26 @@ export function UnifiedEventLobbyRoute({
     lobbyViewModel.parsedTable.state === "lobby",
   );
   const quotaQuery = useQuery({
-    queryKey: ["ai-quota", owner?.accountId],
+    queryKey: ["ai-quota", owner?.accountId, eventId],
     enabled: showAllowance,
+    staleTime: 0,
     refetchOnMount: "always",
     refetchInterval: 30_000,
     retry: 1,
     queryFn: async ({ signal }) => {
-      if (!owner || !services) return null;
+      if (!owner || !services) throw new Error("Account unavailable.");
       const result = await services.api.aiQuota(
         await ownerBearer(services, owner),
         signal,
       );
-      return result.status === "success" ? result.data : null;
+      if (result.status !== "success") {
+        throw new Error(extractFailMessage(result, "Couldn’t check limit."));
+      }
+      return result.data;
     },
   });
   const quota =
     showAllowance &&
-    quotaQuery.isFetchedAfterMount &&
     !quotaQuery.isError &&
     quotaQuery.data?.accountId === owner?.accountId
       ? quotaQuery.data
@@ -845,24 +899,64 @@ export function UnifiedEventLobbyRoute({
     );
   }
 
-  if (eventId && invitation) {
+  if (eventId && activeInvite) {
     if (preview?.state === "seated") return <Navigate to={`/events/${eventId}`} replace />;
     if (previewQuery.isPending || (inviteTable && deckLibraryQuery.isPending)) {
-      return <StageEmpty><LoadingState label="Opening invitation…">{null}</LoadingState></StageEmpty>;
+      return (
+        <StageEmpty>
+          <LoadingState label={invitation ? "Opening invitation…" : "Loading table…"}>
+            {null}
+          </LoadingState>
+        </StageEmpty>
+      );
     }
     const leave = () => void navigate(
       inviteTable?.playMode === "collection" ? "/collection/tables" : "/open-play/tables",
       { replace: true },
     );
     if (!inviteTable) {
+      if (previewQuery.isError) {
+        return (
+          <StageEmpty>
+            <EmptyState
+              illustration="tables"
+              title="Couldn’t load this table"
+              action={
+                <div style={{ display: "flex", gap: "10px" }}>
+                  <ActionButton treatment="form" onClick={leave}>
+                    Back to tables
+                  </ActionButton>
+                  <ActionButton
+                    treatment="form"
+                    emphasis="primary"
+                    pending={previewQuery.isFetching}
+                    onClick={() => void previewQuery.refetch()}
+                  >
+                    Retry
+                  </ActionButton>
+                </div>
+              }
+            />
+          </StageEmpty>
+        );
+      }
+      const blocked = invitationBlockedCopy(
+        preview?.state === "full" ||
+          preview?.state === "friends_only" ||
+          preview?.state === "private"
+          ? preview.state
+          : null,
+      );
       return (
         <StageEmpty>
           <EmptyState
-            title={preview?.state === "full" ? "Table full" : "Invitation unavailable"}
-            action={previewQuery.isError ? (
-              <ActionButton treatment="form" pending={previewQuery.isFetching}
-                onClick={() => void previewQuery.refetch()}>Retry</ActionButton>
-            ) : <ActionButton treatment="form" onClick={leave}>Back to tables</ActionButton>}
+            illustration={blocked.illustration}
+            title={blocked.title}
+            action={
+              <ActionButton treatment="form" onClick={leave}>
+                Back to tables
+              </ActionButton>
+            }
           />
         </StageEmpty>
       );
@@ -879,18 +973,26 @@ export function UnifiedEventLobbyRoute({
     const messages = lobbyViewModel?.messages ?? [];
 
     if (!parsedTable && eventDetailQuery.isError) {
+      const leave = () => void navigate("/open-play/tables", { replace: true });
       return (
         <StageEmpty>
           <EmptyState
+            illustration="tables"
             title="Couldn’t load this table"
             action={
-              <ActionButton
-                treatment="form"
-                onClick={() => void eventDetailQuery.refetch()}
-                pending={eventDetailQuery.isFetching}
-              >
-                Retry
-              </ActionButton>
+              <div style={{ display: "flex", gap: "10px" }}>
+                <ActionButton treatment="form" onClick={leave}>
+                  Back to tables
+                </ActionButton>
+                <ActionButton
+                  treatment="form"
+                  emphasis="primary"
+                  onClick={() => void eventDetailQuery.refetch()}
+                  pending={eventDetailQuery.isFetching}
+                >
+                  Retry
+                </ActionButton>
+              </div>
             }
           />
         </StageEmpty>
@@ -1033,7 +1135,7 @@ export function UnifiedEventLobbyRoute({
           lobbyIssue={issue?.event === parsedTable.id && issue.revision === revision ? issue.text : null}
           sendingMessage={sendingMessage}
           quota={quota ?? null}
-          checkingQuota={quotaQuery.isFetching && !quota}
+          checkingQuota={(quotaQuery.isPending || quotaQuery.isFetching) && !quota}
           onRetryQuota={() => void refreshQuota()}
           onUpdateVisibility={(nextVisibility: EventVisibility) =>
             void runLobbyAction(
@@ -1266,7 +1368,6 @@ export function UnifiedEventLobbyRoute({
                 ? await services.api.dropFromEvent(token, parsedTable.id)
                 : await services.api.leaveEventLobby(token, parsedTable.id);
               if (res.status === "success") {
-                toast.success("Left table.");
                 invalidateTables();
                 navigate(liveReturnPath);
               } else {
@@ -1289,7 +1390,6 @@ export function UnifiedEventLobbyRoute({
                 parsedTable.id,
               );
               if (res.status === "success") {
-                toast.success("Table canceled.");
                 invalidateTables();
                 navigate(liveReturnPath);
               } else {
@@ -1339,7 +1439,7 @@ export function UnifiedEventLobbyRoute({
         navigate(`/events/${table.id}`, { replace: Boolean(invitation) });
       } else {
         toast.error(extractFailMessage(res, "Could not join table."));
-        if (invitation) void previewQuery.refetch();
+        if (activeInvite) void previewQuery.refetch();
       }
     } catch {
       toast.error("Couldn’t join the table. Try again.");
@@ -1360,7 +1460,6 @@ export function UnifiedEventLobbyRoute({
         ? await services.api.cancelEventLobby(token, table.id)
         : await services.api.leaveEventLobby(token, table.id);
       if (res.status === "success") {
-        toast.success(table.isHost ? "Table canceled." : "Left table.");
         invalidateTables();
       } else {
         toast.error(extractFailMessage(res, "Could not update table."));

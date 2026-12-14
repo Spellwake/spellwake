@@ -212,3 +212,14 @@ export function GlobalUtilityCluster({
     </div>
   );
 }
+
+/** Renders the global utility cluster when mounted inside AppShell; returns null in standalone previews/tests. */
+export function OptionalGlobalUtilityCluster(props: {
+  children?: ReactElement;
+  onSignOut?: (() => void) | null;
+  onLeaveTable?: (() => void) | null;
+}): ReactElement | null {
+  const bindings = useContext(GlobalUtilities);
+  if (!bindings) return null;
+  return <GlobalUtilityCluster {...props} />;
+}

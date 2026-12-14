@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useLayoutEffect,
@@ -6,6 +7,10 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import {
+  GlobalUtilities,
+  GlobalUtilityCluster,
+} from "../../components/shell/GlobalUtilityCluster";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
@@ -284,6 +289,7 @@ export function TableLobbyView({
 }): ReactElement {
   const isHost = table.isHost;
   const isSystemFlight = table.origin !== "player";
+  const hasGlobalUtilities = useContext(GlobalUtilities) !== null;
   const isConstructed = table.cardSource === "constructed";
   const isCube =
     table.cardSource === "cube_draft" || table.cardSource === "cube_sealed";
@@ -777,9 +783,22 @@ export function TableLobbyView({
   const waitingForDraft = isSystemFlight && !isConstructed;
   const visibilityContent = (
     <>
-      <Users size={18} />
-      {visibilityLabel(table.visibility)}
-      {isHost && <ChevronDown size={13} />}
+      <span className={c.visibilityLabel}>
+        {VISIBILITY_OPTIONS.map((o) => {
+          const active = o.value === table.visibility;
+          return (
+            <span
+              key={o.value}
+              className={c.visibilityText}
+              data-hidden={!active ? "true" : undefined}
+              aria-hidden={!active || undefined}
+            >
+              {o.label}
+            </span>
+          );
+        })}
+      </span>
+      {isHost && <ChevronDown size={13} aria-hidden="true" />}
     </>
   );
 
@@ -1030,7 +1049,45 @@ export function TableLobbyView({
             )}
           {!isSystemFlight &&
             !assigned &&
-            (isHost ? (
+            (isHost && table.state === "lobby" ? (
+              <div className={c.accessSplit}>
+                <ActionMenu
+                  label="Table visibility"
+                  disabled={locked}
+                  trigger={
+                    <button
+                      type="button"
+                      className={c.accessSplitPart}
+                      aria-label={
+                        "Table visibility, " + visibilityLabel(table.visibility)
+                      }
+                    >
+                      {visibilityContent}
+                    </button>
+                  }
+                  commands={VISIBILITY_OPTIONS.map((o) => ({
+                    id: o.value,
+                    label: o.label,
+                    current: table.visibility === o.value,
+                  }))}
+                  onCommand={(id) => {
+                    const opt = VISIBILITY_OPTIONS.find((o) => o.value === id);
+                    if (opt && opt.value !== table.visibility)
+                      onUpdateVisibility(opt.value);
+                  }}
+                />
+                <span className={c.accessSplitSeam} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={c.accessSplitPart}
+                  disabled={locked}
+                  onClick={() => setInviteOpen(true)}
+                >
+                  <UserPlus size={16} aria-hidden="true" />
+                  <span>Invite</span>
+                </button>
+              </div>
+            ) : isHost ? (
               <ActionMenu
                 label="Table visibility"
                 disabled={locked}
@@ -1076,15 +1133,10 @@ export function TableLobbyView({
               </ActionButton>
             )
           )}
-          {isHost && !assigned && !isSystemFlight && table.state === "lobby" && (
-            <ActionButton
-              treatment="form"
-              icon={<UserPlus size={17} />}
-              disabled={locked}
-              onClick={() => setInviteOpen(true)}
-            >
-              Invite
-            </ActionButton>
+          {hasGlobalUtilities && (
+            <div className={c.utilities}>
+              <GlobalUtilityCluster />
+            </div>
           )}
         </div>
       </header>
@@ -1144,7 +1196,10 @@ export function TableLobbyView({
           </div>
         ) : isConstructed ? (
           <div className={s.loadoutLeft}>
-            <div className={c.deck}>
+            <div
+              className={c.deck}
+              data-empty={!selectedDeck ? "true" : undefined}
+            >
               {selectedDeck && (
                 <DeckBoxStill
                   className={c.deckStill}
