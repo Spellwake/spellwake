@@ -84,37 +84,73 @@ test("warm and cool lights share one flow volume and release it with the room", 
   expect(releases).toBe(1);
 });
 
-test("cabin fittings move around fixed anchors and the sand reverses", async () => {
+test("cabin fittings move around fixed anchors during the swell", async () => {
   const compass = prop("compass");
   const lamp = prop("lantern");
-  const top = prop("upper");
-  const base = prop("lower");
-  const grains = prop("sand");
-  const glass = prop("glass");
-  const setting = new Group().add(compass, lamp, top, base, grains, glass);
-  const model = new Group().add(setting);
-  const effects = (await mountRoomEffects(model))!;
+  const setting = new Group().add(compass, lamp);
+  const effects = (await mountRoomEffects(new Group().add(setting)))!;
   const center = lamp.position.clone();
-  const material = (glass.children[0] as Mesh).material as ShaderMaterial;
-  expect(material.transparent).toBeTrue();
-  expect(material.depthWrite).toBeFalse();
   effects.beginFrame(0);
   const angle = compass.rotation.y;
-  const upper = top.scale.y;
-  const lower = base.scale.y;
   effects.beginFrame(9);
-  expect(top.scale.y).toBeLessThan(upper);
-  expect(base.scale.y).toBeGreaterThan(lower);
   expect(lamp.rotation.z).not.toBeCloseTo(0);
   expect(compass.rotation.y).not.toBeCloseTo(angle);
   expect(lamp.position.equals(center)).toBeTrue();
   expect(setting.rotation.y).toBe(0);
-  effects.beginFrame((Math.PI / 2 + .55) / .085);
-  expect(grains.scale.x).toBeCloseTo(0);
-  effects.beginFrame(2 * Math.PI / .085);
-  expect(top.scale.y).toBeCloseTo(upper);
-  expect(base.scale.y).toBeCloseTo(lower);
-  effects.beginFrame(0);
-  expect(compass.rotation.y).toBeCloseTo(angle);
+  effects.dispose();
+});
+
+test("the full hourglass clears the table, turns over and drains downwards on both ends", async () => {
+  const cage = prop("hourglass");
+  cage.position.set(.469, .067, -.093);
+  function insert(role: string) {
+    const mesh = new Mesh();
+    mesh.userData.hourglassPart = role;
+    cage.add(mesh);
+    return mesh;
+  }
+  const upper = insert("upper");
+  const lower = insert("lower");
+  const stream = insert("sand");
+  const glass = insert("glass");
+  const setting = new Group().add(cage);
+  const effects = (await mountRoomEffects(new Group().add(setting)))!;
+  const fraction = (mesh: Mesh) => (mesh.material as ShaderMaterial).uniforms.fill!.value;
+  const start = cage.position.clone();
+  const glassMaterial = glass.material as ShaderMaterial;
+  expect(glassMaterial.transparent).toBeTrue();
+  expect(glassMaterial.depthWrite).toBeFalse();
+  for (const inverted of [false, true]) {
+    const offset = inverted ? 22 : 0;
+    const from = inverted ? lower : upper;
+    const to = inverted ? upper : lower;
+    effects.beginFrame(offset + 5);
+    expect(fraction(from)).toBeCloseTo(.75);
+    expect(fraction(to)).toBeCloseTo(.25);
+    expect(stream.visible).toBeTrue();
+    expect(Math.cos(stream.rotation.z + cage.rotation.z)).toBeCloseTo(1);
+    effects.beginFrame(offset + 20.25);
+    expect(from.visible).toBeFalse();
+    expect(fraction(to)).toBe(1);
+    expect(stream.visible).toBeFalse();
+    expect(cage.position.equals(start)).toBeTrue();
+    for (let i = 0; i < 150; i++) {
+      effects.beginFrame(offset + 20.34 + i / 100);
+      const angle = cage.rotation.z;
+      const extent = .066 * Math.abs(Math.cos(angle)) + .0442 * Math.abs(Math.sin(angle));
+      expect(cage.position.y - extent).toBeGreaterThan(0);
+      expect(stream.visible).toBeFalse();
+      expect(from.visible).toBeFalse();
+    }
+    effects.beginFrame(offset + 21.08);
+    expect(Math.abs(Math.sin(cage.rotation.z))).toBeCloseTo(1);
+    effects.beginFrame(offset + 21.95);
+    expect(Math.cos(cage.rotation.z)).toBeCloseTo(inverted ? 1 : -1);
+    expect(cage.position.equals(start)).toBeTrue();
+    expect(setting.rotation.z).toBe(0);
+  }
+  effects.beginFrame(44);
+  expect(cage.rotation.z).toBe(0);
+  expect(fraction(upper)).toBe(1);
   effects.dispose();
 });

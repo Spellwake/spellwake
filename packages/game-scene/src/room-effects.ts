@@ -116,6 +116,126 @@ function distillation(node: T.Object3D, drop: T.Mesh): Tick {
   };
 }
 
+// The two identical bulbs are authored on opposite sides of the neck. Sweep
+// the sand along their inner contour, keeping the free surface inside the glass.
+function sandVolume(mesh: T.Mesh) {
+  const fill = { value: 0 };
+  const upright = { value: 0 };
+  mesh.material = new T.ShaderMaterial({
+    name: "Hourglass sand",
+    uniforms: { fill, upright },
+    vertexShader: `
+      uniform float fill, upright;
+      varying vec3 grain;
+      varying float shade;
+      float radius(float y) {
+        // Inner wall in millimetres, measured outwards from the neck.
+        return min(min(2. + .82*y, 23.5 + .12*y), 28. - .31*max(0.,y-38.));
+      }
+      void main() {
+        float y = abs(position.y) * 1000.;
+        float t = (y-1.)/43.;
+        vec2 dir = normalize(position.xz);
+        float rise = 42.*pow(fill,.46);
+        float pile = 26.*pow(fill,.88);
+        float low = mix(53.-pile, 1., upright);
+        float high = mix(53., 1.+rise, upright);
+        float side = 4.*upright*(1.-upright);
+        float h = mix(mix(low,high,t), 2.+50.*t, side);
+        float tip = 1.-step(1.5,y);
+        h -= tip * (1.-side) * (1.-upright) * 11.*sqrt(fill);
+        // Let the full pile slide along the side as the cage rolls over.
+        float down = sign(position.y);
+        dir.x = mix(dir.x, down*max(-.18,down*dir.x), side);
+        float r = radius(h) * mix(min(1.,sqrt(fill*4.)),1.,upright);
+        if (tip > .5 || y > 43.5 && length(position.xz)<.005) r = .4;
+        grain = vec3(dir.x*r, sign(position.y)*h, dir.y*r);
+        shade = .79 + .17 * dir.x + .13 * dir.y;
+        if (tip > .5 || y>43.5) shade = 1.18;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(grain*.001,1.);
+      }`,
+    fragmentShader: `
+      varying vec3 grain;
+      varying float shade;
+      void main() {
+        vec3 p = fract(floor(grain*3.5)*.1031);
+        p += dot(p,p.yzx+33.33);
+        float fleck = fract((p.x+p.y)*p.z);
+        gl_FragColor = vec4(vec3(.87,.51,.18) * shade * (.78+.39*fleck),1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return (fraction: number, top: number) => {
+    mesh.visible = fraction > .00001;
+    fill.value = fraction;
+    upright.value = top;
+  };
+}
+
+function hourglass(cage: T.Object3D): Tick {
+  const part = (name: string) => {
+    const child = cage.children.find(item => item.userData.hourglassPart === name);
+    if (!(child instanceof T.Mesh)) throw new Error("Missing hourglass " + name);
+    return child;
+  };
+  const bulbs = [sandVolume(part("upper")), sandVolume(part("lower"))] as const;
+  const stream = part("sand");
+  const mesh = part("glass");
+  // Thin glass on the turned hourglass mesh. Keep the stream visible and
+  // avoid a second scene pass for transmission through a 58 mm bulb.
+  mesh.material = new T.ShaderMaterial({
+    name: "Blown glass",
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 n, eye;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.);
+        eye = -p.xyz;
+        n = normalMatrix * normal;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `
+      varying vec3 n, eye;
+      void main() {
+        vec3 N = normalize(n);
+        vec3 r = reflect(-normalize(eye), N);
+        float rim = pow(1. - clamp(dot(N,normalize(eye)),0.,1.), 2.3);
+        float sky = pow(max(0.,dot(r, normalize(vec3(-.71,.44,.52)))),24.);
+        float lamp = pow(max(0.,dot(r, normalize(vec3(.86,.2,.48)))),42.);
+        vec3 color = vec3(.26,.54,.67) + vec3(.49,.62,.64)*sky + vec3(.98,.52,.14)*lamp;
+        gl_FragColor = vec4(color, min(.88, .078 + .64*rim + .76*sky + .84*lamp));
+        #include <colorspace_fragment>
+      }`,
+  });
+  const restingY = cage.position.y;
+  const duration = 22;
+  return seconds => {
+    // Derive the orientation from elapsed time so culling or a long frame
+    // cannot skip a turn. Both ends are flat and sit 66 mm from the pivot.
+    const cycle = Math.floor(seconds / duration);
+    const t = seconds % duration;
+    const inverted = cycle % 2 === 1;
+    const fill = Math.min(1, t / 20);
+    const turn = T.MathUtils.smootherstep(t, 20.52, 21.64);
+    const lift = T.MathUtils.smootherstep(t, 20.34, 20.86)
+      * (1 - T.MathUtils.smootherstep(t, 21.30, 21.82));
+    cage.position.y = restingY + .035 * lift;
+    cage.rotation.z = Math.PI * ((inverted ? 1 : 0) + turn);
+    bulbs[inverted ? 1 : 0](1 - fill, 1);
+    bulbs[inverted ? 0 : 1](fill, T.MathUtils.smoothstep(turn, .03, .99));
+
+    // Last grains fall clear of the neck before the pause and lift.
+    stream.visible = t < 20.13;
+    if (!stream.visible) return;
+    stream.rotation.z = inverted ? Math.PI : 0;
+    const fall = (t * .112) % .0016 + .053 * Math.max(0, (t - 20) / .13);
+    stream.position.y = inverted ? fall : -fall;
+    stream.scale.y = Math.min(1, t / .13) * (1 - Math.max(0, (t - 20) / .13));
+  };
+}
+
+
 function animateProp(node: T.Object3D): Tick {
   const mesh = node.children[0];
   if (!(mesh instanceof T.Mesh)) throw new Error("Missing animated room mesh");
@@ -139,56 +259,8 @@ function animateProp(node: T.Object3D): Tick {
         node.rotation.y = .32 * Math.exp(-age * .96) * Math.sin(age * Math.PI * 1.5)
           + .054 * Math.sin(1.39 * t);
       };
-    case "glass": {
-      // Thin glass on the turned hourglass mesh. Keep the stream visible and
-      // avoid a second scene pass for transmission through a 58 mm bulb.
-      mesh.material = new T.ShaderMaterial({
-        name: "Blown glass",
-        transparent: true,
-        depthWrite: false,
-        vertexShader: `
-          varying vec3 n, eye;
-          void main() {
-            vec4 p = modelViewMatrix * vec4(position, 1.);
-            eye = -p.xyz;
-            n = normalMatrix * normal;
-            gl_Position = projectionMatrix * p;
-          }`,
-        fragmentShader: `
-          varying vec3 n, eye;
-          void main() {
-            vec3 N = normalize(n);
-            vec3 r = reflect(-normalize(eye), N);
-            float rim = pow(1. - clamp(dot(N,normalize(eye)),0.,1.), 2.3);
-            float sky = pow(max(0.,dot(r, normalize(vec3(-.71,.44,.52)))),24.);
-            float lamp = pow(max(0.,dot(r, normalize(vec3(.86,.2,.48)))),42.);
-            vec3 color = vec3(.26,.54,.67) + vec3(.49,.62,.64)*sky + vec3(.98,.52,.14)*lamp;
-            gl_FragColor = vec4(color, min(.88, .078 + .64*rim + .76*sky + .84*lamp));
-            #include <colorspace_fragment>
-          }`,
-      });
-      return () => {};
-    }
-    case "sand":
-    case "upper":
-    case "lower": {
-      // Enchanted glass. The stream reverses as each bulb empties.
-      const part = node.userData.spellwakeMotion;
-      return t => {
-        const phase = .085 * t - .55;
-        const fill = .5 + .5 * Math.sin(phase);
-        if (part === "upper") {
-          node.scale.y = 1.02 - .80 * fill;
-          node.scale.x = node.scale.z = Math.sqrt(node.scale.y);
-        } else if (part === "lower") {
-          node.scale.y = .30 + .84 * fill;
-          node.scale.x = node.scale.z = .74 + .26 * fill;
-        } else {
-          node.position.y = .014 - (.84 * Math.sin(phase) % .003);
-          node.scale.x = node.scale.z = Math.min(1, Math.abs(Math.cos(phase)) * 8);
-        }
-      };
-    }
+    case "hourglass":
+      return hourglass(node);
     case "tide": {
       // Modulate the existing floor material so the reflected stripes stay on
       // the floor and never wash over the cards. No additional draw or lights.
