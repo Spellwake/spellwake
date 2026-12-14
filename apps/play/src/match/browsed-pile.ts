@@ -14,7 +14,14 @@ export type StackBrowserCard = {
   fallbackSubtitle?: string | undefined;
 };
 
-type DisplayPile = { title: string; cards: readonly StackBrowserCard[] };
+export type SharedPile = {
+  zone: "graveyard" | "exile";
+  seatId: string;
+  owner: string;
+  graveyard: number;
+  exile: number;
+};
+type DisplayPile = { title: string; cards: readonly StackBrowserCard[]; shared?: SharedPile };
 export type BrowsedPile =
   { zone: "library" | "graveyard" | "exile"; seatId: string; back?: string | undefined } | DisplayPile;
 
@@ -73,6 +80,12 @@ export function browsePile(
     // The table renders the most recent addition, at the end of each zone, on top.
     return {
       title,
+      shared: {
+        zone, seatId,
+        owner: name ?? (seatId === snapshot.viewerSeatId ? "You" : "Player"),
+        graveyard: board.graveyard.length,
+        exile: board.exile.length,
+      },
       cards: board[zone]
         .map((object) => fromObject(object, playable))
         .reverse(),

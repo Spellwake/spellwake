@@ -2175,6 +2175,10 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         open={pileView !== null}
         title={pileView?.title ?? "Zone"}
         cards={pileView?.cards ?? []}
+        shared={pileView?.shared}
+        onChangeZone={(zone) => {
+          if (pileView?.shared) openPile({ zone, seatId: pileView.shared.seatId });
+        }}
         faceOf={artFor}
         inspecting={Boolean(inspected)}
         prints={prints}

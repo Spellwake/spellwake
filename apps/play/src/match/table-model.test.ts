@@ -182,38 +182,38 @@ describe("local hand continuity", () => {
 });
 
 describe("fixed mat geometry", () => {
-  test("front, support and lands occupy distinct lanes, with mirrored wells", () => {
+  test("two rows per seat, with a smaller back row aligned with the mirrored piles", () => {
     const layout = layoutTable(snapshot, view, stage);
     const mat = layout.playmats[0]!;
     const unit = mat.height / 14;
     expect((mat.height * 32) / stage.height).toBeCloseTo(12.1);
-    for (const [row, offset] of [
-      [viewer.front, -4.2625],
-      [viewer.others, 0],
-      [viewer.lands, 4.2625],
+    for (const [row, offset, scale] of [
+      [viewer.front, -2.05, 1],
+      [viewer.others, 4.2625, 0.88],
+      [viewer.lands, 4.2625, 0.88],
     ] as const) {
       for (const card of row) {
-        const p = layout.placements.find((entry) => entry.key === card.handle)!;
+        const p = layout.placements.find((entry) => entry.key === card.handle || entry.group?.includes(card))!;
         expect((p.y - mat.y) / unit).toBeCloseTo(offset);
-        expect(p.width / unit).toBeCloseTo(2.62);
-        expect((p.width * CARD_RATIO) / unit).toBeCloseTo(3.65);
+        expect(p.rearRow).toBe(row !== viewer.front);
+        expect(p.width / unit).toBeCloseTo(2.62 * scale);
+        expect((p.width * CARD_RATIO) / unit).toBeCloseTo(3.65 * scale);
       }
     }
     for (const id of [seat, far]) {
       const sign = id === seat ? 1 : -1;
       const m = layout.playmats.find((entry) => entry.seatId === id)!;
       for (const [pile, x, y] of [
-        ["graveyard", -10.33, 4.815],
-        ["library", -7.41, 4.815],
-        ["exile", -10.33, 0],
+        ["graveyard", -8.58, 4.2625],
+        ["library", -5.74, 4.2625],
       ] as const) {
         const p = layout.placements.find(
           (entry) => entry.kind === pile && entry.seatId === id,
         )!;
         expect((p.x - m.x) / unit).toBeCloseTo(sign * x);
         expect((p.y - m.y) / unit).toBeCloseTo(sign * y);
-        if (pile === "exile") expect(p.count).toBe(0);
       }
+      expect(layout.placements.some(p => p.kind === "exile" && p.seatId === id)).toBeFalse();
     }
   });
 
@@ -255,7 +255,7 @@ describe("fixed mat geometry", () => {
     }
   });
 
-  test("early lands rotate in place in one continuous row", () => {
+  test("matching lands overlap in compact groups and split when tapped", () => {
     const positions = (count: number, mask: number) => {
       const cards = Array.from({ length: count }, (_, index) => ({
         ...viewer.lands[0]!,
@@ -270,20 +270,37 @@ describe("fixed mat geometry", () => {
       });
     };
     expect(positions(1, 1)).toEqual(positions(1, 0));
-    const upright = positions(2, 0);
-    expect(upright[0]).toEqual(positions(1, 0)[0]);
-    const row = positions(4, 0).map(([x]) => x!);
+    const row = positions(3, 0).map(([x]) => x!).sort((a, b) => a - b);
     const step = row[1]! - row[0]!;
     expect(step).toBeGreaterThan(0);
     expect(row[2]! - row[1]!).toBeCloseTo(step);
-    expect(row[3]! - row[2]!).toBeCloseTo(step);
     const mat = layoutTable(snapshot, view, stage).playmats[0]!;
-    expect(row[0]!).toBeLessThan(mat.x);
-    expect(row[3]!).toBeGreaterThan(mat.x);
-    for (const mask of [1, 2, 3]) expect(positions(2, mask)).toEqual(upright);
+    expect(row[2]!).toBeLessThan(mat.x);
+    expect(row[2]! - row[0]!).toBeLessThan(mat.width * 2.62 / 24);
+    const split = positions(2, 1);
+    expect(Math.abs(split[0]![0]! - split[1]![0]!)).toBeGreaterThan(mat.width * 3.135 * 0.88 / 24);
   });
 
-  test("crowded lands fan in small matching groups with distinct handles and no spill", () => {
+  test("all artifacts including mana rocks sit on the right, animated lands in front", () => {
+    const land = viewer.lands[0]!;
+    const vial = viewer.others[0]!;
+    const rock = { ...vial, handle: "rock", abilities: land.abilities };
+    const animated = {
+      ...land, handle: "animated",
+      publicProperties: { ...land.publicProperties!, cardTypes: ["land", "creature"] },
+    } satisfies PlayerObject;
+    const { placements, playmats } = layoutTable(battlefield([land, rock, vial, animated]), view, stage);
+    const at = (card: PlayerObject) => placements.find(p => p.key === card.handle)!;
+    const mat = playmats[0]!;
+    expect(at(rock).x).toBeGreaterThan(mat.x);
+    expect(at(rock).y).toBe(at(land).y);
+    expect(at(vial).x).toBeGreaterThan(mat.x);
+    expect(at(vial).y).toBe(at(land).y);
+    expect(at(animated).x).toBeCloseTo(mat.x);
+    expect(at(animated).y).toBeLessThan(at(vial).y);
+  });
+
+  test("48 lands occupy two counted stacks with all handles available for inspection", () => {
     const cards = Array.from({ length: 48 }, (_, i) => ({
       ...viewer.lands[0]!,
       handle: "land-" + i,
@@ -296,21 +313,81 @@ describe("fixed mat geometry", () => {
     );
     const mat = playmats[0]!;
     const lands = placements.filter((p) => p.zone === "battlefield");
-    expect(new Set(lands.map((p) => p.key)).size).toBe(cards.length);
+    expect(lands).toHaveLength(6);
+    const stacks = lands.filter(p => p.landStack);
+    expect(stacks.map(p => p.landStack!.count)).toEqual([32, 16]);
+    expect(stacks.map(p => p.landStack!.folded.length)).toEqual([29, 13]);
+    expect(new Set(stacks.flatMap(p => p.group))).toEqual(new Set(cards));
+    expect(lands.reduce((depth, p) => depth + (p.thickness ?? 1), 0)).toBeLessThanOrEqual(6);
     const library = placements.find(
       (p) => p.seatId === seat && p.kind === "library",
     )!;
+    let lastEdge = -Infinity;
     for (const p of lands) {
       expect(p.group).toContain(p.object!);
-      expect(p.group!.length).toBeLessThanOrEqual(4);
+      if (p.landStack) expect(p.landStack.count).toBe(p.group!.length);
       expect(p.group!.every((card) => card.tapped === p.object!.tapped)).toBe(
         true,
       );
       const half = (p.width * (p.rotate === 90 ? CARD_RATIO : 1)) / 2;
+      // Each later card sits above the previous card, so it must leave
+      // some of the previous card's leading edge available to click.
+      expect(p.x - half).toBeGreaterThan(lastEdge);
+      lastEdge = p.x - half;
       expect(p.x - half).toBeGreaterThan(library.x + library.width / 2);
       expect(p.x + half).toBeLessThan(mat.x + mat.width / 2);
     }
-    expect(lands.some((p) => Math.abs(p.x - mat.x) < p.width / 2)).toBeTrue();
+    expect(lands.every(p => p.x < mat.x + mat.width * 0.1)).toBeTrue();
+  });
+
+  test("land stacks separate differing abilities, counters, attachments and selected copies", () => {
+    const cards = Array.from({ length: 6 }, (_, i) => ({
+      ...viewer.lands[0]!, handle: "land-" + i,
+    }));
+    cards[2]!.abilities = cards[2]!.abilities.map(a => ({ ...a, exhausted: true }));
+    cards[3]!.counters = [{ name: "charge", count: "1" }];
+    const aura = { ...viewer.others[0]!, handle: "aura",
+      attachedTo: { kind: "object" as const, handle: "land-4" } };
+    const layout = layoutTable(battlefield([...cards, aura]), view, stage,
+      0, undefined, undefined, undefined, card => card.handle === "land-5" ? "selected" : "");
+    const groups = layout.placements.filter(p => p.landStack);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.landStack).toEqual({ count: 2, folded: [] });
+    expect(groups[0]!.group).toEqual(cards.slice(0, 2));
+    expect(layout.placements.find(p => p.key === "land-4")?.group).toEqual([cards[4]!, aura]);
+    const host = layout.placements.find(p => p.key === "land-4")!;
+    expect(host.y).toBe(layout.placements.find(p => p.kind === "library" && p.seatId === seat)!.y);
+    expect(layout.placements.find(p => p.key === "aura")!.y).toBeLessThan(host.y);
+    for (const i of [2, 3, 5]) {
+      expect(layout.placements.find(p => p.key === "land-" + i)?.group).toBeUndefined();
+    }
+  });
+
+  test("distinct lands and artifacts share the rear baseline and shrink independently of combat", () => {
+    for (const [left, right] of [[1, 18], [12, 10], [18, 1], [3, 3]] as const) {
+      const cards = Array.from({ length: left + right }, (_, i) => ({
+        ...(i < left ? viewer.lands[0]! : viewer.others[0]!),
+        handle: "rear-" + i, tapped: i % 2 === 0,
+        counters: [{ name: "charge", count: String(i + 1) }],
+      }));
+      const creature = viewer.front[0]!;
+      const { placements } = layoutTable(battlefield([...cards, creature]), view, stage);
+      const library = placements.find(p => p.seatId === seat && p.kind === "library")!;
+      const front = placements.find(p => p.key === creature.handle)!;
+      const rear = placements.filter(p => p.key.startsWith("rear-"));
+      expect(rear).toHaveLength(cards.length);
+      expect(front.width).toBeCloseTo(library.width);
+      expect(rear[0]!.width).toBeLessThan(front.width * 0.88);
+      const half = (p: typeof front) => p.width * (p.rotate ? CARD_RATIO : 1) / 2;
+      let edge = library.x + library.width / 2;
+      for (const card of rear) {
+        expect(card.y).toBeCloseTo(library.y);
+        expect(card.x - half(card)).toBeGreaterThan(edge);
+        edge = card.x - half(card);
+      }
+      expect(Math.max(...rear.slice(0, left).map(p => p.x + half(p))))
+        .toBeLessThan(Math.min(...rear.slice(left).map(p => p.x - half(p))));
+    }
   });
 
   test("a full creature row leaves only the pet’s corner free", () => {
@@ -422,6 +499,27 @@ describe("viewer fan", () => {
   };
   const playableNow = (card: PlayerObject) => card !== blocked;
 
+  test("exile peeks out on each player's left inside the mat, away from the library", () => {
+    const { placements, playmats } = layoutTable(testSnapshot, view, stage);
+    for (const id of [seat, far]) {
+      const marker = placements.find(p => p.kind === "exile" && p.seatId === id)!;
+      const grave = placements.find(p => p.kind === "graveyard" && p.seatId === id)!;
+      const library = placements.find(p => p.kind === "library" && p.seatId === id)!;
+      const sign = id === seat ? 1 : -1;
+      expect(marker.rotate).toBe(90 * sign);
+      expect(marker.y).toBe(grave.y);
+      expect(marker.order).toBeLessThan(grave.order);
+      const half = marker.width * CARD_RATIO / 2;
+      const mat = playmats.find(m => m.seatId === id)!;
+      expect(sign * marker.x - half).toBeGreaterThan(sign * mat.x - mat.width / 2);
+      expect(sign * marker.x - half).toBeLessThan(sign * grave.x - grave.width / 2);
+      expect(sign * marker.x + half).toBeCloseTo(sign * grave.x + grave.width / 2);
+      expect(sign * marker.x + half).toBeLessThan(sign * library.x - library.width / 2);
+      expect(marker.count).toBe(id === seat ? 5 : 1);
+      expect(marker.object).toBeNull();
+    }
+  });
+
   test("exile shortcuts keep source identity and only show permitted local faces", () => {
     const { placements } = layoutTable(
       testSnapshot,
@@ -434,9 +532,6 @@ describe("viewer fan", () => {
     expect(local.map((p) => p.zone)).toEqual(["command", "exile"]);
     expect(local[1]!.object).toBe(playable);
     expect(local[0]!.x).toBeGreaterThan(local[1]!.x);
-    expect(
-      placements.find((p) => p.kind === "exile" && p.seatId === seat)?.object,
-    ).toBe(playable);
     expect(
       placements.filter((p) => p.zone === "hand" && !p.opponentFan),
     ).toHaveLength(viewer.hand.length);
@@ -630,8 +725,8 @@ describe("viewer fan", () => {
     ).toBe(true);
     expect(fan.find((p) => p.zone === "exile")?.object).toBe(foreign);
     expect(
-      placements.find((p) => p.seatId === far && p.kind === "exile")?.object,
-    ).toBe(foreign);
+      placements.find((p) => p.seatId === far && p.kind === "exile")?.count,
+    ).toBe(1);
     expect(new Set(placements.map((p) => p.key)).size).toBe(placements.length);
     const withPet = layoutTable(mixed, view, stage, 0, undefined, undefined, new Map([[far, "pet"]]));
     const besidePet = withPet.placements.filter(p => p.seatId === far && p.opponentFan);

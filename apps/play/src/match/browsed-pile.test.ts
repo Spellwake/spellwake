@@ -63,6 +63,32 @@ function view(objects: PlayerObject[]): PlayerSnapshot {
   };
 }
 
+test("an exile marker opens only its owner's cards and respects concealed faces", () => {
+  const objects = [
+    card("shown", "out"),
+    { ...card("hidden", "out"), exiledFaceDown: true },
+    { ...card("foreign", "out"), ownerSeatId: "other" },
+  ];
+  const snapshot: PlayerSnapshot = {
+    ...view(objects),
+    zones: [{
+      zoneType: "exile", handle: "out", ownerSeatId: null, visibility: "visible",
+      objects: objects.map(o => o.handle), orderKnown: false,
+    }],
+  };
+  const marker = { zone: "exile", seatId } as const;
+  const { cards, shared } = browsePile(snapshot, marker, names, new Set(["shown", "hidden"]));
+  expect(shared).toEqual({ zone: "exile", seatId, owner: "Quzzar", graveyard: 0, exile: 2 });
+  expect(browsePile(snapshot, { ...marker, zone: "graveyard" }, names).shared)
+    .toEqual({ zone: "graveyard", seatId, owner: "Quzzar", graveyard: 0, exile: 2 });
+  expect(cards.map(c => c.id)).toEqual(["hidden", "shown"]);
+  expect(cards[0]).toMatchObject({ faceUp: false, object: null, playable: false });
+  expect(cards[1]?.playable).toBeTrue();
+  expect(browsePile(snapshot, { ...marker, seatId: "other" }, names).cards.map(c => c.id))
+    .toEqual(["foreign"]);
+  expect(browsePile(view([]), marker, names).cards).toEqual([]);
+});
+
 test("an undisclosed library exposes only sleeve slots, even with another visible card", () => {
   const snapshot = view([card("public", "other")]);
   const pile = browsePile(snapshot, { zone: "library", seatId }, names);

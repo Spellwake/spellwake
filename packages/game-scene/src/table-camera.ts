@@ -12,6 +12,29 @@ export type TablePose = {
   overview: boolean;
 };
 
+/** Depth of a horizontal face whose projected top and bottom average to the
+ * row's screen Y. The top of a tall deck sits higher than the mat, and in
+ * perspective the nearer edge of a card projects farther than its far edge. */
+export function alignedRowDepth(
+  pose: TablePose,
+  rowZ: number,
+  rowY: number,
+  faceY: number,
+  halfDepth: number,
+): number {
+  const sin = Math.sin(pose.pitch);
+  const cos = Math.cos(pose.pitch);
+  const eyeY = pose.distance * cos;
+  const eyeZ = pose.z + pose.distance * sin;
+  // Follow the ray through the row to the height of this face.
+  const z = rowZ + (faceY - rowY) * (eyeZ - rowZ) / (eyeY - rowY);
+  // Solve for the midpoint of the two projected edges, not the projected
+  // midpoint. The rationalized form also works for a straight overhead view.
+  const depth = (eyeY - faceY) * cos + (eyeZ - z) * sin;
+  const skew = halfDepth * halfDepth * sin;
+  return z - 2 * skew / (depth + Math.sqrt(depth * depth + 4 * skew * sin));
+}
+
 export type CameraDrag = {
   dx: number;
   dy: number;

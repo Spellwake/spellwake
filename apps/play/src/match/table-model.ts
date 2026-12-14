@@ -18,7 +18,7 @@ export type TableView = { kind: "seat"; seatId: string } | { kind: "overview" };
 /** One seat's public table: permanents by row, piles and hand. */
 export interface SeatBoard {
   seatId: string;
-  /** Nonland creatures. Object attachments follow their host during layout. */
+  /** Creatures, including animated lands. Attachments follow their host. */
   front: PlayerObject[];
   lands: PlayerObject[];
   /** Noncreature, nonland permanents: artifacts, enchantments, planeswalkers. */
@@ -82,10 +82,9 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
   const permanents = objectsOf("battlefield", null).filter(
     (object) => (object.controllerSeatId ?? object.ownerSeatId) === seatId,
   );
-  const lands = permanents.filter((object) => types(object).includes("land"));
-  const front = permanents.filter(
-    (object) =>
-      types(object).includes("creature") && !types(object).includes("land"),
+  const front = permanents.filter((object) => types(object).includes("creature"));
+  const lands = permanents.filter(
+    (object) => types(object).includes("land") && !front.includes(object),
   );
   const others = permanents.filter(
     (object) => !lands.includes(object) && !front.includes(object),
@@ -130,6 +129,12 @@ export interface Placement {
   opponentFan?: boolean;
   /** Related permanents in inspection order, top first. */
   group?: readonly PlayerObject[];
+  /** Only the leading land carries the count and anchors for copies under the fan. */
+  landStack?: { count: number; folded: readonly PlayerObject[] };
+  /** Compress the physical thickness of crowded, overlapping rows. */
+  thickness?: number;
+  /** Align the visible face with the pile centers in the tilted view. */
+  rearRow?: boolean;
   /** Physical stack depth. Zero reserves only the hit area. */
   count?: number;
   /** Later placements are drawn over earlier ones. */
@@ -142,11 +147,13 @@ const MAT_HEIGHT = 14;
 const SLEEVE_WIDTH = 2.62;
 const SLEEVE_HEIGHT = 3.65;
 const ROW_OFFSET = MAT_HEIGHT / 2 - SLEEVE_HEIGHT * 0.75;
-// Seat-local back corner, mirrored across the table. Leave a small inset so
-// the pile edges sit inside the mat even with the library at full height.
-const GRAVEYARD_X = -MAT_WIDTH / 2 + SLEEVE_WIDTH / 2 + 0.36;
-const LIBRARY_X = GRAVEYARD_X + SLEEVE_WIDTH + 0.3;
-const PILE_Y = MAT_HEIGHT / 2 - SLEEVE_HEIGHT / 2 - 0.36;
+// Both pile footprints share the lands' baseline inside the stitched border.
+// Align the library-facing edges so exile peeks out to the player's left.
+// Keep the whole footprint reserved even when either zone is empty.
+const EXILE_X = -MAT_WIDTH / 2 + SLEEVE_HEIGHT / 2 + 1.08;
+const GRAVEYARD_X = EXILE_X + (SLEEVE_HEIGHT - SLEEVE_WIDTH) / 2;
+const LIBRARY_X = GRAVEYARD_X + SLEEVE_WIDTH + 0.22;
+const PILE_CLEARANCE = LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
 
@@ -220,24 +227,26 @@ function stackKey(card: PlayerObject): string | null {
     card.identity,
     card.tapped,
     card.ownerSeatId,
+    card.controllerSeatId,
+    card.protectorSeatId,
+    card.transformFace,
     card.publicProperties,
     card.damageMarked,
     card.counters,
     card.saddled,
     card.timesMutated,
-    card.abilities.map(({ kind, label }) => [kind, label]),
+    card.abilities.map(({ kind, label, manaColor, exhausted, activation, powerUpCost }) =>
+      [kind, label, manaColor, exhausted, !!activation, powerUpCost]),
   ]);
 }
 
-/** Fold only matching crowded lands and tokens. Every member keeps its handle and hit target. */
+/** Keep groups with different actions or selection states independently clickable. */
 function groupRow(
   cards: readonly PlayerObject[],
   attachments: ReadonlyMap<string, PlayerObject[]>,
-  room: number,
   fighting: boolean,
+  landState?: (object: PlayerObject) => string,
 ): BoardGroup[] {
-  const crowded =
-    cards.reduce((span, card) => span + widthOf(card) + 0.18, 0) > room;
   const groups: BoardGroup[] = [];
   const matching = new Map<string, BoardGroup>();
   for (const card of cards) {
@@ -246,11 +255,12 @@ function groupRow(
       groups.push({ cards: [card, ...attached], attached: true });
       continue;
     }
-    const separate = fighting && types(card).includes("creature");
-    const key = !separate && (crowded || !types(card).includes("land"))
-      ? stackKey(card) : null;
+    const separate = types(card).includes("creature") && (fighting || types(card).includes("land"));
+    const land = types(card).includes("land");
+    const face = separate ? null : stackKey(card);
+    const key = face && land && landState ? face + landState(card) : face;
     const prior = key && matching.get(key);
-    if (prior && prior.cards.length < 4) {
+    if (prior && (land || prior.cards.length < 4)) {
       prior.cards.push(card);
     } else {
       const group = { cards: [card], attached: false };
@@ -261,7 +271,7 @@ function groupRow(
   return groups;
 }
 
-/** Resolve local object attachments before distributing hosts among the three rows. */
+/** Resolve attachments first so equipment and auras stay with their host. */
 function boardRows(board: SeatBoard) {
   const cards = [...board.front, ...board.others, ...board.lands];
   const byHandle = new Map(cards.map((card) => [card.handle, card]));
@@ -290,15 +300,6 @@ function boardRows(board: SeatBoard) {
   };
 }
 
-/** Fill from the library toward the right. Keep early taps in their own slots. */
-function landCentres(widths: number[], left: number, room: number, gap: number) {
-  const slots = widths.map((width) => Math.max(width, SLEEVE_HEIGHT));
-  const span = (sizes: number[]) =>
-    sizes.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, sizes.length - 1);
-  const sizes = span(slots) <= room ? slots : widths;
-  return rowCentres(sizes, left + Math.min(room, span(sizes)) / 2, room, gap);
-}
-
 /** Place the entire board in seat-local coordinates. Only the offsets mirror on the far side. */
 function placeBoard(
   board: SeatBoard,
@@ -307,24 +308,28 @@ function placeBoard(
   placed: Placement[],
   fighting: boolean,
   hasPet: boolean,
+  landState?: (object: PlayerObject) => string,
 ): void {
   const unit = mat.height / MAT_HEIGHT;
   const sign = far ? -1 : 1;
   const xAt = (x: number) => mat.x + sign * unit * x;
   const yAt = (y: number) => mat.y + sign * unit * y;
   const width = unit * SLEEVE_WIDTH;
-  // Empty piles keep their click targets and never displace a neighboring zone.
-  for (const kind of ["graveyard", "library", "exile"] as const) {
+  // Paint and pick the upright pile above the recess. An empty graveyard
+  // must never intercept a click on an exposed exile marker.
+  for (const kind of ["exile", "graveyard", "library"] as const) {
     const pile = kind === "library" ? null : board[kind];
+    if (kind === "exile" && !pile?.length) continue;
+    if (kind === "graveyard" && !pile?.length && board.exile.length) continue;
     placed.push({
       key: board.seatId + ":" + kind,
       kind,
       seatId: board.seatId,
-      object: pile?.at(-1) ?? null,
-      x: xAt(kind === "library" ? LIBRARY_X : GRAVEYARD_X),
-      y: yAt(kind === "exile" ? 0 : PILE_Y),
+      object: kind === "exile" ? null : pile?.at(-1) ?? null,
+      x: xAt(kind === "library" ? LIBRARY_X : kind === "exile" ? EXILE_X : GRAVEYARD_X),
+      y: yAt(ROW_OFFSET),
       width,
-      rotate: 0,
+      rotate: kind === "exile" ? 90 * sign : 0,
       zone: "pile",
       count: pile?.length ?? board.libraryCount,
       order: placed.length,
@@ -332,42 +337,54 @@ function placeBoard(
   }
 
   const rows = boardRows(board);
+  function measure(cards: readonly PlayerObject[], gap: number) {
+    const groups = groupRow(cards, rows.attached, fighting, landState).map(group => {
+      const lands = cards === rows.lands && !group.attached;
+      const visible = lands ? Math.min(3, group.cards.length) : group.cards.length;
+      const spread = Math.min(group.attached ? 0.62 : lands ? 0.42 : 0.315,
+        2 / Math.max(1, visible - 1));
+      const face = Math.max(...group.cards.map(widthOf));
+      return { ...group, lands, visible, spread, face, span: face + spread * (visible - 1) };
+    });
+    const span = groups.reduce((sum, group) => sum + group.span, 0) +
+      gap * Math.max(0, groups.length - 1);
+    return { groups, span, gap };
+  }
   function row(
-    cards: readonly PlayerObject[],
+    line: ReturnType<typeof measure>,
     y: number,
     left: number,
     right: number,
     preferred: number,
-    gap: number,
+    scale: number,
   ): void {
+    const { groups } = line;
+    if (!groups.length) return;
+    const rearRow = y === ROW_OFFSET;
     const room = right - left;
-    const lands = cards === rows.lands;
-    const groups = groupRow(cards, rows.attached, room, fighting);
-    const spreads = groups.map((group) =>
-      Math.min(
-        group.attached ? 0.62 : 0.315,
-        2 / Math.max(1, group.cards.length - 1),
-      ),
-    );
-    const widths = groups.map(
-      ({ cards }, i) =>
-        Math.max(...cards.map(widthOf)) + spreads[i]! * (cards.length - 1),
-    );
-    const span = Math.min(
-      room,
-      widths.reduce((total, w) => total + w, 0) +
-        gap * Math.max(0, widths.length - 1),
-    );
+    const widths = groups.map(group => group.span * scale);
+    const span = Math.min(room, line.span * scale);
+    // Allow the first mana source to turn in place without reserving a
+    // sideways card's width between every pair of upright lands.
+    const inset = groups[0]!.lands
+      ? Math.max(0, (SLEEVE_HEIGHT * scale - widths[0]!) / 2) : 0;
     const centre = Math.max(
-      left + span / 2,
+      left + Math.min(inset, room - span) + span / 2,
       Math.min(preferred, right - span / 2),
     );
-    const centres = lands
-      ? landCentres(widths, left, room, gap)
-      : rowCentres(widths, centre, room, gap);
+    const centres = rowCentres(widths, centre, room, line.gap * scale);
+    const members = groups.reduce((sum, group) => sum + group.visible, 0);
+    const thickness = Math.min(1, 6 / Math.max(1, members));
     groups.forEach((group, i) => {
-      const end = group.cards.length - 1;
-      const spread = spreads[i]!;
+      const end = group.visible - 1;
+      const edge = centres[i]! - widths[i]! / 2;
+      const nextEdge = i + 1 < groups.length
+        ? centres[i + 1]! - widths[i + 1]! / 2 : right;
+      // Compress the fan with its lane, leaving a strip of every member
+      // before the next group's leading edge even in a crowded mana row.
+      const spread = Math.min(group.spread * scale, (nextEdge - edge) / group.visible);
+      // Keep a land or artifact on the centerline, revealing its attachments above it.
+      const hostY = group.attached && !rearRow ? y + 0.21 : y;
       // Underlying cards are mounted first. Their exposed edge and the host's
       // face follow the same order in WebGL, the hit layer and the pile viewer.
       for (let j = end; j >= 0; j--) {
@@ -377,22 +394,44 @@ function placeBoard(
           kind: object.identity.kind === "known" ? "card" : "back",
           seatId: board.seatId,
           object,
-          x: xAt(centres[i]! + spread * (end / 2 - j)),
-          y: yAt(y + (group.attached ? (j === 0 ? 0.21 : -0.21) : 0)),
-          width,
+          x: xAt(edge + group.face * scale / 2 + spread * (end - j)),
+          y: yAt(group.attached && j > 0 ? hostY - 0.42 : hostY),
+          width: width * scale,
           rotate: object.tapped ? 90 : 0,
           zone: "battlefield",
           order: placed.length,
+          thickness,
+          rearRow,
           ...(end ? { group: group.cards } : {}),
+          ...(group.lands && j === 0 && end > 0 ? {
+            landStack: { count: group.cards.length, folded: group.cards.slice(group.visible) },
+          } : {}),
         });
       }
     });
   }
 
-  // Only the front row shares a corner with the seat’s pet.
-  row(rows.front, -ROW_OFFSET, -11.25, hasPet ? 7.5 : 11.25, 0, 0.39);
-  row(rows.others, 0, -7.94, 11.25, 0, 0.31);
-  row(rows.lands, ROW_OFFSET, LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42, 11.25, 2.75, 0.18);
+  const right = 11.25;
+  const frontLeft = -right;
+  const frontRight = hasPet ? 7.5 : right;
+  const front = measure(rows.front, 0.39);
+  const frontScale = Math.max(0.76, Math.min(1, (frontRight - frontLeft) / (front.span || 1)));
+  row(front, -2.05, frontLeft, frontRight, 0, frontScale);
+
+  // Both halves share a baseline and scale. Spend empty space between them
+  // first, then shrink, then overlap within each half at the minimum size.
+  const lands = measure(rows.lands, 0.18);
+  const support = measure(rows.others, 0.24);
+  const divider = lands.span && support.span ? 0.68 : 0;
+  const room = right - PILE_CLEARANCE - divider;
+  const total = lands.span + support.span;
+  if (!total) return;
+  const scale = Math.max(0.68, Math.min(0.88, room / total));
+  // Reserve a full face on each populated side even for very unequal counts.
+  const minimum = (line: typeof lands) => Math.max(0, ...line.groups.map(g => g.span)) * scale;
+  const split = Math.max(minimum(lands), Math.min(room - minimum(support), room * lands.span / total));
+  row(lands, ROW_OFFSET, PILE_CLEARANCE, PILE_CLEARANCE + split, PILE_CLEARANCE, scale);
+  row(support, ROW_OFFSET, PILE_CLEARANCE + split + divider, right, right, scale);
 }
 
 /** Shared by physical zones and inspection. An authorized identity can still be face down. */
@@ -788,6 +827,7 @@ export function layoutTable(
   isPlayable?: (object: PlayerObject) => boolean,
   previousHand?: HandOrder,
   seatPets?: ReadonlyMap<string, string>,
+  landState?: (object: PlayerObject) => string,
 ): TableLayout {
   const seats = snapshot.players.map((player) => player.seatId);
   const { playmats, roomReversed } = tableMats(seats, snapshot.viewerSeatId, stage);
@@ -804,7 +844,9 @@ export function layoutTable(
       row.sort((left, right) => {
         const a = faceKey(left);
         const b = faceKey(right);
-        return a < b ? -1 : a > b ? 1 : 0;
+        if (a !== b) return a < b ? -1 : 1;
+        // The server can rekey matching copies. Keep the available stack first.
+        return row === board.lands ? Number(left.tapped) - Number(right.tapped) : 0;
       });
     }
   }
@@ -814,7 +856,7 @@ export function layoutTable(
     const { seatId } = mat;
     const top = mat.y < stage.height / 2;
     const board = boards.get(seatId)!;
-    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId));
+    placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat", !!seatPets?.get(seatId), landState);
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements);
   }
 

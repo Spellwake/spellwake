@@ -9,7 +9,7 @@ import { tableShadowUpdates } from "./table-shadows";
 import { ROOM_SCALE } from "./room-table";
 import { loadWick } from "./wick";
 import { seatPets } from "./seat-pets";
-import { dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
+import { alignedRowDepth, dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
 /**
  * Live Three.js 3D match tabletop & baked room renderer connected to accepted PlayerSnapshot layouts.
  *
@@ -26,6 +26,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { advanceFlame, cardLight, createLightGeometry, usesFlame } from "./playable-rim";
 import { libraryBackStage } from "./library-back";
+import { createExileMarker } from "./exile-marker";
 import {
   CARD_HEIGHT,
   CARD_THICKNESS_SCALE,
@@ -143,7 +144,11 @@ export type LiveSceneCard = {
   visualIdentity?: string | undefined;
   /** Entry point of a spell resolving from the stack, relative to the viewport. */
   arrival?: { x: number; y: number } | undefined;
-  kind: "card" | "back" | "library" | "graveyard";
+  kind: "card" | "back" | "library" | "graveyard" | "exile";
+  /** Only compress the local depth of cards in crowded battlefield rows. */
+  thickness?: number | undefined;
+  /** Back-row permanents share the piles' projected centerline. */
+  rearRow?: boolean | undefined;
   zone: "battlefield" | "hand" | "pile";
   /** Center X in stage CSS pixels from left. */
   x: number;
@@ -408,7 +413,11 @@ const HAND_DEPTH = 3.2;
 const MAX_STACK_PLATES = 56;
 const MAX_VISUAL_STACK_BANDS = 10;
 const MAX_WORN_STACK_PLATES = 16;
-const STACK_LAYER_STEP = 0.022 * CARD_THICKNESS_SCALE;
+const BOARD_Y = 0.175;
+const faceOffset = (faceDown: boolean) => (faceDown ? -0.0265 : 0.015) * CARD_THICKNESS_SCALE;
+// Keep the top of a full deck clear of the far mat's stitched edge while
+// preserving the height change as the library thins.
+const STACK_LAYER_STEP = 0.0095 * CARD_THICKNESS_SCALE;
 
 /**
  * Inject live metallic gold/silver/copper foil glints onto Brand playmats and
@@ -710,6 +719,10 @@ function createFallbackCardTexture(
   return texture;
 }
 
+function applyCardScale({ group, currentScale, thickness }: CardActor) {
+  group.scale.set(currentScale, currentScale, currentScale * thickness);
+}
+
 type CardActor = {
   key: string;
   zone: LiveSceneCard["zone"];
@@ -735,6 +748,7 @@ type CardActor = {
   targetQuaternion: THREE.Quaternion;
   targetScale: number;
   currentScale: number;
+  thickness: number;
   faceDown: boolean;
   cardWidth: number;
   cardHeight: number;
@@ -1058,6 +1072,8 @@ export function mountLiveMatchScene(
   const urlPending = new Map<string, Promise<THREE.Texture | null>>();
   const fallbackTextures = new Map<string, THREE.Texture>();
   const actors = new Map<string, CardActor>();
+  const markerGeometry = new THREE.PlaneGeometry(1, 1);
+  const exileMarkers = new Map<string, ReturnType<typeof createExileMarker>>();
   const seatPlaymatGroup = new THREE.Group();
   seatPlaymatGroup.name = "spellwake-seat-playmats";
   boardGroup.add(seatPlaymatGroup);
@@ -1967,11 +1983,12 @@ export function mountLiveMatchScene(
       targetQuaternion: new THREE.Quaternion(),
       targetScale: 1,
       currentScale: 1,
+      thickness: 1,
       faceDown: card.kind === "back" || card.kind === "library",
       cardWidth: SLEEVE_WIDTH,
       cardHeight: SLEEVE_HEIGHT,
       initialized: false,
-      baseBoardY: 0.175,
+      baseBoardY: BOARD_Y,
     };
   }
 
@@ -2052,6 +2069,29 @@ export function mountLiveMatchScene(
     _stackDummy.scale.set(1, 1, 1);
     inst.instanceMatrix.needsUpdate = true;
     inst.computeBoundingSphere();
+  }
+
+  // Keep the resting row in mat space. Camera movement adjusts the 3D meshes
+  // and their projected hit areas together, without restarting card motion.
+  const rearFaces: {
+    rowZ: number; faceY: number; halfDepth: number;
+    position: THREE.Vector3; target?: THREE.Vector3;
+  }[] = [];
+  function alignRearFaces(pose: TablePose | null) {
+    for (const face of rearFaces) {
+      const z = pose
+        ? alignedRowDepth(pose, face.rowZ, BOARD_Y, face.faceY, face.halfDepth)
+        : face.rowZ;
+      if (face.target) {
+        if (face.target.z === z) continue;
+        face.position.z += z - face.target.z;
+        face.target.z = z;
+        handOnlySync = false;
+        boardShadowCheckNeeded = true;
+      } else {
+        face.position.z = z;
+      }
+    }
   }
 
   function applyCamera(pose: TablePose, shakeX = 0, shakeY = 0): void {
@@ -2257,7 +2297,7 @@ export function mountLiveMatchScene(
           actor.group.position.copy(actor.targetPosition);
           actor.group.quaternion.copy(actor.targetQuaternion);
           actor.currentScale = actor.targetScale;
-          actor.group.scale.setScalar(actor.currentScale);
+          applyCardScale(actor);
         }
       }
       forceProject = true;
@@ -2565,6 +2605,7 @@ export function mountLiveMatchScene(
     if (state.playmats?.length || state.cards.length) reportPlaymatsReady();
 
     const activeKeys = new Set<string>();
+    rearFaces.length = 0;
     const flame = usesFlame(activeQuality, reducedMotion);
     animateRims = false;
     // Reuse only an unambiguous visible face in its existing zone. Never
@@ -2610,6 +2651,25 @@ export function mountLiveMatchScene(
     let layersDirty = false;
 
     for (const card of state.cards) {
+      if (card.kind === "exile") {
+        if (!card.count) continue;
+        activeKeys.add(card.key);
+        let marker = exileMarkers.get(card.key);
+        if (!marker) {
+          marker = createExileMarker(markerGeometry);
+          boardGroup.add(marker);
+          exileMarkers.set(card.key, marker);
+        }
+        const pose = stageToTableWorld(card.x, card.y, card.width, state.stage);
+        marker.position.set(pose.x, 0.1, pose.z);
+        rearFaces.push({
+          position: marker.position, rowZ: pose.z, faceY: marker.position.y,
+          halfDepth: SLEEVE_WIDTH * pose.scale / 2,
+        });
+        marker.quaternion.copy(cardTargetQuaternion("pile", false, card.rotateDeg));
+        marker.scale.set(SLEEVE_WIDTH * pose.scale, SLEEVE_HEIGHT * pose.scale, 1);
+        continue;
+      }
       activeKeys.add(card.key);
       const { id, surface } = surfaceFor(card.deck);
       let actor = actors.get(card.key);
@@ -2621,6 +2681,8 @@ export function mountLiveMatchScene(
       }
 
       const desiredParent = card.zone === "hand" ? handGroup : boardGroup;
+      actor.thickness = card.thickness ?? 1;
+      applyCardScale(actor);
       if (actor.group.parent !== desiredParent) {
         desiredParent.add(actor.group);
         actor.zone = card.zone;
@@ -2751,7 +2813,7 @@ export function mountLiveMatchScene(
         const maxX = mapped.x + halfW;
         const minZ = mapped.z - halfH;
         const maxZ = mapped.z + halfH;
-        let baseY = 0.175;
+        let baseY = BOARD_Y;
         for (const prior of placedTableRects) {
           if (
             maxX > prior.minX &&
@@ -2762,7 +2824,7 @@ export function mountLiveMatchScene(
             baseY = Math.max(baseY, prior.topY);
           }
         }
-        const shingleStep = 0.068 * mapped.scale;
+        const shingleStep = 0.068 * mapped.scale * actor.thickness;
         actor.baseBoardY = baseY + stackHeight;
         const layerY = actor.baseBoardY + hoverLift;
         if (!empty)
@@ -2774,6 +2836,16 @@ export function mountLiveMatchScene(
             topY: baseY + stackHeight + shingleStep,
           });
         actor.targetPosition.set(mapped.x, layerY, mapped.z);
+        if (card.zone === "pile" || card.rearRow) {
+          const faceY = actor.baseBoardY + Math.abs(faceOffset(faceDown)) * mapped.scale * actor.thickness;
+          rearFaces.push({
+            position: actor.group.position, target: actor.targetPosition,
+            rowZ: mapped.z, faceY, halfDepth: halfH,
+          });
+          if (!freeLookEnabled) {
+            actor.targetPosition.z = alignedRowDepth(cameraPose, mapped.z, BOARD_Y, faceY, halfH);
+          }
+        }
         actor.targetScale = mapped.scale;
         actor.targetQuaternion.copy(
           cardTargetQuaternion(card.zone, faceDown, card.rotateDeg),
@@ -2793,11 +2865,17 @@ export function mountLiveMatchScene(
           actor.group.position.set(entry.x, actor.baseBoardY + 1.8, entry.z);
           actor.currentScale *= 1.35;
         }
-        actor.group.scale.setScalar(actor.currentScale);
+        applyCardScale(actor);
         actor.initialized = true;
       }
     }
 
+    for (const [key, marker] of exileMarkers) {
+      if (activeKeys.has(key)) continue;
+      marker.removeFromParent();
+      marker.material.dispose();
+      exileMarkers.delete(key);
+    }
     for (const [key, actor] of actors) {
       if (activeKeys.has(key)) continue;
       disposeActor(actor);
@@ -2826,14 +2904,8 @@ export function mountLiveMatchScene(
     }
     const { width, height } = currentStage;
     const rects = new Map<string, ProjectedCardRect>();
-    for (const [key, actor] of actors) {
-      if (freeLookEnabled && actor.zone === "hand") continue;
-      if (!actor.group.visible) {
-        actor.group.updateWorldMatrix(true, false);
-      }
-      const hw = actor.cardWidth / 2;
-      const hh = actor.cardHeight / 2;
-      const z = (actor.faceDown ? -0.0265 : 0.015) * CARD_THICKNESS_SCALE;
+    const project = (key: string, mesh: THREE.Object3D, hw: number, hh: number, z: number) => {
+      if (!mesh.visible) mesh.updateWorldMatrix(true, false);
       corners[0]!.set(-hw, -hh, z);
       corners[1]!.set(hw, -hh, z);
       corners[2]!.set(hw, hh, z);
@@ -2845,7 +2917,7 @@ export function mountLiveMatchScene(
       let maxY = -Infinity;
       let allBehindCamera = true;
       for (const corner of corners) {
-        corner.applyMatrix4(actor.group.matrixWorld).project(camera);
+        corner.applyMatrix4(mesh.matrixWorld).project(camera);
         if (corner.z <= 1.0) allBehindCamera = false;
         const sx = (corner.x * 0.5 + 0.5) * width;
         const sy = (0.5 - corner.y * 0.5) * height;
@@ -2855,10 +2927,10 @@ export function mountLiveMatchScene(
         if (sy > maxY) maxY = sy;
       }
       if (allBehindCamera || !Number.isFinite(minX) || !Number.isFinite(maxX)) {
-        continue;
+        return;
       }
       minY = Math.max(minY, 0);
-      if (maxY <= minY) continue;
+      if (maxY <= minY) return;
       const rectW = Math.max(1, maxX - minX);
       const rectH = Math.max(1, maxY - minY);
       rects.set(key, {
@@ -2869,7 +2941,12 @@ export function mountLiveMatchScene(
         centerX: (minX + maxX) / 2,
         centerY: (minY + maxY) / 2,
       });
+    };
+    for (const [key, actor] of actors) {
+      if (freeLookEnabled && actor.zone === "hand") continue;
+      project(key, actor.group, actor.cardWidth / 2, actor.cardHeight / 2, faceOffset(actor.faceDown));
     }
+    for (const [key, marker] of exileMarkers) project(key, marker, 0.5, 0.5, 0);
     for (const [key, rect] of projectedSeats) rects.set(key, rect);
     onProject(rects);
   }
@@ -3033,6 +3110,7 @@ export function mountLiveMatchScene(
 
     const draggedKeyNow = latestState?.draggedCard?.key ?? null;
     if (cameraMoved || forceProject) {
+      if (!freeLookEnabled) alignRearFaces(cameraPose);
       projectSeats();
       const key = latestState?.hoveredKey;
       if (latestState && key && key !== draggedKeyNow) {
@@ -3122,12 +3200,12 @@ export function mountLiveMatchScene(
           actor.targetScale,
           poseAlpha,
         );
-        actor.group.scale.setScalar(actor.currentScale);
+        applyCardScale(actor);
         animating = true;
         actorMoved = true;
       } else if (actor.currentScale !== actor.targetScale) {
         actor.currentScale = actor.targetScale;
-        actor.group.scale.setScalar(actor.currentScale);
+        applyCardScale(actor);
         actorMoved = true;
       }
 
@@ -3145,6 +3223,9 @@ export function mountLiveMatchScene(
     collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
     const animateRoom = !reducedMotion && activeProfile.vfxEnabled;
+    for (const [key, marker] of exileMarkers) {
+      marker.material.uniforms.hover!.value = key === latestState?.hoveredKey ? 1 : 0;
+    }
     loadedRoom?.effects?.beginFrame(animateRoom ? Math.max(0, now - roomStartedAt) * 0.001 : 0);
     if (openingRoll) {
       if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
@@ -3320,13 +3401,9 @@ export function mountLiveMatchScene(
 
     try {
       if (opts.tiltedOverride !== undefined && latestState) {
-        applyCamera(
-          frameTable(
-            matPoses,
-            { ...latestState, tilted: opts.tiltedOverride },
-            activeFovDeg,
-          ),
-        );
+        const pose = frameTable(matPoses, { ...latestState, tilted: opts.tiltedOverride }, activeFovDeg);
+        applyCamera(pose);
+        alignRearFaces(pose);
         handGroup.visible = opts.tiltedOverride;
       }
 
@@ -3379,6 +3456,7 @@ export function mountLiveMatchScene(
         camera.quaternion.copy(savedQuat);
         camera.updateMatrixWorld(true);
         handGroup.visible = savedHandVisible;
+        alignRearFaces(freeLookEnabled ? null : cameraPose);
         renderer.render(scene, camera);
       }
     }
@@ -3468,6 +3546,9 @@ export function mountLiveMatchScene(
     loadedRoom = null;
     vfx.dispose();
     companions.dispose();
+    for (const marker of exileMarkers.values()) marker.material.dispose();
+    exileMarkers.clear();
+    markerGeometry.dispose();
     tabletopProps.dispose();
     openingRoll?.dispose();
     reveal?.roll?.dispose();

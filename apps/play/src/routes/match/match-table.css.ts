@@ -89,6 +89,42 @@ export const hitButton = style({
   },
 });
 
+export const foldedAnchor = style({
+  position: "absolute",
+  inset: 0,
+  pointerEvents: "none",
+});
+export const landCount = style({
+  ...navigationGlass,
+  position: "absolute",
+  top: "-6PX",
+  left: "-4PX",
+  padding: "3PX 5PX",
+  minWidth: "26PX",
+  minHeight: "23PX",
+  borderRadius: "6PX",
+  border: `1PX solid ${glassEdge}`,
+  color: ivory,
+  font: `600 13PX/1 ${shellTokens.serif}`,
+  fontVariantNumeric: "tabular-nums",
+  cursor: "pointer",
+  selectors: {
+    "&[data-far]": { top: "auto", bottom: "-6PX", left: "auto", right: "-4PX" },
+    "&:hover": { borderColor: gold },
+    "&:disabled": { pointerEvents: "none" },
+    "&:focus-visible": { outline: `2PX solid ${t.color.focus}` },
+  },
+  "@media": {
+    "(max-width: 600px)": {
+      fontSize: "11PX",
+      padding: "2PX 3PX",
+      minWidth: "23PX",
+      minHeight: "21PX",
+      top: "-18PX",
+      selectors: { "&[data-far]": { bottom: "-18PX" } },
+    },
+  },
+});
 export const badge = style({
   position: "absolute",
   right: "-4PX",

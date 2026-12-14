@@ -3,6 +3,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { MAT_CENTER } from "./table-dimensions";
 import { seatLanes } from "./seat-seals-3d";
 import {
+  alignedRowDepth,
   dragTable,
   frameTable,
   planGlide,
@@ -56,6 +57,31 @@ function frame(n: number, id: string | null) {
 }
 
 describe("fixed-compass tabletop camera", () => {
+  test("exile, both piles and overlapping land faces share a projected centerline", () => {
+    for (const stage of [desktop, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      const seats = mats(2);
+      for (const focusedSeatId of ["0", "1", null]) {
+        const pose = frameTable(seats, { stage, focusedSeatId, tilted: focusedSeatId !== null }, fov);
+        const project = projection(pose, stage);
+        for (const mat of seats) {
+          const rowZ = mat.cz + Math.sign(mat.cz) * 4.2625 * mat.mh / 14;
+          const center = project(0, rowZ, 0.175).y;
+          // Recess, single graveyard card, full deck, upright and tapped lands.
+          for (const [faceY, span] of [
+            [0.1, 2.62], [0.183, 3.65], [0.49, 3.65], [0.28, 3.65 * 0.88], [0.41, 2.62 * 0.68],
+          ] as const) {
+            const halfDepth = span * mat.mh / 28;
+            const z = alignedRowDepth(pose, rowZ, 0.175, faceY, halfDepth);
+            const top = project(0, z - halfDepth, faceY).y;
+            const bottom = project(0, z + halfDepth, faceY).y;
+            expect((top + bottom) / 2).toBeCloseTo(center, 6);
+            expect(Math.abs(z - mat.cz) + halfDepth).toBeLessThan(mat.mh / 2);
+          }
+        }
+      }
+    }
+  });
+
   test("opening frame includes each seat and keeps visits and overview independent", () => {
     for (const count of [4, 6]) {
       const seats = mats(count);

@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
-import { RangeSlider } from "@spellwake/ui";
+import { RangeSlider, TabBar } from "@spellwake/ui";
 import { X } from "@spellwake/ui/icons";
 import type {
   AppearanceSelection,
@@ -18,7 +18,7 @@ import type {
 import { foldedFan } from "@spellwake/game-scene";
 import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
 import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
-import type { StackBrowserCard } from "../../match/browsed-pile";
+import type { SharedPile, StackBrowserCard } from "../../match/browsed-pile";
 import { exposedPileCard, pileSlot } from "../../match/pile-layout";
 import * as hud from "./match-hud.css";
 import * as s from "./card-overlays.css";
@@ -29,6 +29,8 @@ type BrowserProps = {
   open: boolean;
   title: string;
   cards: readonly StackBrowserCard[];
+  shared?: SharedPile | undefined;
+  onChangeZone?: (zone: SharedPile["zone"]) => void;
   faceOf: (object: PlayerObject) => string | undefined;
   onSelectCard: (object: PlayerObject, rect?: DOMRect) => void;
   onClose: () => void;
@@ -55,7 +57,7 @@ const clamp = (value: number, low: number, high: number) =>
 
 /** Each new pile opens at its top. Inspection preserves the existing view. */
 export function FoldedStackBrowser(props: BrowserProps): ReactElement | null {
-  return props.open ? <OpenPile key={props.title} {...props} /> : null;
+  return props.open ? <OpenPile key={props.shared?.seatId ?? props.title} {...props} /> : null;
 }
 
 function ObjectBack({ appearance }: { appearance: AppearanceSelection | undefined }) {
@@ -65,6 +67,8 @@ function ObjectBack({ appearance }: { appearance: AppearanceSelection | undefine
 
 function OpenPile({
   title,
+  shared,
+  onChangeZone,
   cards,
   faceOf,
   onSelectCard,
@@ -142,7 +146,7 @@ function OpenPile({
   }, [inspecting]);
 
   useLayoutEffect(() => {
-    if (!inspecting && !abilityTitle)
+    if (!inspecting && !abilityTitle && !dialog.current?.querySelector('[role="tab"]:focus'))
       stage.current?.focus({ preventScroll: true });
   }, [inspecting, abilityTitle, count === 0]);
 
@@ -255,9 +259,29 @@ function OpenPile({
         }
       }}
     >
-      <h2 id={id} className={s.fanTitle}>
-        {title}
-      </h2>
+      {shared && onChangeZone ? (
+        <div className={s.pileHeader}>
+          <h2 id={id} className={s.pileOwner} aria-label={title}>{shared.owner}</h2>
+          <TabBar<SharedPile["zone"]>
+            label="Card zone"
+            layout="inline"
+            tabs={[
+              { value: "graveyard", label: "Graveyard", count: shared.graveyard },
+              { value: "exile", label: "Exile", count: shared.exile },
+            ]}
+            value={shared.zone}
+            onValueChange={(zone) => {
+              if (zone === shared.zone) return;
+              grab.current = null;
+              wheel.current = { delta: 0, when: 0 };
+              setPosition({ cursor: 0, first: 0, raised: false, jump: false });
+              onChangeZone(zone);
+            }}
+          />
+        </div>
+      ) : (
+        <h2 id={id} className={s.fanTitle}>{title}</h2>
+      )}
       <div className={s.fanClose}>
         <button
           type="button"

@@ -125,6 +125,38 @@ export const fanTitle = style({
   "@media": { "(max-aspect-ratio:3/4)": { top: "22%", maxWidth: "90vw" } },
 });
 
+export const pileHeader = style({
+  position: "absolute",
+  zIndex: 1,
+  left: "50%",
+  top: "11%",
+  transform: "translate(-50%, -50%)",
+  display: "grid",
+  justifyItems: "center",
+  gap: t.space.xs,
+  maxWidth: "94vw",
+  "@media": {
+    "(max-aspect-ratio:3/4)": { top: "18%" },
+    "(max-height: 520px)": {
+      display: "flex",
+      gap: t.space.md,
+      alignItems: "center",
+      maxWidth: "calc(100vw - 120PX)",
+    },
+  },
+});
+
+export const pileOwner = style({
+  maxWidth: "min(65vw, 360PX)",
+  minWidth: 0,
+  margin: 0,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  color: t.ink.ivory,
+  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.2 ${t.font.display}`,
+});
+
 export const fanClose = style({
   position: "absolute",
   top: t.space.md,

@@ -780,6 +780,12 @@ export function MatchTable({
             isPlayable,
             handOrder,
             seatPets,
+            (land) => {
+              const mark = marks?.get(land.handle);
+              return mark === "gold" || mark === "linked"
+                ? land.handle
+                : `${mark ?? ""}:${!!isOffered?.(land)}`;
+            },
           )
         : {
             clearBottom,
@@ -790,7 +796,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, isPlayable, handOrder, seatPets],
+    [snapshot, view, stage, clearBottom, handRightInset, isPlayable, handOrder, seatPets, marks, isOffered],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -951,7 +957,7 @@ export function MatchTable({
         deck: cosmeticsOverride
           ? undefined
           : seatDecks.get(object?.ownerSeatId ?? placement.seatId),
-        kind: kind === "exile" ? "graveyard" : kind,
+        kind,
         zone: inFan ? "hand" : zone === "pile" ? "pile" : "battlefield",
         faceDown: zone === "pile" && !object && Boolean(placement.count),
         x: pending
@@ -964,6 +970,8 @@ export function MatchTable({
         rotateDeg: pending ? 0 : placement.rotate,
         order: placement.order,
         count: placement.count,
+        thickness: placement.thickness,
+        rearRow: placement.rearRow,
         faceUrl,
         fallback: printed
           ? {
@@ -978,7 +986,8 @@ export function MatchTable({
           : undefined,
         rim: pending ? null : resolveRim(placement, marks, isOffered, isPlayable) ??
           (object && zone === "battlefield" && canActivate
-            ? paying.includes(object.handle)
+            ? paying.includes(object.handle) ||
+              placement.landStack?.folded.some(card => paying.includes(card.handle))
               ? "gold"
               : inspectionAbilities(object, zone, snapshot.viewerSeatId).some((a) =>
                   a.kind !== "mana" || object.handle === hoveredKey)
@@ -1286,7 +1295,7 @@ export function MatchTable({
           height,
           clipPath,
           zIndex:
-            hoveredKey === placement.key
+            !pile && hoveredKey === placement.key
               ? 500 + placement.order
               : inFan
                 ? 200 + placement.order
@@ -1299,6 +1308,7 @@ export function MatchTable({
           data-board-card={inFan ? undefined : placement.seatId}
           data-opponent-fan={placement.opponentFan || undefined}
           data-pile={pile ? kind : undefined}
+          title={pile ? label : undefined}
           data-home-library={mine && kind === "library" ? "" : undefined}
           data-zone={zone === "pile" ? "battlefield" : zone}
           data-playable={
@@ -1486,6 +1496,24 @@ export function MatchTable({
             </span>
           )}
         </button>
+        {placement.landStack && placement.group && (
+          <>
+            {placement.landStack.folded.map(card => (
+              <span key={card.handle} data-anchor={`card:${card.handle}`} className={s.foldedAnchor} />
+            ))}
+            <button
+              type="button"
+              className={s.landCount}
+              data-land-count={placement.landStack.count}
+              data-far={placement.y < stage.height / 2 || undefined}
+              aria-label={`Inspect ${placement.landStack.count} ${label}`}
+              disabled={!onGroup || targetingActive}
+              onClick={() => onGroup?.(name, placement.group!)}
+            >
+              ×{placement.landStack.count}
+            </button>
+          </>
+        )}
       </div>
     );
   };

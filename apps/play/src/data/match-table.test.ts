@@ -19,7 +19,7 @@ describe("the preview table", () => {
     expect(playerSnapshotSchema.safeParse(snapshot).success).toBe(true);
   });
 
-  test("the library stays put when a graveyard empties and exile occupies the row above", () => {
+  test("exile replaces the empty graveyard hit area without moving any neighbours", () => {
     const view = { kind: "seat", seatId: you } as const;
     const initial = layoutTable(snapshot, view, stage);
     const grave = initial.placements.find((p) => p.seatId === you && p.kind === "graveyard")!;
@@ -33,9 +33,15 @@ describe("the preview table", () => {
     });
     const after = layoutTable({ ...snapshot, zones }, view, stage);
     const moved = after.placements.find((p) => p.seatId === you && p.kind === "exile")!;
-    expect(moved.x).toBe(grave.x);
-    expect(moved.y).toBeLessThan(grave.y);
+    expect(moved.x).toBeLessThan(grave.x);
+    expect(moved.y).toBe(grave.y);
+    expect(moved.rotate).toBe(90);
+    expect(after.placements.some(p => p.key === grave.key)).toBeFalse();
     expect(after.placements.find((p) => p.key === library.key)?.x).toBe(library.x);
+    for (const card of initial.placements.filter(p => p.zone === "battlefield")) {
+      const next = after.placements.find(p => p.key === card.key)!;
+      expect([next.x, next.y, next.width]).toEqual([card.x, card.y, card.width]);
+    }
   });
 
   test("each seat's board is read from the shared battlefield", () => {
