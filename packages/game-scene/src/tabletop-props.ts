@@ -285,7 +285,7 @@ export class TabletopPropsRig {
       this.onUpdate?.();
       return result;
     }
-    this.diceAssembly?.shake();
+    this.diceAssembly?.shake(sides);
     this.d20Anim = {
       active: true,
       age: 0,
@@ -325,7 +325,7 @@ export class TabletopPropsRig {
       this.onUpdate?.();
       return side;
     }
-    this.diceAssembly?.shake();
+    this.diceAssembly?.shake(2);
     this.coinAnim = {
       active: true,
       age: 0,

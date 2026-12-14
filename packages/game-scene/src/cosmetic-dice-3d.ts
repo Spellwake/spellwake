@@ -1,5 +1,6 @@
 import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
+import { createDiceReactions } from "./dice-reactions";
 
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type Model3DSubject } from "@spellwake/stage-3d";
@@ -3060,12 +3061,12 @@ export type BuiltDice3DAssembly = {
   heroD20Quat: THREE.Quaternion;
   ready: Promise<void>;
   readonly loading: boolean;
-  shake(): void;
+  shake(sides: DieSides | 2): void;
   animate(
     t: number,
     d20WorldQuat?: THREE.Quaternion,
     d6WorldQuat?: THREE.Quaternion,
-  ): void;
+  ): boolean;
   dispose(): void;
 };
 
@@ -3146,7 +3147,8 @@ export function buildDice3DAssembly(
     };
   }
   const matCfg = spec.material ?? {};
-  function material(k: string, radius: number, coin = false) {
+  function material(k: string, radius: number, sides: DieSides | 2) {
+    const coin = sides === 2;
     const m = track.mat(
       new THREE.MeshPhysicalMaterial({
         ...maps(k),
@@ -3160,7 +3162,7 @@ export function buildDice3DAssembly(
     );
     if (advanced && field)
       pending.push(
-        field.then((volume) => finish.reacted(m, id, radius, volume, coin)),
+        field.then((volume) => finish.reacted(m, id, radius, volume, sides)),
       );
     else if (!advanced && id !== 0) {
       m.customProgramCacheKey = () => "engraved-inlay";
@@ -3221,7 +3223,7 @@ export function buildDice3DAssembly(
     geometry.computeBoundingSphere();
     const shell = new THREE.Mesh(
       geometry,
-      material(n === 6 ? "cube" : "poly", geometry.boundingSphere!.radius),
+      material(n === 6 ? "cube" : "poly", geometry.boundingSphere!.radius, n),
     );
     shell.castShadow = shell.receiveShadow = true;
     group.add(shell);
@@ -3253,7 +3255,7 @@ export function buildDice3DAssembly(
           coin: buildThemedD2Coin(
             spec.coin,
             coinRadius,
-            (heads) => material(heads ? "heads" : "tails", coinRadius, true),
+            (heads) => material(heads ? "heads" : "tails", coinRadius, 2),
             track,
           ),
         }
@@ -3685,35 +3687,24 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
   const dir = { value: new V(-8, 42, 16).normalize() },
     time = { value: 0 },
     energy = { value: 1 };
-  const effect = { value: new V(2.8, 0, 0) },
-    movement = { value: new THREE.Vector4() };
-  let last: number | undefined;
-  function shake() {
-    effect.value.set(0, 1, Math.random() * tau);
+  const reactions = createDiceReactions(index === 4);
+  function shake(sides: DieSides | 2) {
+    if (index === 4 || index === 14 || index === 15) reactions.shake(sides);
   }
   function animate(t: number) {
-    const dt = last === undefined ? 0 : Math.max(0, t - last);
-    last = t;
     time.value = t;
-    const age = (effect.value.x = Math.min(2.8, effect.value.x + dt));
-    if (index === 4) {
-      const decay = Math.exp(-age * 1.55) * effect.value.y;
-      movement.value.set(
-        Math.sin(age * 10) * 0.65 * decay,
-        Math.sin(age * 7) * 0.42 * decay,
-        decay,
-        3.65 * (1 - decay),
-      );
-    }
     for (const move of moves) move(t);
+    return reactions.animate(t);
   }
   function reacted(
     m: THREE.MeshPhysicalMaterial,
     id: number,
     radius: number,
     volume: THREE.Data3DTexture,
-    coin = false,
+    sides: DieSides | 2,
   ) {
+    const coin = sides === 2;
+    const { reaction, movement } = reactions.forPiece(sides);
     const isCore = [4, 14, 15].includes(id);
     const kind = id === 16 || id === 6 ? 7 : id === 5 || id === 17 ? 13 : id;
     m.transparent = false;
@@ -3732,7 +3723,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
       s.uniforms.lampDir = dir;
       s.uniforms.lampPower = energy;
       s.uniforms.movement = movement;
-      s.uniforms.reaction = effect;
+      s.uniforms.reaction = reaction;
       s.vertexShader =
         "varying vec3 originalPos;varying vec3 eyeLocal;varying vec3 gravity;varying vec3 east;\n" +
         s.vertexShader.replace(

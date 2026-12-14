@@ -103,7 +103,7 @@ export async function createDicePreview(
         rolling = true;
         idle = false;
         spent = 0;
-        if (!reduced.matches) built.shake();
+        if (!reduced.matches) built.shake(sides);
       }
       if (rolling) {
         spent += dt;
@@ -130,7 +130,7 @@ export async function createDicePreview(
           Math.hypot(input.dragX, input.dragY) > 8
         ) {
           lastFlick = elapsed;
-          built.shake();
+          built.shake(sides);
         }
       } else if (idle && !reduced.matches)
         root.rotateOnWorldAxis(yAxis, dt * 0.28);

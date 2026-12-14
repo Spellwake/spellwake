@@ -7,6 +7,7 @@ import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
 import { buildTableDice } from "./table-dice-set";
 import { dicePosition, dieRadii, tablePieces, type TablePiece } from "./table-dice-layout";
 
+const sidesByPiece = { d20: 20, d12: 12, d10: 10, d8: 8, d6: 6, d4: 4, coin: 2 } as const satisfies Record<TablePiece, DieSides | 2>;
 const floor = 0.018;
 const down = new T.Vector3(0, -1, 0);
 const up = new T.Vector3(0, 1, 0);
@@ -14,7 +15,7 @@ const up = new T.Vector3(0, 1, 0);
 // the tetrahedron, whose resting face is opposite a vertex.
 const faces = new Map<TablePiece, readonly T.Vector3[]>(tablePieces.map(key => {
   if (key === "coin") return [key, [down, up]] as const;
-  const sides = Number(key.slice(1)) as DieSides;
+  const sides = sidesByPiece[key];
   return [key, Array.from({ length: sides }, (_, i) =>
     up.clone().applyQuaternion(dieLanding(sides, i + 1).invert()))] as const;
 }));
@@ -24,6 +25,7 @@ type Flip = {
   from: T.Quaternion;
   to: T.Quaternion;
   start: number;
+  triggered?: boolean;
   axis: T.Vector3;
   angle: number;
   duration: number;
@@ -218,9 +220,6 @@ export function seatDice(
   function end(event: PointerEvent) {
     if (press && press.id === event.pointerId && press.piece === hit(event)) {
       toss(press.piece, fast());
-      for (const set of sets.values()) {
-        if (set.viewer && set.pieces.includes(press.piece)) set.assembly.shake();
-      }
       dirty();
     }
     press = undefined;
@@ -234,12 +233,16 @@ export function seatDice(
   function update(now: number, reduced: boolean) {
     let moved = false;
     for (const set of sets.values()) {
-      set.assembly.animate(reduced ? 0 : now / 1000, set.assembly.d20.quaternion);
       for (const piece of set.pieces) {
         if (!piece.flip) continue;
+        if (!piece.flip.triggered && !reduced) {
+          set.assembly.shake(sidesByPiece[piece.key]);
+          piece.flip.triggered = true;
+        }
         updateFlip(piece, piece.flip, now, reduced);
         moved = true;
       }
+      if (set.assembly.animate(reduced ? 0 : now / 1000, set.assembly.d20.quaternion) && !reduced) moved = true;
     }
     return moved;
   }

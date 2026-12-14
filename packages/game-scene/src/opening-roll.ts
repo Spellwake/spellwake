@@ -412,7 +412,7 @@ export class OpeningRoll {
       die.contact.material.opacity = 0.82 / (1 + 4.8 * bounce);
       if (this.callback && launched && !reducedMotion && die.lastPass !== pass) {
         die.lastPass = pass;
-        assembly.shake();
+        assembly.shake(20);
       }
       assembly.animate(reducedMotion ? 0 : elapsed / 1000, mesh.quaternion);
     }
