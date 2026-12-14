@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { preloadCubeBoxAssets, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { OverlayPresentation, toast } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
@@ -10,7 +10,7 @@ import {
   useOrientation,
   useShellLayout,
 } from "../../lib/display-scale";
-import { useFrameMode } from "../../routes/frame-mode";
+import { FocusTask, useFrameMode } from "../../routes/frame-mode";
 import {
   NativeAuthReturn,
   useIsAccountRestricted,
@@ -65,10 +65,15 @@ export function AppShell(): ReactElement {
   const isEntering = useIsEnteringAccount();
   // An account awaiting deletion is held outside the app, with no navigation.
   const isRestricted = useIsAccountRestricted();
-  const frame = isEntering || isRestricted ? "focus" : routeFrame;
+  const [taskActive, setTaskActive] = useState(false);
+  const task = useMemo(
+    () => ({ active: taskActive, setActive: setTaskActive }),
+    [taskActive],
+  );
+  const frame = isEntering || isRestricted || taskActive ? "focus" : routeFrame;
   useGlobalGamepad({
     disabled: frame === "immersive",
-    canNavigateBack: frame === "focus" && !isEntering && !isRestricted,
+    canNavigateBack: frame === "focus" && !isEntering && !isRestricted && !taskActive,
   });
   const openAccountSettings = useOpenAccountSettings();
   const { openCosmetics } = useOpenCosmetics();
@@ -94,15 +99,7 @@ export function AppShell(): ReactElement {
   const activeSystemEvent = useActiveSystemEvent();
   const destination = destinationFor(location.pathname);
   useEffect(() => {
-    const isEntryRoute =
-      location.pathname.startsWith("/sign-in") ||
-      location.pathname.startsWith("/sign-up") ||
-      location.pathname.startsWith("/onboarding") ||
-      location.pathname.startsWith("/username");
-    document.title =
-      isEntering && !isEntryRoute
-        ? "Spellwake \u2013 Sign In"
-        : pageTitleFor(location.pathname);
+    document.title = pageTitleFor(location.pathname, isEntering);
   }, [location.pathname, isEntering]);
 
   // Warm the deck model, Cube crest and shared leather maps during
@@ -266,7 +263,9 @@ export function AppShell(): ReactElement {
                 <Backdrop /> until the transition finishes (causing glass panes
                 to flash transparent and then snap into blur).
               */}
-                <div className={s.page}>{outlet}</div>
+                <div className={s.page}>
+                  <FocusTask.Provider value={task}>{outlet}</FocusTask.Provider>
+                </div>
               </main>
             </div>
             {hasDock && (

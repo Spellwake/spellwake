@@ -2693,9 +2693,11 @@ export class ApplicationApi {
     after?: string | null,
     limit = 50,
     signal?: AbortSignal,
+    intentId?: string | null,
   ) {
     const q = new URLSearchParams({ limit: String(limit) });
     if (after) q.set("after", after);
+    if (intentId) q.set("intentId", intentId);
     return this.request(
       `/v1/queue?${q}`,
       bearer,

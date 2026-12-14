@@ -9,6 +9,8 @@ import { enqueueMatchmakingAckSchema } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { READ_ATTEMPTS } from "../collection/connected-inventory";
 import { ownerBearer, useDeckLibrary } from "../data/account";
+import { toArtCropUrl } from "../data/scryfall-images";
+import type { ManaColor } from "@spellwake/deck-box";
 import type { PlayMode } from "../decks/deck-sources";
 import {
   activeEntry,
@@ -179,6 +181,7 @@ export function useConnectedFindMatch(
     since: number;
     terms: string | null;
     seatCount: number | null;
+    length: MatchLength | null;
   } | null>(null);
 
   // The queue is read while a search runs, and once on opening: a search
@@ -190,7 +193,13 @@ export function useConnectedFindMatch(
       const collected = [];
       let cursor: string | null = null;
       for (let page = 0; page < 5; page += 1) {
-        const read = await services.api.queueState(bearer, cursor, 50, signal);
+        const read = await services.api.queueState(
+          bearer,
+          cursor,
+          50,
+          signal,
+          search?.intentId,
+        );
         if (read.status !== "success" || !Array.isArray(read.data["items"])) {
           throw new Error("Queue unavailable.");
         }
@@ -205,7 +214,7 @@ export function useConnectedFindMatch(
       }
       return collected;
     },
-    [owner, services],
+    [owner, services, search?.intentId],
   );
 
   const queueKey = useMemo(
@@ -213,7 +222,8 @@ export function useConnectedFindMatch(
     [owner?.accountId, owner?.sessionId],
   );
   const queue = useQuery({
-    queryKey: queueKey,
+    queryKey: [...queueKey, search?.intentId ?? null],
+    gcTime: 0,
     enabled: !!owner && !!services,
     refetchInterval: phase === "searching" ? 2000 : false,
     queryFn: ({ signal }) => readActiveQueueEntries(signal),
@@ -223,6 +233,35 @@ export function useConnectedFindMatch(
       queue.data ? activeEntry(queue.data, search?.intentId ?? null) : null,
     [queue.data, search?.intentId],
   );
+  // Keep the recovered match length through handoff, without reading again
+  // once the server has claimed the seat.
+  const timingEntry = entry?.competitive ? entry.id : null;
+  const timing = useQuery({
+    queryKey: [
+      "ranked-queue-timing",
+      owner?.accountId,
+      owner?.sessionId,
+      timingEntry,
+    ],
+    enabled:
+      !!services &&
+      !!timingEntry &&
+      phase === "searching" &&
+      entry?.state === "queued",
+    queryFn: ({ signal }) =>
+      services && timingEntry
+        ? services.rankedQueueTiming(timingEntry, signal)
+        : null,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  }).data;
+  const recovered =
+    search?.terms === null && entry
+      ? library.data?.pages
+          .flatMap((page) => page.items)
+          .find((item) => item.currentRevisionId === entry.deckRevisionId)
+      : null;
   const recoveredSeatCount = useMemo(() => {
     if (!entry?.formatId || profiles.isPending || !configurations.settled) {
       return null;
@@ -253,6 +292,7 @@ export function useConnectedFindMatch(
         since: Date.now(),
         terms: null,
         seatCount: null,
+        length: null,
       });
       setPhase("searching");
     }
@@ -366,9 +406,10 @@ export function useConnectedFindMatch(
                 activeSeats,
               ),
               seatCount: activeSeats,
+              length,
             });
             setPhase("searching");
-            void refetchQueue();
+            if (!ack.success) void refetchQueue();
             return;
           }
           if (sent.status === "fail" && "choice" in sent.data) {
@@ -417,7 +458,7 @@ export function useConnectedFindMatch(
     setFailure(null);
     let target = entry;
     // Handle cancellation before the first queue poll has completed so we never
-    // leave an orphaned server-side queue entry running after closing the modal.
+    // leave an orphaned server-side queue entry running after leaving the scene.
     if (!target && search) {
       try {
         const latest = await readActiveQueueEntries();
@@ -432,7 +473,7 @@ export function useConnectedFindMatch(
       setPhase((current) => (current === "found" ? current : "idle"));
       return true;
     }
-    if (target.state !== "queued" && target.state !== "claimed") {
+    if (target.state !== "queued") {
       void refetchQueue();
       return false;
     }
@@ -447,8 +488,9 @@ export function useConnectedFindMatch(
         // Retire the acknowledged intent before idle recovery can see an older poll.
         const canceledIntent = target.intentId;
         await queryClient.cancelQueries({ queryKey: queueKey });
-        queryClient.setQueryData<QueueEntry[]>(queueKey, (rows) =>
-          rows?.filter((row) => row.intentId !== canceledIntent),
+        queryClient.setQueriesData<QueueEntry[]>(
+          { queryKey: queueKey },
+          (rows) => rows?.filter((row) => row.intentId !== canceledIntent),
         );
         setSearch(null);
         setPhase("idle");
@@ -477,9 +519,33 @@ export function useConnectedFindMatch(
       three: choices.three.length > 0,
     },
     seatCounts,
-    searchingSeatCount: search?.seatCount ?? recoveredSeatCount,
+    searchingSeatCount:
+      search?.seatCount ?? timing?.seats ?? recoveredSeatCount,
+    searchingLength:
+      search?.length ??
+      (timing?.structure === "bo3"
+        ? "three"
+        : timing?.structure === "bo1"
+          ? "single"
+          : null),
+    recoveredDeck: recovered
+      ? {
+          name: recovered.name,
+          format: recovered.format,
+          appearance: {
+            colors: (recovered.colorIdentity ?? []) as readonly ManaColor[],
+            faceArt:
+              recovered.faceCard?.kind === "official"
+                ? toArtCropUrl(recovered.faceCard.artUrl)
+                : null,
+          },
+        }
+      : null,
+    waitEstimate: timing?.estimate ?? null,
     phase,
-    since: search?.since ?? null,
+    since: search
+      ? Math.min(search.since, timing?.since ?? search.since)
+      : null,
     terms: search?.terms ?? null,
     failure,
     unavailableReason: hasCustomCards

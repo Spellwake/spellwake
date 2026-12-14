@@ -39,6 +39,7 @@ function CollectionPlay({
           : `/collection/lobby?room=${found.roomId}`,
       ),
   );
+  const format = find.recoveredDeck?.format;
   return (
     <PlayDialog
       deck={deck}
@@ -46,8 +47,10 @@ function CollectionPlay({
       player={{
         portrait: identity.portrait,
         formatRankSealId:
-          identity.formatRankSeals?.[deck.formatId] ??
-          identity.formatRankSeals?.[deck.format.toLowerCase()] ??
+          identity.formatRankSeals?.[format?.id ?? deck.formatId] ??
+          identity.formatRankSeals?.[
+            (format?.name ?? deck.format).toLowerCase()
+          ] ??
           DEFAULT_UNBADGED_SEAL_ID,
       }}
       onCreateTable={onCreateTable}

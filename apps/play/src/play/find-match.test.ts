@@ -1,13 +1,66 @@
 import { describe, expect, test } from "bun:test";
+import { queueTiming } from "../data/ranked-queue-timing";
 import {
   activeEntry,
+  elapsedTime,
   enqueueFailure,
   enqueueRequest,
   queueChoices,
   queueEntries,
   queueSeatCounts,
   searchTerms,
+  waitLabel,
 } from "./find-match";
+
+describe("ranked queue timing", () => {
+  test("elapsed time stays in minutes and seconds across rollovers", () => {
+    expect([0, 9, 59, 60, 599, 600, 6000].map(elapsedTime)).toEqual([
+      "0:00",
+      "0:09",
+      "0:59",
+      "1:00",
+      "9:59",
+      "10:00",
+      "100:00",
+    ]);
+  });
+
+  test("shows the same total range until it expires, never a countdown", () => {
+    const range = { lowSeconds: 30, highSeconds: 45 };
+    expect(waitLabel(range, 0)).toBe("Estimated wait · 30–45 seconds");
+    expect(waitLabel(range, 38)).toBe(waitLabel(range, 0));
+    expect(waitLabel(range, 45)).toBeNull();
+    expect(waitLabel(range, 90)).toBeNull();
+    expect(waitLabel(null, 0)).toBeNull();
+    expect(waitLabel(undefined, 0)).toBeNull();
+    expect(waitLabel({ lowSeconds: 0, highSeconds: 5 }, 1)).toBe(
+      "Estimated wait · Up to 5 seconds",
+    );
+    expect(waitLabel({ lowSeconds: 10, highSeconds: 10 }, 1)).toBe(
+      "Estimated wait · About 10 seconds",
+    );
+  });
+
+  test("accepts timing without an estimate and rejects invalid samples", () => {
+    const timing = {
+      elapsedSeconds: 37,
+      estimate: null,
+      structure: "bo1" as const,
+      seats: 4,
+    };
+    expect(queueTiming.parse(timing)).toEqual(timing);
+    for (const estimate of [
+      { lowSeconds: -1, highSeconds: 5 },
+      { lowSeconds: 10, highSeconds: 5 },
+      { lowSeconds: 10, highSeconds: 301 },
+      { lowSeconds: 1, highSeconds: "20" },
+    ]) {
+      expect(queueTiming.safeParse({ ...timing, estimate }).success).toBe(
+        false,
+      );
+    }
+  });
+});
 
 const id = (n: number) =>
   `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -53,7 +106,10 @@ describe("the tables a format can be queued for", () => {
   test("a live policy change overrides previously cached ranked descriptors", () => {
     const cached = new Map([
       [DUEL, [configuration(0, "modern-ranked-bo1", MODERN, "2", "bo1")]],
-      [PRIVATE_ONLY, [configuration(0, "modern-ranked-bo3", MODERN, "2", "bo3")]],
+      [
+        PRIVATE_ONLY,
+        [configuration(0, "modern-ranked-bo3", MODERN, "2", "bo3")],
+      ],
     ]);
     for (const enabled of [false, true, false]) {
       const current = [profile(DUEL, true), profile(PRIVATE_ONLY, enabled)];
@@ -96,7 +152,9 @@ describe("the tables a format can be queued for", () => {
         ],
       ],
     ]);
-    expect(queueChoices(profiles, rankedConfigs, duelFmt, "collection")).toEqual({
+    expect(
+      queueChoices(profiles, rankedConfigs, duelFmt, "collection"),
+    ).toEqual({
       single: [{ profileId: DUEL, configurationKey: "duel-ranked-bo1" }],
       three: [{ profileId: DUEL, configurationKey: "duel-ranked-bo3" }],
     });

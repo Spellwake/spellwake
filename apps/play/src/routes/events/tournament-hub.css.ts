@@ -52,13 +52,13 @@ export const header = style({
     [phone]: { minHeight: "84PX", gap: "8px" },
   },
 });
-export const mark = style({
-  width: "68px",
+const markSize = style({
   height: "54px",
-  paddingRight: "24px",
-  borderRight: "1px solid " + glass.border,
+  alignSelf: "center",
   "@media": { [phone]: { display: "none" } },
 });
+export const mark = style([markSize, { width: "43px" }]);
+export const markDivider = markSize;
 export const identity = style({ ...column, flex: 1, gap: "4px" });
 export const title = style({
   ...truncate,

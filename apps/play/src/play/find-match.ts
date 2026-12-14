@@ -5,7 +5,8 @@ import {
   type profileConfigurationSchema,
   type tableProfileSchema,
 } from "@spellwake/application-contracts";
-import type { PlayMode } from "../decks/deck-sources";
+import type { PlayMode, ShelfDeck } from "../decks/deck-sources";
+import type { WaitRange } from "../data/ranked-queue-timing";
 
 export type MatchLength = "single" | "three";
 export const LENGTH_LABEL: Record<MatchLength, string> = {
@@ -172,7 +173,23 @@ export function searchTerms(
   ].join(" · ");
 }
 
-/** What the dialog shows of finding a match for one deck. */
+export function elapsedTime(seconds: number): string {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+/** Estimate is a range of total waits, never a second countdown. */
+export function waitLabel(
+  range: WaitRange | null | undefined,
+  elapsed: number,
+): string | null {
+  if (!range || elapsed >= range.highSeconds) return null;
+  const { lowSeconds: low, highSeconds: high } = range;
+  if (low === 0) return `Estimated wait · Up to ${high} seconds`;
+  const amount = low === high ? `About ${high}` : `${low}–${high}`;
+  return `Estimated wait · ${amount} seconds`;
+}
+
+/** What the shelf and active matchmaking scene know about one queue intent. */
 export type FindMatchSource = {
   /** Which match lengths this deck's format can be queued for. Null while that is read. */
   lengths: Record<MatchLength, boolean> | null;
@@ -180,6 +197,10 @@ export type FindMatchSource = {
   seatCounts?: Record<MatchLength, number | null> | null;
   /** Seat count of the active search, when known. */
   searchingSeatCount?: number | null;
+  searchingLength?: MatchLength | null;
+  waitEstimate?: WaitRange | null;
+  /** On recovery, the active revision can belong to another deck on this shelf. */
+  recoveredDeck?: Pick<ShelfDeck, "name" | "appearance" | "format"> | null;
   unavailableReason?: string | undefined;
   phase: "idle" | "starting" | "searching" | "found";
   /** When the search began, for its timer. */

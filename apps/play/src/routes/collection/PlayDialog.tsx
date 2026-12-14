@@ -1,14 +1,18 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { RankedSearch, type QueuePlayer } from "./RankedSearch";
 import { DeckBoxStill } from "@spellwake/deck-box";
 import { DECK_BOX_MODEL_URL, type PlayProps } from "./DeckShelfPage";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   portraitSealLabel,
-  type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
-import { ActionButton, Dialog, RadioGroup, SplitStageBackdrop } from "@spellwake/ui";
+import {
+  ActionButton,
+  Dialog,
+  RadioGroup,
+  SplitStageBackdrop,
+} from "@spellwake/ui";
 import { Plus } from "@spellwake/ui/icons";
-import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import {
   LENGTH_LABEL,
@@ -17,21 +21,6 @@ import {
 } from "../../play/find-match";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import * as s from "./play-dialog.css";
-
-/** The time spent searching, as "0:12". */
-function Elapsed({ since }: { since: number }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(tick);
-  }, []);
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  return (
-    <span className={s.elapsed}>
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </span>
-  );
-}
 
 /** Collection decks can enter a ranked queue or host a table. */
 export function PlayDialog({
@@ -44,12 +33,7 @@ export function PlayDialog({
   deck: PlayProps["deck"];
   find: FindMatchSource;
   /** Ranked matchmaking uses the seal for the selected format. */
-  player?:
-    | {
-        portrait: PortraitData | null;
-        formatRankSealId: PortraitSealId;
-      }
-    | undefined;
+  player?: QueuePlayer | undefined;
   /** Opens the table creation dialog for this deck. */
   onCreateTable: () => void;
   onClose: () => void;
@@ -72,58 +56,19 @@ export function PlayDialog({
   const activeSeatCount = find.seatCounts?.[length] ?? null;
   const isStarting = find.phase === "starting";
 
-  const stop = (then?: () => void) => {
-    setStopping(true);
-    void find.cancel().then((canceled) => {
-      setStopping(false);
-      if (canceled) then?.();
-    });
-  };
-
   if (find.phase === "searching" || find.phase === "found") {
-    const isFound = find.phase === "found";
-    const queueSealId = player?.formatRankSealId ?? DEFAULT_UNBADGED_SEAL_ID;
-    const searchingSeats =
-      find.searchingSeatCount ?? (find.terms !== null ? activeSeatCount : null);
     return (
-      <Dialog
-        open
-        size="compact"
-        title={isFound ? "Match found" : "Finding a ranked match"}
-        {...(find.terms ? { subtitle: find.terms } : {})}
-        // Closing the dialog ends the search with it; a found match is not left.
-        onClose={() => (isFound ? undefined : stop(onClose))}
-        busy={isFound || stopping}
-        actions={
-          isFound ? undefined : (
-            <ActionButton pending={stopping} onClick={() => stop()}>
-              Cancel search
-            </ActionButton>
-          )
-        }
-      >
-        <div className={s.searching} role="status">
-          {player ? (
-            <Portrait
-              portrait={player.portrait}
-              sealId={queueSealId}
-              diameter={78}
-            />
-          ) : (
-            <span className={s.pulse} data-found={isFound} />
-          )}
-          {isFound ? (
-            <p className={s.line}>Taking you to the table…</p>
-          ) : (
-            <p className={s.line}>
-              {searchingSeats && searchingSeats > 2
-                ? `Searching for ${searchingSeats - 1} opponents`
-                : "Searching for an opponent"}{" "}
-              {find.since !== null && <Elapsed since={find.since} />}
-            </p>
-          )}
-        </div>
-      </Dialog>
+      <RankedSearch
+        find={find}
+        deck={deck}
+        player={player}
+        stopping={stopping}
+        onCancel={() => {
+          if (stopping || find.phase !== "searching") return;
+          setStopping(true);
+          void find.cancel().finally(() => setStopping(false));
+        }}
+      />
     );
   }
 

@@ -1,9 +1,8 @@
-import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET } from "../../components/shell/glass.css";
 
 const narrow = "(max-width: 600px)";
@@ -137,44 +136,3 @@ export const create = style({
   },
 });
 export const plus = style({ width: "1em", height: "1em" });
-
-export const searching = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "18px",
-  padding: "18px 0 8px",
-});
-export const line = style({
-  margin: 0,
-  fontSize: t.font.small,
-  color: t.color.ink,
-});
-export const elapsed = style({
-  fontVariantNumeric: "tabular-nums",
-  color: t.color.muted,
-});
-const breathe = keyframes({
-  "0%, 100%": { transform: "scale(0.82)", opacity: 0.55 },
-  "50%": { transform: "scale(1)", opacity: 1 },
-});
-/** A ring that breathes while the search runs and holds full once a match is found. */
-export const pulse = style({
-  width: "54px",
-  height: "54px",
-  borderRadius: "50%",
-  border: `2px solid ${t.color.gold}`,
-  boxShadow: `0 0 22px ${t.color.goldEdge}`,
-  selectors: {
-    '&[data-found="true"]': { background: t.color.goldEdge },
-  },
-  "@media": {
-    [standardMotion]: {
-      selectors: {
-        '&[data-found="false"]': {
-          animation: `${breathe} 1.8s ease-in-out infinite`,
-        },
-      },
-    },
-  },
-});

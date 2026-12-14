@@ -8,6 +8,7 @@ import {
   CoinAmount,
   ConfirmationDialog,
   Dialog,
+  Divider,
   EmptyState,
   TabBar,
   Tooltip,
@@ -561,6 +562,7 @@ export function TournamentHubPage(): ReactElement {
           src={`${import.meta.env.BASE_URL}logo.svg`}
           alt="Spellwake"
         />
+        <Divider orientation="vertical" className={s.markDivider} />
         <div className={s.identity}>
           <h1 className={s.title}>{eventTitle}</h1>
           <div className={s.subtitle}>
