@@ -242,7 +242,14 @@ function webSeoStaticPlugin(): Plugin {
 }
 
 export default defineConfig(({ mode, isPreview }) => ({
-  define: isPreview ? {} : { __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()) },
+  define: isPreview ? {} : {
+    __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()),
+    // The card compositor typefaces are local study inputs only.
+    __SPELLWAKE_LOCAL_PRINT_FONTS__: process.env.SPELLWAKE_RELEASE_ASSETS !== "true" &&
+      ["beleren-sc", "beleren-bold", "mplantin-italic", "gotham-medium"].every((file) =>
+        existsSync(join(repoRoot, "apps/play/public/fonts/cards", file + ".woff2")),
+      ),
+  },
   plugins: [
     react(),
     vanillaExtractPlugin(),

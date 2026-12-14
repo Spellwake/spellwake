@@ -120,6 +120,7 @@ export function SealedOpeningStage({
         artUrl: resolvedArtUrl,
         secondaryArtUrl: showcase.secondaryArtUrl,
         commanderCardUrl: resolvedCommanderCardUrl,
+        ...(previewCardUrls?.length ? { revealedCardUrls: previewCardUrls } : {}),
         ...(resolvedDropCardUrls && resolvedDropCardUrls.length > 0
           ? { dropCardUrls: resolvedDropCardUrls }
           : {}),
@@ -136,6 +137,7 @@ export function SealedOpeningStage({
       showcase.secondaryArtUrl,
       resolvedCommanderCardUrl,
       resolvedDropCardUrls,
+      previewCardUrls,
       symbol.url,
       packCount,
       hideInnerBoosterPacks,

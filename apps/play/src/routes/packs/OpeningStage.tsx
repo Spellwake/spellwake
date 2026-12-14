@@ -62,7 +62,7 @@ export function OpeningStage({
   const resolvedCode = symbol.code ?? setCode;
   const showcase = useSetShowcaseArt(resolvedCode, !artUrl);
   const resolvedArtUrl = artUrl ?? showcase.artUrl;
-  const start = useRef({ setName, setCode, product, from, cardBackUrl });
+  const start = useRef({ setName, product, from, cardBackUrl });
   useEffect(() => {
     const element = host.current;
     const area = areaRef.current;
@@ -70,7 +70,6 @@ export function OpeningStage({
     const controller = new AbortController();
     const {
       setName: name,
-      setCode: code,
       product: title,
       from: origin,
     } = start.current;
@@ -88,7 +87,7 @@ export function OpeningStage({
       );
     };
     mountPackStage(element, {
-      print: packPrint(name, title, symbol.url, resolvedArtUrl, code),
+      print: packPrint(name, title, symbol.url, resolvedArtUrl, resolvedCode),
       curves: {
         arrive: m.ease.arrive,
         depart: m.ease.depart,
@@ -129,7 +128,7 @@ export function OpeningStage({
       stage.current = null;
       finishRef.current = null;
     };
-  }, [areaRef, finishRef, symbol.isSettled, symbol.url, artUrl, showcase.isSettled, resolvedArtUrl]);
+  }, [areaRef, finishRef, resolvedCode, symbol.isSettled, symbol.url, artUrl, showcase.isSettled, resolvedArtUrl]);
 
   // Deal once both the stage and the slots exist, whichever comes last.
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { packStill } from "@spellwake/booster-pack";
+import { localPrintFonts, packStill } from "@spellwake/booster-pack";
 import { useScryfallSetsQuery } from "../../data/scryfall-sets";
 import { scryfallImage } from "../../data/scryfall-images";
 import { packPrint } from "./pack-palette";
@@ -78,17 +78,18 @@ export function usePackStill(
 ): ImageBitmap | null {
   const still = useQuery({
     queryKey: [
-      "pack-still-v3",
+      "pack-still-v4-press",
+      localPrintFonts ? "study" : "release",
       setName,
       product,
-      setCode ?? null,
+      symbol.code ?? setCode ?? null,
       artUrl ?? null,
       symbol.url,
       STILL_WIDTH,
     ],
     queryFn: () =>
       packStill(
-        packPrint(setName, product, symbol.url, artUrl, setCode),
+        packPrint(setName, product, symbol.url, artUrl, symbol.code ?? setCode),
         STILL_WIDTH,
       ).catch((error: unknown) => {
         console.warn(

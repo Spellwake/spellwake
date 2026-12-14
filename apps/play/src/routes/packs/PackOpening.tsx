@@ -315,7 +315,7 @@ function ZoomedSealedModel({
   const code = grant.setCode ?? "MTG";
   const symbol = useSetSymbol(code, grant.setName);
   const diceId = useActiveDiceId();
-  const showcase = useSetShowcaseArt(symbol.code ?? code, !grant.keyArtUrl);
+  const showcase = useSetShowcaseArt(symbol.code ?? code, grant.modelKind !== "booster_pack" || !grant.keyArtUrl);
   useEffect(() => {
     setModelReady(false);
   }, [grant.key]);

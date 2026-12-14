@@ -1,0 +1,125 @@
+import { describe, expect, it } from "bun:test";
+import * as THREE from "three";
+import { inferPackTier } from "@spellwake/booster-pack";
+import { matchEdition } from "../../booster-pack/src/editions";
+import { DEFAULT_PRODUCT_SKIN } from "./product-spec";
+import { panelCopy, pouchPrint } from "./print-media";
+import { layoutPouches } from "./product-geometry";
+import { frameProduct } from "./product-studio";
+
+describe("sealed print registration", () => {
+  it("keeps the edition selection specific to the product and tier", () => {
+    const base = {
+      title: "Example",
+      code: "aaa",
+      form: 6,
+      tier: "",
+      variant: "Second",
+      icon: "",
+      art: "",
+      alt: "",
+      artist: "",
+      credit: "",
+      faces: [],
+      names: [],
+      sku: {
+        label: "Deck Second",
+        quantity: 1,
+        packName: "",
+        cardCount: 100,
+        packCards: null,
+        decks: ["Second"],
+        setName: "Example",
+        hasSampler: false,
+      },
+    };
+    expect(matchEdition([base], 6, "AAA", "COMMANDER DECK SECOND")).toBe(base);
+    expect(matchEdition([base], 6, "AAA", "Deck First")).toBeUndefined();
+    expect(matchEdition([base], 6, "BBB", "Deck Second")).toBeUndefined();
+    expect(
+      panelCopy(
+        15,
+        { ...DEFAULT_PRODUCT_SKIN, packCount: 216 },
+        {
+          ...base,
+          form: 15,
+          sku: { ...base.sku, quantity: 6 },
+        },
+      ).contents,
+    ).toBe("6 displays");
+    const pack = { ...base, form: 0, variant: "", tier: "collector" };
+    expect(
+      matchEdition([pack], 0, "AAA", "Play Booster", "play"),
+    ).toBeUndefined();
+    expect(
+      matchEdition([pack], 0, "AAA", "Collector Sample", "collector"),
+    ).toBeUndefined();
+    expect(inferPackTier("Sunset Play Booster")).toBe("play");
+    expect(inferPackTier("Set Booster")).toBe("set");
+  });
+  it("keeps the cover title, counts and set code separate", () => {
+    const skin = {
+      ...DEFAULT_PRODUCT_SKIN,
+      packTier: "set" as const,
+      packCount: 30,
+    };
+    expect(panelCopy(3, skin).contents).toBe("30 Set Boosters");
+    expect(panelCopy(6, skin).count).toBe("100 cards");
+    expect(pouchPrint(skin).cardCountText).toBe("12 cards");
+    expect(pouchPrint(skin).setCode).toBe(skin.setCode);
+    expect(
+      pouchPrint({ ...skin, contentsLineOverride: "7 cards" }).cardCountText,
+    ).toBe("7 cards");
+  });
+  it("redistributes packs within the display without touching the template", () => {
+    const root = new THREE.Group();
+    for (let i = 0; i < 36; i++) {
+      const unit = new THREE.Group(),
+        m = new THREE.Mesh();
+      unit.position.set(Math.floor(i / 12), i % 12, 0);
+      m.userData.pouch = true;
+      unit.add(m);
+      root.add(unit);
+    }
+    for (const count of [4, 12, 24, 30, 36, 45, 60]) {
+      const display = root.clone();
+      layoutPouches(display, "booster_box", count);
+      const slots = new Set<string>();
+      display.traverseVisible((n) => {
+        if (n instanceof THREE.Mesh) {
+          const p = n.parent!.position;
+          expect(p.y).toBeGreaterThanOrEqual(-0.001);
+          expect(p.y).toBeLessThanOrEqual(11.001);
+          slots.add(p.toArray().join());
+        }
+      });
+      expect(slots.size).toBe(count);
+    }
+    expect(root.children).toHaveLength(36);
+  });
+  it("frames raised lids and sideways sleeves, ignoring hidden inserts", () => {
+    const root = new THREE.Group();
+    const part = new THREE.Mesh(new THREE.BoxGeometry(1, 1.75, 0.4));
+    const lid = part.clone(),
+      hidden = part.clone();
+    lid.position.set(-2, 1.5, 1);
+    hidden.position.x = 200;
+    hidden.visible = false;
+    root.add(lid, part, hidden);
+    root.rotation.set(0.35, -0.85, 0);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
+    frameProduct(root, camera);
+    camera.updateMatrixWorld();
+    expect(camera.position.z).toBeLessThan(14);
+    for (const m of [lid, part]) {
+      const attr = m.geometry.getAttribute("position");
+      for (let k = 0; k < attr.count; k++) {
+        const p = new THREE.Vector3()
+          .fromBufferAttribute(attr, k)
+          .applyMatrix4(m.matrixWorld)
+          .project(camera);
+        expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.9);
+      }
+    }
+  });
+});

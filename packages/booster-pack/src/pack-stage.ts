@@ -630,6 +630,7 @@ export async function mountPackStage(
       rimDirty = true;
       // Progressive left-to-right foil peel on the baked TearCap and mouth flare on Body.
       const peel = clamp01(tear.progress);
+      bakedPack.setContactProgress(peel);
       bakedPack.capGroup.position.set(peel * 0.14, peel * 0.08, peel * 0.05);
       bakedPack.capGroup.rotation.set(-peel * 0.18, peel * 0.12, -peel * 0.24);
       bakedPack.bodyMesh.scale.z = 1 + clamp01(tear.mouth) * 0.34;

@@ -13,10 +13,16 @@ export type PackTier =
   | "jumpstart"
   | "vintage";
 
+declare const __SPELLWAKE_LOCAL_PRINT_FONTS__: boolean;
+export const localPrintFonts =
+  typeof __SPELLWAKE_LOCAL_PRINT_FONTS__ !== "undefined" &&
+  __SPELLWAKE_LOCAL_PRINT_FONTS__;
+
 export type PackPalette = { hue: string; deep: string; glow: string };
 
 export type PackPrint = {
   setName: string;
+  setCode?: string;
   /** The product kind under the set's name, such as "Play Booster". Empty for none. */
   kind: string;
   palette: PackPalette;
@@ -37,7 +43,7 @@ export function inferPackTier(kind: string): PackTier {
   const lower = kind.toLowerCase();
   if (lower.includes("collector")) return "collector";
   if (lower.includes("draft")) return "draft";
-  if (lower.includes("set")) return "set";
+  if (lower.trim() === "set" || /\bset\s+booster\b/.test(lower)) return "set";
   if (lower.includes("jumpstart")) return "jumpstart";
   if (
     lower.includes("vintage") ||

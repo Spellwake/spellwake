@@ -72,6 +72,12 @@ export const appAssets = [
   ...(["W", "U", "B", "R", "G", "C"] as const).map(
     (color) => `mana-symbols/${color}.svg` as const,
   ),
+  "models/sealed/board.png",
+  "models/sealed/brass.png",
+  "models/sealed/editions.json",
+  "models/sealed/flock.png",
+  "models/sealed/foil_grain.png",
+  "models/sealed/linen.png",
   "models/sealed/booster_ao_baked.png",
   "models/sealed/booster_box.glb",
   "models/sealed/booster_normal_baked.png",
