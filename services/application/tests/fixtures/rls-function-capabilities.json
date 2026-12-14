@@ -972,6 +972,13 @@
     ]
   },
   {
+    "name": "list_friend_event_invitations",
+    "arguments": "p_friend_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "list_my_trade_sessions",
     "arguments": "p_state text, p_limit integer",
     "roles": [

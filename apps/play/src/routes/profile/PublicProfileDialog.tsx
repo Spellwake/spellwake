@@ -1,12 +1,16 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
+  Ban,
   Check,
+  EllipsisVertical,
+  Flag,
   MessageSquare,
   ShieldCheck,
   UserPlus,
   X,
 } from "@spellwake/ui/icons";
 import {
+  ActionMenu,
   ConfirmationDialog,
   Dialog,
   EmptyState,
@@ -15,6 +19,7 @@ import {
   RankIdentity,
   SplitStageDialog,
   toast,
+  type MenuCommand,
 } from "@spellwake/ui";
 import type {
   PublicProfileSource,
@@ -225,6 +230,102 @@ export function PublicProfileDialog({
     });
   };
 
+  const overflowCommands: MenuCommand[] = ready && social
+    ? [
+        ...(!social.isBlocked && social.relationship === "none" && message
+          ? [
+              {
+                id: "add",
+                label: "Add friend",
+                leading: <UserPlus />,
+              },
+            ]
+          : []),
+        ...(!social.isBlocked && social.relationship === "outgoing" && message
+          ? [
+              {
+                id: "cancel",
+                label: "Cancel request",
+                leading: <X />,
+              },
+            ]
+          : []),
+        ...(!social.isBlocked && social.relationship === "friend"
+          ? [
+              {
+                id: "remove",
+                label: "Remove friend",
+                leading: <X />,
+              },
+            ]
+          : []),
+        ...(!social.isBlocked
+          ? [
+              {
+                id: "block",
+                label: "Block",
+                leading: <Ban />,
+                danger: true,
+                dividerBefore:
+                  social.relationship === "friend" ||
+                  ((social.relationship === "none" ||
+                    social.relationship === "outgoing") &&
+                    Boolean(message)),
+              },
+            ]
+          : []),
+        ...(ready.accountId
+          ? [
+              {
+                id: "report",
+                label: "Report player",
+                leading: <Flag />,
+                danger: true,
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const isPrimaryComposite =
+    !social?.isBlocked &&
+    social?.relationship !== "incoming" &&
+    (Boolean(message) || social?.relationship === "none");
+  const isIncomingRequest =
+    !social?.isBlocked && social?.relationship === "incoming";
+
+  const overflowMenu =
+    overflowCommands.length > 0 && ready ? (
+      <ActionMenu
+        label={`${ready.username}: actions`}
+        disabled={command.isBusy}
+        commands={overflowCommands}
+        onCommand={(id) => {
+          if (id === "add") runSocial("add");
+          else if (id === "cancel") runSocial("cancel");
+          else if (id === "remove") setConfirmAction("remove");
+          else if (id === "block") setConfirmAction("block");
+          else if (id === "report") setReportOpen(true);
+        }}
+        trigger={
+          <button
+            type="button"
+            className={
+              isIncomingRequest
+                ? s.heroOverflowBtn
+                : isPrimaryComposite
+                  ? s.heroSplitMenuPrimary
+                  : s.heroSplitMenuGhost
+            }
+            disabled={command.isBusy}
+            aria-label={`${ready.username}: more actions`}
+          >
+            <EllipsisVertical size={16} aria-hidden="true" />
+          </button>
+        }
+      />
+    ) : null;
+
   const showcase =
     source.status === "loading" ? (
       <div className={s.heroStack}>
@@ -248,126 +349,90 @@ export function PublicProfileDialog({
         ) : null}
         {(message || social) && (
           <div className={s.heroActions}>
-            {social?.isBlocked ? (
-              <button
-                type="button"
-                className={s.heroGhostBtn}
-                disabled={command.isBusy}
-                onClick={() => runSocial("unblock")}
-              >
-                <ShieldCheck size={15} aria-hidden="true" />
-                Unblock
-              </button>
-            ) : social?.relationship === "incoming" ? (
-              <div className={s.heroActionRow}>
-                <button
-                  type="button"
-                  className={s.heroPrimaryBtn}
-                  disabled={command.isBusy}
-                  onClick={() => runSocial("accept")}
-                >
-                  <Check size={15} aria-hidden="true" />
-                  Accept
-                </button>
-                <button
-                  type="button"
-                  className={s.heroGhostBtn}
-                  disabled={command.isBusy}
-                  onClick={() => runSocial("decline")}
-                >
-                  <X size={15} aria-hidden="true" />
-                  Decline
-                </button>
-              </div>
-            ) : message ? (
-              <button
-                type="button"
-                className={s.heroPrimaryBtn}
-                disabled={command.isBusy}
-                onClick={() =>
-                  void command.run(message).then((outcome) => {
-                    if (outcome?.status === "fail")
-                      toast.error(outcome.message);
-                  })
-                }
-              >
-                <MessageSquare size={15} aria-hidden="true" />
-                Message
-              </button>
-            ) : social?.relationship === "outgoing" ? (
-              <button
-                type="button"
-                className={s.heroGhostBtn}
-                disabled={command.isBusy}
-                onClick={() => runSocial("cancel")}
-              >
-                <X size={15} aria-hidden="true" />
-                Cancel request
-              </button>
-            ) : social?.relationship === "none" ? (
-              <button
-                type="button"
-                className={s.heroPrimaryBtn}
-                disabled={command.isBusy}
-                onClick={() => runSocial("add")}
-              >
-                <UserPlus size={15} aria-hidden="true" />
-                Add friend
-              </button>
-            ) : null}
-
-            {social && !social.isBlocked && (
-              <div className={s.heroQuietRow}>
-                {social.relationship === "none" && message && (
+            {isIncomingRequest ? (
+              <div className={s.heroActionBar}>
+                <div className={s.heroActionRow}>
                   <button
                     type="button"
-                    className={s.heroTextLink}
+                    className={s.heroPrimaryBtn}
                     disabled={command.isBusy}
-                    onClick={() => runSocial("add")}
+                    onClick={() => runSocial("accept")}
                   >
-                    Add friend
+                    <Check size={15} aria-hidden="true" />
+                    Accept
                   </button>
-                )}
-                {social.relationship === "outgoing" && message && (
                   <button
                     type="button"
-                    className={s.heroTextLink}
+                    className={s.heroGhostBtn}
+                    disabled={command.isBusy}
+                    onClick={() => runSocial("decline")}
+                  >
+                    <X size={15} aria-hidden="true" />
+                    Decline
+                  </button>
+                </div>
+                {overflowMenu}
+              </div>
+            ) : (
+              <div
+                className={overflowMenu ? s.heroSplit : s.heroActionBar}
+                data-tone={isPrimaryComposite ? "primary" : "ghost"}
+              >
+                {social?.isBlocked ? (
+                  <button
+                    type="button"
+                    className={
+                      overflowMenu ? s.heroSplitGhostMain : s.heroGhostBtn
+                    }
+                    disabled={command.isBusy}
+                    onClick={() => runSocial("unblock")}
+                  >
+                    <ShieldCheck size={15} aria-hidden="true" />
+                    Unblock
+                  </button>
+                ) : message ? (
+                  <button
+                    type="button"
+                    className={
+                      overflowMenu ? s.heroSplitPrimaryMain : s.heroPrimaryBtn
+                    }
+                    disabled={command.isBusy}
+                    onClick={() =>
+                      void command.run(message).then((outcome) => {
+                        if (outcome?.status === "fail")
+                          toast.error(outcome.message);
+                      })
+                    }
+                  >
+                    <MessageSquare size={15} aria-hidden="true" />
+                    Message
+                  </button>
+                ) : social?.relationship === "outgoing" ? (
+                  <button
+                    type="button"
+                    className={
+                      overflowMenu ? s.heroSplitGhostMain : s.heroGhostBtn
+                    }
                     disabled={command.isBusy}
                     onClick={() => runSocial("cancel")}
                   >
+                    <X size={15} aria-hidden="true" />
                     Cancel request
                   </button>
-                )}
-                {social.relationship === "friend" && (
+                ) : social?.relationship === "none" ? (
                   <button
                     type="button"
-                    className={s.heroTextLink}
+                    className={
+                      overflowMenu ? s.heroSplitPrimaryMain : s.heroPrimaryBtn
+                    }
                     disabled={command.isBusy}
-                    onClick={() => setConfirmAction("remove")}
+                    onClick={() => runSocial("add")}
                   >
-                    Remove friend
+                    <UserPlus size={15} aria-hidden="true" />
+                    Add friend
                   </button>
-                )}
-                <button
-                  type="button"
-                  className={s.heroDangerLink}
-                  disabled={command.isBusy}
-                  onClick={() => setConfirmAction("block")}
-                >
-                  Block
-                </button>
-              </div>
-            )}
-            {social && ready.accountId && (
-              <div className={s.heroQuietRow}>
-                <button
-                  type="button"
-                  className={s.heroTextLink}
-                  disabled={command.isBusy}
-                  onClick={() => setReportOpen(true)}
-                >
-                  Report
-                </button>
+                ) : null}
+                {overflowMenu}
               </div>
             )}
           </div>

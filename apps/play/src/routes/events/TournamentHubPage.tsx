@@ -634,6 +634,7 @@ export function TournamentHubPage(): ReactElement {
             : undefined
         }
         title={eventTitle}
+        showUtilities
       >
         {roundSubtitleText && (
           <span className={s.roundSubtitle}>{roundSubtitleText}</span>

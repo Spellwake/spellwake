@@ -118,8 +118,6 @@ export type CardSearch = {
     setColor: (color: MtgColorFilterValue) => void;
     type: string;
     setType: (type: string) => void;
-    includeUniversesBeyond?: boolean;
-    setIncludeUniversesBeyond?: (value: boolean) => void;
   } | null;
   /** "idle" means the source needs something typed before it searches. */
   state: "idle" | "loading" | "ready" | "failed";

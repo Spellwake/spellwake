@@ -19,7 +19,7 @@ function Membership({ short = false }: { short?: boolean }) {
       rel="noopener noreferrer"
     >
       <Patreon size={14} />
-      {short ? "More on Patreon" : "View plans on Patreon"}
+      {short ? "More on Patreon" : "View tiers on Patreon"}
       <ArrowUpRight size={13} aria-hidden="true" />
     </a>
   );
@@ -134,9 +134,29 @@ export function LobbyAllowance({
             <span role="status" data-empty={empty}>
               {summary}
             </span>
-            <span>
-              {open ? "Less" : empty ? "Details" : "More"}{" "}
-              <ChevronDown size={11} />
+            <span className={s.usageToggle}>
+              <span className={s.usageToggleLabel}>
+                <span
+                  className={s.usageToggleText}
+                  data-hidden={open ? "true" : undefined}
+                  aria-hidden={open || undefined}
+                >
+                  {empty ? "Details" : "More"}
+                </span>
+                <span
+                  className={s.usageToggleText}
+                  data-hidden={!open ? "true" : undefined}
+                  aria-hidden={!open || undefined}
+                >
+                  Less
+                </span>
+              </span>
+              <ChevronDown
+                size={11}
+                className={s.usageChevron}
+                data-open={open ? "true" : undefined}
+                aria-hidden="true"
+              />
             </span>
           </span>
         </span>

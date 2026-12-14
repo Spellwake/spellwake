@@ -333,11 +333,18 @@ export const lobbyPrizeQty = qtyBadgeBase;
 
 /* Direction A: Spatial Seat Medallions (2–64 seats) & Team Containers */
 export const boxOptionStill = style({
-  width: "30px",
-  height: "30px",
+  width: "36px",
+  height: "36px",
   objectFit: "contain",
   flexShrink: 0,
   display: "block",
+  filter: "drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45))",
+});
+
+export const deckOptionMeta = style({
+  fontSize: t.type.xs,
+  color: t.ink.muted,
+  lineHeight: 1.2,
 });
 
 // The search menu is portalled. Scope wrapping to the table's deck thumbnails.

@@ -228,6 +228,15 @@ export function useConnectedMessaging(
       return res.status === "success" ? res.data.items : [];
     },
   });
+  const tableInvites = useQuery({
+    queryKey: ["table-invites-dm", owner?.accountId ?? null, personId ?? null],
+    enabled: Boolean(owner && services && personId),
+    refetchInterval: personId ? 5_000 : false,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !personId) return [];
+      return await services.tableInvites.listWithFriend(personId, signal);
+    },
+  });
   const draft = useSocialDraft(conversationId);
 
   const friendship = useSocialCommand(
@@ -277,10 +286,27 @@ export function useConnectedMessaging(
             sentAt: sess.createdAt,
           }))
       : [];
-    return [...msgEvents, ...tradeEvents].sort(
+    const tableInviteEvents: ThreadEvent[] = personId
+      ? (tableInvites.data ?? []).map((inv) => ({
+          kind: "game" as const,
+          id: `table-invite:${inv.id}`,
+          eventId: inv.eventId,
+          isMine: inv.senderId === owner?.accountId,
+          detail: inv.title,
+          state: inv.state,
+          sentAt: inv.sentAt,
+        }))
+      : [];
+    return [...msgEvents, ...tradeEvents, ...tableInviteEvents].sort(
       (a, b) => a.sentAt.localeCompare(b.sentAt) || a.id.localeCompare(b.id),
     );
-  }, [messages.data, owner?.accountId, personId, tradeSessions.data]);
+  }, [
+    messages.data,
+    owner?.accountId,
+    personId,
+    tradeSessions.data,
+    tableInvites.data,
+  ]);
 
   // Seeing unread messages acknowledges exactly those, once settled.
   const acknowledged = useRef("");

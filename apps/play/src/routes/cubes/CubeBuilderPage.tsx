@@ -136,8 +136,6 @@ export type CubeSearchSource = {
   setColor: (value: MtgColorFilterValue) => void;
   type: string;
   setType: (value: string) => void;
-  includeUniversesBeyond?: boolean;
-  setIncludeUniversesBeyond?: (value: boolean) => void;
   state: "idle" | "loading" | "ready" | "failed";
   results: readonly CubeCard[];
 };
@@ -1854,13 +1852,6 @@ function ReadyCubeBuilder({
           onColorChange: search.setColor,
           type: search.type,
           onTypeChange: search.setType,
-          ...(search.setIncludeUniversesBeyond
-            ? {
-                includeUniversesBeyond: search.includeUniversesBeyond ?? true,
-                onIncludeUniversesBeyondChange:
-                  search.setIncludeUniversesBeyond,
-              }
-            : {}),
         }}
         state={search.state}
         results={mappedSearchResults}
