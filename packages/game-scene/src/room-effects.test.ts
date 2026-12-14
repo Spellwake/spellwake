@@ -83,3 +83,38 @@ test("warm and cool lights share one flow volume and release it with the room", 
   effects.dispose();
   expect(releases).toBe(1);
 });
+
+test("cabin fittings move around fixed anchors and the sand reverses", async () => {
+  const compass = prop("compass");
+  const lamp = prop("lantern");
+  const top = prop("upper");
+  const base = prop("lower");
+  const grains = prop("sand");
+  const glass = prop("glass");
+  const setting = new Group().add(compass, lamp, top, base, grains, glass);
+  const model = new Group().add(setting);
+  const effects = (await mountRoomEffects(model))!;
+  const center = lamp.position.clone();
+  const material = (glass.children[0] as Mesh).material as ShaderMaterial;
+  expect(material.transparent).toBeTrue();
+  expect(material.depthWrite).toBeFalse();
+  effects.beginFrame(0);
+  const angle = compass.rotation.y;
+  const upper = top.scale.y;
+  const lower = base.scale.y;
+  effects.beginFrame(9);
+  expect(top.scale.y).toBeLessThan(upper);
+  expect(base.scale.y).toBeGreaterThan(lower);
+  expect(lamp.rotation.z).not.toBeCloseTo(0);
+  expect(compass.rotation.y).not.toBeCloseTo(angle);
+  expect(lamp.position.equals(center)).toBeTrue();
+  expect(setting.rotation.y).toBe(0);
+  effects.beginFrame((Math.PI / 2 + .55) / .085);
+  expect(grains.scale.x).toBeCloseTo(0);
+  effects.beginFrame(2 * Math.PI / .085);
+  expect(top.scale.y).toBeCloseTo(upper);
+  expect(base.scale.y).toBeCloseTo(lower);
+  effects.beginFrame(0);
+  expect(compass.rotation.y).toBeCloseTo(angle);
+  effects.dispose();
+});

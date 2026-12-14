@@ -120,6 +120,97 @@ function animateProp(node: T.Object3D): Tick {
   const mesh = node.children[0];
   if (!(mesh instanceof T.Mesh)) throw new Error("Missing animated room mesh");
   switch (node.userData.spellwakeMotion) {
+    case "lantern": {
+      // The hanger is fixed above the wick. Only the cage follows the swell.
+      const wick = new T.Group();
+      wick.position.y = -.084;
+      node.add(wick);
+      const light = glow(wick, .29, 0xffa43e);
+      const phase = node.position.x * 2.9;
+      return t => {
+        node.rotation.z = .076 * Math.sin(1.39 * t) + .025 * Math.sin(2.46 * t + phase);
+        node.rotation.x = .044 * Math.sin(1.39 * t + .72);
+        light.value = .61 + .072 * Math.sin(4.37 * t + phase) + .034 * Math.sin(11.5 * t);
+      };
+    }
+    case "compass":
+      return t => {
+        const age = (t + 1.28) % 8;
+        node.rotation.y = .32 * Math.exp(-age * .96) * Math.sin(age * Math.PI * 1.5)
+          + .054 * Math.sin(1.39 * t);
+      };
+    case "glass": {
+      // Thin glass on the turned hourglass mesh. Keep the stream visible and
+      // avoid a second scene pass for transmission through a 58 mm bulb.
+      mesh.material = new T.ShaderMaterial({
+        name: "Blown glass",
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+          varying vec3 n, eye;
+          void main() {
+            vec4 p = modelViewMatrix * vec4(position, 1.);
+            eye = -p.xyz;
+            n = normalMatrix * normal;
+            gl_Position = projectionMatrix * p;
+          }`,
+        fragmentShader: `
+          varying vec3 n, eye;
+          void main() {
+            vec3 N = normalize(n);
+            vec3 r = reflect(-normalize(eye), N);
+            float rim = pow(1. - clamp(dot(N,normalize(eye)),0.,1.), 2.3);
+            float sky = pow(max(0.,dot(r, normalize(vec3(-.71,.44,.52)))),24.);
+            float lamp = pow(max(0.,dot(r, normalize(vec3(.86,.2,.48)))),42.);
+            vec3 color = vec3(.26,.54,.67) + vec3(.49,.62,.64)*sky + vec3(.98,.52,.14)*lamp;
+            gl_FragColor = vec4(color, min(.88, .078 + .64*rim + .76*sky + .84*lamp));
+            #include <colorspace_fragment>
+          }`,
+      });
+      return () => {};
+    }
+    case "sand":
+    case "upper":
+    case "lower": {
+      // Enchanted glass. The stream reverses as each bulb empties.
+      const part = node.userData.spellwakeMotion;
+      return t => {
+        const phase = .085 * t - .55;
+        const fill = .5 + .5 * Math.sin(phase);
+        if (part === "upper") {
+          node.scale.y = 1.02 - .80 * fill;
+          node.scale.x = node.scale.z = Math.sqrt(node.scale.y);
+        } else if (part === "lower") {
+          node.scale.y = .30 + .84 * fill;
+          node.scale.x = node.scale.z = .74 + .26 * fill;
+        } else {
+          node.position.y = .014 - (.84 * Math.sin(phase) % .003);
+          node.scale.x = node.scale.z = Math.min(1, Math.abs(Math.cos(phase)) * 8);
+        }
+      };
+    }
+    case "tide": {
+      // Modulate the existing floor material so the reflected stripes stay on
+      // the floor and never wash over the cards. No additional draw or lights.
+      const time = { value: 0 };
+      const material = mesh.material as T.MeshBasicMaterial;
+      material.onBeforeCompile = shader => {
+        shader.uniforms.tideTime = time;
+        shader.fragmentShader = "uniform float tideTime;\n" + shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+          vec2 q = (vMapUv - .5) * 6.8;
+          float s = q.x - .61*q.y;
+          float window = exp(-1.3*s*s) * smoothstep(.0,.11,abs(mod(s+.21,.48)-.24));
+          float a = 3.3*q.x + 17.*q.y + sin(q.x*11.+tideTime*.86);
+          float b = 9.*q.x - 5.*q.y + sin(q.y*8.-tideTime*.45);
+          float wave = .5+.25*sin(a+tideTime*.63)+.25*sin(b-tideTime*.74);
+          float ripple = .48 + .52 * pow(1. - abs(sin(a*1.1 + sin(b + tideTime*.83))), 3.);
+          diffuseColor.rgb += window * (.12 + wave*wave*ripple) * vec3(.026,.091,.168);`,
+        );
+      };
+      return t => { time.value = t; };
+    }
     case "orrery":
       // The wires and their planets share one pivot inside the engraved scale.
       node.scale.setScalar(.94);
