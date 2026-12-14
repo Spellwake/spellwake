@@ -1129,19 +1129,19 @@ mod tests {
         custom.seasons[1].status = "scheduled".to_owned();
         custom.seasons[1].blocks.push(CrucibleBlock {
             slot: "block-c".to_owned(),
-            name: "Innistrad Block".to_owned(),
+            name: "Example Block".to_owned(),
             era: "2011–2012".to_owned(),
             rotates_out_label: "Season 7 · Q3 2028 (Jul 1, 2028)".to_owned(),
             rotates_out_at: parse_utc("2028-07-01T00:00:00Z"),
             sets: vec![
                 CrucibleSetRef {
-                    code: "ISD".to_owned(),
-                    name: "Innistrad".to_owned(),
+                    code: "EX1".to_owned(),
+                    name: "Example Set One".to_owned(),
                     released_at: "2011-09-30".to_owned(),
                 },
                 CrucibleSetRef {
-                    code: "DKA".to_owned(),
-                    name: "Dark Ascension".to_owned(),
+                    code: "EX2".to_owned(),
+                    name: "Example Set Two".to_owned(),
                     released_at: "2012-02-03".to_owned(),
                 },
             ],
@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!(preview.rotation.season_id, "2027-q2");
         assert_eq!(
             preview.rotation_queue[0].incoming_set_codes,
-            vec!["ISD", "DKA"]
+            vec!["EX1", "EX2"]
         );
         assert_eq!(
             preview.rotation_queue[0].preliminary_banlist.added_bans[0].card_name,
@@ -1184,7 +1184,7 @@ mod tests {
         assert_eq!(flipped.rotation.season_id, "2027-q3");
         assert_eq!(
             flipped.active_set_codes,
-            vec!["THS", "BNG", "JOU", "LRW", "MOR", "M12", "ISD", "DKA"]
+            vec!["THS", "BNG", "JOU", "LRW", "MOR", "M12", "EX1", "EX2"]
         );
         assert_eq!(flipped.banlist.entries.len(), 1);
         assert_eq!(flipped.banlist.entries[0].card_name, "Snapcaster Mage");
@@ -1354,7 +1354,7 @@ mod tests {
         });
 
         let reveal_overlay = CruciblePublishedReleaseOverlay {
-            release_key: "crucible-2027-q3-reveal".to_owned(),
+            release_key: "example-season-reveal".to_owned(),
             kind: "season_reveal".to_owned(),
             title: "Season 3 Reveal: Example Block".to_owned(),
             summary: "Example Set One and Example Set Two enter Crucible on July 1, 2027."
@@ -1385,7 +1385,7 @@ mod tests {
         assert_eq!(m1.rotation.season_id, "2027-q2");
         assert_eq!(m1.rotation_queue[0].status, "scheduled");
         assert_eq!(m1.rotation_queue[0].incoming_set_codes, vec!["EX1", "EX2"]);
-        assert_eq!(m1.announcements[0].id, "crucible-2027-q3-reveal");
+        assert_eq!(m1.announcements[0].id, "example-season-reveal");
 
         // On quarter activation: Season 3 activates automatically!
         let on_rotate = parse_utc("2027-07-01T00:00:00Z").unwrap();

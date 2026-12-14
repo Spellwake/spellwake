@@ -488,8 +488,8 @@ await withPlayE2eRuntime(
         await withMarketScenario({}, async ({ page }) => {
           await page.goto(`${runtime.origin}/market/listings`);
           await page.getByText("Lightning Bolt").first().waitFor();
-          await page.getByRole("button", { name: "New listing" }).first().click();
-          const create = page.getByRole("dialog", { name: "New listing" });
+          await page.getByRole("button", { name: "Create listing" }).first().click();
+          const create = page.getByRole("dialog", { name: "Create listing" });
           await create.getByRole("button", { name: /Sell/ }).click();
           await create.getByRole("option", { name: /Lightning Bolt/ }).click();
           await create.getByRole("button", { name: "Continue" }).click();

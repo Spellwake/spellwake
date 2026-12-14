@@ -110,7 +110,7 @@ const SCREENS = [
   {
     name: "market-listings",
     path: "/market/listings",
-    readyText: "New listing",
+    readyText: "Create listing",
     dialogName: null,
   },
   {

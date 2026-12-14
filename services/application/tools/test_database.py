@@ -24,6 +24,7 @@ SHARED_STATE_TESTS = (
     'native_foundation::transition_sources::upgrade_recovers_unmarked_human_controller_and_system_originals_after_host_fencing',
     'native_foundation::clock_opening::forward_migration_preserves_legacy_native_bo3_originals_and_exact_recovery',
     # Other fixtures add free cosmetics, changing deterministic bot selections.
+    'native_foundation::presentation::bot_random_cosmetics_cover_all_store_kinds_and_exclude_patreon_and_unpriced',
     'native_foundation::presentation::presentation_pool_ai_uses_sponsor_entitlements_not_the_viewing_human',
     'native_foundation::presentation::presentation_keeps_original_match_across_authenticated_mode_format_and_cosmetic_edits',
     'zero_upkeep_automation::v6_five_slot_supply_ballot_and_quarterly_sweep_execute_cleanly',

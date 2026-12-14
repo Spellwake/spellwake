@@ -56,6 +56,12 @@ DECLARE
 
   -- Lobby for live Basic Bot cooldown check across tier upgrade
   v_format_id uuid;
+  v_pool_set uuid;
+  v_pool_card uuid;
+  v_pool_print uuid;
+  v_pool_deck uuid;
+  v_pool_rev uuid;
+  v_legality_id uuid;
   v_profile_id uuid;
   v_event_id uuid;
   v_open_room_id uuid;
@@ -322,6 +328,30 @@ BEGIN
   -- STEP 3: Full 5-Tier Walk + Silent Basic & Advanced AI Cap Boundary Checks
   -- =========================================================================
   SELECT id INTO STRICT v_format_id FROM app.format WHERE key = 'standard' LIMIT 1;
+
+  -- Lobby admission requires a published, legal bot deck.
+  INSERT INTO app.card_set(external_set_ref,name) VALUES(gen_random_uuid()::text,'Bot pool') RETURNING id INTO v_pool_set;
+  INSERT INTO app.card_definition(oracle_ref,name,type_line) VALUES(gen_random_uuid()::text,'Mountain','Basic Land — Mountain')
+    RETURNING id INTO v_pool_card;
+  INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish)
+    VALUES(v_pool_card,v_pool_set,gen_random_uuid()::text,'common','nonfoil') RETURNING id INTO v_pool_print;
+  INSERT INTO app.deck(source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,sleeve_id,dice_id)
+    VALUES('system_pool','j4-standard','j4-manifest','open',v_format_id,'Standard bot',v_back,v_sleeve,v_dice)
+    RETURNING id INTO v_pool_deck;
+  INSERT INTO app.deck_revision(deck_id,revision_number,created_at)
+    VALUES(v_pool_deck,1,now()) RETURNING id INTO v_pool_rev;
+  INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity)
+    VALUES(v_pool_rev,v_pool_card,v_pool_print,'main',60);
+  UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=v_pool_rev;
+  UPDATE app.deck SET current_revision_id=v_pool_rev WHERE id=v_pool_deck;
+  INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+    VALUES(gen_random_uuid()::text,now(),now()) RETURNING id INTO v_legality_id;
+  INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+    VALUES(v_pool_card,v_format_id,v_legality_id,'legal');
+  UPDATE app.card_definition SET stage2_playable=true WHERE id=v_pool_card;
+  INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,
+                                       stage2_verified,active,legality_revision_id)
+    VALUES(v_pool_deck,'standard','curated_seed','src:'||v_pool_deck,'competitive',true,true,v_legality_id);
   INSERT INTO app.table_profile_revision (
     key, revision_ref, rules_ref, minimum_seats, seat_capacity, admission_qualification_ref,
     min_seats_per_match, max_seats_per_match
