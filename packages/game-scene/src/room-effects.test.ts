@@ -9,6 +9,23 @@ function prop(kind: string) {
   return pivot;
 }
 
+test("the lava channel advances independently of the frame rate without moving the stone", async () => {
+  const flow = prop("lava");
+  const mesh = flow.children[0] as Mesh;
+  const material = mesh.material as MeshBasicMaterial;
+  const effects = (await mountRoomEffects(new Group().add(new Group().add(flow))))!;
+  const shader = { uniforms: {}, fragmentShader: "#include <map_fragment>" } as Parameters<typeof material.onBeforeCompile>[0];
+  material.onBeforeCompile(shader, {} as Parameters<typeof material.onBeforeCompile>[1]);
+  const time = shader.uniforms.lavaTime!;
+  effects.beginFrame(19.75);
+  expect(time.value).toBe(19.75);
+  effects.beginFrame(0);
+  expect(time.value).toBe(0);
+  expect(flow.position.length()).toBe(0);
+  expect(mesh.position.length()).toBe(0);
+  effects.dispose();
+});
+
 test("the star and planets turn around a fixed pivot and return to their rest pose", async () => {
   const star = prop("star");
   const carriage = prop("orrery");
