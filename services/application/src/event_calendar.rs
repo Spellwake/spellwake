@@ -930,13 +930,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             4,
             "West Coast Night",
             ScheduledEventKind::CommanderBracketShowcase,
-            "cEDH (Bracket 5)",
+            "Unlimited (Bracket 5)",
             "commander",
             Some(5),
             &swiss_entry,
             4,
             64,
-            "cEDH Bracket 5 Champion",
+            "Unlimited Bracket 5 Champion",
         ),
         slot(
             "sun-vintage-eu",
@@ -1014,13 +1014,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             22,
             "Weekend Prime",
             ScheduledEventKind::CommanderBracketShowcase,
-            "cEDH (Bracket 5)",
+            "Unlimited (Bracket 5)",
             "commander",
             Some(5),
             &swiss_entry,
             4,
             64,
-            "cEDH Bracket 5 Champion",
+            "Unlimited Bracket 5 Champion",
         ),
     ]
 }
@@ -1751,7 +1751,7 @@ mod tests {
         assert!(major_formats.contains("vintage"));
 
         // Sunday includes Canadian Highlander (18:00), Commander B4 (19:00), Old School 93/94 (20:00),
-        // Tiny Leaders Reborn (21:00), and cEDH B5 (22:00 UTC).
+        // Tiny Leaders Reborn (21:00), and Unlimited B5 (22:00 UTC).
         let sunday_day = monday_day + 6;
         let commander_brackets: BTreeSet<u8> = events
             .iter()

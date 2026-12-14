@@ -56,7 +56,7 @@ describe("event-calendar", () => {
     expect(weekendMajors.has("vintage")).toBe(true);
 
     // Sunday includes Canadian Highlander (18:00), Commander B4 (19:00), Old School 93/94 (20:00),
-    // Tiny Leaders Reborn (21:00), and cEDH B5 (22:00 UTC).
+    // Tiny Leaders Reborn (21:00), and Unlimited B5 (22:00 UTC).
     const sundayBrackets = new Set(
       events
         .filter(

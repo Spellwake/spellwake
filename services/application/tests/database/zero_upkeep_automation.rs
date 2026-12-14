@@ -435,6 +435,13 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
             .len(),
         2
     );
+    assert_eq!(
+        bracket_resp["data"]["manifest"]["permanentFastManaCardNames"]
+            .as_array()
+            .unwrap()
+            .len(),
+        12
+    );
 
     let canlander_resp: Value = c
         .query_one("SELECT app.read_active_canlander_points()", &[])

@@ -222,10 +222,10 @@ function computedTotalRounds(
 const BRACKET_OPTIONS: readonly SelectOption[] = [
   { value: "none", label: "Any bracket" },
   { value: "1", label: "B1 · Exhibition" },
-  { value: "2", label: "B2 · Core" },
-  { value: "3", label: "B3 · Upgraded" },
-  { value: "4", label: "B4 · Optimized" },
-  { value: "5", label: "B5 · cEDH" },
+  { value: "2", label: "B2 · Battlecruiser" },
+  { value: "3", label: "B3 · Clash" },
+  { value: "4", label: "B4 · High-Power" },
+  { value: "5", label: "B5 · Unlimited" },
 ];
 
 const ROI_OPTIONS: readonly SelectOption[] = [

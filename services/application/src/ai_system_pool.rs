@@ -179,7 +179,7 @@ pub fn validate_system_pool_candidate(
 
 /// Compute the target Commander bracket (`1..=5`) for an AI seat:
 /// explicit host table bracket wins if set; otherwise the rounded average of all human
-/// seats' brackets (defaulting to Bracket 2 Core when no human brackets are provided).
+/// seats' brackets (defaulting to Bracket 2 Battlecruiser when no human brackets are provided).
 #[must_use]
 pub fn compute_target_commander_bracket(
     human_brackets: &[u8],

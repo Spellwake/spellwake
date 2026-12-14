@@ -841,8 +841,8 @@ BEGIN
     RAISE EXCEPTION 'T7a failed: precon with MLD rejected: %', v_res;
   END IF;
   SELECT * INTO v_entry FROM app.ai_system_pool_entry WHERE deck_id = (v_res->>'deckId')::uuid;
-  IF v_entry.commander_bracket < 4 OR v_entry.tier <> 'competitive' THEN
-    RAISE EXCEPTION 'T7a failed: MLD precon must clamp to B4+ competitive, got B% %', v_entry.commander_bracket, v_entry.tier;
+  IF v_entry.commander_bracket <> 5 OR v_entry.tier <> 'competitive' THEN
+    RAISE EXCEPTION 'T7a failed: MLD precon must clamp to B5 competitive, got B% %', v_entry.commander_bracket, v_entry.tier;
   END IF;
 
   -- 7b. Non-Commander card with stage2_playable IS NULL must be rejected fail-closed

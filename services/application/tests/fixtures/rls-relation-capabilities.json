@@ -1147,7 +1147,8 @@
         "game_changer_count",
         "scryfall_tags_updated_at",
         "spellbook_updated_at",
-        "published_at"
+        "published_at",
+        "permanent_fast_mana_card_names"
       ],
       "service_role": [
         "id",
@@ -1159,7 +1160,8 @@
         "game_changer_count",
         "scryfall_tags_updated_at",
         "spellbook_updated_at",
-        "published_at"
+        "published_at",
+        "permanent_fast_mana_card_names"
       ],
       "supabase_auth_admin": []
     }

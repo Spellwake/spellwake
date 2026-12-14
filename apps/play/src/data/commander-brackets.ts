@@ -1,6 +1,7 @@
 /**
- * Commander Bracket (1..5) metadata, spoiler-free public badge formatting,
- * and client-side deterministic floor preview for deckbuilder and lobby pods.
+ * Commander Bracket (1..5) metadata (WotC Dec 14, 2026 Beta Update),
+ * spoiler-free public badge formatting, and client-side deterministic
+ * floor preview for deckbuilder and lobby pods.
  */
 
 export type CommanderBracket = 1 | 2 | 3 | 4 | 5;
@@ -13,6 +14,7 @@ export interface CommanderBracketMeta {
   readonly color: string;
   readonly summary: string;
   readonly maxGameChangers: number | null;
+  readonly maxPermanentFastMana: number | null;
 }
 
 export const COMMANDER_BRACKETS: readonly CommanderBracketMeta[] = [
@@ -22,36 +24,60 @@ export const COMMANDER_BRACKETS: readonly CommanderBracketMeta[] = [
     color: "#0e9488",
     summary: "Theme and fun over raw power",
     maxGameChangers: 0,
+    maxPermanentFastMana: 0,
   },
   {
     bracket: 2,
-    name: "Core",
+    name: "Battlecruiser",
     color: "#2563eb",
-    summary: "The classic casual Commander experience",
+    summary: "Traditional Commander with incremental, focused game plans",
     maxGameChangers: 0,
+    maxPermanentFastMana: 0,
   },
   {
     bracket: 3,
-    name: "Upgraded",
+    name: "Clash",
     color: "#7c3aed",
-    summary: "Tuned decks, beefed up beyond the precon level",
+    summary:
+      "More disruption, consistency, and power — up to 3 Game Changers, no fast mana or 2-card combos",
     maxGameChangers: 3,
+    maxPermanentFastMana: 0,
   },
   {
     bracket: 4,
-    name: "Optimized",
+    name: "High-Power",
     color: "#ea580c",
-    summary: "The strongest deck you can build, no holds barred",
-    maxGameChangers: null,
+    summary:
+      "Explosive, well-tuned decks — up to 6 Game Changers (up to 3 fast mana), combos & extra turns, no MLD",
+    maxGameChangers: 6,
+    maxPermanentFastMana: 3,
   },
   {
     bracket: 5,
-    name: "cEDH",
+    name: "Unlimited",
     color: "#dc2626",
-    summary: "Competitive Commander, where winning is the point",
+    summary:
+      "Strongest possible decks prioritizing victory, including cEDH — no restrictions",
     maxGameChangers: null,
+    maxPermanentFastMana: null,
   },
 ] as const;
+
+/** Canonical WotC Dec 14, 2026 Permanent Fast Mana Game Changers (Sol Ring excluded). */
+export const PERMANENT_FAST_MANA_CARDS: readonly string[] = [
+  "ancient tomb",
+  "chrome mox",
+  "gaea's cradle",
+  "gemstone caverns",
+  "grim monolith",
+  "lion's eye diamond",
+  "mana vault",
+  "mishra's workshop",
+  "mox amber",
+  "mox diamond",
+  "mox opal",
+  "serra's sanctum",
+];
 
 export function getCommanderBracketMeta(
   bracket: CommanderBracket,
@@ -63,6 +89,7 @@ export interface BracketCardPreviewInput {
   readonly name: string;
   readonly quantity: number;
   readonly isGameChanger?: boolean;
+  readonly isPermanentFastMana?: boolean;
   readonly isUniversesBeyond?: boolean;
   readonly isMassLandDenial?: boolean;
   readonly isExtraTurn?: boolean;
@@ -81,6 +108,7 @@ export interface PublicBracketBadge {
 
 export interface OwnerBracketAssessment extends PublicBracketBadge {
   readonly gameChangerCount: number;
+  readonly permanentFastManaCount: number;
   readonly ownerExplanation: string;
 }
 
@@ -113,6 +141,7 @@ export interface SyncedCommanderBracketManifest {
   readonly mldCardNames: readonly string[];
   readonly extraTurnCardNames: readonly string[];
   readonly nonlandTutorCardNames: readonly string[];
+  readonly permanentFastManaCardNames?: readonly string[] | undefined;
   readonly twoCardCombos: readonly TwoCardComboSpec[];
   readonly gameChangerCount?: number | null | undefined;
   readonly publishedAt?: string | null | undefined;
@@ -123,54 +152,65 @@ export function evaluateClientBracketPreview(
   syncedManifest?: SyncedCommanderBracketManifest | null,
 ): OwnerBracketAssessment {
   let gameChangerCount = 0;
+  let permanentFastManaCount = 0;
   let mldCount = 0;
   let extraTurnCount = 0;
-  let nonlandTutorCount = 0;
   let includesUb = false;
 
   const normalize = (raw: string) =>
-    raw.trim().replace(/\u2019/g, "'").toLowerCase();
+    raw.trim().replace(/[\u2018\u2019]/g, "'").toLowerCase();
+  const frontFace = (norm: string) => {
+    const idx = norm.indexOf(" // ");
+    return idx >= 0 ? norm.slice(0, idx).trim() : null;
+  };
   const mldSet = syncedManifest
     ? new Set(syncedManifest.mldCardNames.map(normalize))
     : null;
   const extraTurnSet = syncedManifest
     ? new Set(syncedManifest.extraTurnCardNames.map(normalize))
     : null;
-  const tutorSet = syncedManifest
-    ? new Set(syncedManifest.nonlandTutorCardNames.map(normalize))
-    : null;
+  const fastManaSource =
+    syncedManifest?.permanentFastManaCardNames ?? PERMANENT_FAST_MANA_CARDS;
+  const fastManaSet = new Set(fastManaSource.map(normalize));
 
   const presentNames = new Set<string>();
   for (const card of cards) {
     if (card.quantity <= 0) continue;
     const normalized = normalize(card.name);
+    const front = frontFace(normalized);
     presentNames.add(normalized);
+    if (front) presentNames.add(front);
+    const inSet = (set: Set<string> | null) =>
+      Boolean(set && (set.has(normalized) || (front !== null && set.has(front))));
+
     if (card.isGameChanger) gameChangerCount += card.quantity;
-    if (card.isMassLandDenial || mldSet?.has(normalized)) {
+    if (card.isPermanentFastMana || inSet(fastManaSet)) {
+      permanentFastManaCount += card.quantity;
+    }
+    if (card.isMassLandDenial || inSet(mldSet)) {
       mldCount += card.quantity;
     }
-    if (card.isExtraTurn || extraTurnSet?.has(normalized)) {
+    if (card.isExtraTurn || inSet(extraTurnSet)) {
       extraTurnCount += card.quantity;
-    }
-    if (card.isNonlandTutor || tutorSet?.has(normalized)) {
-      nonlandTutorCount += card.quantity;
     }
     if (card.isUniversesBeyond) includesUb = true;
   }
 
-  let hasEarlyCombo = false;
-  let hasLateCombo = false;
+  let hasTwoCardCombo = false;
   const activeCombos =
     syncedManifest && syncedManifest.twoCardCombos.length > 0
       ? syncedManifest.twoCardCombos
       : KNOWN_TWO_CARD_COMBOS;
+  const hasComboCard = (raw: string) => {
+    const norm = normalize(raw);
+    if (presentNames.has(norm)) return true;
+    const front = frontFace(norm);
+    return front !== null && presentNames.has(front);
+  };
   for (const combo of activeCombos) {
-    if (
-      presentNames.has(normalize(combo.cardA)) &&
-      presentNames.has(normalize(combo.cardB))
-    ) {
-      if (combo.earlyGame) hasEarlyCombo = true;
-      else hasLateCombo = true;
+    if (hasComboCard(combo.cardA) && hasComboCard(combo.cardB)) {
+      hasTwoCardCombo = true;
+      break;
     }
   }
 
@@ -179,41 +219,51 @@ export function evaluateClientBracketPreview(
   const reasons: string[] = [];
 
   if (mldCount > 0) {
-    floor = Math.max(floor, 4) as CommanderBracket;
+    floor = Math.max(floor, 5) as CommanderBracket;
     tags.push("Mass Land Denial");
-    reasons.push(`${mldCount} mass land denial card(s) require Bracket 4+.`);
+    reasons.push(
+      `${mldCount} mass land denial card(s) require Bracket 5 (Unlimited).`,
+    );
   }
-  if (hasEarlyCombo) {
+  if (gameChangerCount >= 7) {
+    floor = Math.max(floor, 5) as CommanderBracket;
+    tags.push("7+ Game Changers");
+    reasons.push(
+      `${gameChangerCount} Game Changers require Bracket 5 (Unlimited).`,
+    );
+  } else if (gameChangerCount >= 4) {
     floor = Math.max(floor, 4) as CommanderBracket;
-    tags.push("Early 2-Card Combo");
-    reasons.push("Early-game 2-card infinite combo requires Bracket 4+.");
-  } else if (hasLateCombo) {
-    floor = Math.max(floor, 3) as CommanderBracket;
-    tags.push("Late 2-Card Combo");
-    reasons.push("Late-game 2-card infinite combo requires Bracket 3+.");
-  }
-  if (gameChangerCount >= 4) {
-    floor = Math.max(floor, 4) as CommanderBracket;
-    tags.push("4+ Game Changers");
+    tags.push("4-6 Game Changers");
     reasons.push(`${gameChangerCount} Game Changers require Bracket 4+.`);
   } else if (gameChangerCount >= 1) {
     floor = Math.max(floor, 3) as CommanderBracket;
-    tags.push(`${gameChangerCount} Game Changer${gameChangerCount === 1 ? "" : "s"}`);
+    tags.push(
+      `${gameChangerCount} Game Changer${gameChangerCount === 1 ? "" : "s"}`,
+    );
     reasons.push(`${gameChangerCount} Game Changer(s) require Bracket 3+.`);
   }
-  if (extraTurnCount >= 3) {
+  if (permanentFastManaCount >= 4) {
+    floor = Math.max(floor, 5) as CommanderBracket;
+    tags.push("4+ Fast Mana GCs");
+    reasons.push(
+      `${permanentFastManaCount} Permanent Fast Mana Game Changers require Bracket 5 (Unlimited).`,
+    );
+  } else if (permanentFastManaCount >= 1) {
     floor = Math.max(floor, 4) as CommanderBracket;
-    tags.push("Chained Extra Turns");
-    reasons.push(`${extraTurnCount} extra-turn spells require Bracket 4+.`);
+    tags.push("Permanent Fast Mana");
+    reasons.push(
+      `${permanentFastManaCount} Permanent Fast Mana Game Changer(s) require Bracket 4+.`,
+    );
   }
-  if (nonlandTutorCount >= 6) {
+  if (hasTwoCardCombo) {
     floor = Math.max(floor, 4) as CommanderBracket;
-    tags.push("High Tutor Density");
-    reasons.push(`${nonlandTutorCount} nonland tutors raise floor to Bracket 4+.`);
-  } else if (nonlandTutorCount >= 3) {
-    floor = Math.max(floor, 3) as CommanderBracket;
-    tags.push("Moderate Tutor Density");
-    reasons.push(`${nonlandTutorCount} nonland tutors raise floor to Bracket 3+.`);
+    tags.push("2-Card Combo");
+    reasons.push("2-card combo requires Bracket 4+.");
+  }
+  if (extraTurnCount >= 2) {
+    floor = Math.max(floor, 4) as CommanderBracket;
+    tags.push("Multiple Extra Turns");
+    reasons.push(`${extraTurnCount} extra-turn spells require Bracket 4+.`);
   }
 
   if (includesUb) {
@@ -230,6 +280,7 @@ export function evaluateClientBracketPreview(
     label: `Bracket ${floor}: ${meta.name}`,
     isFloorFallback: true,
     gameChangerCount,
+    permanentFastManaCount,
     ownerExplanation:
       reasons.length > 0
         ? reasons.join(" ")

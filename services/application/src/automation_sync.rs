@@ -2318,6 +2318,7 @@ fn sync_commander_brackets(
     let tutors = fetch_scryfall_query_names(client, "otag:tutor -t:land f:commander")?;
     std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
     let game_changers = fetch_scryfall_query_names(client, "is:gamechanger")?;
+    let permanent_fast_mana = crate::commander_brackets::default_permanent_fast_mana_card_names();
 
     // Query Commander Spellbook's filtered 2-card API (~4k combos, <5 MiB RAM)
     // instead of buffering the 800+ MiB full variants.json bulk file.
@@ -2342,6 +2343,7 @@ fn sync_commander_brackets(
         "mldCardNames": mld,
         "extraTurnCardNames": extra_turns,
         "nonlandTutorCardNames": tutors,
+        "permanentFastManaCardNames": permanent_fast_mana,
         "twoCardCombos": combos_json,
         "gameChangerCount": game_changers.len(),
     }))
@@ -2367,6 +2369,7 @@ fn sync_commander_brackets(
                 "p_game_changer_count": i32::try_from(game_changers.len()).unwrap_or(0),
                 "p_scryfall_updated_at": now_iso,
                 "p_spellbook_updated_at": now_iso,
+                "p_permanent_fast_mana": permanent_fast_mana,
             }),
         )
         .map_err(|_| "rpc_publish_commander_bracket_manifest_failed".to_owned())?;

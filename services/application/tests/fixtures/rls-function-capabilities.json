@@ -1352,7 +1352,7 @@
   },
   {
     "name": "publish_commander_bracket_manifest",
-    "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone",
+    "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone, p_permanent_fast_mana text[]",
     "roles": [
       "service_role"
     ]
