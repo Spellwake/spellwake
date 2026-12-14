@@ -485,10 +485,16 @@ async fn internal_reconcile_validates_domains_deduplicates_and_respects_busy_lea
 
 #[tokio::test]
 async fn internal_reconcile_runs_inline_canlander_before_dispatching_ai_pool() {
-    let backend = Mock::new(vec![
-        Step::json("/rest/v1/rpc/acquire_automation_sync_lease", json!(false)),
-        Step::json("/rest/v1/rpc/acquire_automation_sync_lease", json!(false)),
-    ]);
+    let (sent, mut received) = tokio::sync::mpsc::channel(2);
+    let backend = Mock::new_with_observer(
+        vec![
+            Step::json("/rest/v1/rpc/acquire_automation_sync_lease", json!(false)),
+            Step::json("/rest/v1/rpc/acquire_automation_sync_lease", json!(false)),
+        ],
+        move |_| {
+            sent.try_send(()).unwrap();
+        },
+    );
     let mut cfg = config(&backend.base);
     cfg.reconcile_secret = Some("d".repeat(64));
     let app = router(cfg);
@@ -519,6 +525,13 @@ async fn internal_reconcile_runs_inline_canlander_before_dispatching_ai_pool() {
         json!(["ai_system_pool"])
     );
 
+    // The API responds before the spawned AI pool task acquires its lease.
+    for _ in 0..2 {
+        tokio::time::timeout(std::time::Duration::from_secs(15), received.recv())
+            .await
+            .expect("lease request timed out")
+            .expect("mock stopped before both leases were requested");
+    }
     let requests = backend.finish();
     assert_eq!(requests.len(), 2);
     let first_body: Value = serde_json::from_slice(&requests[0].2).unwrap();
@@ -588,9 +601,13 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
         payload["data"]["activeSetCodes"],
         json!(["THS", "BNG", "JOU", "LRW", "MOR", "SHM", "EVE", "M12"])
     );
-    assert_eq!(
-        payload["data"]["banlist"]["entries"][0]["cardName"],
-        "Bitterblossom"
+    assert_eq!(payload["data"]["banlist"]["entries"], json!([]));
+    assert!(
+        payload["data"]["watchlist"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["cardName"] == "Bitterblossom" && entry["priority"] == "critical")
     );
     assert_eq!(
         payload["data"]["watchlist"]["entries"][0]["cardName"],
