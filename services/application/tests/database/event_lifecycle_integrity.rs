@@ -223,6 +223,47 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_fills_to_m
         .get(0);
     assert_eq!(reg_p1["status"], "success", "{reg_p1}");
 
+    // Scheduled fill draws three distinct, sealed decks from the published pool.
+    c.batch_execute(
+        "DO $$
+         DECLARE
+           fmt uuid := (SELECT id FROM app.format WHERE key='commander');
+           legal uuid;
+           expansion uuid;
+           card uuid;
+           printing uuid;
+           deck uuid;
+           revision uuid;
+         BEGIN
+           INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+             VALUES(gen_random_uuid()::text,now(),now()) RETURNING id INTO legal;
+           INSERT INTO app.card_set(external_set_ref,name)
+             VALUES(gen_random_uuid()::text,'Scheduled Commander') RETURNING id INTO expansion;
+           FOR i IN 1..3 LOOP
+             INSERT INTO app.card_definition(oracle_ref,name,stage2_playable)
+               VALUES(gen_random_uuid()::text,'Fixture Commander '||i,true) RETURNING id INTO card;
+             INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,image_ref)
+               VALUES(card,expansion,gen_random_uuid()::text,'rare','nonfoil','fixture') RETURNING id INTO printing;
+             INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+               VALUES(card,fmt,legal,'legal');
+             INSERT INTO app.deck(source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,sleeve_id,dice_id)
+               SELECT 'system_pool','pool:'||gen_random_uuid(),'manifest:'||gen_random_uuid(),
+                      'open',fmt,'Scheduled bot '||i,back_id,sleeve_id,dice_id
+               FROM app.deck WHERE format_id=fmt AND source_kind='account' ORDER BY id LIMIT 1 RETURNING id INTO deck;
+             INSERT INTO app.deck_revision(deck_id,revision_number,created_at)
+               VALUES(deck,1,now()) RETURNING id INTO revision;
+             INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity)
+               VALUES(revision,card,printing,'commander',1);
+             UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=revision;
+             UPDATE app.deck AS d SET current_revision_id=revision WHERE d.id=deck;
+             INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,
+                                                  stage2_verified,active,legality_revision_id,commander_bracket)
+               VALUES(deck,'commander','mtgjson_precon','src:'||deck,'competitive',true,true,legal,3);
+           END LOOP;
+         END $$",
+    )
+    .await?;
+
     // Move starts_at into the past with 1 ready human (< min_players = 4) -> backfills remaining
     // minimum seats with System Advanced AI bots, consumes the entry hold, and starts immediately.
     c.execute(
